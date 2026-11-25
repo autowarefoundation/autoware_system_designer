@@ -220,6 +220,31 @@
         "additionalProperties": true
       }
     },
+    "global_parameters": {
+      "type": "object",
+      "description": "Parameters every node of the system receives at the lowest priority",
+      "properties": {
+        "param_files": {
+          "type": "array",
+          "description": "Parameter files resolved at build time; their '/**' values are applied in order",
+          "items": {"type": "string"}
+        },
+        "param_values": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "value"],
+            "properties": {
+              "name": {"type": "string"},
+              "type": {"type": "string"},
+              "value": {}
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "remaps": {
       "type": "array",
       "items": {

@@ -338,6 +338,7 @@ class ConfigParser:
                 variable_files=config.get("variable_files"),
                 node_groups=config.get("node_groups"),
                 remaps=[RemapEntry.from_dict(r) for r in raw_remaps],
+                global_parameters=config.get("global_parameters"),
             )
         elif entity_type == ConfigType.EE_ARCHITECTURE:
             return EeArchitectureConfig(
