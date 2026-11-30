@@ -28,7 +28,7 @@
 
   // Span of the trace kept per unit.
   const TRACE_MS = 3600 * 1000;
-  const TRACE_RESOURCES = ["cpu", "mem", "gpu"];
+  const TRACE_RESOURCES = ["cpu", "mem", "gpu", "gpu_util"];
   // Group of a member without a path segment.
   const ROOT_NAMESPACE = "/";
 
@@ -138,7 +138,8 @@
   // One reading as, per resource, the capacity `total`, the host's use
   // `used` and the members' use per top namespace `groups`: CPU in cores,
   // memory in KB (PSS where read, RSS otherwise), GPU memory in KB over all
-  // devices. A resource the reading does not hold is null.
+  // devices, GPU use in percent as the mean of the devices, without groups.
+  // A resource the reading does not hold is null.
   function traceSample(reading) {
     const groups = { cpu: {}, mem: {}, gpu: {} };
     Object.entries(reading.members || {}).forEach(([path, entry]) => {
@@ -158,6 +159,7 @@
       devices.reduce((total, device) => total + (device[key] || 0), 0);
     const gpuTotal = sum("mem_total_kb");
     const known = (value) => value !== undefined && value !== null;
+    const utils = devices.map((device) => device.util).filter(known);
     return {
       time_ns: reading.time_ns,
       cpu: known(host.cpu)
@@ -176,6 +178,14 @@
             used: sum("mem_used_kb"),
             groups: groups.gpu,
             attributed: !!reading.gpu?.per_process,
+          }
+        : null,
+      gpu_util: utils.length
+        ? {
+            total: 100,
+            used: utils.reduce((a, b) => a + b, 0) / utils.length,
+            groups: {},
+            attributed: false,
           }
         : null,
     };

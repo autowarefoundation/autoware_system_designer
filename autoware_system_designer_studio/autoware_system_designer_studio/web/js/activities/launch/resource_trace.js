@@ -2,10 +2,12 @@
 // the feed's window is a row, the oldest on top; per resource the row holds
 // one bar as wide as the unit's capacity, split into the use of the launched
 // members per top namespace, the rest left available and, at the right end,
-// the use of everything else on the host. A namespace has the colour of its
-// component on the diagrams and keeps the place it took when first seen, the
-// larger users first. The list stays at its newest row while it is scrolled
-// to the bottom, and its height is set by dragging its upper edge.
+// the use of everything else on the host. GPU use is one plain bar of the
+// used share. A namespace has the colour of its component on the diagrams
+// and keeps the place it took when first seen, the larger users first. The
+// list stays at its newest row while it is scrolled to the bottom, and its
+// height is set by dragging its upper edge. The block under the pointer is
+// read out below the legend; a click holds the readout on a block until Escape.
 (function () {
   const SD = window.SD;
   const { element, segmented } = SD.widgets;
@@ -15,7 +17,12 @@
     ["cpu", "CPU"],
     ["mem", "Memory"],
     ["gpu", "GPU memory"],
+    ["gpu_util", "GPU use"],
   ];
+  // Share of the row's width per resource.
+  const WIDTHS = { cpu: 50, mem: 20, gpu: 20, gpu_util: 10 };
+  // Resources drawn as the used share alone, in percent.
+  const RATES = new Set(["gpu_util"]);
   const HEIGHT_KEY = "launch.resources.trace.height";
   const DEFAULT_HEIGHT = 160;
   const MIN_HEIGHT = 64;
@@ -70,6 +77,16 @@
     return out;
   }
 
+  // Segments of a rate bar: the used share, then the rest.
+  function rateSegments(split) {
+    const out = [];
+    if (split.other > 0)
+      out.push({ kind: "used", label: "in use", value: split.other });
+    if (split.available > 0)
+      out.push({ kind: "rest", label: "available", value: split.available });
+    return out;
+  }
+
   function timeLabel(ms) {
     const date = new Date(ms);
     const two = (value) => String(value).padStart(2, "0");
@@ -85,6 +102,7 @@
     const unitSlot = element("div", "resource-trace-units");
     const legend = element("div", "resource-trace-legend");
     head.append(unitSlot, legend);
+    const readout = element("div", "resource-trace-readout");
     const list = element("div", "resource-trace-list");
     const columns = element("div", "resource-trace-row resource-trace-columns");
     const empty = element(
@@ -92,7 +110,7 @@
       "resource-trace-empty",
       "no readings: launch the mode to trace its use",
     );
-    root.append(grip, head, list);
+    root.append(grip, head, readout, list);
 
     let hidden = true;
     let pinned = true;
@@ -108,6 +126,9 @@
     let unitsShown = "";
     // Period key -> row.
     const rows = new Map();
+    // Ids of the block under the pointer and of the block picked by a click.
+    let hovered = null;
+    let picked = null;
 
     const stored = parseInt(SD.storage.get(HEIGHT_KEY), 10);
     root.style.height = `${Math.max(stored || DEFAULT_HEIGHT, MIN_HEIGHT)}px`;
@@ -116,12 +137,20 @@
       namespace === ROOT_NAMESPACE ? "root" : namespace;
 
     function valueLabel(resource, value) {
+      if (RATES.has(resource)) return `${value.toFixed(1)} %`;
       if (resource !== "cpu") return bytesLabel(value);
       return `${value.toFixed(value >= 10 ? 1 : 2)} cores`;
     }
 
     function capacityLabel(resource, total) {
       return resource === "cpu" ? `${total} cores` : bytesLabel(total);
+    }
+
+    // Heading of a resource's column: its capacity, or its latest rate.
+    function columnLabel(resource, label, split) {
+      if (!split) return `${label} · –`;
+      if (RATES.has(resource)) return `${label} · ${Math.round(split.other)} %`;
+      return `${label} · ${capacityLabel(resource, split.total)}`;
     }
 
     // Gives `mark` the colours of the component of `namespace`.
@@ -132,10 +161,35 @@
       mark.style.setProperty("--namespace-color-dark", guide.dark_color);
     }
 
-    function bar(resource, split) {
+    const blockOf = (id) =>
+      id && list.querySelector(`[data-block="${CSS.escape(id)}"]`);
+
+    // Shows the reading of the block under the pointer, else of the picked one.
+    function renderReadout() {
+      if (picked && !blockOf(picked)) picked = null;
+      const block = blockOf(hovered) || blockOf(picked);
+      readout.textContent = block
+        ? block.dataset.read
+        : "point at a block to read it, click to hold, Esc to release";
+      readout.classList.toggle("resource-trace-readout-idle", !block);
+    }
+
+    function hold(id) {
+      blockOf(picked)?.classList.remove("selected");
+      picked = id;
+      blockOf(picked)?.classList.add("selected");
+      renderReadout();
+    }
+
+    function bar(period, resource, split) {
+      const name = RESOURCES.find(([key]) => key === resource)[1];
       const track = element("div", "resource-trace-bar");
+      track.style.flexGrow = String(WIDTHS[resource]);
       if (!split) return track;
-      segments(split, order).forEach((segment) => {
+      const parts = RATES.has(resource)
+        ? rateSegments(split)
+        : segments(split, order);
+      parts.forEach((segment) => {
         const part = element(
           "span",
           `resource-trace-seg resource-trace-${segment.kind}`,
@@ -146,7 +200,17 @@
           segment.kind === "namespace"
             ? namespaceLabel(segment.label)
             : segment.label;
-        part.title = `${label} · ${valueLabel(resource, segment.value)} · ${((segment.value / split.total) * 100).toFixed(1)} %`;
+        const share = RATES.has(resource)
+          ? ""
+          : ` · ${((segment.value / split.total) * 100).toFixed(1)} %`;
+        part.dataset.block = [
+          period.key,
+          resource,
+          segment.kind,
+          segment.label,
+        ].join("|");
+        part.dataset.read = `${timeLabel(period.start_ms)} · ${name} · ${label} · ${valueLabel(resource, segment.value)}${share}`;
+        if (part.dataset.block === picked) part.classList.add("selected");
         track.appendChild(part);
       });
       return track;
@@ -157,7 +221,7 @@
       if (gap) row.classList.add("resource-trace-gap");
       row.append(
         element("span", "resource-trace-time", timeLabel(period.start_ms)),
-        ...shown.map(([resource]) => bar(resource, period[resource])),
+        ...shown.map(([resource]) => bar(period, resource, period[resource])),
       );
       return row;
     }
@@ -234,9 +298,8 @@
         periods.some((period) => period[resource]),
       );
       const columnKey = shown
-        .map(
-          ([resource, label]) =>
-            `${label} · ${latest?.[resource] ? capacityLabel(resource, latest[resource].total) : "–"}`,
+        .map(([resource, label]) =>
+          columnLabel(resource, label, latest?.[resource]),
         )
         .join("\n");
       const first = periods[0]?.key;
@@ -251,14 +314,18 @@
         drawn = { unit, period: resources.window, columns: "" };
         list.replaceChildren(empty);
         renderLegend();
+        renderReadout();
         return;
       }
       if (drawn.columns !== columnKey || !columns.isConnected) {
         columns.replaceChildren(
           element("span", "resource-trace-time", `per ${resources.window} s`),
-          ...columnKey
-            .split("\n")
-            .map((text) => element("span", "resource-trace-column", text)),
+          ...columnKey.split("\n").map((text, index) => {
+            const column = element("span", "resource-trace-column", text);
+            column.title = text;
+            column.style.flexGrow = String(WIDTHS[shown[index][0]]);
+            return column;
+          }),
         );
         empty.remove();
         list.prepend(columns);
@@ -286,8 +353,28 @@
         else list.appendChild(row);
         rows.set(period.key, row);
       });
+      renderReadout();
       if (pinned) toBottom();
     }
+
+    const blockAt = (event) =>
+      event.target.closest?.(".resource-trace-seg")?.dataset.block || null;
+    list.addEventListener("mouseover", (event) => {
+      hovered = blockAt(event);
+      renderReadout();
+    });
+    list.addEventListener("mouseleave", () => {
+      hovered = null;
+      renderReadout();
+    });
+    list.addEventListener("click", (event) => {
+      const id = blockAt(event);
+      hold(id === picked ? null : id);
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && picked && !hidden) hold(null);
+    });
 
     list.addEventListener("scroll", () => {
       pinned =
@@ -352,5 +439,5 @@
   }
 
   launch.resourceTrace = resourceTrace;
-  launch.resourceTraceRules = { extendOrder, segments };
+  launch.resourceTraceRules = { extendOrder, segments, rateSegments };
 })();

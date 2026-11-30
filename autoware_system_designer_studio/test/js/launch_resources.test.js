@@ -219,7 +219,7 @@ test("a node container moves into the deepest module of its namespace", () => {
 require(path.join(JS_DIR, "activities", "launch", "resource_trace.js"));
 const { topNamespace, traceSample, tracePeriods } =
   global.window.SD.activities.launch.resourceUsage;
-const { extendOrder, segments } =
+const { extendOrder, segments, rateSegments } =
   global.window.SD.activities.launch.resourceTraceRules;
 
 test("a member's top namespace is the first segment of its path", () => {
@@ -244,6 +244,8 @@ test("a trace sample holds capacity, host use and use per top namespace", () => 
   assert.deepEqual(sample.mem.groups, { a: 300, b: 50 });
   assert.equal(sample.gpu.total, 100000);
   assert.deepEqual(sample.gpu.groups, { a: 1000 });
+  assert.equal(sample.gpu_util.used, 20);
+  assert.equal(sample.gpu_util.total, 100);
   assert.equal(traceSample(reading(1, {})).cpu, null);
 });
 
@@ -304,5 +306,16 @@ test("a bar holds the namespaces, then the rest, then the other processes", () =
   assert.equal(
     segments({ ...split, attributed: false }, []).pop().label,
     "in use",
+  );
+});
+
+test("a rate bar holds the used share, then the rest", () => {
+  const [period] = tracePeriods([reading(10, {})].map(traceSample), 10);
+  assert.deepEqual(
+    rateSegments(period.gpu_util).map((s) => [s.kind, s.value]),
+    [
+      ["used", 20],
+      ["rest", 80],
+    ],
   );
 });
