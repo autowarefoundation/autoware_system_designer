@@ -54,6 +54,11 @@
     return shared;
   }
 
+  // The system and mode selection is held to the live launch, on every page of the site.
+  SD.on("launch.sessions", () =>
+    SD.workbench.holdSelection(SD.activities.launch.launchedSession()),
+  );
+
   SD.workbench.registerActivity({
     id: "launch",
     title: "Launch",

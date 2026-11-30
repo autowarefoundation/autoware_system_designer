@@ -26,6 +26,9 @@
   let daemonHealth = null;
   let probeDone = false;
   let shownId = null;
+  let modeSelect = null;
+  // { system, mode } of the launch the selection is held to, else null.
+  let launched = null;
 
   const el = (id) => document.getElementById(id);
 
@@ -307,12 +310,13 @@
       el("system-identity").appendChild(link);
     }
 
-    const modeSelect = SD.widgets.boundSelect(
+    modeSelect = SD.widgets.boundSelect(
       "mode",
       config.availableModes.map((mode) => [mode, mode]),
     );
     modeSelect.id = "mode-selector";
     el("mode-field").appendChild(modeSelect);
+    applyHold();
 
     const slots = {
       bar: el("topbar-activity-bar"),
@@ -321,6 +325,27 @@
     orderedActivities().forEach((activity) => {
       if (offered(activity.def)) activity.def.bar?.(slots, context());
     });
+  }
+
+  // While a system is launched, the mode stays at the launched one on its
+  // page and at the shown one on any other, and the system menu opens only
+  // the launched system.
+  function holdSelection(session) {
+    launched = session ? { system: session.system, mode: session.mode } : null;
+    if (modeSelect) applyHold();
+  }
+
+  function applyHold() {
+    const own = launched?.system === config.systemId;
+    if (!launched) SD.store.release("mode");
+    else if (own && config.availableModes.includes(launched.mode))
+      SD.store.hold("mode", launched.mode);
+    else SD.store.hold("mode", SD.store.get("mode"));
+    modeSelect.disabled = !!launched;
+    modeSelect.title = launched
+      ? `${own ? launched.mode : launched.system} is launched; the mode is selectable once it has shut down.`
+      : "";
+    SD.systemMenu.hold(launched);
   }
 
   function initSettings() {
@@ -491,5 +516,5 @@
     if (daemonHealth) renderConnection(SD.daemon.connected);
   }
 
-  SD.workbench = { registerActivity, init, svgIcon };
+  SD.workbench = { registerActivity, init, svgIcon, holdSelection };
 })();

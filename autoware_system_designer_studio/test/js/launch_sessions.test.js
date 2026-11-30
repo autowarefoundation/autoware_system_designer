@@ -533,3 +533,10 @@ test("a launch over every unit of its mode is labelled <all units>", () => {
   assert.equal(launch.unitsLabel(["sub_ecu"], ["sub_ecu"]), "sub_ecu");
   assert.equal(launch.unitsLabel(["b", "a", "a"]), "a, b");
 });
+
+test("the launched session is the live one, none once every session exited", async () => {
+  await launch.resync();
+  assert.equal(launch.launchedSession().mode, MODE);
+  launch.sessions.forEach((session) => (session.state = "exited"));
+  assert.equal(launch.launchedSession(), null);
+});

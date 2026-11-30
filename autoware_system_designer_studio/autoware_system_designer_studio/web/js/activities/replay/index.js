@@ -530,7 +530,10 @@
       const missed = [];
       const saved = setup.config;
       const known = config.availableModes.includes(setup.mode);
-      choices.load(setup, known ? setup.mode : store.get("mode"));
+      const held =
+        known && store.held("mode") && setup.mode !== store.get("mode");
+      const taken = known && !held;
+      choices.load(setup, taken ? setup.mode : store.get("mode"));
       panel.setOptions(setup.run || {}, saved.lead_in, saved.driver);
       if (setup.system && setup.system !== config.systemId)
         missed.push(`saved for ${setup.system}`);
@@ -541,7 +544,8 @@
       }
       store.set("scope", saved.scope.join(","));
       if (setup.mode && !known) missed.push(`no mode ${setup.mode}`);
-      if (known && setup.mode !== store.get("mode"))
+      if (held) missed.push(`mode held at ${store.get("mode")}`);
+      if (taken && setup.mode !== store.get("mode"))
         store.set("mode", setup.mode);
       else selectScopePaths();
       bag.show(setup.bag);

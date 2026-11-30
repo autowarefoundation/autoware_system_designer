@@ -339,6 +339,15 @@
     };
   }
 
+  // A live session of the daemon, running one mode and deploy of one system
+  // at a time; null without one.
+  function launchedSession() {
+    for (const session of sessions.values()) {
+      if (session.state !== "exited") return session;
+    }
+    return null;
+  }
+
   function setMember(key, unit, record) {
     const session = sessions.get(key);
     if (!members.has(key)) members.set(key, new Map());
@@ -433,6 +442,7 @@
 
   launch.sessions = sessions;
   launch.scope = scope;
+  launch.launchedSession = launchedSession;
   launch.busyLog = busyLog;
   launch.rateLabel = rateLabel;
   launch.BUSY_LOG_BPS = BUSY_LOG_BPS;

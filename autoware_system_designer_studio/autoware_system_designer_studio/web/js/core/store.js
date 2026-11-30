@@ -1,9 +1,11 @@
 // Workbench selection shared by the top bar, the rail panels and the canvas.
-// Every key mirrors a URL parameter, so a link reopens the same view.
+// Every key mirrors a URL parameter, so a link reopens the same view. A held
+// key stays at its value until released.
 (function () {
   const SD = window.SD;
   const state = {};
   const urlKeys = new Set();
+  const heldKeys = new Set();
 
   function readUrl(key) {
     return new URLSearchParams(window.location.search).get(key);
@@ -31,12 +33,28 @@
   }
 
   // Emits "selection" with the changed key; unchanged values emit nothing.
+  // A held key takes no value.
   function set(key, value) {
-    if (state[key] === value) return;
+    if (state[key] === value || heldKeys.has(key)) return;
     const previous = state[key];
     state[key] = value;
     writeUrl();
     SD.emit("selection", { key, value, previous });
+  }
+
+  // Sets `key` to `value` and holds it there until `release`.
+  function hold(key, value) {
+    heldKeys.delete(key);
+    set(key, value);
+    heldKeys.add(key);
+  }
+
+  function release(key) {
+    heldKeys.delete(key);
+  }
+
+  function held(key) {
+    return heldKeys.has(key);
   }
 
   function onChange(key, handler) {
@@ -45,5 +63,14 @@
     });
   }
 
-  SD.store = { define, get, set, onChange, syncUrl: writeUrl };
+  SD.store = {
+    define,
+    get,
+    set,
+    hold,
+    release,
+    held,
+    onChange,
+    syncUrl: writeUrl,
+  };
 })();

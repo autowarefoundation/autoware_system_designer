@@ -188,6 +188,19 @@ body.resizing-panel {
   background: var(--bg-tertiary);
 }
 
+.system-menu-item.disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.system-menu-item.disabled:hover {
+  background: none;
+}
+
+.system-menu-item.disabled .system-icon {
+  opacity: 0.5;
+}
+
 .system-menu-item.current {
   background: var(--highlight-bg);
 }
