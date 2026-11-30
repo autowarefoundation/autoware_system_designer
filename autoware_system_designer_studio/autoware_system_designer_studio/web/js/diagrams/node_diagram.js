@@ -15,15 +15,21 @@
   // laid-out width, evened out between the boxes sharing a parent.
   const TITLE_WIDTH_RATIO = 1 / 25;
   // The same for the outermost box, whose width is the whole diagram's.
-  const OUTER_TITLE_WIDTH_RATIO = 1 / 60;
+  const OUTER_TITLE_WIDTH_RATIO = 1 / 90;
+  // Compute unit title size over the titles of the modules it holds.
+  const UNIT_TITLE_RATIO = 2.2;
   const TITLE_LINE_HEIGHT = 1.25;
   // Caption size over the title size.
   const TITLE_CAPTION_RATIO = 5 / 8;
   // Width of a bold title over its measured regular width.
   const BOLD_WIDTH_FACTOR = 1.08;
-  const isBoldTitle = (depth) => depth <= 1;
+  // The system root title stays regular.
+  const isBoldTitle = (depth, entityType) =>
+    depth <= 1 && entityType !== "system";
   // Namespace segments of a title stand back from the name they lead to.
   const PREFIX_OPACITY = 0.7;
+  // The system root title stands back further.
+  const SYSTEM_TITLE_OPACITY = 0.5;
 
   // Layout graph around a root that carries boundary ports; it is not drawn.
   const CANVAS_ID = "__canvas__";
@@ -149,7 +155,7 @@
           title,
           style.fontSize,
           width - style.badgePad * 2,
-          isBoldTitle(depth),
+          isBoldTitle(depth, instance.entity_type),
         );
 
         const node = {
@@ -585,7 +591,8 @@
 
     // Title of an entity, its own name the last token: a module by the
     // segments of its path, a node by its namespace segments and then its
-    // name; the system root carries its name alone.
+    // name; the system root carries its name alone. Leading segments read as
+    // a namespace ending in "/", the own name bare.
     _titleOf(instance) {
       const name = instance.name || String(instance.unique_id) || "Unnamed";
       if (instance.entity_type === "system")
@@ -599,7 +606,13 @@
         instance.entity_type === "module" && path.length
           ? path
           : [...segmentsOf(instance.namespace), name];
-      return { caption: "", tokens: segments.map((s) => `/${s}`) };
+      const last = segments.length - 1;
+      return {
+        caption: "",
+        tokens: segments.map((s, i) =>
+          i === last ? s : i === last - 1 ? `/${s}/` : `/${s}`,
+        ),
+      };
     }
 
     _titleTokenWidth(title, index, fontSize, bold) {
@@ -682,10 +695,10 @@
 
     // Titles of the boxes holding other boxes. Each takes a size from its own
     // width in `laidOut`; the modules sharing a parent then take the mean of
-    // theirs, a compute unit the size of its modules, and the outermost box
-    // keeps its own. The top padding of each
-    // such box in `graphData` takes the height of its title. Childless boxes
-    // keep the size of their level.
+    // theirs, compute units one size a step above the largest of theirs, and
+    // the outermost box keeps its own. The top padding of each such box in
+    // `graphData` takes the height of its title. Childless boxes keep the
+    // size of their level.
     _sizeContainerTitles(laidOut, graphData) {
       const inputs = new Map();
       const index = (node) => {
@@ -705,7 +718,7 @@
           this.titles.get(node.id),
           fontSize,
           node.width - style.elkPadding * 2,
-          isBoldTitle(depth),
+          isBoldTitle(depth, this.elementData.get(node.id)?.entity_type),
           true,
         );
         this.titleLayouts.set(node.id, layout);
@@ -750,12 +763,18 @@
       const visit = (node, depth) => {
         const children = childrenOf(node, depth);
         const mean = meanSize(children);
+        // Compute units share one title size, a step above the largest
+        // module title any of them holds.
+        const unitMeans = children
+          .filter(({ child }) => isUnit(child))
+          .map((entry) => meanSize(childrenOf(entry.child, entry.depth)) ?? 0);
+        const unitMax = Math.max(0, ...unitMeans);
+        const unitSize = unitMax
+          ? Math.round(unitMax * UNIT_TITLE_RATIO)
+          : null;
         children.forEach((entry) => {
           if (!isContainer(entry.child) || entry.child === outer) return;
-          // A compute unit is titled at the size of the modules it holds.
-          const size = isUnit(entry.child)
-            ? meanSize(childrenOf(entry.child, entry.depth))
-            : mean;
+          const size = isUnit(entry.child) ? unitSize : mean;
           place(
             entry.child,
             entry.depth,
@@ -765,21 +784,12 @@
         children.forEach((entry) => visit(entry.child, entry.depth));
       };
       if (outer) {
-        // No smaller than the titles of the boxes directly inside.
-        const inner = childrenOf(outer, 0);
-        const innerSizes = [
-          meanSize(inner),
-          ...inner
-            .filter(({ child }) => isUnit(child))
-            .map((entry) => meanSize(childrenOf(entry.child, entry.depth))),
-        ];
         place(
           outer,
           0,
           Math.max(
-            this.getLayerStyle(0).fontSize,
+            this.getLayerStyle(1).fontSize,
             Math.round(outer.width * OUTER_TITLE_WIDTH_RATIO),
-            ...innerSizes.map((size) => size ?? 0),
           ),
         );
       }
@@ -803,7 +813,7 @@
           ),
         0,
       );
-      const bold = isBoldTitle(depth);
+      const bold = isBoldTitle(depth, instance.entity_type);
       const titleW = Math.max(
         ...title.tokens.map((_, i) =>
           this._titleTokenWidth(title, i, style.fontSize, bold),
@@ -1102,7 +1112,7 @@
       const visGuide = userData.vis_guide || {};
       const title = this.titles.get(node.id);
       if (!title) return;
-      const bold = isBoldTitle(depth);
+      const bold = isBoldTitle(depth, userData.entity_type);
       const layout =
         this.titleLayouts.get(node.id) ||
         this._layoutTitle(title, style.fontSize, node.width, bold);
@@ -1113,6 +1123,7 @@
       const nameFill = this.isDarkMode()
         ? visGuide.dark_text_color || "#e9ecef"
         : visGuide.text_color || "#333";
+      const isSystem = userData.entity_type === "system";
       let y = fontSize * 0.5;
 
       if (title.caption) {
@@ -1140,7 +1151,8 @@
           }
           span.textContent = token.text;
           span.style.fill = token.own ? nameFill : mutedFill;
-          if (!token.own) span.style.fillOpacity = PREFIX_OPACITY;
+          if (isSystem) span.style.fillOpacity = SYSTEM_TITLE_OPACITY;
+          else if (!token.own) span.style.fillOpacity = PREFIX_OPACITY;
           if (token.own && bold) span.style.fontWeight = "bold";
           text.appendChild(span);
         });
