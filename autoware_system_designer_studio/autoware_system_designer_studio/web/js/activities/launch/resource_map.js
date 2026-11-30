@@ -9,7 +9,8 @@
 // RELAYOUT_MAX_S, and at once when the resource or the window changes or a
 // unit has its first values; colours and the detail panel follow every
 // reading. A click selects a node as the store's `entity`, shared with the
-// other views, and lists the clicked block's nodes in the detail panel.
+// other views, and lists the clicked block's nodes in the detail panel. The
+// trace of the units' use over time sits between the map and that panel.
 (function () {
   const SD = window.SD;
   const { element, segmented } = SD.widgets;
@@ -174,7 +175,8 @@
     const detailInfo = element("div", "resource-detail-info");
     const detailNodes = element("div", "resource-detail-nodes");
     detail.append(detailInfo, detailNodes);
-    body.append(host, detail);
+    const trace = launch.resourceTrace(resources);
+    body.append(host, trace.element, detail);
     container.appendChild(body);
 
     let module = null;
@@ -415,6 +417,7 @@
       if (hidden || !module) return;
       capture();
       module.render();
+      trace.setUnitOrder(module.unitNames());
       applyStates();
       relayoutTimer = setTimeout(
         relayout,
@@ -439,6 +442,15 @@
         if (seq !== loadSeq) return;
         entities = loaded;
         entitiesMode = mode;
+        const guides = new Map();
+        entities.forEach((entity) => {
+          if (entity.entity_type !== "node" || !entity.vis_guide) return;
+          const namespace = launch.resourceUsage.topNamespace(
+            entity.member_path,
+          );
+          if (!guides.has(namespace)) guides.set(namespace, entity.vis_guide);
+        });
+        trace.setGuides(guides);
         const created = new (SD.diagrams.get("treemap"))(canvas, {
           mode,
           dataBase: config.dataBase,
@@ -523,6 +535,7 @@
       show() {
         hidden = false;
         resources.want("resources", true);
+        trace.show();
         if (stale) load();
         else relayout();
       },
@@ -531,6 +544,7 @@
         clearTimeout(relayoutTimer);
         relayoutTimer = null;
         resources.want("resources", false);
+        trace.hide();
       },
     };
   }

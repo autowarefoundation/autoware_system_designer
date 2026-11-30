@@ -188,8 +188,39 @@ body.resizing-panel {
   background: var(--bg-tertiary);
 }
 
+.system-menu-item.disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.system-menu-item.disabled:hover {
+  background: none;
+}
+
+.system-menu-item.disabled .system-icon {
+  opacity: 0.5;
+}
+
 .system-menu-item.current {
   background: var(--highlight-bg);
+}
+
+.system-menu-section {
+  margin-top: 6px;
+  padding: 8px 14px 2px;
+  border-top: 1px solid var(--border-color);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.system-menu-item.unbuilt {
+  cursor: default;
+}
+
+.system-menu-item.unbuilt:hover {
+  background: none;
 }
 
 #topbar-drawer {
@@ -321,6 +352,11 @@ body.resizing-panel {
   text-transform: uppercase;
   text-align: center;
   color: var(--text-muted);
+}
+
+.rail-caption.compact {
+  font-size: 7.5px;
+  letter-spacing: 0;
 }
 
 .rail-item {

@@ -5,7 +5,9 @@
 // mean and peak RSS, the latest PSS and, where the GPU reports processes, the
 // mean GPU memory and utilization; per unit the same for the host and its GPU
 // devices. Readings of an earlier launch of a unit are dropped once it is
-// launched again.
+// launched again. Beside the window the feed holds a trace per unit: every
+// reading reduced to the capacity, the host's use and the use per top
+// namespace of each resource, kept for TRACE_MS across pauses of the feed.
 // Page event: "launch.resources" after every reading.
 (function () {
   const SD = window.SD;
@@ -23,6 +25,12 @@
     mem: [0.02, 0.05, 0.1],
     gpu: [0.02, 0.05, 0.1],
   };
+
+  // Span of the trace kept per unit.
+  const TRACE_MS = 3600 * 1000;
+  const TRACE_RESOURCES = ["cpu", "mem", "gpu", "gpu_util"];
+  // Group of a member without a path segment.
+  const ROOT_NAMESPACE = "/";
 
   function storedWindow() {
     const value = Number(SD.storage.get(WINDOW_KEY));
@@ -122,6 +130,117 @@
     };
   }
 
+  // First segment of a member path, the component the diagrams colour it by.
+  function topNamespace(path) {
+    return String(path).split("/").find(Boolean) || ROOT_NAMESPACE;
+  }
+
+  // One reading as, per resource, the capacity `total`, the host's use
+  // `used` and the members' use per top namespace `groups`: CPU in cores,
+  // memory in KB (PSS where read, RSS otherwise), GPU memory in KB over all
+  // devices, GPU use in percent as the mean of the devices, without groups.
+  // A resource the reading does not hold is null.
+  function traceSample(reading) {
+    const groups = { cpu: {}, mem: {}, gpu: {} };
+    Object.entries(reading.members || {}).forEach(([path, entry]) => {
+      const namespace = topNamespace(path);
+      const add = (resource, value) => {
+        if (value > 0)
+          groups[resource][namespace] =
+            (groups[resource][namespace] || 0) + value;
+      };
+      add("cpu", entry.cpu);
+      add("mem", entry.pss_kb ?? entry.rss_kb);
+      add("gpu", entry.gpu_mem_kb);
+    });
+    const host = reading.host || {};
+    const devices = reading.gpu?.devices || [];
+    const sum = (key) =>
+      devices.reduce((total, device) => total + (device[key] || 0), 0);
+    const gpuTotal = sum("mem_total_kb");
+    const known = (value) => value !== undefined && value !== null;
+    const utils = devices.map((device) => device.util).filter(known);
+    return {
+      time_ns: reading.time_ns,
+      cpu: known(host.cpu)
+        ? { total: host.cpus || 1, used: host.cpu, groups: groups.cpu }
+        : null,
+      mem: host.mem_total_kb
+        ? {
+            total: host.mem_total_kb,
+            used: host.mem_used_kb || 0,
+            groups: groups.mem,
+          }
+        : null,
+      gpu: gpuTotal
+        ? {
+            total: gpuTotal,
+            used: sum("mem_used_kb"),
+            groups: groups.gpu,
+            attributed: !!reading.gpu?.per_process,
+          }
+        : null,
+      gpu_util: utils.length
+        ? {
+            total: 100,
+            used: utils.reduce((a, b) => a + b, 0) / utils.length,
+            groups: {},
+            attributed: false,
+          }
+        : null,
+    };
+  }
+
+  // Mean split of one resource over the samples of a period: the capacity
+  // `total`, the use per namespace `groups`, the host's use beyond the
+  // members' `other` and the rest `available`. `attributed` is false where
+  // the members' share of the use is unknown.
+  function traceSplit(entries) {
+    if (!entries.length) return null;
+    const count = entries.length;
+    const latest = entries[count - 1];
+    const groups = {};
+    let used = 0;
+    entries.forEach((entry) => {
+      used += entry.used / count;
+      Object.entries(entry.groups).forEach(([namespace, value]) => {
+        groups[namespace] = (groups[namespace] || 0) + value / count;
+      });
+    });
+    const members = Object.values(groups).reduce((a, b) => a + b, 0);
+    return {
+      total: latest.total,
+      groups,
+      other: Math.max(used - members, 0),
+      available: Math.max(latest.total - Math.max(used, members), 0),
+      attributed: latest.attributed !== false,
+    };
+  }
+
+  // `samples` gathered in periods of `periodS` seconds on the wall clock,
+  // oldest first; a period without samples is left out.
+  function tracePeriods(samples, periodS) {
+    const buckets = new Map();
+    samples.forEach((sample) => {
+      const key = Math.floor(sample.time_ns / (periodS * 1e9));
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(sample);
+    });
+    return [...buckets].map(([key, held]) => {
+      const period = {
+        key,
+        start_ms: key * periodS * 1000,
+        samples: held.length,
+      };
+      TRACE_RESOURCES.forEach((resource) => {
+        period[resource] = traceSplit(
+          held.map((sample) => sample[resource]).filter(Boolean),
+        );
+      });
+      return period;
+    });
+  }
+
   function levelOf(value, steps) {
     if (!(value > 0)) return 0;
     let level = 0;
@@ -207,6 +326,8 @@
     const requests = new Map();
     // Unit -> { job, readings }.
     const units = new Map();
+    // Unit -> { job, samples }: the trace, kept while the unit is not followed.
+    const traces = new Map();
     let windowS = storedWindow();
     let syncQueued = false;
 
@@ -261,6 +382,14 @@
       const from = event.time_ns - HISTORY_MS * 1e6;
       while (held.readings.length && held.readings[0].time_ns < from)
         held.readings.shift();
+      let trace = traces.get(unit);
+      if (!trace || trace.job !== job) {
+        trace = { job, samples: [] };
+        traces.set(unit, trace);
+      }
+      trace.samples.push(traceSample(event));
+      const traceFrom = event.time_ns - TRACE_MS * 1e6;
+      while (trace.samples[0].time_ns < traceFrom) trace.samples.shift();
       SD.emit("launch.resources");
     }
 
@@ -282,6 +411,7 @@
       );
       followed.clear();
       units.clear();
+      traces.clear();
       sync();
       SD.emit("launch.resources");
     });
@@ -328,6 +458,14 @@
       host(unit) {
         return hostUsage(windowed(unit));
       },
+      // Units with a trace.
+      traceUnits() {
+        return [...traces.keys()];
+      },
+      // The trace of `unit` in periods of the window's length, oldest first.
+      trace(unit) {
+        return tracePeriods(traces.get(unit)?.samples || [], windowS);
+      },
     };
   }
 
@@ -343,6 +481,10 @@
     levels,
     usageLines,
     hostLabel,
+    topNamespace,
+    traceSample,
+    tracePeriods,
+    ROOT_NAMESPACE,
     bytesLabel,
     cpuLabel,
   };

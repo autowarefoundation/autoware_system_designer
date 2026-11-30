@@ -7,6 +7,36 @@
   const FIT_MARGIN = 40;
   const FIT_SCALE_CAP = 1;
   const MAX_ZOOM = 5;
+  // Ratio between neighbouring steps of the modular scale of layer sizes.
+  const SCALE_STEP_RATIO = 1.25;
+
+  // Presentation an exported drawing carries on its own elements, in place of the page's stylesheets.
+  const EXPORT_STYLE_PROPERTIES = [
+    "display",
+    "visibility",
+    "opacity",
+    "fill",
+    "fill-opacity",
+    "stroke",
+    "stroke-opacity",
+    "stroke-width",
+    "stroke-dasharray",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "font-family",
+    "font-size",
+    "font-weight",
+    "font-style",
+    "letter-spacing",
+    "text-anchor",
+    "dominant-baseline",
+  ];
+  // Margin around an exported drawing, as a fraction of its longer side.
+  const EXPORT_MARGIN_RATIO = 0.01;
+  // Raster limits of an exported drawing: pixels per drawing unit, side and area in pixels.
+  const EXPORT_MAX_SCALE = 4;
+  const EXPORT_MAX_SIDE = 16000;
+  const EXPORT_MAX_AREA = 1.2e8;
 
   // Trigger semantics carried by shape: the type of a process event is what
   // decides how many of its triggers have to fire before it does; a queue is
@@ -27,7 +57,8 @@
       super(container, options);
 
       this.elk = null;
-      this.maxDepth = 0;
+      // Highest scale step drawn.
+      this.maxStep = 0;
       this.zoomLayer = null;
       this.currentSvgRoot = null;
       this.graphBBox = null;
@@ -65,13 +96,18 @@
 
     // ── Styling / metrics ───────────────────────────────────────────────────────
 
-    getLayerScale(depth) {
-      const SCALE_RATIO = 1.9;
-      return Math.pow(SCALE_RATIO, this.maxDepth - depth);
+    // Sizes sit on a modular scale: a step multiplies every metric by one ratio.
+    getLayerScale(step) {
+      return Math.pow(SCALE_STEP_RATIO, step);
     }
 
-    getLayerStyle(depth) {
-      const s = this.getLayerScale(depth);
+    // Step of the modular scale nearest to `scale`.
+    scaleStepOf(scale) {
+      return Math.round(Math.log(scale) / Math.log(SCALE_STEP_RATIO));
+    }
+
+    getLayerStyle(step) {
+      const s = this.getLayerScale(step);
       return {
         nodeWidth: Math.round(120 * s),
         nodeBaseH: Math.round(44 * s),
@@ -97,13 +133,6 @@
         arrowW: (2 * s).toFixed(1),
         arrowH: (1.4 * s).toFixed(1),
       };
-    }
-
-    findMaxDepth(instance, depth = 0) {
-      if (!instance?.children?.length) return depth;
-      return Math.max(
-        ...instance.children.map((c) => this.findMaxDepth(c, depth + 1)),
-      );
     }
 
     _computeThemeStyles() {
@@ -198,21 +227,21 @@
 
     _buildArrowDefs(arrowColor) {
       const defs = document.createElementNS(SVG_NS, "defs");
-      const maxDepth = this.maxDepth || 0;
+      const maxStep = this.maxStep || 0;
 
-      const markup = Array.from({ length: maxDepth + 1 }, (_, d) => {
+      const markup = Array.from({ length: maxStep + 1 }, (_, d) => {
         const { arrowW: mw, arrowH: mh } = this.getLayerStyle(d);
         const rx = mw;
         const ry = +(mh / 2).toFixed(2);
         const coloredMarkers = Object.keys(this.colorPresets)
           .map(
             (preset) =>
-              `<marker id="arrowhead-highlighted-${preset}-depth-${d}" markerWidth="${mw}" markerHeight="${mh}" refX="${rx}" refY="${ry}" orient="auto" markerUnits="userSpaceOnUse">` +
+              `<marker id="arrowhead-highlighted-${preset}-step-${d}" markerWidth="${mw}" markerHeight="${mh}" refX="${rx}" refY="${ry}" orient="auto" markerUnits="userSpaceOnUse">` +
               `<polygon points="0 0, ${mw} ${ry}, 0 ${mh}" fill="${this.colorPresets[preset].edge}" /></marker>`,
           )
           .join("");
         return (
-          `<marker id="arrowhead-depth-${d}" markerWidth="${mw}" markerHeight="${mh}" refX="${rx}" refY="${ry}" orient="auto" markerUnits="userSpaceOnUse">` +
+          `<marker id="arrowhead-step-${d}" markerWidth="${mw}" markerHeight="${mh}" refX="${rx}" refY="${ry}" orient="auto" markerUnits="userSpaceOnUse">` +
           `<polygon points="0 0, ${mw} ${ry}, 0 ${mh}" fill="${arrowColor}" /></marker>` +
           coloredMarkers
         );
@@ -310,52 +339,6 @@
       return width;
     }
 
-    _wrapSVGText(textEl, text, x, maxWidth, fontSize) {
-      if (this.measureTextWidth(text, fontSize) <= maxWidth) {
-        textEl.textContent = text;
-        return 1;
-      }
-      textEl.textContent = "";
-      const lines = [];
-      let remaining = text;
-      while (remaining.length > 0) {
-        if (this.measureTextWidth(remaining, fontSize) <= maxWidth) {
-          lines.push(remaining);
-          break;
-        }
-        let lo = 1,
-          hi = remaining.length - 1;
-        while (lo < hi) {
-          const mid = Math.ceil((lo + hi) / 2);
-          if (
-            this.measureTextWidth(remaining.slice(0, mid), fontSize) <= maxWidth
-          ) {
-            lo = mid;
-          } else {
-            hi = mid - 1;
-          }
-        }
-        let breakIdx = lo;
-        for (let i = lo; i >= Math.ceil(lo * 0.5); i--) {
-          if (remaining[i] === "/" || remaining[i] === "_") {
-            breakIdx = i + 1;
-            break;
-          }
-        }
-        lines.push(remaining.slice(0, breakIdx));
-        remaining = remaining.slice(breakIdx);
-      }
-      const lineSpacing = fontSize + 2;
-      lines.forEach((line, i) => {
-        const tspan = document.createElementNS(SVG_NS, "tspan");
-        tspan.setAttribute("x", x);
-        if (i > 0) tspan.setAttribute("dy", lineSpacing + "px");
-        tspan.textContent = line;
-        textEl.appendChild(tspan);
-      });
-      return lines.length;
-    }
-
     _truncateSVGText(textEl, text, maxWidth, fontSize) {
       if (this.measureTextWidth(text, fontSize) <= maxWidth) {
         textEl.textContent = text;
@@ -374,6 +357,100 @@
         }
       }
       textEl.textContent = lo > 0 ? text.slice(0, lo) + "…" : "…";
+    }
+
+    // ── Image export ────────────────────────────────────────────────────────────
+
+    // First opaque background behind the canvas.
+    _canvasBackground() {
+      for (let node = this.container; node; node = node.parentElement) {
+        const color = getComputedStyle(node).backgroundColor;
+        if (color && color !== "transparent" && !/, 0\)$/.test(color))
+          return color;
+      }
+      return this.isDarkMode() ? "#000" : "#fff";
+    }
+
+    // The whole drawing as a standalone SVG document in drawing units, whatever
+    // the viewport shows; null before the first render.
+    exportSvg() {
+      const root = this.currentSvgRoot;
+      const layer = this.zoomLayer;
+      if (!root || !layer) return null;
+      const bbox = layer.getBBox();
+      if (!bbox.width || !bbox.height) return null;
+
+      const copy = root.cloneNode(true);
+      const sources = root.querySelectorAll("*");
+      copy.querySelectorAll("*").forEach((target, i) => {
+        const computed = getComputedStyle(sources[i]);
+        EXPORT_STYLE_PROPERTIES.forEach((name) => {
+          const value = computed.getPropertyValue(name);
+          if (value) target.style.setProperty(name, value);
+        });
+      });
+
+      const margin = Math.max(bbox.width, bbox.height) * EXPORT_MARGIN_RATIO;
+      const x = bbox.x - margin;
+      const y = bbox.y - margin;
+      const width = bbox.width + margin * 2;
+      const height = bbox.height + margin * 2;
+      copy.querySelector("#zoom-layer").removeAttribute("transform");
+      copy.setAttribute("xmlns", SVG_NS);
+      copy.setAttribute("viewBox", `${x} ${y} ${width} ${height}`);
+      copy.setAttribute("width", width);
+      copy.setAttribute("height", height);
+      copy.removeAttribute("style");
+
+      const background = document.createElementNS(SVG_NS, "rect");
+      background.setAttribute("x", x);
+      background.setAttribute("y", y);
+      background.setAttribute("width", width);
+      background.setAttribute("height", height);
+      background.setAttribute("fill", this._canvasBackground());
+      copy.insertBefore(background, copy.firstChild);
+
+      return {
+        text: new XMLSerializer().serializeToString(copy),
+        width,
+        height,
+      };
+    }
+
+    // The whole drawing as an image blob, "svg" or "png"; the raster takes the
+    // largest scale within the export limits.
+    async exportImage(format) {
+      const drawing = this.exportSvg();
+      if (!drawing) throw new Error("no drawing to export");
+      const svgBlob = new Blob([drawing.text], {
+        type: "image/svg+xml;charset=utf-8",
+      });
+      if (format === "svg") return svgBlob;
+
+      const scale = Math.min(
+        EXPORT_MAX_SCALE,
+        EXPORT_MAX_SIDE / Math.max(drawing.width, drawing.height),
+        Math.sqrt(EXPORT_MAX_AREA / (drawing.width * drawing.height)),
+      );
+      const url = URL.createObjectURL(svgBlob);
+      try {
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(drawing.width * scale));
+        canvas.height = Math.max(1, Math.round(drawing.height * scale));
+        canvas
+          .getContext("2d")
+          .drawImage(image, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise((resolve) =>
+          canvas.toBlob(resolve, "image/png"),
+        );
+        if (!blob) throw new Error("the drawing is too large to rasterize");
+        return blob;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
     }
 
     // ── Viewport / navigation ───────────────────────────────────────────────────

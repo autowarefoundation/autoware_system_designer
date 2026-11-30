@@ -133,8 +133,17 @@
         </button>
       </div>
       <div class="settings-row">
-        <label for="dark-mode-switch">Dark Mode</label>
-        <div class="toggle-switch" id="dark-mode-switch"></div>
+        <label id="style-switch-label">Style</label>
+        <div
+          class="segmented"
+          id="style-switch"
+          role="group"
+          aria-labelledby="style-switch-label"
+        >
+          <button type="button" data-value="light">Light</button>
+          <button type="button" data-value="dark">Dark</button>
+          <button type="button" data-value="system">System</button>
+        </div>
       </div>
       <div class="settings-row">
         <label for="editor-selector">Editor</label>

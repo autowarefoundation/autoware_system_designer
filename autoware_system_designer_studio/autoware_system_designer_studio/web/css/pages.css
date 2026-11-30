@@ -76,6 +76,18 @@ body.index-page .page-container {
   max-width: 560px;
 }
 
+/* Studio mark above its title */
+body.index-page h1.brand-title {
+  flex-direction: column;
+  gap: 24px;
+  margin: 0 0 24px;
+  text-align: center;
+}
+
+body.index-page .brand-icon {
+  height: 128px;
+}
+
 /* Opening a system: only the studio mark and title, centred on the page */
 html.opening body.index-page {
   display: flex;
@@ -84,24 +96,41 @@ html.opening body.index-page {
   padding: 0;
 }
 
+html.opening body.index-page h1.brand-title {
+  margin: 0;
+}
+
 html.opening body.index-page .page-container {
   background: none;
   border: none;
   box-shadow: none;
 }
 
-html.opening body.index-page .page-container > :not(.brand-title) {
+html.opening
+  body.index-page
+  .page-container
+  > :not(.brand-title, .opening-note, .empty-state, .system-sources) {
   display: none;
 }
 
-html.opening body.index-page h1.brand-title {
-  flex-direction: column;
-  gap: 24px;
-  margin: 0;
+html.opening body.index-page .opening-note,
+html.opening body.index-page .empty-state {
+  margin: 24px 0 0;
+  padding: 0;
+  text-align: center;
 }
 
-html.opening body.index-page .brand-icon {
-  height: 128px;
+html.opening body.index-page .opening-note + .empty-state {
+  margin-top: 8px;
+}
+
+/* Systems of the workspace not exported yet; each package opens its build command */
+.system-sources {
+  margin-top: 24px;
+}
+
+.system-sources .description {
+  text-align: center;
 }
 
 .system-list {
@@ -124,7 +153,7 @@ html.opening body.index-page .brand-icon {
   text-decoration: none;
 }
 
-.system-entry:hover {
+a.system-entry:hover {
   background: var(--bg-tertiary);
 }
 

@@ -11,6 +11,53 @@
   const FOCUS_VIEW_FRACTION = 0.25;
   const MAX_FOCUS_ZOOM = 5;
 
+  // Scale step of a box over the logarithm of the childless boxes it holds:
+  // its sizes grow with a power of the count.
+  const STEP_WEIGHT_EXPONENT = 0.275;
+  // A box sits at most this many steps below the box holding it.
+  const STEP_DROP_LIMIT = 3;
+
+  // Direction priority of one link per pair of linked boxes. Cycle breaking
+  // weighs links by it, so the boxes are ordered by the peers they feed and
+  // are fed by; parallel links between one pair count once.
+  const PEER_LINK_PRIORITY = 1000;
+
+  // Title of a box that holds other boxes: font size as a power of its
+  // laid-out width, TITLE_BASE_SIZE at TITLE_BASE_WIDTH, snapped to the
+  // scale steps and evened out between the boxes sharing a parent.
+  const TITLE_BASE_SIZE = 10;
+  const TITLE_BASE_WIDTH = 120;
+  const TITLE_WIDTH_EXPONENT = 0.7;
+  // Steps of a compute unit title above the module titles it holds, and of
+  // the outermost title above the titles directly inside it.
+  const UNIT_TITLE_STEPS = 3;
+  const OUTER_TITLE_STEPS = 1;
+  const TITLE_LINE_HEIGHT = 1.25;
+  // Caption size over the title size.
+  const TITLE_CAPTION_RATIO = 5 / 8;
+  // Width of a bold title over its measured regular width.
+  const BOLD_WIDTH_FACTOR = 1.08;
+  // The system root title stays regular.
+  const isBoldTitle = (depth, entityType) =>
+    depth <= 1 && entityType !== "system";
+  // Namespace segments of a title stand back from the name they lead to.
+  const PREFIX_OPACITY = 0.7;
+  // Size of the namespace segments over the name they lead to, in a module
+  // title and in a node title.
+  const MODULE_PREFIX_RATIO = 0.6;
+  const NODE_PREFIX_RATIO = 0.4;
+  // Gap between a node's namespace and the name on the line under it, over
+  // the name size.
+  const NODE_NAME_GAP = 0.15;
+  // Height of the middle of a line over its baseline, in font sizes.
+  const MIDDLE_OVER_BASELINE = 0.35;
+  // The system root title stands back further.
+  const SYSTEM_TITLE_OPACITY = 0.5;
+
+  // Scale step a drawn box or edge carries.
+  const stepAttr = (element) =>
+    parseInt(element.getAttribute("data-step") || "0", 10);
+
   // Layout graph around a root that carries boundary ports; it is not drawn.
   const CANVAS_ID = "__canvas__";
 
@@ -44,6 +91,11 @@
       // entity in the structure, drawn or not.
       this.collapsedIds = new Set();
       this.parentOf = new Map();
+      // Box id -> scale step its sizes are drawn at.
+      this.steps = new Map();
+      // Box id -> title text, and its lines at the size the layout gave it.
+      this.titles = new Map();
+      this.titleLayouts = new Map();
 
       // Settles once the first layout is drawn.
       this.ready = this.init();
@@ -73,9 +125,10 @@
       this.portToEdges.clear();
       this.portToNode.clear();
       this.collapsedIds.clear();
+      this.titles.clear();
+      this.titleLayouts.clear();
       this._indexParents(root);
-      // Layer scales count from the deepest level drawn.
-      this.maxDepth = Math.min(this.findMaxDepth(root), this.depthLimit);
+      this._indexSteps(root);
       // A root with boundary ports is a subsystem: its interface ports sit on
       // its box, labelled outside with the topic each one is bound to.
       const isSubsystem =
@@ -107,8 +160,8 @@
       const convertNode = (instance, depth = 0) => {
         if (!instance?.unique_id) return null;
 
-        const style = this.getLayerStyle(depth);
         const nodeId = String(instance.unique_id);
+        const style = this._styleOf(nodeId);
         this.elementData.set(nodeId, instance);
 
         const containerTarget = this.getContainerTarget(instance);
@@ -123,6 +176,16 @@
             (containerTarget ? style.badgeH + style.badgePad : 0),
         );
 
+        const title = this._titleOf(instance);
+        this.titles.set(nodeId, title);
+        const width = this.calculateNodeWidth(instance, style, title, depth);
+        const titleLayout = this._layoutTitle(
+          title,
+          style.fontSize,
+          width - style.badgePad * 2,
+          isBoldTitle(depth, instance.entity_type),
+        );
+
         const node = {
           id: nodeId,
           labels: [
@@ -130,8 +193,8 @@
             { text: instance.name || nodeId || "Unnamed" },
           ],
           namespace: instance.namespace || "",
-          width: this.calculateNodeWidth(instance, style),
-          height: nodeHeight,
+          width,
+          height: nodeHeight + this._titleOverflow(titleLayout, style) * 2,
           children: [],
           ports: [],
           properties: {
@@ -175,8 +238,10 @@
             }
           }
         }
+        if (!node.children.length) this.titleLayouts.set(nodeId, titleLayout);
 
         if (instance.links && inside) {
+          const linkedPairs = new Set();
           node.edges = instance.links
             .map((link) => {
               if (!link.from_port || !link.to_port) return null;
@@ -192,11 +257,19 @@
               if (!this.portToEdges.has(toId)) this.portToEdges.set(toId, []);
               this.portToEdges.get(toId).push(edgeId);
 
+              const properties = {};
+              const pair = `${this.portToNode.get(fromId)}>${this.portToNode.get(toId)}`;
+              if (!linkedPairs.has(pair)) {
+                linkedPairs.add(pair);
+                properties["org.eclipse.elk.layered.priority.direction"] =
+                  String(PEER_LINK_PRIORITY);
+              }
+
               return {
                 id: edgeId,
                 sources: [fromId],
                 targets: [toId],
-                properties: {},
+                properties,
               };
             })
             .filter(Boolean);
@@ -235,6 +308,61 @@
         });
       };
       walk(root);
+    }
+
+    // Scale step of every drawn box. A childless box sits at step 0; a box
+    // holding others takes its step from the count of childless boxes inside,
+    // at least one above the boxes directly inside. A box is then lifted to
+    // within STEP_DROP_LIMIT of the box holding it.
+    _indexSteps(root) {
+      this.steps.clear();
+      const drawnChildren = (instance, depth) =>
+        depth < this.depthLimit
+          ? (instance.children || []).filter((child) => child?.unique_id)
+          : [];
+      const rise = (instance, depth) => {
+        const id = String(instance.unique_id);
+        const children = drawnChildren(instance, depth);
+        if (!children.length) {
+          this.steps.set(id, 0);
+          return 1;
+        }
+        let leaves = 0;
+        let inner = 0;
+        children.forEach((child) => {
+          leaves += rise(child, depth + 1);
+          inner = Math.max(inner, this.steps.get(String(child.unique_id)));
+        });
+        this.steps.set(
+          id,
+          Math.max(
+            inner + 1,
+            this.scaleStepOf(Math.pow(leaves, STEP_WEIGHT_EXPONENT)),
+          ),
+        );
+        return leaves;
+      };
+      const settle = (instance, depth, floor) => {
+        const id = String(instance.unique_id);
+        const step = Math.max(this.steps.get(id), floor);
+        this.steps.set(id, step);
+        drawnChildren(instance, depth).forEach((child) =>
+          settle(child, depth + 1, step - STEP_DROP_LIMIT),
+        );
+      };
+      if (root?.unique_id) {
+        rise(root, 0);
+        settle(root, 0, 0);
+      }
+      this.maxStep = Math.max(0, ...this.steps.values());
+    }
+
+    _stepOf(id) {
+      return this.steps.get(id) ?? 0;
+    }
+
+    _styleOf(id) {
+      return this.getLayerStyle(this._stepOf(id));
     }
 
     // Global ports carry no link, so the topic name is the only thing that groups
@@ -326,8 +454,16 @@
       }
       if (remappedPortEntries.length === 0 || !rootNode) return;
 
-      const style = this.getLayerStyle(1);
+      // The hub is drawn at the step of the largest box beside it.
       const remapNodeId = "__remap_hub__";
+      this.steps.set(
+        remapNodeId,
+        Math.max(
+          0,
+          ...(rootNode.children || []).map((c) => this._stepOf(c.id)),
+        ),
+      );
+      const style = this._styleOf(remapNodeId);
 
       this.elementData.set(remapNodeId, {
         unique_id: remapNodeId,
@@ -395,7 +531,14 @@
       hubNode.width = Math.max(
         style.nodeWidth,
         maxTopicW + innerPad,
-        this.measureTextWidth("Remap Hub", style.fontSize) + innerPad,
+        this.measureTextWidth("Remap Hub", style.fontSize) * BOLD_WIDTH_FACTOR +
+          innerPad,
+      );
+      const hubTitle = { caption: "System Remaps", tokens: ["Remap Hub"] };
+      this.titles.set(remapNodeId, hubTitle);
+      this.titleLayouts.set(
+        remapNodeId,
+        this._layoutTitle(hubTitle, style.fontSize, hubNode.width, true),
       );
       hubNode.height = Math.max(
         style.nodeBaseH,
@@ -456,7 +599,9 @@
       });
       if ([...membersByUnit.values()].every((m) => m.length === 0)) return;
 
-      const style = this.getLayerStyle(0);
+      // A cluster is drawn at the step of the root it sits in.
+      const rootStep = this._stepOf(rootNode.id);
+      const style = this.getLayerStyle(rootStep);
       const clusterByUnit = new Map();
       const clusters = [];
       for (const [name, members] of membersByUnit) {
@@ -474,6 +619,8 @@
           description: unit.description || "",
           members: members.map((m) => this.elementData.get(m.id)?.name || m.id),
         });
+        this.steps.set(clusterId, rootStep);
+        this.titles.set(clusterId, { caption: "", tokens: [name] });
         const cluster = {
           id: clusterId,
           labels: [{ text: kind }, { text: name }],
@@ -545,7 +692,305 @@
 
     // ── Styling / metrics ────────────────────────────────────────────────────────
 
-    calculateNodeWidth(instance, style) {
+    // Title of an entity, its own name the last token: a module by the
+    // segments of its path, a node by its namespace segments and then its
+    // name; the system root carries its name alone. Leading segments read as
+    // a namespace ending in "/", the own name bare. `prefixRatio` sizes the
+    // leading segments against the name; a node's name starts a line of its
+    // own, `nameGap` under its namespace.
+    _titleOf(instance) {
+      const name = instance.name || String(instance.unique_id) || "Unnamed";
+      if (instance.entity_type === "system")
+        return { caption: "", tokens: [name] };
+      const segmentsOf = (text) =>
+        String(text || "")
+          .split("/")
+          .filter(Boolean);
+      const path = segmentsOf(instance.path);
+      const isModule = instance.entity_type === "module";
+      const segments =
+        isModule && path.length
+          ? path
+          : [...segmentsOf(instance.namespace), name];
+      const last = segments.length - 1;
+      return {
+        caption: "",
+        prefixRatio: isModule ? MODULE_PREFIX_RATIO : NODE_PREFIX_RATIO,
+        nameGap: isModule ? 0 : NODE_NAME_GAP,
+        nameOnOwnLine: !isModule,
+        tokens: segments.map((s, i) =>
+          i === last ? s : i === last - 1 ? `/${s}/` : `/${s}`,
+        ),
+      };
+    }
+
+    // Font size of a title token where its name is drawn at `fontSize`.
+    _titleTokenSize(title, index, fontSize) {
+      return index === title.tokens.length - 1
+        ? fontSize
+        : fontSize * (title.prefixRatio ?? 1);
+    }
+
+    _titleTokenWidth(title, index, fontSize, bold) {
+      const width = this.measureTextWidth(
+        title.tokens[index],
+        this._titleTokenSize(title, index, fontSize),
+      );
+      return bold && index === title.tokens.length - 1
+        ? width * BOLD_WIDTH_FACTOR
+        : width;
+    }
+
+    // Pieces of a token cut after its underscores, each as long as fits
+    // within `maxWidth`.
+    _splitToken(text, fontSize, maxWidth, widen) {
+      const fits = (piece) =>
+        this.measureTextWidth(piece, fontSize) * widen <= maxWidth;
+      const pieces = [];
+      let piece = "";
+      (text.match(/[^_]*_+|[^_]+$/g) || [text]).forEach((word) => {
+        if (piece && !fits(piece + word)) {
+          pieces.push(piece);
+          piece = word;
+        } else piece += word;
+      });
+      pieces.push(piece);
+      return pieces;
+    }
+
+    // Lines of the title's tokens within `maxWidth`, wrapped between tokens,
+    // the name at `fontSize`. A line is as tall as its largest token, and
+    // `top` is its offset under the caption. With `nameOnOwnLine`, the name
+    // starts a line, `gap` under the namespace. A token wider than a line
+    // continues on the next after an underscore.
+    _layoutTitle(title, fontSize, maxWidth, bold) {
+      const last = title.tokens.length - 1;
+      const gap = last > 0 ? fontSize * (title.nameGap ?? 0) : 0;
+      const parts = [];
+      title.tokens.forEach((token, i) => {
+        const own = i === last;
+        const size = this._titleTokenSize(title, i, fontSize);
+        const widen = bold && own ? BOLD_WIDTH_FACTOR : 1;
+        const width = this.measureTextWidth(token, size) * widen;
+        if (width <= maxWidth) {
+          parts.push({ text: token, own, size, width });
+          return;
+        }
+        this._splitToken(token, size, maxWidth, widen).forEach((text) =>
+          parts.push({
+            text,
+            own,
+            size,
+            width: this.measureTextWidth(text, size) * widen,
+            wrapped: true,
+          }),
+        );
+      });
+      const lines = [];
+      let line = null;
+      let lineWidth = 0;
+      parts.forEach((part) => {
+        const nameStart =
+          title.nameOnOwnLine &&
+          part.own &&
+          line &&
+          !line.tokens.some((token) => token.own);
+        if (
+          !line ||
+          part.wrapped ||
+          nameStart ||
+          lineWidth + part.width > maxWidth
+        ) {
+          line = {
+            tokens: [],
+            size: 0,
+            width: 0,
+            gapAbove: nameStart ? gap : 0,
+          };
+          lineWidth = 0;
+          lines.push(line);
+        }
+        line.tokens.push({ text: part.text, own: part.own, size: part.size });
+        line.size = Math.max(line.size, part.size);
+        lineWidth += part.width;
+        line.width = lineWidth;
+      });
+      let top = 0;
+      lines.forEach((entry) => {
+        top += entry.gapAbove;
+        entry.top = top;
+        top += entry.size * TITLE_LINE_HEIGHT;
+      });
+      const captionSize = title.caption
+        ? Math.max(1, Math.round(fontSize * TITLE_CAPTION_RATIO))
+        : 0;
+      return {
+        fontSize,
+        captionSize,
+        lines,
+        width: Math.max(0, ...lines.map((entry) => entry.width)),
+        height: fontSize * 0.5 + captionSize * TITLE_LINE_HEIGHT + top,
+      };
+    }
+
+    // Height of a title beyond the band a childless box keeps above its ports.
+    _titleOverflow(layout, style) {
+      return Math.max(0, Math.ceil(layout.height - style.nodeBaseH / 2));
+    }
+
+    // Titles of the boxes holding other boxes. Each takes a size from its own
+    // width in `laidOut`; the modules sharing a parent then take the mean of
+    // theirs, at least a step above every title inside them. Compute units
+    // share one size, UNIT_TITLE_STEPS above the largest module title any of
+    // them holds, and the outermost box sits OUTER_TITLE_STEPS above the
+    // largest title directly inside it. The top padding of each such box in
+    // `graphData` takes the height of its title, and its minimum width the
+    // width of the title. Childless boxes keep the size of their step.
+    _sizeContainerTitles(laidOut, graphData) {
+      const inputs = new Map();
+      const index = (node) => {
+        inputs.set(node.id, node);
+        (node.children || []).forEach(index);
+      };
+      index(graphData);
+
+      const isContainer = (node) =>
+        this.titles.has(node.id) && node.children?.length > 0;
+      const snap = (size) =>
+        Math.round(
+          TITLE_BASE_SIZE *
+            this.getLayerScale(this.scaleStepOf(size / TITLE_BASE_SIZE)),
+        );
+      const ownSize = (node) =>
+        Math.max(
+          this._styleOf(node.id).fontSize,
+          TITLE_BASE_SIZE *
+            Math.pow(node.width / TITLE_BASE_WIDTH, TITLE_WIDTH_EXPONENT),
+        );
+
+      const place = (node, depth, fontSize) => {
+        const style = this._styleOf(node.id);
+        const entityType = this.elementData.get(node.id)?.entity_type;
+        const layout = this._layoutTitle(
+          this.titles.get(node.id),
+          fontSize,
+          node.width - style.elkPadding * 2,
+          isBoldTitle(depth, entityType),
+        );
+        this.titleLayouts.set(node.id, layout);
+        const properties = (inputs.get(node.id).properties ||= {});
+        properties["org.eclipse.elk.nodeSize.constraints"] = "MINIMUM_SIZE";
+        properties["org.eclipse.elk.nodeSize.minimum"] =
+          `(${Math.ceil(layout.width + style.elkPadding * 2)},0)`;
+        const top = Math.max(
+          style.elkPadding,
+          Math.ceil(layout.height + fontSize * 0.4),
+        );
+        const side = style.elkPadding;
+        properties["org.eclipse.elk.padding"] =
+          `[top=${top},left=${side},bottom=${side},right=${side}]`;
+      };
+
+      const isUnit = (node) =>
+        this.elementData.get(node.id)?.entity_type === "compute_unit";
+      // Children of a box with the level each is drawn at; a compute unit
+      // stays at the level of the box it sits in.
+      const childrenOf = (node, depth) =>
+        (node.children || []).map((child) => ({
+          child,
+          depth: !this.titles.has(node.id) || isUnit(child) ? depth : depth + 1,
+        }));
+      // Mean size of the containers among `entries` that `pick` takes, null
+      // without any.
+      const meanSize = (entries, pick) => {
+        const picked = entries.filter(
+          ({ child }) => isContainer(child) && pick(child),
+        );
+        if (!picked.length) return null;
+        return snap(
+          picked.reduce((sum, entry) => sum + ownSize(entry.child), 0) /
+            picked.length,
+        );
+      };
+      const isModule = (node) => !isUnit(node);
+
+      // The system or subsystem box, inside the canvas node when it has one.
+      const outer = isContainer(laidOut)
+        ? laidOut
+        : (laidOut.children || []).find(isContainer);
+
+      // Title sizes of the modules and of the compute units directly inside
+      // `node`, null where it holds none. The modules sit at least a step
+      // above every title inside any of them.
+      const sizeCache = new Map();
+      const sizesIn = (node, depth) => {
+        if (sizeCache.has(node.id)) return sizeCache.get(node.id);
+        const children = childrenOf(node, depth);
+        const units = children.filter(({ child }) => isUnit(child));
+        const modules = children.filter(
+          ({ child }) => isContainer(child) && isModule(child),
+        );
+        const below = Math.max(
+          0,
+          ...modules.flatMap((entry) => {
+            const inside = sizesIn(entry.child, entry.depth);
+            return [
+              inside.module ?? 0,
+              ...inside.children.map(
+                ({ child }) => this._styleOf(child.id).fontSize,
+              ),
+            ];
+          }),
+        );
+        const inner = Math.max(
+          0,
+          ...units.map(
+            (entry) => sizesIn(entry.child, entry.depth).module ?? 0,
+          ),
+        );
+        const sizes = {
+          children,
+          module: modules.length
+            ? Math.max(
+                meanSize(children, isModule),
+                Math.round(below * this.getLayerScale(1)),
+              )
+            : null,
+          unit: inner
+            ? Math.round(inner * this.getLayerScale(UNIT_TITLE_STEPS))
+            : meanSize(units, isUnit),
+        };
+        sizeCache.set(node.id, sizes);
+        return sizes;
+      };
+
+      const visit = (node, depth) => {
+        const sizes = sizesIn(node, depth);
+        sizes.children.forEach((entry) => {
+          if (!isContainer(entry.child) || entry.child === outer) return;
+          place(
+            entry.child,
+            entry.depth,
+            isUnit(entry.child) ? sizes.unit : sizes.module,
+          );
+        });
+        sizes.children.forEach((entry) => visit(entry.child, entry.depth));
+      };
+      if (outer) {
+        const sizes = sizesIn(outer, 0);
+        const inside = Math.max(sizes.module ?? 0, sizes.unit ?? 0);
+        place(
+          outer,
+          0,
+          inside
+            ? Math.round(inside * this.getLayerScale(OUTER_TITLE_STEPS))
+            : snap(ownSize(outer)),
+        );
+      }
+      visit(laidOut, 0);
+    }
+
+    calculateNodeWidth(instance, style, title, depth) {
       const maxWestLabelW = (instance.in_ports || []).reduce(
         (max, p) =>
           Math.max(
@@ -562,8 +1007,12 @@
           ),
         0,
       );
-      const titleName = instance.name || String(instance.unique_id) || "";
-      const titleW = this.measureTextWidth(titleName, style.fontSize);
+      const bold = isBoldTitle(depth, instance.entity_type);
+      const titleW = Math.max(
+        ...title.tokens.map((_, i) =>
+          this._titleTokenWidth(title, i, style.fontSize, bold),
+        ),
+      );
       const innerPad = style.portSize * 3;
       return Math.max(
         style.nodeWidth,
@@ -577,7 +1026,7 @@
     async layoutAndRenderNodeDiagram(graphData) {
       if (!this.elk) throw new Error("ELK instance not initialized");
 
-      const graph = await this.elk.layout(graphData, {
+      const layoutOptions = {
         layoutOptions: {
           algorithm: "layered",
           "org.eclipse.elk.direction": "RIGHT",
@@ -595,7 +1044,15 @@
             "QUADRATIC",
           "org.eclipse.elk.padding": "[top=50,left=50,bottom=50,right=50]",
         },
-      });
+      };
+      // A box's width is known once laid out, and its title is sized from the
+      // widths; the second layout makes room for the titles.
+      const sized = await this.elk.layout(
+        structuredClone(graphData),
+        layoutOptions,
+      );
+      this._sizeContainerTitles(sized, graphData);
+      const graph = await this.elk.layout(graphData, layoutOptions);
 
       this.renderNodeDiagram(graph);
       this.fitToScreen();
@@ -622,7 +1079,8 @@
     }
 
     renderNode(node, parentGroup, depth = 0, originX = 0, originY = 0) {
-      const style = this.getLayerStyle(depth);
+      const step = this._stepOf(node.id);
+      const style = this.getLayerStyle(step);
       const userData = this.elementData.get(node.id) || {};
       // ELK coordinates are parent-relative; the topic star draws straight lines
       // across the hierarchy and needs them in the zoom layer's own space.
@@ -632,7 +1090,7 @@
       const g = document.createElementNS(SVG_NS, "g");
       g.setAttribute("transform", `translate(${node.x},${node.y})`);
       g.setAttribute("id", node.id);
-      g.setAttribute("data-depth", depth);
+      g.setAttribute("data-step", step);
       g.classList.add("node-group");
 
       g.appendChild(this._buildNodeRect(node, depth, userData, style));
@@ -660,7 +1118,7 @@
       }
 
       // A compute unit cluster is not a design level; its members keep the
-      // style of the level the cluster sits in.
+      // level the cluster sits in.
       if (node.children) {
         node.children.forEach((child) => {
           const isCluster =
@@ -672,7 +1130,7 @@
       if (node.edges) {
         node.edges.forEach((edge) => {
           if (!edge.sections) return;
-          g.appendChild(this._buildEdgePath(edge, depth, style));
+          g.appendChild(this._buildEdgePath(edge, step, style));
         });
       }
 
@@ -847,40 +1305,62 @@
 
     _appendLabels(g, node, userData, style, depth) {
       const visGuide = userData.vis_guide || {};
-      const fontSize = style.fontSize;
-      let yOffset = Math.round(fontSize * 0.8);
-
-      if (node.labels.length > 1 && node.labels[0].text) {
-        const nsText = document.createElementNS(SVG_NS, "text");
-        nsText.setAttribute("x", node.width / 2);
-        nsText.setAttribute("y", yOffset);
-        nsText.classList.add("node-label");
-        nsText.style.fontSize = style.nsSize + "px";
-        nsText.style.fill = this.isDarkMode()
-          ? visGuide.dark_text_color || "#adb5bd"
-          : visGuide.text_color || "#6c757d";
-        const nsLines = this._wrapSVGText(
-          nsText,
-          node.namespace,
-          node.width / 2,
-          node.width - style.badgePad * 2,
-          style.nsSize,
-        );
-        g.appendChild(nsText);
-        yOffset += (style.nsSize + 2) * nsLines;
-      }
-
-      const nameText = document.createElementNS(SVG_NS, "text");
-      nameText.setAttribute("x", node.width / 2);
-      nameText.setAttribute("y", yOffset + fontSize / 2);
-      nameText.textContent = node.labels[node.labels.length - 1].text;
-      nameText.classList.add("node-label");
-      nameText.style.fontSize = `${fontSize}px`;
-      nameText.style.fill = this.isDarkMode()
+      const title = this.titles.get(node.id);
+      if (!title) return;
+      const bold = isBoldTitle(depth, userData.entity_type);
+      const layout =
+        this.titleLayouts.get(node.id) ||
+        this._layoutTitle(title, style.fontSize, node.width, bold);
+      const { fontSize, captionSize } = layout;
+      const mutedFill = this.isDarkMode()
+        ? visGuide.dark_text_color || "#adb5bd"
+        : visGuide.text_color || "#6c757d";
+      const nameFill = this.isDarkMode()
         ? visGuide.dark_text_color || "#e9ecef"
         : visGuide.text_color || "#333";
-      if (depth <= 1) nameText.style.fontWeight = "bold";
-      g.appendChild(nameText);
+      const isSystem = userData.entity_type === "system";
+      let y = fontSize * 0.5;
+
+      if (title.caption) {
+        const caption = document.createElementNS(SVG_NS, "text");
+        caption.setAttribute("x", node.width / 2);
+        caption.setAttribute("y", y + (captionSize * TITLE_LINE_HEIGHT) / 2);
+        caption.textContent = title.caption;
+        caption.classList.add("node-label");
+        caption.style.fontSize = `${captionSize}px`;
+        caption.style.fill = mutedFill;
+        g.appendChild(caption);
+        y += captionSize * TITLE_LINE_HEIGHT;
+      }
+
+      const text = document.createElementNS(SVG_NS, "text");
+      text.classList.add("node-label");
+      text.style.fontSize = `${fontSize}px`;
+      layout.lines.forEach((line) => {
+        const middle = y + line.top + (line.size * TITLE_LINE_HEIGHT) / 2;
+        // Tokens of a line share its baseline; `drop` is a token's middle
+        // under the middle of the line.
+        let dropped = 0;
+        line.tokens.forEach((token, tokenIndex) => {
+          const span = document.createElementNS(SVG_NS, "tspan");
+          const drop = (line.size - token.size) * MIDDLE_OVER_BASELINE;
+          if (tokenIndex === 0) {
+            span.setAttribute("x", node.width / 2);
+            span.setAttribute("y", middle + drop);
+          } else if (drop !== dropped) {
+            span.setAttribute("dy", drop - dropped);
+          }
+          dropped = drop;
+          if (token.size !== fontSize) span.style.fontSize = `${token.size}px`;
+          span.textContent = token.text;
+          span.style.fill = token.own ? nameFill : mutedFill;
+          if (isSystem) span.style.fillOpacity = SYSTEM_TITLE_OPACITY;
+          else if (!token.own) span.style.fillOpacity = PREFIX_OPACITY;
+          if (token.own && bold) span.style.fontWeight = "bold";
+          text.appendChild(span);
+        });
+      });
+      g.appendChild(text);
     }
 
     _buildPortGroup(port, userData, style) {
@@ -975,7 +1455,7 @@
       return pg;
     }
 
-    _buildEdgePath(edge, depth, style) {
+    _buildEdgePath(edge, step, style) {
       let d = "";
       edge.sections.forEach((section) => {
         d += `M ${section.startPoint.x} ${section.startPoint.y} `;
@@ -991,10 +1471,10 @@
       path.setAttribute("id", edge.id);
       path.setAttribute("d", d);
       path.classList.add("edge-path");
-      path.setAttribute("data-depth", String(depth));
+      path.setAttribute("data-step", String(step));
       path.setAttribute("stroke-width", style.edgeW);
 
-      path.setAttribute("marker-end", `url(#arrowhead-depth-${depth})`);
+      path.setAttribute("marker-end", `url(#arrowhead-step-${step})`);
       if (edgeData.is_remap_edge) {
         const ew = parseFloat(style.edgeW);
         path.setAttribute("stroke-dasharray", `${ew} ${ew * 6}`);
@@ -1047,8 +1527,8 @@
         group.querySelector(":scope > .live-mark")?.remove();
         const info = byId.get(group.id);
         if (!info) return;
-        const depth = parseInt(group.getAttribute("data-depth") || "0", 10);
-        const style = this.getLayerStyle(depth);
+        const step = stepAttr(group);
+        const style = this.getLayerStyle(step);
         const size = Math.max(4, Math.round(style.fontSize * 0.9));
         const pad = style.badgePad + size / 2;
         const mark = document.createElementNS(SVG_NS, "g");
@@ -1136,8 +1616,8 @@
       scope.querySelectorAll(".highlighted").forEach((el) => {
         el.classList.remove("highlighted");
         if (el.tagName === "path") {
-          const d = parseInt(el.getAttribute("data-depth") || "0", 10);
-          el.setAttribute("marker-end", `url(#arrowhead-depth-${d})`);
+          const d = stepAttr(el);
+          el.setAttribute("marker-end", `url(#arrowhead-step-${d})`);
           el.style.stroke = "";
           el.style.strokeWidth = "";
         }
@@ -1181,7 +1661,7 @@
         )
         .forEach((path) => {
           path.classList.add("highlighted");
-          const d = parseInt(path.getAttribute("data-depth") || "0", 10);
+          const d = stepAttr(path);
           path.style.strokeWidth =
             (parseFloat(this.getLayerStyle(d).edgeW) * 2).toFixed(1) + "px";
         });
@@ -1557,14 +2037,14 @@
       const edgePath = this.elementById(id);
       if (!edgePath) return;
       edgePath.classList.add("highlighted");
-      const depth = parseInt(edgePath.getAttribute("data-depth") || "0", 10);
+      const step = stepAttr(edgePath);
       edgePath.setAttribute(
         "marker-end",
-        `url(#arrowhead-highlighted-${colorPreset}-depth-${depth})`,
+        `url(#arrowhead-highlighted-${colorPreset}-step-${step})`,
       );
       edgePath.style.stroke = this.colorPresets[colorPreset].edge;
       edgePath.style.strokeWidth =
-        (parseFloat(this.getLayerStyle(depth).edgeW) * 2).toFixed(1) + "px";
+        (parseFloat(this.getLayerStyle(step).edgeW) * 2).toFixed(1) + "px";
       if (edgePath.parentNode) edgePath.parentNode.appendChild(edgePath);
     }
   }

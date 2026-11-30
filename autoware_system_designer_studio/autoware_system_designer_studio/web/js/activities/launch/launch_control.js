@@ -37,7 +37,13 @@
   }
 
   function launchControl(config, store, daemon) {
-    const { sessions, sessionLabel, sessionToken, sessionFailures } = launch;
+    const {
+      sessions,
+      sessionLabel,
+      sessionToken,
+      sessionFailures,
+      launchedSession,
+    } = launch;
     const { unitActions, unitHolder, holderLabel, peerLabel, peerTitle } =
       launch;
     const hasNative = config.launchCommands.some((record) => record.native);
@@ -168,15 +174,6 @@
     }
 
     const shutdownUnit = (unit) => request(unit, "launch.shutdown", {});
-
-    // A live session of the daemon, running one mode and deploy of one system
-    // at a time; null without one.
-    function launchedSession() {
-      for (const session of sessions.values()) {
-        if (session.state !== "exited") return session;
-      }
-      return null;
-    }
 
     // The system and mode the launch state is of: those launched, else the
     // shown ones.

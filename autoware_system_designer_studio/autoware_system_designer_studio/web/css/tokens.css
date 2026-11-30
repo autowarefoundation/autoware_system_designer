@@ -50,6 +50,9 @@
   --flow-service-bg: #f4edfb;
   --flow-service-head-bg: #e3d3f6;
   --flow-service-border: #a583d6;
+  /* Chart fills outside the series: the use not attributed to one, and the unused rest */
+  --series-other: #8d959c;
+  --series-rest: #e4e7ea;
 }
 
 [data-theme="dark"] {
@@ -97,4 +100,6 @@
   --flow-service-bg: #2b2140;
   --flow-service-head-bg: #3c2c5a;
   --flow-service-border: #8a67c4;
+  --series-other: #7a8187;
+  --series-rest: #33373b;
 }

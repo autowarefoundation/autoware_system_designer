@@ -76,35 +76,6 @@ body {
   color: var(--error-color);
 }
 
-.toggle-switch {
-  position: relative;
-  width: 50px;
-  height: 24px;
-  background: var(--border-color);
-  border-radius: 24px;
-  cursor: pointer;
-}
-
-.toggle-switch.active {
-  background: var(--highlight);
-}
-
-.toggle-switch::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 20px;
-  height: 20px;
-  background: white;
-  border-radius: 50%;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-}
-
-.toggle-switch.active::after {
-  transform: translateX(26px);
-}
-
 /* Tag beside the name of a target that is not a system */
 .kind-tag {
   margin-left: 6px;
@@ -117,4 +88,63 @@ body {
   border: 1px solid var(--border-hover);
   border-radius: 8px;
   vertical-align: middle;
+}
+
+/* Build guide: a package name opening its build command, copied on click */
+.build-guide-package {
+  padding: 0;
+  font: inherit;
+  font-family: var(--mono-font);
+  color: inherit;
+  background: none;
+  border: none;
+  border-bottom: 1px dashed currentColor;
+  cursor: pointer;
+}
+
+.build-guide-package:hover,
+.build-guide-package[aria-expanded="true"] {
+  color: var(--highlight);
+}
+
+.build-guide-popup {
+  position: fixed;
+  z-index: 1000;
+  max-width: min(560px, calc(100vw - 16px));
+  padding: 10px 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px var(--shadow);
+}
+
+.build-guide-hint,
+.build-guide-status {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.build-guide-command {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  font-family: var(--mono-font);
+  font-size: 12px;
+  text-align: left;
+  white-space: pre;
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  cursor: copy;
+}
+
+.build-guide-command:hover {
+  border-color: var(--highlight);
+}
+
+.build-guide-command.copied {
+  border-color: var(--highlight);
 }

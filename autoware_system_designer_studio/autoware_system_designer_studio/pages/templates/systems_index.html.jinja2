@@ -12,22 +12,23 @@
     {% for src in scripts %}
     <script src="{{ src }}"></script>
     {% endfor %}
-    {% if systems %}
     <script>
-        // The site opens on a system, showing only the studio mark meanwhile; the list
-        // stays with ?list and when reached by Back or Forward.
+        // The site shows only the studio mark while it opens a system, and when it has none;
+        // the list stays with ?list and when reached by Back or Forward.
         (function () {
             const navigation = performance.getEntriesByType('navigation')[0];
+            {% if systems %}
             if (new URLSearchParams(location.search).has('list')) return;
             if (navigation && navigation.type === 'back_forward') return;
+            {% endif %}
             document.documentElement.classList.add('opening');
         })();
     </script>
-    {% endif %}
 </head>
 <body class="simple-page index-page">
     <div class="page-container">
         <h1 class="brand-title">{% for theme, href in brand_icons.items() %}<img class="brand-icon theme-{{ theme }}-only" src="{{ href }}" alt="">{% endfor %}Autoware System Designer Studio</h1>
+        <p class="description opening-note" hidden></p>
         {% if systems %}
         <ul class="system-list">
             {% for system in systems %}
@@ -46,13 +47,114 @@
         {% else %}
         <p class="empty-state">No exported systems found in the install tree.</p>
         {% endif %}
+        <div class="system-sources" hidden>
+            <p class="description">
+                {% if systems %}Not built yet; once built, a system joins the list above.
+                {% else %}Not built yet; once built, a system opens here.{% endif %}
+                Click a package for its build command.
+            </p>
+            <ul class="system-list"></ul>
+        </div>
     </div>
     <script>
         SD.theme.init();
-        // The opened system is the one shown last, else the first one.
+        // Period of the retries and polls that wait on a build.
+        const RETRY_MS = 2000;
+        const opening = document.documentElement.classList.contains('opening');
+        const entries = Array.from(document.querySelectorAll('a.system-entry'));
+        const exported = new Set(entries.map(function (entry) { return entry.dataset.system; }));
+        // An address that served nothing arrives here with ?missing, and with ?building while a build
+        // may still write it; that address is retried until the build ends.
+        const query = new URLSearchParams(location.search);
+        const missing = query.get('missing');
+        const missingUrl = missing !== null ? new URL(missing, location.origin) : null;
+        const retrying = query.has('building') && missingUrl !== null && missingUrl.origin === location.origin;
         (function () {
-            if (!document.documentElement.classList.contains('opening')) return;
-            const entries = Array.from(document.querySelectorAll('.system-entry'));
+            if (missing === null) return;
+            const note = document.querySelector('.opening-note');
+            if (retrying) {
+                note.textContent = 'A build is running. The page ' + missing + ' opens when it is done.';
+            } else {
+                note.textContent = 'The page ' + missing + ' does not exist.'
+                    + (opening && entries.length ? ' Redirecting to a system…' : '');
+            }
+            note.hidden = false;
+        })();
+        // Result of a daemon API read, null on an error answer; rejects on a failed request.
+        function apiResult(path) {
+            return fetch(path, { cache: 'no-store' })
+                .then(function (response) { return response.json(); })
+                .then(function (body) {
+                    return body.ok ? body.result : null;
+                });
+        }
+        // Systems of the daemon's workspace that the install tree does not export, shown as the
+        // exported ones are; the package opens its build command. Resolves to whether any is shown.
+        function showSystemSources() {
+            return apiResult('/api/system_sources')
+                .then(function (result) {
+                    if (!result) return false;
+                    const section = document.querySelector('.system-sources');
+                    const list = section.querySelector('.system-list');
+                    SD.buildGuide.unbuiltPackages(result.packages, exported).forEach(function (pkg) {
+                        pkg.systems.forEach(function (system) {
+                            const row = document.createElement('li');
+                            row.className = 'system-row';
+                            const entry = document.createElement('div');
+                            entry.className = 'system-entry unbuilt';
+                            const label = document.createElement('span');
+                            label.className = 'system-name';
+                            label.textContent = system.name;
+                            entry.append(SD.buildGuide.systemIcon(system.icon), label);
+                            if (system.kind === 'subsystem') {
+                                const tag = document.createElement('span');
+                                tag.className = 'kind-tag';
+                                tag.textContent = 'subsystem';
+                                entry.appendChild(tag);
+                            }
+                            entry.appendChild(SD.buildGuide.packageButton(pkg.package, 'system-package'));
+                            row.appendChild(entry);
+                            list.appendChild(row);
+                        });
+                    });
+                    section.hidden = !list.children.length;
+                    return !section.hidden;
+                })
+                .catch(function () { return false; });
+        }
+        // While unbuilt systems are shown, the daemon's list is polled until a build exports another
+        // system; a page without a daemon stays as it is.
+        function watchForSystems(onExported) {
+            if (!/^https?:$/.test(location.protocol)) return;
+            showSystemSources().then(function (shown) {
+                if (!shown && exported.size) return;
+                const timer = setInterval(function () {
+                    apiResult('/api/systems')
+                        .then(function (result) {
+                            if (!result) return;
+                            const added = result.systems.some(function (system) {
+                                return !exported.has(system.id);
+                            });
+                            if (added) onExported();
+                        })
+                        .catch(function () { clearInterval(timer); });
+                }, RETRY_MS);
+            });
+        }
+        (function () {
+            if (!opening) {
+                watchForSystems(function () { location.reload(); });
+                return;
+            }
+            if (retrying) {
+                setTimeout(function () { location.replace(missingUrl.pathname); }, RETRY_MS);
+                return;
+            }
+            if (!entries.length) {
+                watchForSystems(function () { location.replace('/'); });
+                return;
+            }
+            // The opened system is the one shown last, else the first one.
             const last = SD.storage.get(SD.LAST_SYSTEM_KEY);
             const target = entries.find(function (entry) { return entry.dataset.system === last; }) || entries[0];
             setTimeout(function () { location.replace(target.href); }, 1000);

@@ -1174,7 +1174,7 @@
       if (timed && arrive > toBox.left + 0.5)
         path.classList.add("seq-hop-late");
       path.classList.add("seq-hop");
-      path.setAttribute("marker-end", "url(#arrowhead-depth-0)");
+      path.setAttribute("marker-end", "url(#arrowhead-step-0)");
       hop.element = path;
       hop.gap = [x1, x2, same];
 
@@ -1238,7 +1238,7 @@
         );
         path.classList.add("seq-hop", "seq-loop");
         if (loop.atSink) path.classList.add("seq-loop-sink");
-        path.setAttribute("marker-end", "url(#arrowhead-depth-0)");
+        path.setAttribute("marker-end", "url(#arrowhead-step-0)");
         loop.element = path;
         const title = document.createElementNS(SVG_NS, "title");
         title.textContent = this.describeEnd(group, loop);
@@ -1494,7 +1494,7 @@
       const stem = document.createElementNS(SVG_NS, "path");
       stem.setAttribute("d", `M ${x} ${y1} L ${x} ${y0 + 1}`);
       stem.classList.add("seq-read");
-      stem.setAttribute("marker-end", "url(#arrowhead-depth-0)");
+      stem.setAttribute("marker-end", "url(#arrowhead-step-0)");
       g.appendChild(stem);
 
       const label = document.createElementNS(SVG_NS, "text");
@@ -1678,7 +1678,7 @@
           hop.label?.classList.add(CHAIN_CLASS[component]);
           element.setAttribute(
             "marker-end",
-            `url(#arrowhead-highlighted-${CHAIN_COLOR[component]}-depth-0)`,
+            `url(#arrowhead-highlighted-${CHAIN_COLOR[component]}-step-0)`,
           );
           if (hop.on.mean && component !== "mean" && !highlight) {
             element.classList.add("seq-on-mean-too");
@@ -1688,7 +1688,7 @@
         } else {
           element.classList.add("seq-dim");
           hop.label?.classList.add("seq-dim");
-          element.setAttribute("marker-end", "url(#arrowhead-depth-0)");
+          element.setAttribute("marker-end", "url(#arrowhead-step-0)");
         }
         if (hop.on.mean && !hop.on.max && !hop.on.min && !highlight) {
           element.classList.add("seq-mean-diverges");

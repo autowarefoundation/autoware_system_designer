@@ -71,3 +71,18 @@ test("syncUrl drops URL keys that were not defined and keeps the rest", () => {
   SD.store.syncUrl();
   assert.equal(new URL(written.at(-1)).search, "?activity=build&mode=Runtime");
 });
+
+test("a held key keeps its value until released", () => {
+  const { SD } = loadStore("");
+  SD.store.define("mode", "Runtime");
+  const changes = [];
+  SD.store.onChange("mode", (value) => changes.push(value));
+  SD.store.hold("mode", "Planning");
+  SD.store.set("mode", "Runtime");
+  assert.equal(SD.store.get("mode"), "Planning");
+  assert.equal(SD.store.held("mode"), true);
+  SD.store.hold("mode", "Other");
+  SD.store.release("mode");
+  SD.store.set("mode", "Runtime");
+  assert.deepEqual(changes, ["Planning", "Other", "Runtime"]);
+});

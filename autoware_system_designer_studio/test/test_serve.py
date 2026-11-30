@@ -200,13 +200,14 @@ def test_directory_addresses_serve_their_index(served):
     assert response.status == 302 and response.getheader("Location") == f"{SITE}/"
 
 
-def test_missing_page_answers_with_an_html_page(served):
-    response, payload = served.request("GET", f"/systems/other/{SYSTEM}/index.html")
-    assert response.status == 404
-    assert response.getheader("Content-Type") == "text/html; charset=utf-8"
-    assert b"Page not found" in payload and b'href="/"' in payload
-    assert b"refresh" not in payload
-    assert served.request("GET", "/systems.html")[0].status == 404
+def test_missing_page_redirects_to_the_systems_index_naming_it(served):
+    response, _ = served.request("GET", f"/systems/other/{SYSTEM}/index.html")
+    assert response.status == 302
+    assert response.getheader("Location") == f"/?missing=%2Fsystems%2Fother%2F{SYSTEM}%2Findex.html"
+    response, _ = served.request("GET", "/systems.html")
+    assert response.status == 302 and response.getheader("Location") == "/?missing=%2Fsystems.html"
+    response, payload = served.request("GET", "/?missing=%2Fsystems.html")
+    assert response.status == 200 and b"opening-note" in payload
 
 
 def test_page_of_an_export_mid_rewrite_reloads_until_readable(served):
@@ -222,8 +223,8 @@ def test_page_of_an_export_mid_rewrite_reloads_until_readable(served):
     manifest = structure.parent.parent / "deployment.json"
     saved = manifest.read_text()
     manifest.write_text("{")
-    response, payload = served.request("GET", f"{SITE}/index.html")
-    assert response.status == 404 and b"Page not found" in payload
+    response, _ = served.request("GET", f"{SITE}/index.html")
+    assert response.status == 302 and response.getheader("Location").startswith("/?missing=")
 
     manifest.write_text(saved)
     structure.write_text(complete)
@@ -394,7 +395,7 @@ def test_closed_event_stream_is_unsubscribed(served):
     assert served.daemon.hub.subscriber_count == 0
 
 
-def test_missing_page_reloads_while_a_build_runs(served):
+def test_missing_page_during_a_build_redirects_to_the_index_retrying_it(served):
     spec = jobs.JobSpec(
         key=build.BUILD_JOB_KIND,
         kind=build.BUILD_JOB_KIND,
@@ -404,6 +405,5 @@ def test_missing_page_reloads_while_a_build_runs(served):
     )
     # The fixture's daemon shutdown ends the job.
     asyncio.run_coroutine_threadsafe(served.daemon.jobs.start(spec), served.loop).result(5)
-    response, payload = served.request("GET", f"/systems/other/{SYSTEM}/index.html")
-    assert response.status == 404
-    assert b'http-equiv="refresh"' in payload and b"A build is running" in payload
+    response, _ = served.request("GET", "/systems.html")
+    assert response.status == 302 and response.getheader("Location") == "/?missing=%2Fsystems.html&building=1"

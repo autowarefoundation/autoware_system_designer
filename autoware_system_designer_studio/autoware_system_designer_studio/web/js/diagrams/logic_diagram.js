@@ -596,7 +596,7 @@
     // ── ELK graph ───────────────────────────────────────────────────────────────
 
     // The drawing has a single scale, so every metric the canvas asks for is the
-    // same whatever depth it asks about.
+    // same whatever step it asks about.
     getLayerStyle() {
       return {
         cornerR: 3,
@@ -679,7 +679,7 @@
     }
 
     async layoutAndRender() {
-      this.maxDepth = 0;
+      this.maxStep = 0;
       this.buildView();
       const graph = await this.layoutView();
       this.linkLength = this.measureLinks(graph);
@@ -1132,7 +1132,7 @@
       path.setAttribute("id", laidEdge.id);
       path.setAttribute("d", d);
       path.setAttribute("stroke-width", style.edgeW);
-      path.setAttribute("marker-end", "url(#arrowhead-depth-0)");
+      path.setAttribute("marker-end", "url(#arrowhead-step-0)");
       path.classList.add("edge-path", "logic-edge");
       path.classList.add(
         crossesInstance ? "logic-edge-link" : "logic-edge-trigger",
@@ -1430,7 +1430,7 @@
         el.style.strokeWidth = "";
         el.style.fill = "";
         if (el.tagName === "path") {
-          el.setAttribute("marker-end", "url(#arrowhead-depth-0)");
+          el.setAttribute("marker-end", "url(#arrowhead-step-0)");
         }
       });
       if (this.edgeLabelLayer) this.edgeLabelLayer.innerHTML = "";
@@ -1484,7 +1484,7 @@
       ).toFixed(1);
       path.setAttribute(
         "marker-end",
-        `url(#arrowhead-highlighted-${preset}-depth-0)`,
+        `url(#arrowhead-highlighted-${preset}-step-0)`,
       );
       if (path.parentNode) path.parentNode.appendChild(path);
 

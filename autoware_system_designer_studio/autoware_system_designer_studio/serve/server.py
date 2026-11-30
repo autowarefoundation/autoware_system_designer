@@ -44,13 +44,14 @@ import time
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
+from urllib.parse import urlencode
 
 from autoware_system_designer_runtime.control_protocol import DEFAULT_POLICY, MEASURE_VERBS, MEMBER_ACTIONS, POLICIES
 
 from .. import exports
 from ..pages import assets
 from ..pages.render import ICON_FILE, INDEX_PAGE, SYSTEMS_DIR, Site, system_pages
-from . import api, browse, build, events, jobs, launch, peers, record_watch, replay, runs, storage
+from . import api, browse, build, events, jobs, launch, peers, record_watch, replay, runs, sources, storage
 from .events import TOPIC_DAEMON, TOPIC_SYSTEMS_CHANGED
 from .http import (
     CLIENT_HEADER,
@@ -76,6 +77,10 @@ OWN_PACKAGES = ("autoware_system_designer_studio", "autoware_system_designer_run
 
 # Seconds a status page waits before reloading while an export may be mid-rewrite.
 RETRY_RELOAD_S = 2
+INDEX_PATH = "/"
+# Queries of the systems index naming the address that served nothing, and marking a running build.
+MISSING_QUERY = "missing"
+BUILDING_QUERY = "building"
 
 MAX_CONNECTIONS = 64
 MAX_EVENT_SUBSCRIBERS = 16
@@ -121,7 +126,7 @@ def _status_page(status: HTTPStatus, title: str, message: str, *, reload_s: Opti
         f'<script src="/{assets.BUNDLE_DIR}/{assets.PAGE_SCRIPTS[0]}"></script></head>'
         '<body class="simple-page"><div class="page-container">'
         f'<h1>{html.escape(title)}</h1><p class="description">{html.escape(message)}</p>'
-        '<div class="nav-links"><a href="/">Systems</a></div>'
+        f'<div class="nav-links"><a href="{INDEX_PATH}">Systems</a></div>'
         "</div><script>SD.theme.init();</script></body></html>"
     )
     headers = [("Content-Type", "text/html; charset=utf-8"), ("Cache-Control", "no-store")]
@@ -201,6 +206,7 @@ class ServeDaemon:
         self.methods = api.MethodRegistry()
         self.methods.register("health", self._health, get_path="health")
         self.methods.register("systems.list", self._systems_list, get_path="systems")
+        self.methods.register("systems.sources", self._systems_sources, get_path="system_sources")
         self.methods.register("jobs.list", self._jobs_list, get_path="jobs")
         self.methods.register("jobs.get", self._of_job("jobs.get", self._jobs_get))
         self.methods.register("jobs.cancel", self._of_job("jobs.cancel", self._jobs_cancel))
@@ -398,6 +404,12 @@ class ServeDaemon:
             "systems": views,
             "errors": [{"path": e.path, "message": e.message} for e in errors],
         }
+
+    async def _systems_sources(self, params: dict[str, Any]) -> dict[str, Any]:
+        if self.workspace is None:
+            return {"workspace": None, "packages": []}
+        packages = await asyncio.to_thread(sources.system_packages, self.workspace)
+        return {"workspace": str(self.workspace), "packages": packages}
 
     @staticmethod
     def _page_urls(system: exports.SystemExport) -> dict[str, str]:
@@ -760,19 +772,13 @@ class ServeDaemon:
         if text is None:
             logger.info("nothing served at %s", request.path)
             if _is_page(site_path):
-                building = self._build_running()
-                message = (
-                    "A build is running; the system may be absent until its export is written again. "
-                    "This page reloads until it is."
-                    if building
-                    else "No exported system or page matches this address."
-                )
-                return _status_page(
-                    HTTPStatus.NOT_FOUND,
-                    "Page not found",
-                    message,
-                    reload_s=RETRY_RELOAD_S if building else None,
-                )
+                # An address that serves nothing opens the systems index, which names it and, while a build
+                # may still write it, retries it.
+                query = {MISSING_QUERY: request.path}
+                if self._build_running():
+                    query[BUILDING_QUERY] = "1"
+                location = f"{INDEX_PATH}?{urlencode(query)}"
+                return Response(HTTPStatus.FOUND, [("Location", location), ("Cache-Control", "no-store")])
             raise api.ApiError(api.NOT_FOUND, f"nothing served at {request.path}")
         content_type = _content_type(Path(site_path))
         headers = [("Content-Type", content_type), ("Cache-Control", "no-cache")]

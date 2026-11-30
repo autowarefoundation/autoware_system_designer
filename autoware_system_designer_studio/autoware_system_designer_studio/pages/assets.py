@@ -80,6 +80,7 @@ DEFAULT_DIAGRAM_TYPE = "node_diagram"
 CORE_SCRIPTS = (
     "js/core/sd.js",
     "js/core/editor_link.js",
+    "js/core/build_guide.js",
 )
 
 # Workbench shell and the widgets its activities build on, in load order.
@@ -127,6 +128,7 @@ ACTIVITIES = {
             "js/activities/launch/topic_model.js",
             "js/activities/launch/topic_rates.js",
             "js/activities/launch/topic_flow.js",
+            "js/activities/launch/resource_trace.js",
             "js/activities/launch/resource_map.js",
             "js/activities/launch/index.js",
         ),
@@ -202,7 +204,7 @@ PAGE_STYLESHEETS = (
     "css/pages.css",
 )
 
-PAGE_SCRIPTS = ("js/core/sd.js",)
+PAGE_SCRIPTS = ("js/core/sd.js", "js/core/build_guide.js")
 
 
 def bundle_files() -> list[str]:

@@ -13,11 +13,11 @@
 # limitations under the License.
 
 
-"""Per-component presentation hints (color, canvas position) attached to the exported tree."""
+"""Per-component presentation hints (color) attached to the exported tree."""
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 # Base color per top-level component; every variant is derived from these.
 BASE_COLOR_MAP = {
@@ -102,72 +102,8 @@ def get_component_color(namespace: List[str], variant: str = "base") -> str:
     return calculate_color_variant(base_color, variant)
 
 
-# Canvas grid slot [x, y] per component, left to right and top to bottom.
-# Nested maps refine a component; a coordinate is a leaf.
-POSITION_MAP = {
-    "map": [0, 0],
-    "sensing": {
-        "lidar": [0, 1],
-        "camera": [0, 2],
-        "radar": [0, 3],
-    },
-    "localization": [1, 0],
-    "perception": {
-        "obstacle_segmentation": [2, 1],
-        "occupancy_grid_map": [3, 1],
-        "object_recognition": [4, 2],
-        "traffic_light_recognition": [3, 1],
-    },
-    "planning": [5, 2],
-    "control": [6, 2],
-    "vehicle": [7, 2],
-    "api": [7, 3],
-    "system": [7, 5],
-}
-
-
-def _shallowest_slot(level: Dict) -> Optional[List[int]]:
-    """First coordinate found breadth-first under a nested map."""
-    queue = [level]
-    while queue:
-        current = queue.pop(0)
-        for value in current.values():
-            if isinstance(value, (list, tuple)) and len(value) == 2:
-                return list(value)
-            if isinstance(value, dict):
-                queue.append(value)
-    return None
-
-
-def get_component_position(namespace: List[str]) -> Optional[List[int]]:
-    """Get position [x, y] for a component based on its namespace.
-
-    Traverses the POSITION_MAP using the namespace components and returns the
-    most specific coordinate reached. A namespace that stops at a nested map
-    takes the shallowest coordinate under it, so a component whose slots are
-    refined per sub-component still has a slot of its own.
-
-    Args:
-        namespace: List of namespace components
-
-    Returns:
-        List [x, y] or None if no position found
-    """
-    level = POSITION_MAP
-
-    for part in namespace:
-        value = level.get(part.lower()) if isinstance(level, dict) else None
-        if isinstance(value, (list, tuple)) and len(value) == 2:
-            return list(value)
-        if not isinstance(value, dict):
-            return _shallowest_slot(level) if level is not POSITION_MAP else None
-        level = value
-
-    return _shallowest_slot(level) if level is not POSITION_MAP else None
-
-
 def build_vis_guide(namespace: List[str]) -> Dict[str, object]:
-    """Build the color/position guide for a component namespace path."""
+    """Build the color guide for a component namespace path."""
     return {
         "color": get_component_color(namespace, variant="base"),
         "medium_color": get_component_color(namespace, variant="medium"),
@@ -177,7 +113,6 @@ def build_vis_guide(namespace: List[str]) -> Dict[str, object]:
         "dark_medium_color": get_component_color(namespace, variant="darkish"),
         "dark_background_color": get_component_color(namespace, variant="dark"),
         "dark_text_color": get_component_color(namespace, variant="bright"),
-        "position": get_component_position(namespace),
     }
 
 
