@@ -43,40 +43,54 @@
   // Preference naming the system shown last, by id; the site opens on it.
   SD.LAST_SYSTEM_KEY = "workbench.lastSystem";
 
-  // Style shared by every page: light or dark. The system setting applies,
-  // and is tracked live, while no differing choice is stored.
+  // Style shared by every page: light, dark, or system. System shows the
+  // browser's colour scheme, tracked live, and holds while nothing is stored.
   const THEME_KEY = "theme";
   const SWITCH_ID = "style-switch";
+  const SYSTEM = "system";
   const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)");
 
   function systemTheme() {
     return systemDark?.matches ? "dark" : "light";
   }
 
+  // The selected style: "light", "dark" or "system".
+  function choice() {
+    const stored = SD.storage.get(THEME_KEY);
+    return stored === "light" || stored === "dark" ? stored : SYSTEM;
+  }
+
+  // The theme on screen: "light" or "dark".
   function current() {
     return document.documentElement.getAttribute("data-theme") || "light";
   }
 
   function apply(theme) {
     document.documentElement.setAttribute("data-theme", theme);
+  }
+
+  function mark() {
+    const selected = choice();
     document
       .querySelectorAll(`#${SWITCH_ID} button`)
       .forEach((button) =>
-        button.classList.toggle("active", button.dataset.value === theme),
+        button.classList.toggle("active", button.dataset.value === selected),
       );
   }
 
-  function show(theme) {
-    if (theme === current()) return;
+  function refresh() {
+    const selected = choice();
+    const theme = selected === SYSTEM ? systemTheme() : selected;
+    const changed = theme !== current();
     apply(theme);
-    SD.emit("themechange", { theme });
+    mark();
+    if (changed) SD.emit("themechange", { theme });
   }
 
-  // A choice equal to the system setting is stored as no choice.
-  function select(theme) {
-    if (theme === systemTheme()) SD.storage.remove(THEME_KEY);
-    else SD.storage.set(THEME_KEY, theme);
-    show(theme);
+  function select(style) {
+    if (style === SYSTEM) SD.storage.remove(THEME_KEY);
+    else SD.storage.set(THEME_KEY, style);
+    refresh();
   }
 
   function toggle() {
@@ -85,17 +99,15 @@
 
   // Applies the style and wires the page's style switch, when present.
   function init() {
-    apply(SD.storage.get(THEME_KEY) || systemTheme());
+    refresh();
     document
       .querySelectorAll(`#${SWITCH_ID} button`)
       .forEach((button) =>
         button.addEventListener("click", () => select(button.dataset.value)),
       );
-    systemDark?.addEventListener("change", () => {
-      if (!SD.storage.get(THEME_KEY)) show(systemTheme());
-    });
+    systemDark?.addEventListener("change", refresh);
   }
 
-  SD.theme = { init, apply, select, toggle, current };
+  SD.theme = { init, apply, select, toggle, current, choice };
   window.SD = SD;
 })();
