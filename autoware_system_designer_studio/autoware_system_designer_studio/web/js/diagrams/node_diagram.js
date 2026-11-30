@@ -719,30 +719,29 @@
         : width;
     }
 
-    // Pieces of a token each within `maxWidth`, cut after an underscore where one is near.
+    // Pieces of a token cut after its underscores, each as long as fits
+    // within `maxWidth`.
     _splitToken(text, fontSize, maxWidth, widen) {
       const fits = (piece) =>
         this.measureTextWidth(piece, fontSize) * widen <= maxWidth;
       const pieces = [];
-      let rest = text;
-      while (rest.length > 1 && !fits(rest)) {
-        let cut = 1;
-        while (cut < rest.length - 1 && fits(rest.slice(0, cut + 1))) cut++;
-        const underscore = rest.lastIndexOf("_", cut - 1);
-        if (underscore >= cut / 2) cut = underscore + 1;
-        pieces.push(rest.slice(0, cut));
-        rest = rest.slice(cut);
-      }
-      pieces.push(rest);
+      let piece = "";
+      (text.match(/[^_]*_+|[^_]+$/g) || [text]).forEach((word) => {
+        if (piece && !fits(piece + word)) {
+          pieces.push(piece);
+          piece = word;
+        } else piece += word;
+      });
+      pieces.push(piece);
       return pieces;
     }
 
     // Lines of the title's tokens within `maxWidth`, wrapped between tokens,
     // the name at `fontSize`. A line is as tall as its largest token, and
     // `top` is its offset under the caption. With `nameOnOwnLine`, the name
-    // starts a line, `gap` under the namespace.
-    // With `split`, a token wider than a line continues on the next.
-    _layoutTitle(title, fontSize, maxWidth, bold, split = false) {
+    // starts a line, `gap` under the namespace. A token wider than a line
+    // continues on the next after an underscore.
+    _layoutTitle(title, fontSize, maxWidth, bold) {
       const last = title.tokens.length - 1;
       const gap = last > 0 ? fontSize * (title.nameGap ?? 0) : 0;
       const parts = [];
@@ -751,7 +750,7 @@
         const size = this._titleTokenSize(title, i, fontSize);
         const widen = bold && own ? BOLD_WIDTH_FACTOR : 1;
         const width = this.measureTextWidth(token, size) * widen;
-        if (!split || width <= maxWidth) {
+        if (width <= maxWidth) {
           parts.push({ text: token, own, size, width });
           return;
         }
@@ -822,10 +821,9 @@
     // theirs, at least a step above every title inside them. Compute units
     // share one size, UNIT_TITLE_STEPS above the largest module title any of
     // them holds, and the outermost box sits OUTER_TITLE_STEPS above the
-    // largest title directly inside it. A module title wraps at its path
-    // segments alone. The top padding of each such box in `graphData` takes
-    // the height of its title, and its minimum width the width of the title.
-    // Childless boxes keep the size of their step.
+    // largest title directly inside it. The top padding of each such box in
+    // `graphData` takes the height of its title, and its minimum width the
+    // width of the title. Childless boxes keep the size of their step.
     _sizeContainerTitles(laidOut, graphData) {
       const inputs = new Map();
       const index = (node) => {
@@ -856,7 +854,6 @@
           fontSize,
           node.width - style.elkPadding * 2,
           isBoldTitle(depth, entityType),
-          entityType !== "module",
         );
         this.titleLayouts.set(node.id, layout);
         const properties = (inputs.get(node.id).properties ||= {});
