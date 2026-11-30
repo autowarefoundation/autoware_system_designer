@@ -17,6 +17,11 @@
   // A box sits at most this many steps below the box holding it.
   const STEP_DROP_LIMIT = 3;
 
+  // Direction priority of one link per pair of linked boxes. Cycle breaking
+  // weighs links by it, so the boxes are ordered by the peers they feed and
+  // are fed by; parallel links between one pair count once.
+  const PEER_LINK_PRIORITY = 1000;
+
   // Title of a box that holds other boxes: font size as a power of its
   // laid-out width, TITLE_BASE_SIZE at TITLE_BASE_WIDTH, snapped to the
   // scale steps and evened out between the boxes sharing a parent.
@@ -232,6 +237,7 @@
         if (!node.children.length) this.titleLayouts.set(nodeId, titleLayout);
 
         if (instance.links && inside) {
+          const linkedPairs = new Set();
           node.edges = instance.links
             .map((link) => {
               if (!link.from_port || !link.to_port) return null;
@@ -247,11 +253,19 @@
               if (!this.portToEdges.has(toId)) this.portToEdges.set(toId, []);
               this.portToEdges.get(toId).push(edgeId);
 
+              const properties = {};
+              const pair = `${this.portToNode.get(fromId)}>${this.portToNode.get(toId)}`;
+              if (!linkedPairs.has(pair)) {
+                linkedPairs.add(pair);
+                properties["org.eclipse.elk.layered.priority.direction"] =
+                  String(PEER_LINK_PRIORITY);
+              }
+
               return {
                 id: edgeId,
                 sources: [fromId],
                 targets: [toId],
-                properties: {},
+                properties,
               };
             })
             .filter(Boolean);
