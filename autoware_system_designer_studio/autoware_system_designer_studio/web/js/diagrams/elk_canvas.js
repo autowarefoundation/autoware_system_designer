@@ -7,6 +7,8 @@
   const FIT_MARGIN = 40;
   const FIT_SCALE_CAP = 1;
   const MAX_ZOOM = 5;
+  // Ratio between neighbouring steps of the modular scale of layer sizes.
+  const SCALE_STEP_RATIO = 1.25;
 
   // Presentation an exported drawing carries on its own elements, in place of the page's stylesheets.
   const EXPORT_STYLE_PROPERTIES = [
@@ -46,8 +48,6 @@
     once: "tag",
     queue: "queue",
   };
-
-  const SCALE_STEP_RATIO = 1.25;
 
   class ElkCanvas extends DiagramBase {
     static SVG_NS = SVG_NS;

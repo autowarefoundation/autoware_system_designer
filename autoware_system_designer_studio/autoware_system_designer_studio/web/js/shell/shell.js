@@ -19,6 +19,8 @@
     main: "main-view",
     inspector: "inspector-section",
   };
+  // Captions longer than this, in characters, take the compact size to fit the rail.
+  const COMPACT_CAPTION_CHARS = 9;
 
   // id -> { def, views, buttons, slots: { side, main, inspector? }, handle }
   const activities = new Map();
@@ -162,8 +164,7 @@
     if (caption) {
       const label = document.createElement("span");
       label.className = "rail-caption";
-      // Captions too long for the rail width take the compact size.
-      label.classList.toggle("compact", caption.length > 9);
+      label.classList.toggle("compact", caption.length > COMPACT_CAPTION_CHARS);
       label.textContent = caption;
       group.appendChild(label);
     }

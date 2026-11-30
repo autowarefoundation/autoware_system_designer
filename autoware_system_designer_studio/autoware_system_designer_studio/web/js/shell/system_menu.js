@@ -40,19 +40,6 @@
     });
   }
 
-  // Workspace packages narrowed to the systems absent from `exported` (system ids),
-  // packages left with none dropped.
-  function unbuiltPackages(packages, exported) {
-    return packages
-      .map((pkg) => ({
-        ...pkg,
-        systems: pkg.systems.filter(
-          (system) => !exported.has(`${pkg.package}:${system.name}`),
-        ),
-      }))
-      .filter((pkg) => pkg.systems.length);
-  }
-
   async function showUnbuilt(menu, exported) {
     let result;
     try {
@@ -60,7 +47,7 @@
     } catch (error) {
       return;
     }
-    const packages = unbuiltPackages(result.packages, exported);
+    const packages = SD.buildGuide.unbuiltPackages(result.packages, exported);
     if (!packages.length) return;
     menu.appendChild(node("div", "system-menu-section", "Not built"));
     packages.forEach((pkg) => {
@@ -70,10 +57,10 @@
       pkg.systems.forEach((system) => {
         const item = node("div", "system-menu-item unbuilt");
         item.setAttribute("aria-disabled", "true");
-        const icon = node("img", "system-icon");
-        icon.alt = "";
-        icon.src = SD.buildGuide.systemIconUrl(system.icon);
-        item.append(icon, node("span", "system-menu-name", system.name));
+        item.append(
+          SD.buildGuide.systemIcon(system.icon),
+          node("span", "system-menu-name", system.name),
+        );
         if (system.kind === "subsystem")
           item.appendChild(node("span", "kind-tag", "subsystem"));
         menu.appendChild(item);
@@ -134,5 +121,5 @@
     });
   }
 
-  SD.systemMenu = { init, hold, unbuiltPackages };
+  SD.systemMenu = { init, hold };
 })();

@@ -54,6 +54,10 @@
   // The system root title stands back further.
   const SYSTEM_TITLE_OPACITY = 0.5;
 
+  // Scale step a drawn box or edge carries.
+  const stepAttr = (element) =>
+    parseInt(element.getAttribute("data-step") || "0", 10);
+
   // Layout graph around a root that carries boundary ports; it is not drawn.
   const CANVAS_ID = "__canvas__";
 
@@ -353,8 +357,12 @@
       this.maxStep = Math.max(0, ...this.steps.values());
     }
 
+    _stepOf(id) {
+      return this.steps.get(id) ?? 0;
+    }
+
     _styleOf(id) {
-      return this.getLayerStyle(this.steps.get(id) ?? 0);
+      return this.getLayerStyle(this._stepOf(id));
     }
 
     // Global ports carry no link, so the topic name is the only thing that groups
@@ -452,7 +460,7 @@
         remapNodeId,
         Math.max(
           0,
-          ...(rootNode.children || []).map((c) => this.steps.get(c.id) ?? 0),
+          ...(rootNode.children || []).map((c) => this._stepOf(c.id)),
         ),
       );
       const style = this._styleOf(remapNodeId);
@@ -592,7 +600,7 @@
       if ([...membersByUnit.values()].every((m) => m.length === 0)) return;
 
       // A cluster is drawn at the step of the root it sits in.
-      const rootStep = this.steps.get(rootNode.id) ?? 0;
+      const rootStep = this._stepOf(rootNode.id);
       const style = this.getLayerStyle(rootStep);
       const clusterByUnit = new Map();
       const clusters = [];
@@ -1071,7 +1079,7 @@
     }
 
     renderNode(node, parentGroup, depth = 0, originX = 0, originY = 0) {
-      const step = this.steps.get(node.id) ?? 0;
+      const step = this._stepOf(node.id);
       const style = this.getLayerStyle(step);
       const userData = this.elementData.get(node.id) || {};
       // ELK coordinates are parent-relative; the topic star draws straight lines
@@ -1519,7 +1527,7 @@
         group.querySelector(":scope > .live-mark")?.remove();
         const info = byId.get(group.id);
         if (!info) return;
-        const step = parseInt(group.getAttribute("data-step") || "0", 10);
+        const step = stepAttr(group);
         const style = this.getLayerStyle(step);
         const size = Math.max(4, Math.round(style.fontSize * 0.9));
         const pad = style.badgePad + size / 2;
@@ -1608,7 +1616,7 @@
       scope.querySelectorAll(".highlighted").forEach((el) => {
         el.classList.remove("highlighted");
         if (el.tagName === "path") {
-          const d = parseInt(el.getAttribute("data-step") || "0", 10);
+          const d = stepAttr(el);
           el.setAttribute("marker-end", `url(#arrowhead-step-${d})`);
           el.style.stroke = "";
           el.style.strokeWidth = "";
@@ -1653,7 +1661,7 @@
         )
         .forEach((path) => {
           path.classList.add("highlighted");
-          const d = parseInt(path.getAttribute("data-step") || "0", 10);
+          const d = stepAttr(path);
           path.style.strokeWidth =
             (parseFloat(this.getLayerStyle(d).edgeW) * 2).toFixed(1) + "px";
         });
@@ -2029,7 +2037,7 @@
       const edgePath = this.elementById(id);
       if (!edgePath) return;
       edgePath.classList.add("highlighted");
-      const step = parseInt(edgePath.getAttribute("data-step") || "0", 10);
+      const step = stepAttr(edgePath);
       edgePath.setAttribute(
         "marker-end",
         `url(#arrowhead-highlighted-${colorPreset}-step-${step})`,

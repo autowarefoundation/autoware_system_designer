@@ -19,6 +19,7 @@
     ["gpu", "GPU memory"],
     ["gpu_util", "GPU use"],
   ];
+  const RESOURCE_NAMES = Object.fromEntries(RESOURCES);
   // Share of the row's width per resource.
   const WIDTHS = { cpu: 50, mem: 20, gpu: 20, gpu_util: 10 };
   // Resources drawn as the used share alone, in percent.
@@ -182,7 +183,7 @@
     }
 
     function bar(period, resource, split) {
-      const name = RESOURCES.find(([key]) => key === resource)[1];
+      const name = RESOURCE_NAMES[resource];
       const track = element("div", "resource-trace-bar");
       track.style.flexGrow = String(WIDTHS[resource]);
       if (!split) return track;

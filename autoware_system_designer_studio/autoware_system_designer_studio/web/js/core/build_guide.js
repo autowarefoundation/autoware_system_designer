@@ -7,8 +7,26 @@
     return `colcon build --packages-up-to ${pkg}`;
   }
 
-  function systemIconUrl(svg) {
-    return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  // Icon of a system not built, from the SVG text its export will carry.
+  function systemIcon(svg) {
+    const icon = document.createElement("img");
+    icon.className = "system-icon";
+    icon.alt = "";
+    icon.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+    return icon;
+  }
+
+  // Workspace packages narrowed to the systems absent from `exported` (system
+  // ids), packages left with none dropped.
+  function unbuiltPackages(packages, exported) {
+    return packages
+      .map((pkg) => ({
+        ...pkg,
+        systems: pkg.systems.filter(
+          (system) => !exported.has(`${pkg.package}:${system.name}`),
+        ),
+      }))
+      .filter((pkg) => pkg.systems.length);
   }
 
   async function copyText(text) {
@@ -119,5 +137,11 @@
     if (event.key === "Escape") close();
   });
 
-  SD.buildGuide = { buildCommand, systemIconUrl, packageButton, close };
+  SD.buildGuide = {
+    buildCommand,
+    systemIcon,
+    unbuiltPackages,
+    packageButton,
+    close,
+  };
 })();

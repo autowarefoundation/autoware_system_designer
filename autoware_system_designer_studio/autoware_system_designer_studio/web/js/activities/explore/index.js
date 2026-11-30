@@ -1,8 +1,7 @@
 // Explore activity: the diagrams as rail items, entity search, depth switch
 // and image download beside the diagram canvas, with the inspector showing the
-// selected element. Search
-// is offered for diagrams that locate entities, the depth switch for diagrams
-// that draw the hierarchy cut at a level. With a daemon, the live state of the
+// selected element. Search is offered for diagrams that locate entities, the
+// depth switch for diagrams that draw the hierarchy cut at a level. With a daemon, the live state of the
 // launched members overlays the canvas.
 (function () {
   const SD = window.SD;

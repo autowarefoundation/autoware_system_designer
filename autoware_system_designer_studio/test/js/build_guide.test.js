@@ -1,4 +1,4 @@
-// Unit tests for the system menu: which workspace systems it lists as not built.
+// Unit tests for the build guide: which workspace systems it lists as not built.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -11,13 +11,14 @@ const PART = path.join(
   "autoware_system_designer_studio",
   "web",
   "js",
-  "shell",
-  "system_menu.js",
+  "core",
+  "build_guide.js",
 );
 
-global.window = { SD: {} };
+global.window = { SD: {}, addEventListener() {} };
+global.document = { addEventListener() {} };
 require(PART);
-const { unbuiltPackages } = global.window.SD.systemMenu;
+const { unbuiltPackages } = global.window.SD.buildGuide;
 
 const PACKAGES = [
   {

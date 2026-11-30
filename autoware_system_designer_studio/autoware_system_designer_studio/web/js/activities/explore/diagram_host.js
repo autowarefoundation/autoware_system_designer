@@ -119,8 +119,8 @@
 
     // Downloads the whole drawing as `format`, named after the system, mode and diagram.
     async function saveImage(format) {
+      if (!canSaveImage()) return;
       const target = module;
-      if (typeof target?.exportImage !== "function") return;
       await target.ready;
       const blob = await target.exportImage(format);
       const link = element("a");

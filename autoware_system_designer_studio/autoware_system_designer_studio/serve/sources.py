@@ -43,13 +43,19 @@ def _strip(name: str, suffix: str) -> str:
     return name[: -len(suffix)] if name.endswith(suffix) else name
 
 
-def _design_file(package_dir: Path, target: str) -> Optional[Path]:
-    wanted = target + _DESIGN_EXTENSION
+def _walked(dirs: list[str]) -> list[str]:
+    return [d for d in dirs if not d.startswith(".") and d not in _SKIPPED_DIRS]
+
+
+def _design_files(package_dir: Path) -> dict[str, Path]:
+    """Design files of a package by target name, the first one walked per name."""
+    found: dict[str, Path] = {}
     for root, dirs, files in os.walk(package_dir, followlinks=True):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in _SKIPPED_DIRS]
-        if wanted in files:
-            return Path(root) / wanted
-    return None
+        dirs[:] = _walked(dirs)
+        for file in files:
+            if file.endswith(_DESIGN_EXTENSION):
+                found.setdefault(_strip(file, _DESIGN_EXTENSION), Path(root) / file)
+    return found
 
 
 def _icon(package: str, name: str, design: Optional[Path]) -> str:
@@ -63,23 +69,23 @@ def _icon(package: str, name: str, design: Optional[Path]) -> str:
     return system_icon.default_icon(f"{package}:{name}", name)
 
 
-def _system(package_dir: Path, package: str, target: str) -> dict[str, str]:
+def _system(designs: dict[str, Path], package: str, target: str) -> dict[str, str]:
     """Name, kind and icon a build target exports; a deployments file names the system it deploys."""
     target_name = Path(target).name
     if target_name.endswith(_SUBSYSTEM_SUFFIX):
         name = _strip(target_name, _SUBSYSTEM_SUFFIX)
-        design = _design_file(package_dir, target_name)
+        design = designs.get(target_name)
         return {"name": name, "kind": "subsystem", "target": target, "icon": _icon(package, name, design)}
     system_target = _strip(target_name, _DESIGN_EXTENSION)
     if target_name.endswith(_DEPLOYMENTS_SUFFIX):
-        path = _design_file(package_dir, target_name)
+        path = designs.get(target_name)
         try:
             match = _BASE.search(path.read_text()) if path is not None else None
         except OSError:
             match = None
         system_target = _strip(match.group(1), _DESIGN_EXTENSION) if match else target_name
     name = _strip(_strip(system_target, _DEPLOYMENTS_SUFFIX), _SYSTEM_SUFFIX)
-    design = _design_file(package_dir, system_target) if system_target.endswith(_SYSTEM_SUFFIX) else None
+    design = designs.get(system_target) if system_target.endswith(_SYSTEM_SUFFIX) else None
     return {"name": name, "kind": "system", "target": target, "icon": _icon(package, name, design)}
 
 
@@ -98,7 +104,8 @@ def _package(package_dir: Path) -> Optional[dict[str, Any]]:
     if not match:
         return None
     package = match.group(1)
-    return {"package": package, "systems": [_system(package_dir, package, target) for target in targets]}
+    designs = _design_files(package_dir)
+    return {"package": package, "systems": [_system(designs, package, target) for target in targets]}
 
 
 def system_packages(workspace: Path) -> list[dict[str, Any]]:
@@ -118,5 +125,5 @@ def system_packages(workspace: Path) -> list[dict[str, Any]]:
                 if package is not None:
                     found.setdefault(package["package"], package)
             continue
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in _SKIPPED_DIRS]
+        dirs[:] = _walked(dirs)
     return sorted(found.values(), key=lambda p: (p["package"] != DEMO_PACKAGE, p["package"]))

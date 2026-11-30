@@ -37,8 +37,13 @@
   }
 
   function launchControl(config, store, daemon) {
-    const { sessions, sessionLabel, sessionToken, sessionFailures } = launch;
-    const { launchedSession } = launch;
+    const {
+      sessions,
+      sessionLabel,
+      sessionToken,
+      sessionFailures,
+      launchedSession,
+    } = launch;
     const { unitActions, unitHolder, holderLabel, peerLabel, peerTitle } =
       launch;
     const hasNative = config.launchCommands.some((record) => record.native);

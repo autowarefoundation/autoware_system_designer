@@ -93,10 +93,6 @@
     refresh();
   }
 
-  function toggle() {
-    select(current() === "dark" ? "light" : "dark");
-  }
-
   // Applies the style and wires the page's style switch, when present.
   function init() {
     refresh();
@@ -108,6 +104,6 @@
     systemDark?.addEventListener("change", refresh);
   }
 
-  SD.theme = { init, apply, select, toggle, current, choice };
+  SD.theme = { init, apply, select, current, choice };
   window.SD = SD;
 })();
