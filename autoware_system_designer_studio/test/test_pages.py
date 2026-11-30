@@ -417,3 +417,17 @@ def test_pack_selects_systems_by_name(tmp_path):
     assert f"{SITE}/index.html" in written
     with pytest.raises(PackError):
         pack(install, tmp_path / "out2", systems=["Missing"])
+
+
+def test_index_without_systems_shows_the_studio_mark_with_the_workspace_system_packages():
+    text = Site([]).render("index.html")
+    assert "No exported systems found" in text
+    assert "classList.add('opening')" in text and "has('list')" not in text
+    assert "/api/system_sources" in text and "/api/systems" in text
+
+
+def test_index_with_systems_also_lists_unbuilt_workspace_systems(tmp_path):
+    _, system = _system(tmp_path)
+    text = Site([system]).render("index.html")
+    assert 'class="system-sources" hidden' in text and "/api/system_sources" in text
+    assert "joins the list above" in text
