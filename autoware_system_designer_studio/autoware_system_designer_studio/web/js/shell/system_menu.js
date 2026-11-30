@@ -1,7 +1,8 @@
 // System selector of the top bar: the shown system as a button, and the site's
 // systems grouped by package in its popover, subsystems tagged. A system opens on
 // the activity shown here. While a launch holds the selection, only the
-// launched system opens, on its launched mode.
+// launched system opens, on its launched mode. With a daemon, the systems of its
+// workspace that the site does not export follow; their package opens its build command.
 (function () {
   const SD = window.SD;
 
@@ -36,6 +37,47 @@
       link.title = "";
       const mode = held ? `&mode=${encodeURIComponent(held.mode)}` : "";
       link.href = `${siteRoot}${system.page}?activity=${activity}${mode}`;
+    });
+  }
+
+  // Workspace packages narrowed to the systems absent from `exported` (system ids),
+  // packages left with none dropped.
+  function unbuiltPackages(packages, exported) {
+    return packages
+      .map((pkg) => ({
+        ...pkg,
+        systems: pkg.systems.filter(
+          (system) => !exported.has(`${pkg.package}:${system.name}`),
+        ),
+      }))
+      .filter((pkg) => pkg.systems.length);
+  }
+
+  async function showUnbuilt(menu, exported) {
+    let result;
+    try {
+      result = await SD.daemon.rpc("systems.sources");
+    } catch (error) {
+      return;
+    }
+    const packages = unbuiltPackages(result.packages, exported);
+    if (!packages.length) return;
+    menu.appendChild(node("div", "system-menu-section", "Not built"));
+    packages.forEach((pkg) => {
+      const header = node("div", "system-menu-package");
+      header.appendChild(SD.buildGuide.packageButton(pkg.package));
+      menu.appendChild(header);
+      pkg.systems.forEach((system) => {
+        const item = node("div", "system-menu-item unbuilt");
+        item.setAttribute("aria-disabled", "true");
+        const icon = node("img", "system-icon");
+        icon.alt = "";
+        icon.src = SD.buildGuide.systemIconUrl(system.icon);
+        item.append(icon, node("span", "system-menu-name", system.name));
+        if (system.kind === "subsystem")
+          item.appendChild(node("span", "kind-tag", "subsystem"));
+        menu.appendChild(item);
+      });
     });
   }
 
@@ -86,7 +128,11 @@
       },
     });
     SD.storage.set(SD.LAST_SYSTEM_KEY, config.systemId);
+    SD.on("daemon.probed", (health) => {
+      if (health && SD.daemon.offers("systems.sources"))
+        showUnbuilt(menu, new Set(config.systems.map((s) => s.id)));
+    });
   }
 
-  SD.systemMenu = { init, hold };
+  SD.systemMenu = { init, hold, unbuiltPackages };
 })();

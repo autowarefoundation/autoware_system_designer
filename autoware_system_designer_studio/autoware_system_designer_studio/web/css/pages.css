@@ -124,40 +124,13 @@ html.opening body.index-page .opening-note + .empty-state {
   margin-top: 8px;
 }
 
-/* Systems of the workspace not exported yet, each package with its build command */
+/* Systems of the workspace not exported yet; each package opens its build command */
 .system-sources {
   margin-top: 24px;
 }
 
 .system-sources .description {
   text-align: center;
-}
-
-.source-package {
-  padding: 10px 14px;
-}
-
-.source-package .system-package {
-  margin-left: 0;
-}
-
-.source-package .system-entry {
-  padding: 4px 0 0 12px;
-}
-
-.source-package .system-name {
-  color: var(--text-secondary);
-}
-
-.source-command {
-  margin: 8px 0 0;
-  padding: 8px 12px;
-  overflow-x: auto;
-  font-family: var(--mono-font);
-  font-size: 12px;
-  color: var(--text-primary);
-  background: var(--bg-tertiary);
-  border-radius: 4px;
 }
 
 .system-list {

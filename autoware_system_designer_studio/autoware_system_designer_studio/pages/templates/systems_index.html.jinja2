@@ -49,8 +49,9 @@
         {% endif %}
         <div class="system-sources" hidden>
             <p class="description">
-                {%- if systems %}Not built yet; once built, a system joins the list above.
-                {%- else %}Not built yet; once built, a system opens here.{% endif -%}
+                {% if systems %}Not built yet; once built, a system joins the list above.
+                {% else %}Not built yet; once built, a system opens here.{% endif %}
+                Click a package for its build command.
             </p>
             <ul class="system-list"></ul>
         </div>
@@ -76,8 +77,8 @@
             }
             note.hidden = false;
         })();
-        // Systems of the daemon's workspace that the install tree does not export, each package with
-        // the command that builds it; resolves to whether any is shown.
+        // Systems of the daemon's workspace that the install tree does not export, shown as the
+        // exported ones are; the package opens its build command. Resolves to whether any is shown.
         function showSystemSources(exported) {
             return fetch('/api/system_sources', { cache: 'no-store' })
                 .then(function (response) { return response.json(); })
@@ -86,36 +87,30 @@
                     const section = document.querySelector('.system-sources');
                     const list = section.querySelector('.system-list');
                     body.result.packages.forEach(function (pkg) {
-                        const unbuilt = pkg.systems.filter(function (system) {
-                            return !exported.has(pkg.package + ':' + system.name);
-                        });
-                        if (!unbuilt.length) return;
-                        const row = document.createElement('li');
-                        row.className = 'system-row source-package';
-                        const name = document.createElement('span');
-                        name.className = 'system-package';
-                        name.textContent = pkg.package;
-                        row.appendChild(name);
-                        unbuilt.forEach(function (system) {
+                        pkg.systems.forEach(function (system) {
+                            if (exported.has(pkg.package + ':' + system.name)) return;
+                            const row = document.createElement('li');
+                            row.className = 'system-row';
                             const entry = document.createElement('div');
-                            entry.className = 'system-entry';
+                            entry.className = 'system-entry unbuilt';
+                            const icon = document.createElement('img');
+                            icon.className = 'system-icon';
+                            icon.alt = '';
+                            icon.src = SD.buildGuide.systemIconUrl(system.icon);
                             const label = document.createElement('span');
                             label.className = 'system-name';
                             label.textContent = system.name;
-                            entry.appendChild(label);
+                            entry.append(icon, label);
                             if (system.kind === 'subsystem') {
                                 const tag = document.createElement('span');
                                 tag.className = 'kind-tag';
                                 tag.textContent = 'subsystem';
                                 entry.appendChild(tag);
                             }
+                            entry.appendChild(SD.buildGuide.packageButton(pkg.package, 'system-package'));
                             row.appendChild(entry);
+                            list.appendChild(row);
                         });
-                        const command = document.createElement('pre');
-                        command.className = 'source-command';
-                        command.textContent = 'colcon build --packages-up-to ' + pkg.package;
-                        row.appendChild(command);
-                        list.appendChild(row);
                     });
                     section.hidden = !list.children.length;
                     return !section.hidden;

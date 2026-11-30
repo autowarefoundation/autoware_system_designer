@@ -14,6 +14,7 @@
 
 import pytest
 
+from autoware_system_designer_studio.pages import system_icon
 from autoware_system_designer_studio.serve import sources
 
 from .test_serve import UNITS, _install_tree, _Running
@@ -29,10 +30,23 @@ def _package(root, name, *targets, files=None):
         (root / path).write_text(text)
 
 
+OWN_ICON = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+
+
 @pytest.fixture
 def workspace(tmp_path):
     src = tmp_path / "src"
-    _package(src / "launcher" / "samples", "sample_designs", "Sample.system", "perception.subsystem")
+    _package(
+        src / "launcher" / "samples",
+        "sample_designs",
+        "Sample.system",
+        "perception.subsystem",
+        files={
+            "design/system/Sample.system.yaml": "format: 0.4.0\n",
+            "design/system/Sample.icon.svg": OWN_ICON,
+            "design/subsystem/perception.subsystem.yaml": "format: 0.4.0\n",
+        },
+    )
     _package(
         src / "core" / "demo",
         sources.DEMO_PACKAGE,
@@ -46,19 +60,20 @@ def workspace(tmp_path):
 
 
 def test_system_packages_lists_packages_exporting_systems_demo_first(workspace):
-    assert sources.system_packages(workspace) == [
-        {
-            "package": sources.DEMO_PACKAGE,
-            "systems": [{"name": "TypeAlpha", "kind": "system", "target": "type_alpha.deployments"}],
-        },
-        {
-            "package": "sample_designs",
-            "systems": [
-                {"name": "Sample", "kind": "system", "target": "Sample.system"},
-                {"name": "perception", "kind": "subsystem", "target": "perception.subsystem"},
-            ],
-        },
+    packages = sources.system_packages(workspace)
+    assert [(p["package"], [(s["name"], s["kind"], s["target"]) for s in p["systems"]]) for p in packages] == [
+        (sources.DEMO_PACKAGE, [("TypeAlpha", "system", "type_alpha.deployments")]),
+        (
+            "sample_designs",
+            [("Sample", "system", "Sample.system"), ("perception", "subsystem", "perception.subsystem")],
+        ),
     ]
+
+
+def test_system_icons_are_those_shown_once_exported(workspace):
+    demo, samples = sources.system_packages(workspace)
+    assert demo["systems"][0]["icon"] == system_icon.default_icon(f"{sources.DEMO_PACKAGE}:TypeAlpha", "TypeAlpha")
+    assert samples["systems"][0]["icon"] == OWN_ICON
 
 
 def test_system_sources_endpoint_answers_with_and_without_a_workspace(tmp_path, workspace):
