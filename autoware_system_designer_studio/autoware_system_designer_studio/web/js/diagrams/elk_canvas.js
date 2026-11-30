@@ -47,6 +47,8 @@
     queue: "queue",
   };
 
+  const SCALE_STEP_RATIO = 1.25;
+
   class ElkCanvas extends DiagramBase {
     static SVG_NS = SVG_NS;
     static TYPE_SHAPES = TYPE_SHAPES;
@@ -55,7 +57,8 @@
       super(container, options);
 
       this.elk = null;
-      this.maxDepth = 0;
+      // Highest scale step drawn.
+      this.maxStep = 0;
       this.zoomLayer = null;
       this.currentSvgRoot = null;
       this.graphBBox = null;
@@ -93,13 +96,18 @@
 
     // ── Styling / metrics ───────────────────────────────────────────────────────
 
-    getLayerScale(depth) {
-      const SCALE_RATIO = 1.9;
-      return Math.pow(SCALE_RATIO, this.maxDepth - depth);
+    // Sizes sit on a modular scale: a step multiplies every metric by one ratio.
+    getLayerScale(step) {
+      return Math.pow(SCALE_STEP_RATIO, step);
     }
 
-    getLayerStyle(depth) {
-      const s = this.getLayerScale(depth);
+    // Step of the modular scale nearest to `scale`.
+    scaleStepOf(scale) {
+      return Math.round(Math.log(scale) / Math.log(SCALE_STEP_RATIO));
+    }
+
+    getLayerStyle(step) {
+      const s = this.getLayerScale(step);
       return {
         nodeWidth: Math.round(120 * s),
         nodeBaseH: Math.round(44 * s),
@@ -125,13 +133,6 @@
         arrowW: (2 * s).toFixed(1),
         arrowH: (1.4 * s).toFixed(1),
       };
-    }
-
-    findMaxDepth(instance, depth = 0) {
-      if (!instance?.children?.length) return depth;
-      return Math.max(
-        ...instance.children.map((c) => this.findMaxDepth(c, depth + 1)),
-      );
     }
 
     _computeThemeStyles() {
@@ -226,21 +227,21 @@
 
     _buildArrowDefs(arrowColor) {
       const defs = document.createElementNS(SVG_NS, "defs");
-      const maxDepth = this.maxDepth || 0;
+      const maxStep = this.maxStep || 0;
 
-      const markup = Array.from({ length: maxDepth + 1 }, (_, d) => {
+      const markup = Array.from({ length: maxStep + 1 }, (_, d) => {
         const { arrowW: mw, arrowH: mh } = this.getLayerStyle(d);
         const rx = mw;
         const ry = +(mh / 2).toFixed(2);
         const coloredMarkers = Object.keys(this.colorPresets)
           .map(
             (preset) =>
-              `<marker id="arrowhead-highlighted-${preset}-depth-${d}" markerWidth="${mw}" markerHeight="${mh}" refX="${rx}" refY="${ry}" orient="auto" markerUnits="userSpaceOnUse">` +
+              `<marker id="arrowhead-highlighted-${preset}-step-${d}" markerWidth="${mw}" markerHeight="${mh}" refX="${rx}" refY="${ry}" orient="auto" markerUnits="userSpaceOnUse">` +
               `<polygon points="0 0, ${mw} ${ry}, 0 ${mh}" fill="${this.colorPresets[preset].edge}" /></marker>`,
           )
           .join("");
         return (
-          `<marker id="arrowhead-depth-${d}" markerWidth="${mw}" markerHeight="${mh}" refX="${rx}" refY="${ry}" orient="auto" markerUnits="userSpaceOnUse">` +
+          `<marker id="arrowhead-step-${d}" markerWidth="${mw}" markerHeight="${mh}" refX="${rx}" refY="${ry}" orient="auto" markerUnits="userSpaceOnUse">` +
           `<polygon points="0 0, ${mw} ${ry}, 0 ${mh}" fill="${arrowColor}" /></marker>` +
           coloredMarkers
         );
