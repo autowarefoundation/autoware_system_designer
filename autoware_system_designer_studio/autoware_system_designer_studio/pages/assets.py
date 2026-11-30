@@ -127,6 +127,7 @@ ACTIVITIES = {
             "js/activities/launch/topic_model.js",
             "js/activities/launch/topic_rates.js",
             "js/activities/launch/topic_flow.js",
+            "js/activities/launch/resource_trace.js",
             "js/activities/launch/resource_map.js",
             "js/activities/launch/index.js",
         ),

@@ -215,3 +215,94 @@ test("a node container moves into the deepest module of its namespace", () => {
   );
   assert.equal(section.children.length, 4);
 });
+
+require(path.join(JS_DIR, "activities", "launch", "resource_trace.js"));
+const { topNamespace, traceSample, tracePeriods } =
+  global.window.SD.activities.launch.resourceUsage;
+const { extendOrder, segments } =
+  global.window.SD.activities.launch.resourceTraceRules;
+
+test("a member's top namespace is the first segment of its path", () => {
+  assert.equal(topNamespace("/perception/lidar/node"), "perception");
+  assert.equal(topNamespace("/map"), "map");
+  assert.equal(topNamespace("/"), "/");
+});
+
+test("a trace sample holds capacity, host use and use per top namespace", () => {
+  const sample = traceSample(
+    reading(
+      2,
+      {
+        "/a/x": { rss_kb: 300, pss_kb: 200, cpu: 0.5, gpu_mem_kb: 1000 },
+        "/a/y": { rss_kb: 100, cpu: 0.25 },
+        "/b/z": { rss_kb: 50 },
+      },
+      { cpu: 2 },
+    ),
+  );
+  assert.deepEqual(sample.cpu, { total: 8, used: 2, groups: { a: 0.75 } });
+  assert.deepEqual(sample.mem.groups, { a: 300, b: 50 });
+  assert.equal(sample.gpu.total, 100000);
+  assert.deepEqual(sample.gpu.groups, { a: 1000 });
+  assert.equal(traceSample(reading(1, {})).cpu, null);
+});
+
+test("trace periods split the mean use into namespaces, other and available", () => {
+  const samples = [
+    reading(10, { "/a/x": { rss_kb: 1, cpu: 1 } }, { cpu: 3 }),
+    reading(11, { "/a/x": { rss_kb: 1, cpu: 2 } }, { cpu: 3 }),
+    reading(31, { "/a/x": { rss_kb: 1, cpu: 4 } }, { cpu: 3 }),
+  ].map(traceSample);
+  const periods = tracePeriods(samples, 10);
+  assert.deepEqual(
+    periods.map((period) => period.key),
+    [1, 3],
+  );
+  assert.equal(periods[0].start_ms, 10000);
+  assert.deepEqual(periods[0].cpu.groups, { a: 1.5 });
+  assert.equal(periods[0].cpu.other, 1.5);
+  assert.equal(periods[0].cpu.available, 5);
+  assert.equal(periods[1].cpu.other, 0);
+  assert.equal(periods[1].cpu.available, 4);
+});
+
+test("namespaces keep their place, the larger users of a period first", () => {
+  const split = (groups) => ({
+    total: 100,
+    groups,
+    other: 5,
+    available: 7,
+    attributed: true,
+  });
+  let order = extendOrder([], [{ cpu: split({ b: 1, a: 2 }) }]);
+  assert.deepEqual(order, ["a", "b"]);
+  order = extendOrder(order, [{ mem: split({ 0: 1, b: 1 }) }]);
+  assert.deepEqual(order, ["a", "b", "0"]);
+  assert.deepEqual(
+    extendOrder([], [{ cpu: split({ a: 1, b: 1 }), mem: split({ b: 9 }) }]),
+    ["b", "a"],
+  );
+});
+
+test("a bar holds the namespaces, then the rest, then the other processes", () => {
+  const split = {
+    total: 100,
+    groups: { b: 1, a: 2, c: 0 },
+    other: 5,
+    available: 7,
+    attributed: true,
+  };
+  assert.deepEqual(
+    segments(split, ["a", "c", "b"]).map((s) => [s.kind, s.label, s.value]),
+    [
+      ["namespace", "a", 2],
+      ["namespace", "b", 1],
+      ["rest", "available", 7],
+      ["other", "other processes", 5],
+    ],
+  );
+  assert.equal(
+    segments({ ...split, attributed: false }, []).pop().label,
+    "in use",
+  );
+});
