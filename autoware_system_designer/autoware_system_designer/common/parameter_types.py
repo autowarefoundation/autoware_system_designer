@@ -136,15 +136,16 @@ def read_untyped_text(text: str) -> Tuple[Any, Optional[str]]:
 
     A bool or number is returned as such, a float also in the exponent notation YAML
     reads as text, and text that YAML reads as itself, as null or as a mapping is a
-    string. Text holding a substitution, or reading as a sequence, has no type until
-    launch.
+    string. A mapping holding a substitution is a string too, since a parameter is
+    never a map. Other text holding a substitution, or reading as a sequence, has no
+    type until launch.
     """
-    if has_substitution(text):
-        return text, None
     try:
         parsed = yaml.safe_load(text)
     except yaml.YAMLError:
-        return text, "string"
+        return text, None if has_substitution(text) else "string"
+    if has_substitution(text):
+        return text, "string" if isinstance(parsed, dict) else None
     if isinstance(parsed, bool):
         return parsed, "bool"
     if isinstance(parsed, int):
