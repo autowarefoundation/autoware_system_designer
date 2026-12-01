@@ -41,6 +41,22 @@ This jinja2 template is for generating a launch file.
       {%- endfor %}
 
 
+      {%- if entity.params_ordered %}
+
+      <!-- parameters, in load order -->
+      {%- for param in entity.params_ordered %}
+      {%- if param.kind == "file" %}
+      <param from="{{ param.value }}" />
+      {%- elif param.kind == "dict" %}
+      {%- for param_name, value in param.value.items() %}
+      <param name="{{ param_name }}" value="{{ value | format_param }}" />
+      {%- endfor %}
+      {%- else %}
+      {%- set param_name, value = param.value %}
+      <param name="{{ param_name }}" value="{{ value | format_param }}" />
+      {%- endif %}
+      {%- endfor %}
+      {%- else %}
       {%- if entity.params_files is defined %}
 
       <!-- parameter files -->
@@ -68,6 +84,7 @@ This jinja2 template is for generating a launch file.
       {%- set param_name, value = params_desc %}
       <param name="{{ param_name }}" value="{{ value | format_param }}" />
       {%- endfor %}
+      {%- endif %}
       {%- endif %}
 
 
@@ -132,6 +149,22 @@ This jinja2 template is for generating a launch file.
     {%- endif %}
 
 
+    {%- if entity.params_ordered %}
+
+    <!-- parameters, in load order -->
+    {%- for param in entity.params_ordered %}
+    {%- if param.kind == "file" %}
+    <param from="{{ param.value }}" />
+    {%- elif param.kind == "dict" %}
+    {%- for param_name, value in param.value.items() %}
+    <param name="{{ param_name }}" value="{{ value | format_param }}" />
+    {%- endfor %}
+    {%- else %}
+    {%- set param_name, value = param.value %}
+    <param name="{{ param_name }}" value="{{ value | format_param }}" />
+    {%- endif %}
+    {%- endfor %}
+    {%- else %}
     {%- if entity.params_files is defined %}
 
     <!-- parameter files -->
@@ -159,6 +192,7 @@ This jinja2 template is for generating a launch file.
     {%- set param_name, value = params_desc %}
     <param name="{{ param_name }}" value="{{ value | format_param }}" />
     {%- endfor %}
+    {%- endif %}
     {%- endif %}
 
   </node>

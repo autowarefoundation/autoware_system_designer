@@ -166,7 +166,8 @@ All output is contained under a single `--output-dir`:
 └── YYYYMMDD_HHMMSS/                             (timestamp of the run)
     ├── unified_launch/                          (only when launch_unifier runs)
     │   ├── generated.launch.xml
-    │   └── entity_tree.pu
+    │   ├── entity_tree.pu
+    │   └── params/                              (substituted parameter files)
     ├── snapshot/                                (only with --live-snapshot)
     │   └── graph.json
     └── system_design_files/
@@ -189,7 +190,8 @@ All output is contained under a single `--output-dir`:
 
 `launch_unifier` evaluates the launch file tree by running it through the ROS 2 launch system with monkey-patches that capture resolved node attributes. It writes:
 
-- `generated.launch.xml` — flat XML with `<node>`, `<composable_node>`, and `<node_container>` elements plus resolved `<remap>` and `<param>` children
+- `generated.launch.xml` — flat XML with `<node>`, `<composable_node>`, and `<node_container>` elements plus resolved `<remap>` and `<param>` children; the `<param>` children of a node keep its load order
+- `params/` — parameter files launch_ros substitutes into temporary files (`allow_substs`), kept for the `<param from>` entries
 - `entity_tree.pu` — PlantUML diagram of the entity hierarchy
 
 ### Phase 2 — Load runtime structure (`topology-analyzer`)

@@ -13,8 +13,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import math
 import pathlib
 
+import yaml
 from rclpy.logging import get_logger
 
 logger = get_logger("launch2json")
@@ -130,17 +132,26 @@ def generate_launch_file(serializable_tree: dict):
     entities = sorted(entities, key=lambda e: get_component_kind(e))
 
     def format_param(value):
-        # If value is a float, format without scientific notation
-        if isinstance(value, float):
-            formatted_value = "{:f}".format(value)
-            # If there's a decimal point and trailing zeros
-            if "." in formatted_value:
-                # Remove all but one trailing zero and then remove trailing dots, if any
-                formatted_value = formatted_value.rstrip("0")
-                if formatted_value[-1] != "0":
-                    formatted_value += "0"
-                formatted_value = formatted_value.rstrip(".")
-            value = formatted_value
+        # A float keeps its full precision and stays a float when the launch file is read:
+        # the mantissa always has a decimal point, since YAML reads "1e-11" as a string.
+        if isinstance(value, float) and not math.isfinite(value):
+            value = ".nan" if math.isnan(value) else (".inf" if value > 0 else "-.inf")
+        elif isinstance(value, float):
+            formatted_value = repr(value)
+            mantissa, sep, exponent = formatted_value.partition("e")
+            if "." not in mantissa and mantissa.lstrip("-").isdigit():
+                mantissa += ".0"
+            value = mantissa + sep + exponent
+
+        # A string that YAML reads as another type ("null", "", "true", "1") is quoted, so the
+        # launch file keeps it a string.
+        elif isinstance(value, str):
+            try:
+                reads_as_string = yaml.safe_load(value) == value
+            except yaml.YAMLError:
+                reads_as_string = False
+            if not reads_as_string:
+                value = "'" + value.replace("'", "''") + "'"
 
         # For other types (assuming they can be converted to strings with str())
         value = str(value)
