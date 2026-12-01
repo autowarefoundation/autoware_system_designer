@@ -609,7 +609,11 @@ def test_time_sync_domain_takes_its_time_from_a_domain_its_grandmaster_is_in(tmp
         ("members: [ecu_b.eth0, lidar.eth]", "members: [ecu_b.eth1]", "no connection path joins grandmaster"),
         ("members: [ecu_b.eth0, lidar.eth]", "members: [ecu_a.eth0]", "as a member"),
         ("reference: ntp", "reference: ntp\n    source: ecus", "takes no reference"),
-        ("    bus: [ecu_a.can0, ecu_b.can0, vcu.can]", "    buses: [ecu_a.can0, ecu_b.can0, vcu.can]", "neither or both"),
+        (
+            "    bus: [ecu_a.can0, ecu_b.can0, vcu.can]",
+            "    buses: [ecu_a.can0, ecu_b.can0, vcu.can]",
+            "neither or both",
+        ),
         ("bitrate: 500k", "bitrate: 1Gbps", "invalid rate '1Gbps'"),
         ("{peripheral: vcu, device: vcu}", "{peripheral: vcu}", "binding of peripheral 'vcu' has no 'device'"),
         ("{name: can, type: can}", "{type: can}", "has no 'name'"),
