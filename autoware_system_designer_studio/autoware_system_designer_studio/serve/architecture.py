@@ -106,6 +106,7 @@ def describe(systems: Iterable[SystemExport], architecture: str) -> dict[str, An
         "main_environment": found[name][0].get("main_environment"),
         "networks": found[name][0].get("networks") or [],
         "devices": found[name][0].get("devices") or [],
+        "wiring": found[name][0].get("wiring") or {"devices": [], "connections": []},
         "environments": list(environments.values()),
     }
 

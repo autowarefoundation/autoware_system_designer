@@ -24,7 +24,13 @@ import pytest
 from pipeline_harness import FIXTURES_DIR, run_pipeline, stage_case
 
 from autoware_system_designer.builder.config.config_registry import ConfigRegistry
-from autoware_system_designer.builder.ee_architecture import cross_unit_pairs, resolve_ee_architecture, topic_flows
+from autoware_system_designer.builder.ee_architecture import (
+    cross_unit_pairs,
+    peripheral_arguments,
+    resolve_ee_architecture,
+    system_units,
+    topic_flows,
+)
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.deploy import load_build_artifacts
 from autoware_system_designer.parser.data_parser import ConfigParser
@@ -603,6 +609,10 @@ def test_time_sync_domain_takes_its_time_from_a_domain_its_grandmaster_is_in(tmp
         ("members: [ecu_b.eth0, lidar.eth]", "members: [ecu_b.eth1]", "no connection path joins grandmaster"),
         ("members: [ecu_b.eth0, lidar.eth]", "members: [ecu_a.eth0]", "as a member"),
         ("reference: ntp", "reference: ntp\n    source: ecus", "takes no reference"),
+        ("    bus: [ecu_a.can0, ecu_b.can0, vcu.can]", "    buses: [ecu_a.can0, ecu_b.can0, vcu.can]", "neither or both"),
+        ("bitrate: 500k", "bitrate: 1Gbps", "invalid rate '1Gbps'"),
+        ("{peripheral: vcu, device: vcu}", "{peripheral: vcu}", "binding of peripheral 'vcu' has no 'device'"),
+        ("{name: can, type: can}", "{type: can}", "has no 'name'"),
     ],
 )
 def test_wiring_rules(tmp_path, old, new, expected):
@@ -981,3 +991,43 @@ def test_deploy_naming_an_unlisted_architecture_warns_and_binds_by_hand(tmp_path
         d for d in load_build_artifacts(str(run.out_root), run.system_name).deploy_variants if d["name"] == "bench"
     )
     assert "ee_architecture" not in bench and bench["arguments"] == []
+
+
+def test_part_takes_the_description_its_instance_gives(tmp_path):
+    text = WIRED.replace(
+        "    device: Board.device\n",
+        "    device: Board.device\n    parts:\n      - {name: switch, description: backbone switch}\n",
+    )
+    devices = {device["id"]: device for device in _resolve_wired(tmp_path, text)["wiring"]["devices"]}
+    assert devices["ecu_a.switch"]["description"] == "backbone switch"
+
+
+def test_peripheral_parameters_sharing_an_argument_are_rejected():
+    peripherals = [
+        {"name": "cam", "node": "/a", "parameters": [{"name": "front_address", "value": "address"}]},
+        {"name": "cam_front", "node": "/b", "parameters": [{"name": "address", "value": "address"}]},
+    ]
+    with pytest.raises(ValidationError, match="both bound by argument 'cam_front_address'"):
+        peripheral_arguments(peripherals)
+
+
+def test_units_of_a_system_declaring_none_include_those_a_mode_adds(tmp_path):
+    text = SYSTEM.read_text()
+    start, end = text.index("compute_units:"), text.index("components:")
+    text = text[:start] + text[end:]
+    text += "  override:\n    components:\n      - {name: recorder, entity: Listener.node, compute_unit: logging}\n"
+    path = tmp_path / SYSTEM.name
+    path.write_text(text)
+    units = system_units(ConfigParser().parse_entity_file(str(path)))
+    assert units == {"main_ecu": "onboard", "sub_ecu": "onboard", "remote_ecu": "onboard", "logging": "onboard"}
+
+
+def test_gateway_node_on_no_compute_unit_carries_no_flow(tmp_path):
+    system = _system_with_peripherals(tmp_path, GATEWAY_PERIPHERALS)
+    structure = _structure()
+    structure["children"][0]["compute_unit"] = None
+    analysis = resolve_ee_architecture(
+        _architecture(tmp_path, WIRED), system, _device_lookup(tmp_path), {"default": structure}
+    )["analysis"]["default"]
+    assert all(flow["target"]["name"] is not None for flow in analysis["flows"])
+    assert analysis["disconnected"] == []

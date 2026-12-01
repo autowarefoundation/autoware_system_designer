@@ -21,6 +21,7 @@ the exported JSON; the artifacts manifest (``deployment.json``) makes a
 finished export self-describing, so artifacts can be reloaded without a build.
 """
 
+import copy
 import json
 import logging
 import os
@@ -197,7 +198,7 @@ class DeploymentBuilder:
     def build(self) -> BuildArtifacts:
         try:
             system_config, deploy_variants, _table_path = self._resolve_target(self.deploy_config)
-            self._declare_peripheral_arguments(system_config)
+            system_config = self._with_peripheral_arguments(system_config)
             artifacts = self._init_artifacts(system_config, deploy_variants)
             self._check_deploy_arguments(artifacts)
             self._build_modes(system_config, artifacts)
@@ -302,8 +303,9 @@ class DeploymentBuilder:
         )
 
     @staticmethod
-    def _declare_peripheral_arguments(system_config: SystemConfig) -> None:
-        """Declare a system argument for each node parameter a peripheral takes from the E/E architecture."""
+    def _with_peripheral_arguments(system_config: SystemConfig) -> SystemConfig:
+        """Copy of the system declaring a system argument for each node parameter a peripheral takes from the E/E
+        architecture; the registry's system stays as its file declares it."""
         declared = {argument.get("name") for argument in system_config.arguments or [] if isinstance(argument, dict)}
         added = []
         for entry in peripheral_arguments(system_config.peripherals):
@@ -321,8 +323,11 @@ class DeploymentBuilder:
                     "description": f"{entry['value']} of peripheral '{entry['peripheral']}', set by the E/E architecture",
                 }
             )
-        if added:
-            system_config.arguments = [*(system_config.arguments or []), *added]
+        if not added:
+            return system_config
+        system_config = copy.copy(system_config)
+        system_config.arguments = [*(system_config.arguments or []), *added]
+        return system_config
 
     def _resolve_ee_architectures(self, system_config: SystemConfig, artifacts: BuildArtifacts) -> None:
         """Resolve the E/E architectures the deployments table lists; one that fails warns and is left out."""
@@ -346,7 +351,7 @@ class DeploymentBuilder:
                     local.get_device,
                     self._structures,
                 )
-            except Exception as exc:
+            except ValidationError as exc:
                 logger.warning(f"E/E architecture '{name}' is left out of the build: {exc}")
                 continue
             artifacts.ee_architectures.append(record)

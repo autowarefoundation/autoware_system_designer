@@ -180,3 +180,31 @@ def test_serve_without_the_architecture_in_the_exports_warns_and_runs_without(tm
     finally:
         logger.removeHandler(handler)
     assert any("serving without an E/E architecture" in record.getMessage() for record in records)
+
+
+def test_serve_without_the_architecture_in_the_exports_serves_only_the_named_units(tmp_path, monkeypatch):
+    monkeypatch.delenv(peers.SITE_FILE_ENV, raising=False)
+    install = _install(tmp_path)
+    args = cli._parse_args(["serve", "--ee-architecture", "Other", "--environment", "ecu_a/main"])
+    assert cli._served_units(args, cli._serve_binding(args, install)) == []
+    args = cli._parse_args(
+        ["serve", "--ee-architecture", "Other", "--environment", "ecu_a/main", "--compute-unit", "main_ecu"]
+    )
+    assert cli._served_units(args, cli._serve_binding(args, install)) == ["main_ecu"]
+    assert cli._served_units(cli._parse_args(["serve"]), None) is None
+
+
+def test_unit_served_locally_replaces_its_binding_to_a_peer(tmp_path, monkeypatch):
+    monkeypatch.delenv(peers.SITE_FILE_ENV, raising=False)
+    install = _install(tmp_path)
+    args = cli._parse_args(
+        ["serve", "--ee-architecture", "Bench", "--environment", "ecu_a/main", "--compute-unit", "main_ecu"]
+        + ["--compute-unit", "sub_ecu_3"]
+    )
+    binding = cli._serve_binding(args, install)
+    units = cli._served_units(args, binding)
+    assert units == ["main_ecu", "sub_ecu_3"]
+    assert [spec.unit for spec in cli._peer_specs(args, binding.peers, units, binding.port)] == [
+        "sub_ecu_1",
+        "sub_ecu_2",
+    ]

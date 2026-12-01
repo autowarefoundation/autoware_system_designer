@@ -211,7 +211,9 @@ def _port(args: argparse.Namespace, binding: Optional[architecture.EnvironmentBi
 def _peer_specs(
     args: argparse.Namespace, derived: Sequence[peers.PeerSpec], local_units: Sequence[str], port: int
 ) -> list[peers.PeerSpec]:
-    """Peer bindings of the daemon: the architecture's, replaced unit by unit by the site file's and the flags'."""
+    """Peer bindings of the daemon: the architecture's for units it does not serve itself, replaced unit by unit by
+    the site file's and the flags'."""
+    derived = [spec for spec in derived if spec.unit not in local_units]
     specs = peers.merge_specs(derived, args.site_peers, args.flag_peers)
     specs = peers.with_ssh(specs, args.flag_peer_ssh)
     peers.validate_specs(specs, local_units, port)
@@ -263,19 +265,32 @@ def _install_root(args: argparse.Namespace) -> Path:
 
 
 def _serve_binding(args: argparse.Namespace, install_root: Path) -> Optional[architecture.EnvironmentBinding]:
-    """The daemon's place in its E/E architecture; one the exports cannot give warns and the daemon runs without."""
+    """The daemon's place in its E/E architecture; one the exports cannot give warns and the daemon runs without,
+    serving only the units --compute-unit names."""
     try:
         return _environment_binding(args, install_root)
     except SystemExit as exc:
-        logger.warning(f"serving without an E/E architecture: {exc.code}")
+        logger.warning(
+            f"serving without an E/E architecture, only compute unit(s) {args.compute_units or []}: {exc.code}"
+        )
         return None
+
+
+def _served_units(args: argparse.Namespace, binding: Optional[architecture.EnvironmentBinding]) -> Optional[list[str]]:
+    """Units the daemon serves: --compute-unit's, else its environment's; None for every onboard unit, which only a
+    daemon naming no architecture serves."""
+    if args.compute_units is not None:
+        return list(args.compute_units)
+    if binding is not None:
+        return list(binding.units)
+    return None if args.ee_architecture is None else []
 
 
 def _run_serve(args: argparse.Namespace) -> None:
     install_root = _install_root(args)
     binding = _serve_binding(args, install_root)
     port = _port(args, binding)
-    served_units = args.compute_units
+    served_units = _served_units(args, binding)
     if binding is None:
         try:
             peer_specs = (
@@ -284,8 +299,6 @@ def _run_serve(args: argparse.Namespace) -> None:
         except peers.PeerConfigError as exc:
             sys.exit(str(exc))
     else:
-        if served_units is None:
-            served_units = list(binding.units)
         try:
             peer_specs = _peer_specs(args, binding.peers, served_units, port)
         except peers.PeerConfigError as exc:

@@ -202,10 +202,13 @@ class Architecture:
         self.name = name
         self.project = f"asd-{name.lower()}"
         self.record: dict = json.loads(_export_file(name).read_text())
-        devices = [device["name"] for device in self.record["devices"]]
-        if HOST_DEVICE is not None and HOST_DEVICE not in devices:
-            raise ArchitectureError(f"E/E architecture '{name}' has no device '{HOST_DEVICE}' (found: {devices})")
-        hosting = [device["name"] for device in self.record["devices"] if device.get("environments")]
+        # Resolved devices: parts of composite devices included, interfaces with their network attachments.
+        self.devices: Dict[str, dict] = {device["id"]: device for device in self.record["wiring"]["devices"]}
+        if HOST_DEVICE is not None and HOST_DEVICE not in self.devices:
+            raise ArchitectureError(
+                f"E/E architecture '{name}' has no device '{HOST_DEVICE}' (found: {sorted(self.devices)})"
+            )
+        hosting = [device_id for device_id, device in self.devices.items() if device["environments"]]
         self.host_device: Optional[str] = HOST_DEVICE or (hosting[0] if len(hosting) == 1 else None)
         self.environments = [env for env in self.record["environments"] if env["compute_units"]]
         main = self.record["main_environment"] or self.environments[0]["id"]
@@ -304,11 +307,10 @@ class Architecture:
         """Networks of the namespace an environment holds: its own address, else its device's interfaces."""
         if env["network"] == NETWORK_OWN:
             return {self._network_of(env["address"]): {"ipv4_address": env["address"]}}
-        device = next(device for device in self.record["devices"] if device["name"] == env["device"])
         attached = {
-            interface["network"]: {"ipv4_address": interface["address"]}
-            for interface in device.get("interfaces") or []
-            if interface.get("address") and interface["network"] in self._unit_networks()
+            attachment["network"]: {"ipv4_address": attachment["address"]}
+            for attachment in self._attachments_of(env["device"])
+            if attachment["address"] and attachment["network"] in self._unit_networks()
         }
         if not attached:
             raise ArchitectureError(f"device '{env['device']}' has no interface with an address")
@@ -320,13 +322,21 @@ class Architecture:
         carrying = {n["name"] for n in networks if set(n.get("carries") or []) & UNIT_TRAFFIC}
         return carrying or {n["name"] for n in networks}
 
+    def _attachments_of(self, device_id: Optional[str]) -> List[dict]:
+        """Network attachments of a device's interfaces; none for no device."""
+        device = self.devices.get(device_id) if device_id is not None else None
+        return [
+            attachment
+            for interface in (device or {}).get("interfaces") or []
+            for attachment in interface["attachments"]
+        ]
+
     def _host_addresses(self) -> Dict[str, str]:
         """Address of this machine on each network, when one of the devices is this machine."""
-        device = next((device for device in self.record["devices"] if device["name"] == self.host_device), {})
         return {
-            interface["network"]: interface["address"]
-            for interface in device.get("interfaces") or []
-            if interface.get("address")
+            attachment["network"]: attachment["address"]
+            for attachment in self._attachments_of(self.host_device)
+            if attachment["address"]
         }
 
     def compose_config(self) -> dict:

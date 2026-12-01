@@ -72,15 +72,10 @@ def _duplicates(names: Iterable[Any]) -> List[Any]:
 
 
 def system_units(system_config: SystemConfig) -> Dict[str, str]:
-    """Kind of each compute unit of a system; the units its components name when it declares none."""
+    """Kind of each compute unit of a system; the units its components name in any mode when it declares none."""
     if system_config.compute_units:
         return {unit.name: unit.kind for unit in system_config.compute_units}
-    units: Dict[str, str] = {}
-    for component in system_config.components or []:
-        unit = component.get("compute_unit") if isinstance(component, dict) else None
-        if unit:
-            units.setdefault(unit, KIND_ONBOARD)
-    return units
+    return {unit: KIND_ONBOARD for units in component_units(system_config).values() for unit in units}
 
 
 def system_requirements(system_config: SystemConfig) -> Dict[str, List[str]]:
@@ -161,8 +156,12 @@ def peripheral_argument(peripheral: str, parameter: str) -> str:
 
 
 def peripheral_arguments(peripherals: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
-    """Node parameters the peripherals of a system take from an E/E architecture, each with its argument."""
+    """Node parameters the peripherals of a system take from an E/E architecture, each with its argument.
+
+    Two parameters whose arguments get one name fail: each argument binds one parameter.
+    """
     arguments = []
+    owners: Dict[str, Tuple[str, str]] = {}
     for peripheral in peripherals if isinstance(peripherals, list) else []:
         if not isinstance(peripheral, dict) or not isinstance(peripheral.get("name"), str):
             continue
@@ -170,9 +169,16 @@ def peripheral_arguments(peripherals: Optional[List[Dict[str, Any]]]) -> List[Di
         for parameter in parameters if isinstance(parameters, list) else []:
             if not isinstance(parameter, dict) or not isinstance(parameter.get("name"), str):
                 continue
+            argument = peripheral_argument(peripheral["name"], parameter["name"])
+            owner = owners.setdefault(argument, (peripheral["name"], parameter["name"]))
+            if owner != (peripheral["name"], parameter["name"]):
+                raise ValidationError(
+                    f"parameter '{parameter['name']}' of peripheral '{peripheral['name']}' and parameter "
+                    f"'{owner[1]}' of peripheral '{owner[0]}' are both bound by argument '{argument}'"
+                )
             arguments.append(
                 {
-                    "argument": peripheral_argument(peripheral["name"], parameter["name"]),
+                    "argument": argument,
                     "peripheral": peripheral["name"],
                     "nodes": peripheral_nodes(peripheral),
                     "parameter": parameter["name"],
@@ -282,6 +288,20 @@ class _Resolver:
     def fail(self, message: str) -> ValidationError:
         return ValidationError(f"E/E architecture '{self.architecture.name}': {message}{self.source}")
 
+    def _require(self, entry: Any, key: str, where: str) -> Any:
+        """Value of a key an entry of the description must set."""
+        if not isinstance(entry, dict):
+            raise self.fail(f"{where} is no mapping: {entry!r}")
+        if entry.get(key) is None:
+            raise self.fail(f"{where} has no '{key}'")
+        return entry[key]
+
+    def _rate(self, value: Any, where: str) -> Optional[int]:
+        try:
+            return parse_bitrate(value)
+        except (ValueError, IndexError, TypeError):
+            raise self.fail(f"{where} has invalid rate '{value}'; an integer or a number suffixed k, M or G") from None
+
     def _address(self, text: Any, where: str) -> str:
         try:
             return str(ipaddress.ip_address(text))
@@ -290,6 +310,8 @@ class _Resolver:
 
     def read_networks(self) -> None:
         networks = self.architecture.networks or []
+        for network in networks:
+            self._require(network, "name", "a network")
         repeated = _duplicates(network["name"] for network in networks)
         if repeated:
             raise self.fail(f"duplicate network(s) {repeated}")
@@ -316,6 +338,8 @@ class _Resolver:
 
     def _named(self, entries: Optional[List[Dict[str, Any]]], what: str, where: str) -> Dict[str, Dict[str, Any]]:
         entries = entries or []
+        for entry in entries:
+            self._require(entry, "name", f"a {what} of {where}")
         repeated = _duplicates(entry["name"] for entry in entries)
         if repeated:
             raise self.fail(f"{where} has duplicate {what}(s) {repeated}")
@@ -338,7 +362,7 @@ class _Resolver:
             raise self.fail(f"{where} has an address and names no network")
         attachments = []
         for entry in entries:
-            network = entry["network"]
+            network = self._require(entry, "network", f"a network entry of {where}")
             if network not in self.networks:
                 raise self.fail(f"{where} is on undeclared network '{network}'")
             address = entry.get("address")
@@ -409,14 +433,15 @@ class _Resolver:
         self.devices[device_id] = record
         attached: List[Tuple[str, Optional[str]]] = []
         for interface in interfaces:
-            attachments = self._attachments(interface, f"interface '{interface['name']}' of {where}")
+            label = f"interface '{interface['name']}' of {where}"
+            attachments = self._attachments(interface, label)
             attached.extend((attachment["network"], attachment["address"]) for attachment in attachments)
             record["interfaces"].append(
                 {
                     "name": interface["name"],
                     "type": interface.get("type", DEFAULT_INTERFACE_TYPE),
-                    "bitrate": parse_bitrate(interface.get("bitrate")),
-                    "data_rate": parse_bitrate(interface.get("data_rate")),
+                    "bitrate": self._rate(interface.get("bitrate"), label),
+                    "data_rate": self._rate(interface.get("data_rate"), label),
                     "description": interface.get("description", ""),
                     "attachments": attachments,
                 }
@@ -458,8 +483,8 @@ class _Resolver:
         for name, part in parts.items():
             self._add_device(
                 f"{device_id}.{name}",
-                {**given_parts.get(name, {}), "name": name, "description": part.get("description", "")},
-                part["device"],
+                {"description": part.get("description", ""), **given_parts.get(name, {}), "name": name},
+                self._require(part, "device", f"part '{name}' of device '{definition_name}'"),
                 device_id,
                 (*stack, definition_name),
             )
@@ -468,6 +493,8 @@ class _Resolver:
 
     def read_devices(self) -> None:
         devices = self.architecture.devices or []
+        for device in devices:
+            self._require(device, "name", "a device")
         repeated = _duplicates(device["name"] for device in devices)
         if repeated:
             raise self.fail(f"duplicate device(s) {repeated}")
@@ -500,10 +527,15 @@ class _Resolver:
         return node
 
     def _add_connection(self, connection: Dict[str, Any], internal: Optional[str] = None) -> None:
+        inside = f" inside device '{internal}'" if internal else ""
+        if not isinstance(connection, dict) or ("link" in connection) == ("bus" in connection):
+            raise self.fail(f"connection {connection!r}{inside} sets neither or both of 'link' and 'bus'")
         kind = "link" if "link" in connection else "bus"
         index = len(self.connections)
         label = connection.get("name") or f"{kind} {connection[kind]}"
-        where = f"connection '{label}'" + (f" inside device '{internal}'" if internal else "")
+        where = f"connection '{label}'{inside}"
+        if not isinstance(connection[kind], list) or not all(isinstance(text, str) for text in connection[kind]):
+            raise self.fail(f"{where} lists no interfaces in its '{kind}'")
         nodes = [self._node(text, where, internal) for text in connection[kind]]
         for node in nodes:
             if node[1] is None:
@@ -515,7 +547,7 @@ class _Resolver:
         types = sorted({interface["type"] for interface in interfaces})
         if len(types) > 1:
             raise self.fail(f"{where} joins interfaces of different types {types}")
-        bitrate = parse_bitrate(connection.get("bitrate"))
+        bitrate = self._rate(connection.get("bitrate"), where)
         if bitrate is None:
             rates = [interface["bitrate"] for interface in interfaces if interface["bitrate"]]
             bitrate = min(rates) if rates else None
@@ -589,12 +621,16 @@ class _Resolver:
     # ---- bindings
 
     def bind(self, units: Dict[str, str], requirements: Dict[str, List[str]], system_name: str) -> None:
+        for binding in self.architecture.bindings or []:
+            if not isinstance(binding, dict) or ("compute_unit" in binding) == ("peripheral" in binding):
+                raise self.fail(f"binding {binding!r} binds neither or both of a 'compute_unit' and a 'peripheral'")
         bindings = [b for b in self.architecture.bindings or [] if "compute_unit" in b]
         repeated = _duplicates(binding["compute_unit"] for binding in bindings)
         if repeated:
             raise self.fail(f"compute unit(s) {repeated} are bound more than once")
         for binding in bindings:
-            unit, key = binding["compute_unit"], binding["environment"]
+            unit = binding["compute_unit"]
+            key = self._require(binding, "environment", f"binding of compute unit '{unit}'")
             if unit not in units:
                 raise self.fail(f"binds '{unit}', which is no compute unit of system '{system_name}' {sorted(units)}")
             if units[unit] != KIND_ONBOARD:
@@ -807,7 +843,8 @@ class _Resolver:
             raise self.fail(f"peripheral(s) {repeated} are bound more than once")
         records = []
         for binding in bindings:
-            name, device = binding["peripheral"], binding["device"]
+            name = binding["peripheral"]
+            device = self._require(binding, "device", f"binding of peripheral '{name}'")
             if name not in declared:
                 raise self.fail(f"binds '{name}', which is no peripheral of system '{system_name}' {sorted(declared)}")
             if device not in self.devices:
@@ -904,11 +941,14 @@ class _Resolver:
                 for host in peripheral["hosts"]:
                     by_unit.setdefault(host["compute_unit"], []).append(host)
                 # Gateway nodes of this mode on each unit; a peripheral naming no node feeds its component's units.
+                # A gateway node on no compute unit carries no flow.
                 gateways: Dict[str, List[str]] = {}
-                for gateway in peripheral["nodes"]:
-                    if gateway["node"] in present:
-                        gateways.setdefault(unit_of(gateway["node"]), []).append(gateway["node"])
-                if peripheral["nodes"] and not gateways:
+                in_mode = [gateway["node"] for gateway in peripheral["nodes"] if gateway["node"] in present]
+                for node in in_mode:
+                    unit = unit_of(node)
+                    if unit is not None:
+                        gateways.setdefault(unit, []).append(node)
+                if peripheral["nodes"] and not in_mode:
                     disconnected.append(peripheral["name"])
                     continue
                 units = list(gateways) if peripheral["nodes"] else list(by_unit)
@@ -996,7 +1036,9 @@ class _Resolver:
         records = []
         for name, domain in domains.items():
             where = f"time sync domain '{name}'"
-            grandmaster = self._node(domain["grandmaster"], f"grandmaster of {where}", port_optional=False)
+            grandmaster = self._node(
+                self._require(domain, "grandmaster", where), f"grandmaster of {where}", port_optional=False
+            )
             members = []
             for text in domain.get("members") or []:
                 node = self._node(text, f"member of {where}", port_optional=False)
