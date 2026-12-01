@@ -23,6 +23,30 @@ logger = get_logger("launch2json")
 from typing import Text
 
 
+def _persist_parameters(final_attributes, output_dir: pathlib.Path | None) -> list:
+    """Return the ordered parameter entries with temporary parameter files written to output_dir.
+
+    launch_ros removes the parameter files of substituted ParameterFiles on shutdown; their
+    captured content is written under <output_dir>/params so the generated launch file keeps
+    loadable paths.
+    """
+    contents = final_attributes.params_file_contents
+    dest_dir = (output_dir if output_dir is not None else pathlib.Path("output")) / "params"
+    renamed = {}
+    for path, text in contents.items():
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / (pathlib.Path(path).name + ".param.yaml")
+        dest.write_text(text)
+        renamed[path] = str(dest.resolve())
+
+    if final_attributes.params_files is not None:
+        final_attributes.params_files = [renamed.get(p, p) for p in final_attributes.params_files]
+    return [
+        {"kind": kind, "value": renamed.get(value, value) if kind == "file" else value}
+        for kind, value in final_attributes.params_ordered
+    ]
+
+
 def _make_entity_serializable(
     entity: launch.LaunchDescriptionEntity,
     context: launch.LaunchContext,
@@ -35,7 +59,9 @@ def _make_entity_serializable(
     if type(entity) is launch.actions.IncludeLaunchDescription:
         assert isinstance(entity, launch.actions.IncludeLaunchDescription)
         package_name_pattern = r".*/(\w+)/share/.*"
-        d["package"] = re.match(package_name_pattern, entity._get_launch_file_directory())[1]
+        package_match = re.match(package_name_pattern, entity._get_launch_file_directory())
+        # a launch file outside a package share has no package
+        d["package"] = package_match[1] if package_match else None
         d["file_name"] = entity._get_launch_file().split("/")[-1]
         d["launch_description_source.location"] = entity.launch_description_source.location
 
@@ -62,6 +88,7 @@ def _make_entity_serializable(
         d["node_namespace"] = entity.final_attributes.node_namespace
         d["node_name"] = entity.final_attributes.node_name
         d["target_container"] = entity.final_attributes.target_container
+        d["params_ordered"] = _persist_parameters(entity.final_attributes, output_dir)
 
         if entity.final_attributes.params_files is not None:
             d["params_files"] = entity.final_attributes.params_files
@@ -90,6 +117,7 @@ def _make_entity_serializable(
         d["node_namespace"] = entity.final_attributes.node_namespace
         d["node_name"] = entity.final_attributes.node_name
         d["node_executable"] = entity.final_attributes.node_executable
+        d["params_ordered"] = _persist_parameters(entity.final_attributes, output_dir)
 
         if entity.final_attributes.arguments is not None:
             d["arguments"] = entity.final_attributes.arguments

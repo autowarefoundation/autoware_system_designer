@@ -59,6 +59,43 @@ def _normalize_context_lists(context, keys):
             context.launch_configurations[key] = list(val)
 
 
+def _record_parameters(fa, evaluated_params, context):
+    """Record evaluated node parameters on the final attributes, in load order.
+
+    params_ordered keeps the order in which the node receives its parameters, since a later
+    file or value overrides an earlier one. A parameter file that launch_ros writes for a
+    substituted ParameterFile is removed when the launch service shuts down, so its content
+    is kept in params_file_contents for the serializer.
+    """
+    from launch_ros.descriptions import Parameter
+
+    for params in evaluated_params:
+        if isinstance(params, pathlib.Path):
+            path = str(params)
+            if fa.params_files is None:
+                fa.params_files = []
+            fa.params_files.append(path)
+            fa.params_ordered.append(("file", path))
+            if params.name.startswith(_TEMP_PARAM_FILE_PREFIX):
+                try:
+                    fa.params_file_contents[path] = params.read_text()
+                except OSError:
+                    pass
+        elif isinstance(params, dict):
+            if fa.params_dicts is None:
+                fa.params_dicts = []
+            fa.params_dicts.append(params)
+            fa.params_ordered.append(("dict", params))
+        elif isinstance(params, Parameter):
+            desc = params.evaluate(context)
+            fa.params_descs.append(desc)
+            fa.params_ordered.append(("desc", desc))
+
+
+# File name prefix of the parameter files launch_ros writes for substituted ParameterFiles.
+_TEMP_PARAM_FILE_PREFIX = "launch_params_"
+
+
 # ---------------------------------------------------------------------------
 # Node
 # ---------------------------------------------------------------------------
@@ -67,7 +104,6 @@ def _normalize_context_lists(context, keys):
 def _patch_node():
     from launch.utilities import normalize_to_list_of_substitutions, perform_substitutions
     from launch_ros.actions.node import Node
-    from launch_ros.descriptions import Parameter
     from launch_ros.utilities import evaluate_parameters
 
     class FinalAttributes:
@@ -84,6 +120,8 @@ def _patch_node():
             self.params_descs = []  # list avoids append-to-None bug present in original fork
             self.params_global_tuples = None
             self.params_global_files = None
+            self.params_ordered = []
+            self.params_file_contents = {}
             self.arguments = None
 
     Node.FinalAttributes = FinalAttributes
@@ -127,17 +165,7 @@ def _patch_node():
         node_parameters = self._Node__parameters
         if node_parameters is not None:
             try:
-                for params in evaluate_parameters(context, node_parameters):
-                    if isinstance(params, dict):
-                        if fa.params_dicts is None:
-                            fa.params_dicts = []
-                        fa.params_dicts.append(params)
-                    elif isinstance(params, pathlib.Path):
-                        if fa.params_files is None:
-                            fa.params_files = []
-                        fa.params_files.append(str(params))
-                    elif isinstance(params, Parameter):
-                        fa.params_descs.append(params.evaluate(context))
+                _record_parameters(fa, evaluate_parameters(context, node_parameters), context)
             except Exception:
                 pass
 
@@ -199,6 +227,8 @@ def _patch_composable_node():
             self.params_files = None
             self.params_dicts = None
             self.params_descs = []
+            self.params_ordered = []
+            self.params_file_contents = {}
             self.extra_arguments = None
 
     ComposableNode.FinalAttributes = FinalAttributes
@@ -208,6 +238,11 @@ def _patch_composable_node():
     def _patched_init(self, *args, **kwargs):
         _orig_init(self, *args, **kwargs)
         self.final_attributes = FinalAttributes()
+        # launch_ros keeps the remapping rules as a generator, which building the load
+        # request consumes; a list lets the capture code read the same rules again.
+        remappings = self._ComposableNode__remappings
+        if remappings is not None and not isinstance(remappings, list):
+            self._ComposableNode__remappings = list(remappings)
 
     ComposableNode.__init__ = _patched_init
 
@@ -221,7 +256,6 @@ def _patch_load_composable_nodes():
     import launch_ros.actions.load_composable_nodes as lcn_module
     from launch.utilities import perform_substitutions
     from launch_ros.actions.load_composable_nodes import LoadComposableNodes
-    from launch_ros.descriptions import Parameter
     from launch_ros.parameter_descriptions import ParameterFile
     from launch_ros.utilities import evaluate_parameters
     from launch_ros.utilities.normalize_parameters import normalize_parameter_dict
@@ -271,17 +305,7 @@ def _patch_load_composable_nodes():
 
         if all_params:
             try:
-                for params in evaluate_parameters(context, all_params):
-                    if isinstance(params, pathlib.Path):
-                        if fa.params_files is None:
-                            fa.params_files = []
-                        fa.params_files.append(str(params))
-                    elif isinstance(params, dict):
-                        if fa.params_dicts is None:
-                            fa.params_dicts = []
-                        fa.params_dicts.append(params)
-                    elif isinstance(params, Parameter):
-                        fa.params_descs.append(params.evaluate(context))
+                _record_parameters(fa, evaluate_parameters(context, all_params), context)
             except Exception:
                 pass
 
