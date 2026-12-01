@@ -39,7 +39,7 @@ def _parse_entity_tree(entity: launch.LaunchDescriptionEntity, context: launch.L
     try:
         sub_entities = entity.visit(context)
     except Exception as e:
-        logger.warn(f"error in {entity.__class__}: {e}")
+        logger.warning(f"error in {entity.__class__}: {e}")
 
     if isinstance(entity, launch_ros.actions.Node):
         assert isinstance(entity, launch_ros.actions.Node)
