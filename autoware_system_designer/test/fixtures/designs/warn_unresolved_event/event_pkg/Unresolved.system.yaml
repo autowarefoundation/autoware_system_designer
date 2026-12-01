@@ -1,0 +1,24 @@
+autoware_system_design_format: 0.4.1
+
+name: Unresolved.system
+
+description: A source and a sink whose processes name events their nodes do not declare.
+
+modes:
+  - name: default
+    description: Default mode
+    default: true
+
+components:
+  - name: source
+    entity: Source.node
+    path: /sensing/source
+    compute_unit: main_ecu
+  - name: sink
+    entity: Sink.node
+    path: /sensing/sink
+    compute_unit: main_ecu
+
+connections:
+  - - source.publisher.points
+    - sink.subscriber.points

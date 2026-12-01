@@ -1,0 +1,32 @@
+autoware_system_design_format: 0.4.1
+
+name: Source.node
+
+description: Dummy driver whose process also reports to an output it does not declare.
+
+package:
+  name: event_pkg
+  provider: dummy
+
+launch:
+  plugin: event::Source
+  executable: source_node
+  node_output: screen
+
+subscribers: []
+
+publishers:
+  - name: points
+    message_type: sensor_msgs/msg/PointCloud2
+
+param_files: []
+param_values: []
+
+processes:
+  - name: capture
+    trigger_conditions:
+      - periodic: 10.0
+    outcomes:
+      - to_output: points
+      - to_output: diagnostics
+      - to_trigger: publish_status

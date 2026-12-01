@@ -59,6 +59,8 @@ class Event:
     # run the design expects of a process, in milliseconds; a condition gate runs nothing
     expected_latency_ms: Optional[float] = None
     is_set: bool = field(default=False, metadata={"exclude": True})
+    # event references of the design that name no input, process or output; reported, not wired
+    unresolved: List[str] = field(default_factory=list, metadata={"exclude": True})
 
     __serde_computed__: ClassVar[tuple] = (("unique_id", "unique_id"),)
 
@@ -79,6 +81,7 @@ class Event:
         self.timeout = None
         self.expected_latency_ms = None
         self.is_set = False
+        self.unresolved = []
 
     @property
     def unique_id(self):
@@ -206,9 +209,8 @@ class Event:
                             self.add_pacing_event(event)
                         is_found = True
                         break
-                # if not found, warn
                 if not is_found:
-                    raise ValueError(f"Input event not found: {config_value}")
+                    self.unresolved.append(f"Input event not found: {config_value}")
             elif config_key == "on_trigger":
                 self.condition_value = config_value
                 # search the event in the process_list
@@ -218,9 +220,8 @@ class Event:
                         self.add_trigger_event(event)
                         is_found = True
                         break
-                # if not found, warn
                 if not is_found:
-                    raise ValueError(f"Trigger event not found: {config_value}")
+                    self.unresolved.append(f"Trigger event not found: {config_value}")
             else:
                 raise ValueError(f"Invalid event type to set trigger: {config_key}")
 
@@ -359,12 +360,14 @@ class Process:
             if outcome_type == "to_output":
                 target = next((e for e in to_output_events if e.name == ("output_" + outcome_value)), None)
                 if target is None:
-                    raise ValueError(f"Output event not found: {outcome_value}")
+                    self.event.unresolved.append(f"Output event not found: {outcome_value}")
+                    continue
                 self.event.add_action_event(target)
             elif outcome_type == "to_trigger":
                 target = next((e for e in process_list if e.name == outcome_value), None)
                 if target is None:
-                    raise ValueError(f"Trigger event not found: {outcome_value}")
+                    self.event.unresolved.append(f"Trigger event not found: {outcome_value}")
+                    continue
                 self.event.add_action_event(target)
             elif outcome_type == "to_queue":
                 if not isinstance(outcome_value, str) or not outcome_value:

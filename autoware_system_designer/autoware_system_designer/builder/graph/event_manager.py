@@ -93,6 +93,9 @@ class EventManager:
                 process.set_outcomes(process_event_list, to_output_events, self.queues)
             except ValueError as exc:
                 raise NodeConfigurationError(f"{exc}{format_source(src)}") from exc
+            for event in process.get_event_list():
+                for message in event.unresolved:
+                    logger.warning(f"{message} in {self.instance.name}{format_source(src)}")
         # reads resolve after every outcome, so a queue may be filled by a later process
         for process, src in zip(self.processes, sources):
             try:

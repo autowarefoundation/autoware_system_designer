@@ -1,0 +1,34 @@
+autoware_system_design_format: 0.4.1
+
+name: Sink.node
+
+description: Dummy consumer whose process also waits on an input it does not declare.
+
+package:
+  name: event_pkg
+  provider: dummy
+
+launch:
+  plugin: event::Sink
+  executable: sink_node
+  node_output: screen
+
+subscribers:
+  - name: points
+    message_type: sensor_msgs/msg/PointCloud2
+
+publishers:
+  - name: filtered
+    message_type: sensor_msgs/msg/PointCloud2
+
+param_files: []
+param_values: []
+
+processes:
+  - name: consume
+    trigger_conditions:
+      - or:
+          - on_input: points
+          - on_input: odometry
+    outcomes:
+      - to_output: filtered

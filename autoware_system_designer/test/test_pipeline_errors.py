@@ -109,3 +109,14 @@ def test_minor_version_hint_attached_as_data(tmp_path):
         run_pipeline(workspace, "hint_pkg/Hint.system.yaml", tmp_path)
     hints = "\n".join(excinfo.value.hints)
     assert "newer minor format version" in hints
+
+
+def test_unresolved_event_reference_warns(tmp_path, capfd):
+    """Process events naming no declared output, process or input are reported and the build goes on."""
+    workspace = stage_case("warn_unresolved_event", tmp_path)
+    run = run_pipeline(workspace, "event_pkg/Unresolved.system.yaml", tmp_path)
+    assert (run.exports_dir / "system_structure" / "default.json").is_file()
+    stderr = capfd.readouterr().err
+    assert "Output event not found: diagnostics in source" in stderr
+    assert "Trigger event not found: publish_status in source" in stderr
+    assert "Input event not found: odometry in sink" in stderr
