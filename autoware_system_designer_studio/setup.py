@@ -42,7 +42,7 @@ setup(
         ("bin", ["scripts/autoware-system-designer-studio"]),
     ],
     install_requires=["setuptools", "jinja2"],
-    tests_require=["pytest"],
+    extras_require={"test": ["pytest"]},
     zip_safe=False,
     maintainer="Taekjin Lee",
     maintainer_email="taekjin.lee@tier4.jp",
