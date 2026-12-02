@@ -46,6 +46,7 @@ from autoware_system_designer.builder.export.json_io import (
 )
 from autoware_system_designer.builder.instances.node_groups import external_containers
 from autoware_system_designer.builder.modes import apply_mode_configuration, select_modes
+from autoware_system_designer.builder.parameters.parameter_resolver import VAR_PATTERN
 from autoware_system_designer.common.deployment_config import DeploymentConfig
 from autoware_system_designer.common.exceptions import DeploymentError, ValidationError, annotate_error
 from autoware_system_designer.common.export_layout import ExportLayout
@@ -769,8 +770,6 @@ def _iter_mode_data(artifacts: BuildArtifacts):
 REFERENCE_LATENCY_DIR = "latency"
 REFERENCE_LATENCY_SUFFIXES = (".json", ".js")
 
-_VAR_REFERENCE = re.compile(r"\$\(var\s+([^()\s]+)\s*\)")
-
 
 def _launcher_var_names(value: Any, in_launcher: bool = False) -> set:
     """Names of the $(var ...) references left in the launcher data of a system structure."""
@@ -782,7 +781,7 @@ def _launcher_var_names(value: Any, in_launcher: bool = False) -> set:
         for item in value:
             names |= _launcher_var_names(item, in_launcher)
     elif in_launcher and isinstance(value, str):
-        names.update(_VAR_REFERENCE.findall(value))
+        names.update(VAR_PATTERN.findall(value))
     return names
 
 

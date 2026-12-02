@@ -17,6 +17,7 @@ import os
 import re
 from typing import TYPE_CHECKING, Any, Collection, Dict, List, Optional
 
+from autoware_system_designer.builder.parameters.parameter_resolver import VAR_PATTERN
 from autoware_system_designer.common.exceptions import ParameterConfigurationError, ValidationError
 from autoware_system_designer.common.parameter_types import (
     coerce_numeric_value,
@@ -47,7 +48,6 @@ if TYPE_CHECKING:
     from autoware_system_designer.builder.instances.instances import Instance
 
 logger = logging.getLogger(__name__)
-_SYSTEM_ARG_PATTERN = re.compile(r"\$\(var\s+([^)]+)\)")
 # $(find-pkg-share <name>) with a plain package name; a nested substitution in the name is resolved at launch.
 _FIND_PKG_SHARE_PATTERN = re.compile(r"\$\(find-pkg-share\s+([^()$\s]+)\s*\)")
 
@@ -142,7 +142,7 @@ class ParameterManager:
             return set()
 
         used_args = set()
-        for arg_name in _SYSTEM_ARG_PATTERN.findall(value):
+        for arg_name in VAR_PATTERN.findall(value):
             if arg_name in available_args:
                 used_args.add(arg_name)
         return used_args

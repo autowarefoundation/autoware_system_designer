@@ -55,6 +55,13 @@ def _checked_pow(base: Any, exponent: Any, *rest: Any) -> Any:
     return _checked(operator.pow(base, exponent))
 
 
+def _checked_mod(left: Any, right: Any) -> Any:
+    # String formatting sizes its result from the format text, e.g. "%999999999d".
+    if isinstance(left, (str, bytes)):
+        raise ValueError("string formatting is not supported")
+    return operator.mod(left, right)
+
+
 def _checked_mul(left: Any, right: Any) -> Any:
     for sequence, count in ((left, right), (right, left)):
         if (
@@ -105,7 +112,7 @@ _BINARY_OPERATORS = {
     ast.Mult: _checked_mul,
     ast.Div: operator.truediv,
     ast.FloorDiv: operator.floordiv,
-    ast.Mod: operator.mod,
+    ast.Mod: _checked_mod,
     ast.Pow: _checked_pow,
 }
 _UNARY_OPERATORS = {ast.UAdd: operator.pos, ast.USub: operator.neg, ast.Not: operator.not_}
@@ -183,11 +190,17 @@ def _evaluate_node(node: ast.AST) -> Any:
     raise ValueError(f"unsupported expression element: {type(node).__name__}")
 
 
+# $(var <name>) with a plain name; a nested substitution in the name is resolved first.
+VAR_PATTERN = re.compile(r"\$\(var\s+([^()$\s]+)\s*\)")
+# $(env <name> [<default>]).
+ENV_PATTERN = re.compile(r"\$\(env\s+([^()$\s]+)(?:\s+([^()$]*?))?\s*\)")
+
+
 class ParameterResolver:
     """Resolves ROS-specific substitutions in parameters to make autoware_system_designer ROS-independent.
 
     Handles:
-    1. $(env ENV_VAR) -> environment variable value
+    1. $(env ENV_VAR [default]) -> environment variable value; left for launch when unset
     2. $(var variable_name) -> resolved variable value; a declared system argument stays as a
        launch-time $(var ...) reference
     3. $(find-pkg-share package_name) -> absolute package path
@@ -218,9 +231,8 @@ class ParameterResolver:
         self._source_context: Optional[SourceLocation] = None
 
         # Regex patterns for substitutions
-        self.env_pattern = re.compile(r"\$\(env\s+([^)]+)\)")
-        # '/' is part of a name: ROS launch args are freely named, e.g. $(var group/enable)
-        self.var_pattern = re.compile(r"\$\(var\s+([\w./]+)\)")
+        self.env_pattern = ENV_PATTERN
+        self.var_pattern = VAR_PATTERN
         self.pkgshare_pattern = re.compile(r"\$\(find-pkg-share\s+([^)]+)\)")
         # eval_pattern removed in favor of manual parsing to support balanced parentheses
 
@@ -323,14 +335,18 @@ class ParameterResolver:
             self._source_context = prev_source
 
     def _resolve_env_match(self, match) -> str:
-        """Resolve a single $(env ENV_VAR) match."""
-        env_var = match.group(1).strip()
+        """Resolve a single $(env ENV_VAR [default]) match.
+
+        An unset variable with a default stays as written: the launcher applies the default,
+        so the launch environment can still set the variable.
+        """
+        env_var = match.group(1)
         env_value = os.environ.get(env_var)
         if env_value is not None:
             return env_value
-        else:
+        if match.group(2) is None:
             logger.warning(f"Environment variable not set: $(env {env_var}){format_source(self._source_context)}")
-            return match.group(0)  # Return original if not found
+        return match.group(0)
 
     def _resolve_var_match(self, match) -> str:
         """Resolve a single $(var variable_name) match."""
