@@ -7,8 +7,11 @@ parameters:
       - talker_param_path: $(var config_path)/talker/talker_param_path.param.yaml
     param_values:
       - name: rate_hz
+        type: double
         value: 10.0
       - name: verbose
+        type: bool
         value: false
       - name: tiny_gain
+        type: double
         value: 0.00001

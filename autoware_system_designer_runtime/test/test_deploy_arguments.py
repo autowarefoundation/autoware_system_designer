@@ -100,6 +100,26 @@ def test_export_without_arguments_needs_no_variant(tmp_path):
     assert bind_deploy_arguments(plain, str(structure_path), deploy=None, overrides={}) is plain
 
 
+def test_literal_parameter_value_is_not_bound(tmp_path):
+    """A parameter value without allow_substs keeps $(var ...) as text and needs no binding."""
+    structure_path = _export_tree(tmp_path, VARIANTS)
+    structure = {
+        "data": {
+            "parameters": [
+                {"name": "text", "value": "$(var unknown) $(var vehicle_id)", "allow_substs": False},
+                {"name": "calibration_file", "value": "/cal/$(var vehicle_id)/lidar.csv"},
+            ],
+            "parameter_files_all": [{"path": "$(var config_dir)/imu.param.yaml", "allow_substs": False}],
+        }
+    }
+
+    bound = bind_deploy_arguments(structure, str(structure_path), deploy="car_b", overrides={"config_dir": "/c"})
+    params = bound["data"]["parameters"]
+    assert params[0]["value"] == "$(var unknown) $(var vehicle_id)"
+    assert params[1]["value"] == "/cal/car_b/lidar.csv"
+    assert bound["data"]["parameter_files_all"][0]["path"] == "/c/imu.param.yaml"
+
+
 def test_missing_manifest_is_named(tmp_path):
     structure_path = tmp_path / "exports" / "Solo" / "system_structure" / "default.json"
 

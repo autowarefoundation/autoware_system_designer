@@ -202,3 +202,29 @@ def test_local_variable_text_reads_back_as_its_value():
     apply_parameter_set(owner, target, {"parameter_set": "Any.parameter_set"}, registry)
 
     assert applied == [[{"name": "enabled", "value": "true"}, {"name": "scale", "value": "0.00001"}]]
+
+
+def test_set_for_every_node_keeps_its_source_locations():
+    from types import SimpleNamespace
+
+    from autoware_system_designer.builder.parameters.parameter_manager import ParameterManager
+
+    leaf = SimpleNamespace(entity_type="node", children={})
+    root = SimpleNamespace(entity_type="module", children={"leaf": leaf}, parent=None)
+    leaf.parent = root
+    manager = ParameterManager(root)
+    seen = []
+    manager._apply_parameters_to_instance = lambda instance, *args, **kwargs: seen.append((instance, kwargs))
+    file_sources, value_sources = ["file_source"], ["value_source"]
+
+    manager.apply_node_parameters(
+        "/",
+        [{"param": "a.yaml"}],
+        [{"name": "rate", "value": 1}],
+        parameter_file_sources=file_sources,
+        parameter_sources=value_sources,
+    )
+
+    assert [instance for instance, _ in seen] == [leaf]
+    assert seen[0][1]["parameter_file_sources"] is file_sources
+    assert seen[0][1]["parameter_sources"] is value_sources

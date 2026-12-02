@@ -79,12 +79,12 @@ def scalar_text(value: Any) -> str:
     return str(value)
 
 
-def resolve_value(value: Any, type_hint: Optional[str] = None) -> Any:
+def resolve_value(value: Any, type_hint: Optional[str] = None, allow_substs: bool = True) -> Any:
     """Python value of a JSON param value of type *type_hint*.
 
     A ``string`` value is its text. Text of another type is read by that type, and
     text without a type, or not readable by its type, as YAML. The output of a
-    ``$(command ...)`` substitution is text.
+    ``$(command ...)`` substitution is text; without *allow_substs* the substitution is text.
     """
     hint = (type_hint or "").strip().lower()
 
@@ -95,7 +95,7 @@ def resolve_value(value: Any, type_hint: Optional[str] = None) -> Any:
 
     s = str(value)
 
-    output = _command_output(s)
+    output = _command_output(s) if allow_substs else None
     if output is not None:
         return output
 
@@ -132,7 +132,7 @@ def resolve_value(value: Any, type_hint: Optional[str] = None) -> Any:
 
 
 def params_dict(params: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    return {p["name"]: resolve_value(p["value"], p.get("type")) for p in params}
+    return {p["name"]: resolve_value(p["value"], p.get("type"), p.get("allow_substs", True)) for p in params}
 
 
 # A parameter file path, or inline values.

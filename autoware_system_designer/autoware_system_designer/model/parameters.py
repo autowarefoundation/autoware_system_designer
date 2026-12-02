@@ -90,8 +90,8 @@ class Parameter:
     data_type: Optional[str] = field(default=None, metadata={"alias": "type"})
     # path to the schema file if available
     schema_path: Optional[str] = field(default=None, metadata={"exclude": True})
-    # whether to allow substitutions in ROS launch
-    allow_substs: bool = field(default=True, metadata={"exclude": True})
+    # whether to allow substitutions in ROS launch; exported only when False
+    allow_substs: bool = field(default=True, metadata={"omit_default": True})
     # Parameter type with priority
     parameter_type: ParameterType = ParameterType.DEFAULT
     source: Optional[SourceLocation] = None

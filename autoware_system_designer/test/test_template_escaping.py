@@ -36,3 +36,36 @@ def test_launch_xml_attributes_are_escaped():
     assert args["p"] == value
     assert "input/in<" in args
     assert root.find("node").find("remap").get("from") == "~/input/in<"
+
+
+def test_parameter_set_values_read_back_as_their_type():
+    import yaml
+
+    from autoware_system_designer.common.template_renderer import TemplateRenderer
+
+    values = [
+        {"name": "flag_text", "type": "string", "value": "true"},
+        {"name": "mapping_text", "type": "string", "value": "a: b # c"},
+        {"name": "lines", "type": "string", "value": "l1\nl2"},
+        {"name": "line_items", "type": "string_array", "value": ["a\nb", "c"]},
+        {"name": "gain", "type": "double", "value": 1e-05},
+        {"name": "scales", "type": "double_array", "value": [1, 2]},
+        {"name": "untyped", "type": None, "value": "$(var map_path)/x"},
+    ]
+    text = TemplateRenderer().render_template(
+        "parameter_set.yaml.jinja2",
+        name="Probe",
+        parameters=[{"node": "/probe", "parameter_files": {}, "parameters": values}],
+    )
+    read = yaml.safe_load(text)["parameters"][0]["param_values"]
+    assert [(v["name"], v.get("type"), v["value"]) for v in read] == [
+        ("flag_text", "string", "true"),
+        ("mapping_text", "string", "a: b # c"),
+        ("lines", "string", "l1\nl2"),
+        ("line_items", "string_array", ["a\nb", "c"]),
+        ("gain", "double", 1e-05),
+        ("scales", "double_array", [1.0, 2.0]),
+        ("untyped", None, "$(var map_path)/x"),
+    ]
+    value_lines = [line.strip() for line in text.splitlines() if line.strip().startswith("value:")]
+    assert [yaml.safe_load(line)["value"] for line in value_lines] == [v["value"] for v in read]

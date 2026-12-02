@@ -16,6 +16,7 @@
 
 Field metadata keys:
   ``exclude``  working state, never exported
+  ``omit_default``  exported only when the value differs from the field default
   ``alias``    exported key name when it differs from the field name
   ``ref``      export the referenced object's ``unique_id`` (or a list of them)
   ``dump``     value converter applied before the generic rules
@@ -63,6 +64,8 @@ def _dump_record(record: Any) -> Dict[str, JsonValue]:
             continue
         key = meta.get("alias", spec.name)
         raw = getattr(record, spec.name)
+        if meta.get("omit_default") and raw == spec.default:
+            continue
         if meta.get("ref"):
             data[key] = _dump_ref(raw)
             continue

@@ -113,6 +113,17 @@ def test_self_reference_is_warned(tmp_path):
     assert any("refers to itself" in message for message in log.warnings)
 
 
+def test_reference_loop_through_a_subdirectory_file_is_warned(tmp_path):
+    log = _Log()
+    (tmp_path / "schema" / "sub").mkdir(parents=True)
+    (tmp_path / "schema" / "sub" / "a.json").write_text(
+        json.dumps({"definitions": {"a": {"$ref": "../sub/a.json#/definitions/a"}}})
+    )
+    schema = _schema({"loop": {"$ref": "sub/a.json#/definitions/a"}})
+    assert _generate(tmp_path, schema, log=log) == {}
+    assert any("refers to itself" in message for message in log.warnings)
+
+
 def test_array_default_is_written(tmp_path):
     schema = _schema({"scales": {"type": "array", "default": [1.0, 2.5]}})
     assert _generate(tmp_path, schema) == {"scales": [1.0, 2.5]}

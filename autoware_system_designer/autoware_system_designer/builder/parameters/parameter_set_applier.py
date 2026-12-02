@@ -164,6 +164,7 @@ def apply_parameter_set(
                         parameter_file_sources=parameter_file_sources,
                         parameter_sources=parameter_sources,
                         resolver=resolver_to_use,
+                        resolved=resolver_to_use is not None,
                     )
                     logger.debug(
                         f"Applied parameters to node '{node_namespace}' from set '{param_set_name}' files={len(param_files)} configs={len(param_values)}"

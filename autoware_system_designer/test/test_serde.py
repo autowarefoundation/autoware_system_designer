@@ -59,6 +59,11 @@ def test_parameter_dump_shape():
     }
 
 
+def test_parameter_dump_marks_only_values_without_substitutions():
+    assert "allow_substs" not in dump(Parameter("p", "$(var x)"))
+    assert dump(Parameter("p", "$(var x)", "string", allow_substs=False))["allow_substs"] is False
+
+
 def test_parameter_file_dump_excludes_working_fields():
     data = dump(ParameterFile("cfg", "config/a.yaml", schema_path="schema/a.json", is_override=True))
     assert "schema_path" not in data
