@@ -494,6 +494,7 @@ class ParameterManager:
         parameter_file_sources: Optional[List[SourceLocation]] = None,
         parameter_sources: Optional[List[SourceLocation]] = None,
         resolver=None,
+        resolved: bool = False,
     ):
         """Apply parameters directly to a target node using new parameter set format.
 
@@ -511,6 +512,7 @@ class ParameterManager:
             file_parameter_type: ParameterType for parameters loaded from files
             direct_parameter_type: ParameterType for directly specified parameters
             resolver: Substitution scope of the parameter set; defaults to the instance resolver
+            resolved: Whether the files and values are already resolved in that scope
         """
         # Handle global parameters (root node)
         if is_root_namespace(node_path):
@@ -521,6 +523,7 @@ class ParameterManager:
                 file_parameter_type,
                 direct_parameter_type,
                 resolver=resolver,
+                resolved=resolved,
             )
             return
 
@@ -541,6 +544,7 @@ class ParameterManager:
                 parameter_file_sources=parameter_file_sources,
                 parameter_sources=parameter_sources,
                 resolver=resolver,
+                resolved=resolved,
             )
 
     def apply_parameters_to_all_nodes(
@@ -551,6 +555,7 @@ class ParameterManager:
         file_parameter_type: ParameterType = ParameterType.OVERRIDE_FILE,
         direct_parameter_type: ParameterType = ParameterType.OVERRIDE,
         resolver=None,
+        resolved: bool = False,
     ):
         """Apply parameters to all nodes in the instance tree.
 
@@ -576,6 +581,7 @@ class ParameterManager:
             file_parameter_type,
             direct_parameter_type,
             resolver,
+            resolved,
         )
 
     def _apply_parameters_recursive(
@@ -587,6 +593,7 @@ class ParameterManager:
         file_parameter_type,
         direct_parameter_type,
         resolver=None,
+        resolved=False,
     ):
         """Recursively apply parameters to instance tree."""
         if instance.entity_type == "node":
@@ -598,6 +605,7 @@ class ParameterManager:
                 file_parameter_type,
                 direct_parameter_type,
                 resolver=resolver,
+                resolved=resolved,
             )
 
         for child in instance.children.values():
@@ -609,6 +617,7 @@ class ParameterManager:
                 file_parameter_type,
                 direct_parameter_type,
                 resolver,
+                resolved,
             )
 
     def _apply_parameters_to_instance(
@@ -623,10 +632,12 @@ class ParameterManager:
         parameter_file_sources: Optional[List[SourceLocation]] = None,
         parameter_sources: Optional[List[SourceLocation]] = None,
         resolver=None,
+        resolved: bool = False,
     ):
         """Apply parameters directly to a target instance object.
 
-        The files and values resolve in *resolver*, the scope of the parameter set that gives them.
+        The files and values resolve in *resolver*, the scope of the parameter set that gives them;
+        with *resolved* they are already resolved there. File contents always resolve in *resolver*.
         """
         resolver = resolver or self.parameter_resolver
 
@@ -638,7 +649,7 @@ class ParameterManager:
                     pf_source = parameter_file_sources[idx]
                 for param_name, param_path in param_file_mapping.items():
                     # Resolve parameter file path if resolver is available
-                    if resolver:
+                    if resolver and not resolved:
                         param_path = resolver.resolve_parameter_file_path(param_path, source=pf_source)
 
                     # A file given for a name of the node takes the substitution setting of that name.
@@ -674,7 +685,7 @@ class ParameterManager:
                 explicit_type = param.get("type")
 
                 # Resolve parameter value if resolver is available
-                if resolver:
+                if resolver and not resolved:
                     param_value = resolver.resolve_parameter_value(param_value, source=p_source)
 
                 param_type = explicit_type
