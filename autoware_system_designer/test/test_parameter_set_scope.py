@@ -174,3 +174,31 @@ def test_applying_a_set_leaves_its_definition_and_the_owner_scope_untouched():
     assert applied == [[{"name": "shared", "value": 5}]]
     assert cfg.local_variables == [{"name": "local_gain", "value": "$(var prefix)_1"}]
     assert resolver.variable_map == {"prefix": "p"}
+
+
+def test_local_variable_text_reads_back_as_its_value():
+    from types import SimpleNamespace
+
+    from autoware_system_designer.builder.parameters.parameter_resolver import ParameterResolver
+    from autoware_system_designer.builder.parameters.parameter_set_applier import apply_parameter_set
+
+    local_variables = [{"name": "flag", "value": True}, {"name": "gain", "value": 1e-05}]
+    values = [{"name": "enabled", "value": "$(var flag)"}, {"name": "scale", "value": "$(var gain)"}]
+    cfg = SimpleNamespace(
+        parameters=[{"node": "/first", "param_values": values}],
+        local_variables=local_variables,
+        file_path=None,
+        source_map=None,
+    )
+    registry = SimpleNamespace(get_parameter_set=lambda name: cfg)
+    applied = []
+    manager = SimpleNamespace(
+        find_matching_nodes=lambda path: [object()],
+        apply_node_parameters=lambda node, files, values, *args, **kwargs: applied.append(values),
+    )
+    owner = SimpleNamespace(parameter_resolver=ParameterResolver([], {}), configuration=SimpleNamespace(file_path=None))
+    target = SimpleNamespace(name="first", path="/first", resolved_path="/first", parameter_manager=manager)
+
+    apply_parameter_set(owner, target, {"parameter_set": "Any.parameter_set"}, registry)
+
+    assert applied == [[{"name": "enabled", "value": "true"}, {"name": "scale", "value": "0.00001"}]]

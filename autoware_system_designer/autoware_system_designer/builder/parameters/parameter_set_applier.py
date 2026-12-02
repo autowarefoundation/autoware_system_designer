@@ -2,6 +2,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from autoware_system_designer.common.exceptions import ValidationError, error_context
+from autoware_system_designer.common.parameter_types import scalar_text
 from autoware_system_designer.common.source_location import format_source, source_from_config
 from autoware_system_designer.model.namespace import (
     is_root_namespace,
@@ -73,7 +74,7 @@ def apply_parameter_set(
                         continue
                     lv_source = source_from_config(cfg_param_set, f"/local_variables/{lv_idx}")
                     value = resolver_to_use.resolve_parameter_value(lv["value"], source=lv_source)
-                    resolver_to_use.variable_map[lv["name"]] = str(value)
+                    resolver_to_use.variable_map[lv["name"]] = scalar_text(value)
 
             for node_idx, param_config in enumerate(node_params):
                 if isinstance(param_config, dict) and "node" in param_config:
@@ -147,7 +148,7 @@ def apply_parameter_set(
                                     resolved_p["value"], source=p_source
                                 )
                             if resolver_to_use and "name" in resolved_p and "value" in resolved_p:
-                                resolver_to_use.variable_map[resolved_p["name"]] = str(resolved_p["value"])
+                                resolver_to_use.variable_map[resolved_p["name"]] = scalar_text(resolved_p["value"])
                             param_values.append(resolved_p)
                             parameter_sources.append(p_source)
 
