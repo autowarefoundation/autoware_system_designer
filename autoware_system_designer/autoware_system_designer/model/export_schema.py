@@ -26,7 +26,8 @@ from typing import Any, Dict
 # Version for the on-disk system structure JSON payload.
 # 1.1: parameter types are canonical ROS 2 names; presentation data (vis_guide) is not exported.
 # 1.2: metadata carries the declared compute units of the mode.
-SCHEMA_VERSION = "1.2"
+# 1.3: parameter values keep their native type; a null parameter type marks text typed at launch.
+SCHEMA_VERSION = "1.3"
 
 # Serialized record shapes (JSON objects), keyed as written by model.serde.
 EventData = Dict[str, Any]

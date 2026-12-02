@@ -38,7 +38,7 @@
               "name": "noise_stddev",
               "parameter_type": "DEFAULT",
               "type": "double",
-              "value": "0.01"
+              "value": 0.01
             }
           ],
           "ports": [
@@ -107,7 +107,7 @@
               "yaml_path": "/param_values/0"
             },
             "type": "double",
-            "value": "0.01"
+            "value": 0.01
           }
         ],
         "path": "/sensor",
@@ -327,5 +327,5 @@
     "mode": "simulation",
     "system_name": "VehicleY"
   },
-  "schema_version": "1.2"
+  "schema_version": "1.3"
 }

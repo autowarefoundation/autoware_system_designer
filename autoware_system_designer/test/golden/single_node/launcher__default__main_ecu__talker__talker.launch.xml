@@ -13,7 +13,7 @@
 
     <!-- Parameters - Non-Override Parameters -->
     <param name="rate_hz" value="10.0"/>
-    <param name="verbose" value="False"/>
+    <param name="verbose" value="false"/>
     <param name="tiny_gain" value="0.00001"/>
 
     <!-- Parameters - Overrides -->

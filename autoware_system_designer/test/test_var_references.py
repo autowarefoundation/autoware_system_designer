@@ -56,3 +56,40 @@ def test_copies_share_arguments_and_undefined_record():
     assert child.resolve_string("$(var individual_params_path)") == "$(var individual_params_path)"
     child.resolve_string("$(var unknown)")
     assert "unknown" in resolver.undefined_variables
+
+
+def test_name_with_punctuation_or_padding_resolves():
+    resolver = ParameterResolver([{"name": "front-lidar", "value": "a"}, {"name": "group/enable", "value": "b"}], {})
+    assert resolver.resolve_string("$(var front-lidar)$(var  group/enable )") == "ab"
+
+
+def test_unresolved_name_with_punctuation_is_warned(monkeypatch):
+    warnings = _capture_warnings(monkeypatch)
+    resolver = _resolver()
+    assert resolver.resolve_string("$(var rear-lidar)") == "$(var rear-lidar)"
+    assert list(resolver.undefined_variables) == ["rear-lidar"]
+    assert len(warnings) == 1
+
+
+def test_env_value_is_read_by_name_when_a_default_follows(monkeypatch):
+    monkeypatch.setenv("ASD_TEST_SET", "from_env")
+    resolver = _resolver()
+    assert resolver.resolve_string("$(env ASD_TEST_SET)") == "from_env"
+    assert resolver.resolve_string("$(env ASD_TEST_SET fallback)/x") == "from_env/x"
+    assert resolver.resolve_string("$(env ASD_TEST_SET 'two words')") == "from_env"
+
+
+def test_unset_env_with_default_stays_for_launch_without_warning(monkeypatch):
+    monkeypatch.delenv("ASD_TEST_UNSET", raising=False)
+    warnings = _capture_warnings(monkeypatch)
+    resolver = _resolver()
+    assert resolver.resolve_string("$(env ASD_TEST_UNSET fallback)/x") == "$(env ASD_TEST_UNSET fallback)/x"
+    assert resolver.resolve_string("$(env ASD_TEST_UNSET $(var vehicle_model))") == "$(env ASD_TEST_UNSET car)"
+    assert warnings == []
+
+
+def test_unset_env_without_default_stays_and_warns(monkeypatch):
+    monkeypatch.delenv("ASD_TEST_UNSET", raising=False)
+    warnings = _capture_warnings(monkeypatch)
+    assert _resolver().resolve_string("$(env ASD_TEST_UNSET)") == "$(env ASD_TEST_UNSET)"
+    assert len(warnings) == 1

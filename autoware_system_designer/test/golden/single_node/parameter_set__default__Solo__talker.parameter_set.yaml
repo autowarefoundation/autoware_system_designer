@@ -9,6 +9,6 @@ parameters:
       - name: rate_hz
         value: 10.0
       - name: verbose
-        value: False
+        value: false
       - name: tiny_gain
         value: 0.00001

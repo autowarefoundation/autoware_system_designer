@@ -58,13 +58,13 @@
 {% endfor %}
 
       <!-- Parameter files -->
-{% for param_file in parameter_files %}
+{% for param_file in param_files %}
       <param from="$(var {{ param_file.name }})" allow_substs="{{ param_file.allow_substs }}"/>
 {% endfor %}
 
       <!-- Parameters -->
 {% for param in param_values %}
-      <param name="{{ param.name }}" value="$(var {{ param.name }})"/>
+      <param name="{{ param.name }}" value="$(var {{ param.name }})"{% if param.is_string %} type="str"{% endif %}/>
 {% endfor %}
     </composable_node>
   </load_composable_node>
@@ -82,13 +82,13 @@
 {% endfor %}
 
     <!-- Parameter files -->
-{% for param_file in parameter_files %}
+{% for param_file in param_files %}
     <param from="$(var {{ param_file.name }})" allow_substs="{{ param_file.allow_substs }}"/>
 {% endfor %}
 
     <!-- Parameters -->
 {% for param in param_values %}
-    <param name="{{ param.name }}" value="$(var {{ param.name }})"/>
+    <param name="{{ param.name }}" value="$(var {{ param.name }})"{% if param.is_string %} type="str"{% endif %}/>
 {% endfor %}
   </node>
 {% endif %}

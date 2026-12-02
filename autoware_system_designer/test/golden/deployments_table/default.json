@@ -38,7 +38,7 @@
               "name": "rate_hz",
               "parameter_type": "DEFAULT",
               "type": "double",
-              "value": "10.0"
+              "value": 10.0
             },
             {
               "name": "verbose",
@@ -50,7 +50,7 @@
               "name": "tiny_gain",
               "parameter_type": "DEFAULT",
               "type": "double",
-              "value": "0.00001"
+              "value": 1e-05
             }
           ],
           "ports": [
@@ -129,7 +129,7 @@
               "yaml_path": "/param_values/0"
             },
             "type": "double",
-            "value": "10.0"
+            "value": 10.0
           },
           {
             "name": "verbose",
@@ -153,7 +153,7 @@
               "yaml_path": "/param_values/2"
             },
             "type": "double",
-            "value": "0.00001"
+            "value": 1e-05
           }
         ],
         "path": "/talker",
@@ -179,5 +179,5 @@
     "mode": "default",
     "system_name": "Fleet"
   },
-  "schema_version": "1.2"
+  "schema_version": "1.3"
 }

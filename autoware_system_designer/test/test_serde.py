@@ -23,13 +23,28 @@ from autoware_system_designer.model.ports import InPort, OutPort
 from autoware_system_designer.model.serde import dump
 
 
-def test_parameter_record_normalizes_on_store():
+def test_parameter_record_keeps_native_value():
     param = Parameter("gain", 1e-05, "float32")
-    assert param.value == "0.00001"
+    assert param.value == 1e-05
     assert param.data_type == "double"
 
-    param.assign("2e-3", "float64")
-    assert param.value == "0.002"
+    param.assign("2e-3", "string")
+    assert param.value == "2e-3"
+
+
+def test_array_type_is_inferred_from_every_element():
+    assert Parameter("p", [1, 2]).data_type == "int_array"
+    assert Parameter("p", [1, 2.5]).data_type == "double_array"
+    assert Parameter("p", [True, False]).data_type == "bool_array"
+    assert Parameter("p", [True, 1]).data_type == "string_array"
+    assert Parameter("p", ["a", 1]).data_type == "string_array"
+    assert Parameter("p", []).data_type == "string_array"
+    assert Parameter("p", [1, 2], "array").data_type == "int_array"
+
+
+def test_parameter_dump_non_finite_float_as_yaml_text():
+    assert dump(Parameter("limit", float("inf"), "double"))["value"] == ".inf"
+    assert dump(Parameter("limits", [0.0, float("-inf")], "double_array"))["value"] == [0.0, "-.inf"]
 
 
 def test_parameter_dump_shape():
@@ -37,7 +52,7 @@ def test_parameter_dump_shape():
     data = dump(Parameter("gain", 0.5, "float", parameter_type=ParameterType.DEFAULT, source=source))
     assert data == {
         "name": "gain",
-        "value": "0.5",
+        "value": 0.5,
         "type": "double",
         "parameter_type": "DEFAULT",
         "source": {"file_path": "/ws/A.node.yaml", "yaml_path": None, "line": 3, "column": 5},

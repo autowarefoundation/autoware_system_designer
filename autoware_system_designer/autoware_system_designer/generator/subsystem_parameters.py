@@ -26,7 +26,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import yaml
 
-from autoware_system_designer.common.parameter_types import to_launch_param_attr
+from autoware_system_designer.common.parameter_types import to_launch_param_attr, typed_parameter_value
 
 # Tier order of the launcher: (types of values from files, type of launch-time files, types of direct values).
 _TIERS = (
@@ -67,9 +67,10 @@ class PackagePaths:
         return value
 
 
-def _typed(value: Any) -> Any:
-    """Value as the launch frontend reads a `value` attribute."""
-    if not isinstance(value, str):
+def _typed(value: Any, data_type: Optional[str]) -> Any:
+    """Value as the launch frontend reads its `value` attribute."""
+    value = typed_parameter_value(value, data_type)
+    if data_type == "string" or not isinstance(value, str):
         return value
     try:
         return yaml.safe_load(to_launch_param_attr(value))
@@ -107,7 +108,7 @@ def _ordered_items(node: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def plan_node_parameters(node: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Launcher entries of a node in order: {"values": {...}} for one parameter file of build-time
-    values, {"name", "value"} for an inline value, {"path", "allow_substs"} for a launch-time file."""
+    values, {"name", "value", "type"} for an inline value, {"path", "allow_substs"} for a launch-time file."""
     entries: List[Dict[str, Any]] = []
     chunk: Optional[Dict[str, Any]] = None
     inline_after_chunk: set = set()
@@ -117,8 +118,8 @@ def plan_node_parameters(node: Dict[str, Any]) -> List[Dict[str, Any]]:
             chunk = None
             continue
         value = item["value"]
-        if "$(" in str(value):
-            entries.append({"name": item["name"], "value": value})
+        if "$(" in str(value) and item.get("allow_substs", True):
+            entries.append({"name": item["name"], "value": value, "type": item.get("type")})
             inline_after_chunk.add(item["name"])
             continue
         # An inline value placed after the open file would override a later value of its name.
@@ -126,7 +127,7 @@ def plan_node_parameters(node: Dict[str, Any]) -> List[Dict[str, Any]]:
             chunk = {}
             inline_after_chunk = set()
             entries.append({"values": chunk})
-        chunk[item["name"]] = _typed(value)
+        chunk[item["name"]] = _typed(value, item.get("type"))
     return entries
 
 

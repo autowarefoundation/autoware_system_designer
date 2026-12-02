@@ -17,8 +17,14 @@ import os
 import re
 from typing import TYPE_CHECKING, Any, Collection, Dict, List, Optional
 
+from autoware_system_designer.builder.parameters.parameter_resolver import VAR_PATTERN
 from autoware_system_designer.common.exceptions import ParameterConfigurationError, ValidationError
-from autoware_system_designer.common.parameter_types import coerce_numeric_value, normalize_type_name
+from autoware_system_designer.common.parameter_types import (
+    coerce_numeric_value,
+    has_substitution,
+    normalize_type_name,
+    scalar_text,
+)
 from autoware_system_designer.common.source_location import SourceLocation, format_source, source_from_config
 from autoware_system_designer.model.execution import LaunchState
 from autoware_system_designer.model.export_schema import LauncherParamFileData, LauncherParamValueData
@@ -42,7 +48,6 @@ if TYPE_CHECKING:
     from autoware_system_designer.builder.instances.instances import Instance
 
 logger = logging.getLogger(__name__)
-_SYSTEM_ARG_PATTERN = re.compile(r"\$\(var\s+([^)]+)\)")
 # $(find-pkg-share <name>) with a plain package name; a nested substitution in the name is resolved at launch.
 _FIND_PKG_SHARE_PATTERN = re.compile(r"\$\(find-pkg-share\s+([^()$\s]+)\s*\)")
 
@@ -137,7 +142,7 @@ class ParameterManager:
             return set()
 
         used_args = set()
-        for arg_name in _SYSTEM_ARG_PATTERN.findall(value):
+        for arg_name in VAR_PATTERN.findall(value):
             if arg_name in available_args:
                 used_args.add(arg_name)
         return used_args
@@ -218,14 +223,16 @@ class ParameterManager:
             if param.name in omitted_names or _is_empty_list(param.value):
                 continue
             if param.value is not None:
-                result.append(
-                    {
-                        "name": param.name,
-                        "value": param.value,
-                        "type": param.data_type,
-                        "parameter_type": parameter_type_to_str(param.parameter_type),
-                    }
-                )
+                entry: LauncherParamValueData = {
+                    "name": param.name,
+                    "value": param.value,
+                    "type": param.data_type,
+                    "parameter_type": parameter_type_to_str(param.parameter_type),
+                }
+                # Present only for a value whose substitutions are text.
+                if not param.allow_substs:
+                    entry["allow_substs"] = False
+                result.append(entry)
 
         return result
 
@@ -283,10 +290,10 @@ class ParameterManager:
         """Resolve any remaining substitutions in all parameters and parameter files."""
         # Resolve all parameter values
         for param in self.parameters.list:
-            if param.value is not None and isinstance(param.value, str):
+            if param.value is not None and isinstance(param.value, str) and param.allow_substs:
                 resolved_value = self.resolve_substitutions(param.value, source=getattr(param, "source", None))
                 if resolved_value != param.value:
-                    param.value = resolved_value
+                    param.assign(resolved_value, param.data_type)
 
         # Resolve all parameter file paths
         for param_file in self.parameter_files.list:
@@ -354,7 +361,7 @@ class ParameterManager:
         param_value = self.parameters.get_parameter(param_name)
 
         if param_value is not None:
-            return str(param_value)
+            return scalar_text(param_value)
         else:
             logger.warning(
                 f"Parameter not found for substitution: {param_name} in {self.instance.name}{format_source(self._substitution_source_context)}"
@@ -486,6 +493,7 @@ class ParameterManager:
         source: Optional[SourceLocation] = None,
         parameter_file_sources: Optional[List[SourceLocation]] = None,
         parameter_sources: Optional[List[SourceLocation]] = None,
+        resolver=None,
     ):
         """Apply parameters directly to a target node using new parameter set format.
 
@@ -502,6 +510,7 @@ class ParameterManager:
             config_registry: Registry for resolving paths
             file_parameter_type: ParameterType for parameters loaded from files
             direct_parameter_type: ParameterType for directly specified parameters
+            resolver: Substitution scope of the parameter set; defaults to the instance resolver
         """
         # Handle global parameters (root node)
         if is_root_namespace(node_path):
@@ -511,6 +520,7 @@ class ParameterManager:
                 config_registry,
                 file_parameter_type,
                 direct_parameter_type,
+                resolver=resolver,
             )
             return
 
@@ -530,6 +540,7 @@ class ParameterManager:
                 direct_parameter_type,
                 parameter_file_sources=parameter_file_sources,
                 parameter_sources=parameter_sources,
+                resolver=resolver,
             )
 
     def apply_parameters_to_all_nodes(
@@ -539,6 +550,7 @@ class ParameterManager:
         config_registry: Optional["ConfigRegistry"] = None,
         file_parameter_type: ParameterType = ParameterType.OVERRIDE_FILE,
         direct_parameter_type: ParameterType = ParameterType.OVERRIDE,
+        resolver=None,
     ):
         """Apply parameters to all nodes in the instance tree.
 
@@ -563,6 +575,7 @@ class ParameterManager:
             config_registry,
             file_parameter_type,
             direct_parameter_type,
+            resolver,
         )
 
     def _apply_parameters_recursive(
@@ -573,6 +586,7 @@ class ParameterManager:
         config_registry,
         file_parameter_type,
         direct_parameter_type,
+        resolver=None,
     ):
         """Recursively apply parameters to instance tree."""
         if instance.entity_type == "node":
@@ -583,6 +597,7 @@ class ParameterManager:
                 config_registry,
                 file_parameter_type,
                 direct_parameter_type,
+                resolver=resolver,
             )
 
         for child in instance.children.values():
@@ -593,6 +608,7 @@ class ParameterManager:
                 config_registry,
                 file_parameter_type,
                 direct_parameter_type,
+                resolver,
             )
 
     def _apply_parameters_to_instance(
@@ -606,8 +622,13 @@ class ParameterManager:
         *,
         parameter_file_sources: Optional[List[SourceLocation]] = None,
         parameter_sources: Optional[List[SourceLocation]] = None,
+        resolver=None,
     ):
-        """Apply parameters directly to a target instance object."""
+        """Apply parameters directly to a target instance object.
+
+        The files and values resolve in *resolver*, the scope of the parameter set that gives them.
+        """
+        resolver = resolver or self.parameter_resolver
 
         # Apply parameter files first (as overrides, not defaults)
         if param_files:
@@ -617,13 +638,15 @@ class ParameterManager:
                     pf_source = parameter_file_sources[idx]
                 for param_name, param_path in param_file_mapping.items():
                     # Resolve parameter file path if resolver is available
-                    if self.parameter_resolver:
-                        param_path = self.parameter_resolver.resolve_parameter_file_path(param_path, source=pf_source)
+                    if resolver:
+                        param_path = resolver.resolve_parameter_file_path(param_path, source=pf_source)
 
+                    # A file given for a name of the node takes the substitution setting of that name.
+                    allow_substs = target_instance.parameter_manager.parameter_files.allows_substs(param_name)
                     target_instance.parameter_manager.parameter_files.add_parameter_file(
                         param_name,
                         param_path,
-                        allow_substs=True,
+                        allow_substs=allow_substs,
                         is_override=True,  # Parameter set parameter files are overrides
                         parameter_type=file_parameter_type,
                         source=pf_source,
@@ -636,6 +659,8 @@ class ParameterManager:
                         config_registry=config_registry,
                         parameter_type=file_parameter_type,
                         source=pf_source,
+                        resolver=resolver,
+                        allow_substs=allow_substs,
                     )
 
         # Apply parameters (these override parameter files)
@@ -649,31 +674,10 @@ class ParameterManager:
                 explicit_type = param.get("type")
 
                 # Resolve parameter value if resolver is available
-                if self.parameter_resolver:
-                    param_value = self.parameter_resolver.resolve_parameter_value(param_value, source=p_source)
+                if resolver:
+                    param_value = resolver.resolve_parameter_value(param_value, source=p_source)
 
-                # When no type is declared, re-parse resolved strings via YAML so that
-                # values like "-1.1" or "true" coming from $(var ...) substitutions
-                # recover their proper Python type (mirrors ROS 2 XML launch behaviour).
-                # Exclude YAML 1.1 boolean spellings ("on"/"off"/"yes"/"no") that
-                # safe_load coerces to bool but are intentionally untyped strings here.
-                _YAML11_BOOL_STRINGS = frozenset({"yes", "no", "on", "off", "y", "n"})
-                if (
-                    not explicit_type
-                    and isinstance(param_value, str)
-                    and not param_value.startswith("$(")
-                    and param_value.strip().lower() not in _YAML11_BOOL_STRINGS
-                ):
-                    import yaml as _yaml
-
-                    try:
-                        _parsed = _yaml.safe_load(param_value)
-                        if isinstance(_parsed, (bool, int, float)):
-                            param_value = _parsed
-                    except Exception:
-                        pass
-
-                param_type = explicit_type or self._infer_ros_param_type(param_value)
+                param_type = explicit_type
                 param_value = self._normalize_parameter_value(param_value, param_type, p_source)
 
                 target_instance.parameter_manager.parameters.set_parameter(
@@ -782,7 +786,7 @@ class ParameterManager:
                 self.parameter_files.add_parameter_file(
                     param_name,
                     param_value,
-                    allow_substs=True,
+                    allow_substs=cfg_param.allow_substs,
                     is_override=False,
                     parameter_type=ParameterType.DEFAULT_FILE,
                     source=cfg_source,
@@ -796,6 +800,7 @@ class ParameterManager:
                     config_registry=config_registry,
                     source=cfg_source,
                     resolver=node_resolver,
+                    allow_substs=cfg_param.allow_substs,
                 )
 
         # 3. Set default parameters from node parameters
@@ -905,27 +910,6 @@ class ParameterManager:
         logger.warning(f"Parameter file not found: {resolved_path}{format_source(source)}")
         return None
 
-    def _infer_ros_param_type(self, value: Any) -> str:
-        if isinstance(value, bool):
-            return "bool"
-        if isinstance(value, int):
-            return "int"
-        if isinstance(value, float):
-            return "double"
-        if isinstance(value, list):
-            if len(value) == 0:
-                return "string_array"
-            if isinstance(value[0], bool):
-                return "bool_array"
-            if isinstance(value[0], int):
-                return "int_array"
-            if isinstance(value[0], float):
-                return "double_array"
-            if isinstance(value[0], str):
-                return "string_array"
-            return "string_array"
-        return "string"
-
     def _load_parameters_from_file(
         self,
         file_path: str,
@@ -935,8 +919,12 @@ class ParameterManager:
         parameter_type: Optional[ParameterType] = None,
         source: Optional[SourceLocation] = None,
         resolver=None,
+        allow_substs: bool = True,
     ):
-        """Load parameters from a YAML file and add them to the parameter list."""
+        """Load parameters from a YAML file and add them to the parameter list.
+
+        Without allow_substs the values stay as written: a substitution in them is text.
+        """
         if not config_registry:
             logger.debug(f"Skipping parameter file load for {file_path}: No config_registry provided")
             return
@@ -972,14 +960,17 @@ class ParameterManager:
             if effective_type not in (ParameterType.DEFAULT_FILE, ParameterType.OVERRIDE_FILE, ParameterType.MODE_FILE):
                 return
 
-            active_resolver = resolver or self.parameter_resolver
+            active_resolver = (resolver or self.parameter_resolver) if allow_substs else None
             for p_name, p_value in flattened_params.items():
+                # The file types its values; text holding a substitution is typed once substituted.
+                is_text = isinstance(p_value, str) and not (allow_substs and has_substitution(p_value))
                 if active_resolver:
                     p_value = active_resolver.resolve_parameter_value(p_value, source=source)
                 self.parameters.set_parameter(
                     p_name,
                     p_value,
-                    data_type=self._infer_ros_param_type(p_value),
+                    data_type="string" if is_text else None,
+                    allow_substs=allow_substs,
                     parameter_type=effective_type,
                     source=source,
                 )

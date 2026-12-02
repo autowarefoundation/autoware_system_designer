@@ -2,6 +2,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from autoware_system_designer.common.exceptions import ValidationError, error_context
+from autoware_system_designer.common.parameter_types import scalar_text
 from autoware_system_designer.common.source_location import format_source, source_from_config
 from autoware_system_designer.model.namespace import (
     is_root_namespace,
@@ -64,31 +65,16 @@ def apply_parameter_set(
             node_params = cfg_param_set.parameters
             logger.info(f"Applying parameter set '{param_set_name}' to component '{target_instance.name}'")
 
-            # Determine which resolver to use
+            # Substitution scope of this set: its local variables and the values it applies stay inside it.
             resolver_to_use = owner_instance.parameter_resolver
-
-            # If local_variables exist and we have a resolver, create a scoped resolver
-            if cfg_param_set.local_variables and resolver_to_use:
+            if resolver_to_use:
                 resolver_to_use = resolver_to_use.copy()
-                # Resolve local variables (updating the scoped resolver's map) with source context
-                resolved_local_vars = []
-                for lv_idx, lv in enumerate(cfg_param_set.local_variables):
-                    if not isinstance(lv, dict):
+                for lv_idx, lv in enumerate(cfg_param_set.local_variables or []):
+                    if not isinstance(lv, dict) or "name" not in lv or "value" not in lv:
                         continue
-                    resolved_lv = lv.copy()
                     lv_source = source_from_config(cfg_param_set, f"/local_variables/{lv_idx}")
-                    if "value" in resolved_lv:
-                        resolved_lv["value"] = resolver_to_use.resolve_parameter_value(
-                            resolved_lv["value"], source=lv_source
-                        )
-                        if "name" in resolved_lv:
-                            resolver_to_use.variable_map[resolved_lv["name"]] = str(resolved_lv["value"])
-                    resolved_local_vars.append(resolved_lv)
-                # Keep for any downstream logic expecting resolved list
-                cfg_param_set.local_variables = resolved_local_vars
-                logger.debug(
-                    f"Created scoped resolver for '{param_set_name}' with {len(cfg_param_set.local_variables)} local variables"
-                )
+                    value = resolver_to_use.resolve_parameter_value(lv["value"], source=lv_source)
+                    resolver_to_use.variable_map[lv["name"]] = scalar_text(value)
 
             for node_idx, param_config in enumerate(node_params):
                 if isinstance(param_config, dict) and "node" in param_config:
@@ -162,7 +148,7 @@ def apply_parameter_set(
                                     resolved_p["value"], source=p_source
                                 )
                             if resolver_to_use and "name" in resolved_p and "value" in resolved_p:
-                                resolver_to_use.variable_map[resolved_p["name"]] = str(resolved_p["value"])
+                                resolver_to_use.variable_map[resolved_p["name"]] = scalar_text(resolved_p["value"])
                             param_values.append(resolved_p)
                             parameter_sources.append(p_source)
 
@@ -177,6 +163,7 @@ def apply_parameter_set(
                         source=node_source,
                         parameter_file_sources=parameter_file_sources,
                         parameter_sources=parameter_sources,
+                        resolver=resolver_to_use,
                     )
                     logger.debug(
                         f"Applied parameters to node '{node_namespace}' from set '{param_set_name}' files={len(param_files)} configs={len(param_values)}"

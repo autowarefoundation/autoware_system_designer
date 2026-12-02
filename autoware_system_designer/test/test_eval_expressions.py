@@ -85,3 +85,14 @@ def test_bounded_results_are_computed():
 
 def test_syntax_errors_leave_text_unchanged():
     assert _resolver().resolve_string("$(eval 1 +)") == "$(eval 1 +)"
+
+
+@pytest.mark.parametrize("expression", ["'%999999999d' % 1", "'%s' % 'a'", "'%*d' % (999999999, 1)"])
+def test_string_formatting_is_rejected(expression):
+    with pytest.raises(ValueError, match="string formatting"):
+        evaluate_safe_expression(expression)
+
+
+def test_numeric_modulo_still_evaluates():
+    assert evaluate_safe_expression("7 % 3") == 1
+    assert evaluate_safe_expression("7.5 % 2") == 1.5

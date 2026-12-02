@@ -61,7 +61,8 @@ class ParameterFileDefinition:
 
     name: str
     path: str  # file path (was "value" or "default" key in YAML)
-    allow_substs: bool = False
+    # whether launch substitutions in the file content are performed
+    allow_substs: bool = True
 
     @classmethod
     def from_dict(cls, d: dict) -> ParameterFileDefinition:
@@ -69,7 +70,7 @@ class ParameterFileDefinition:
         return cls(
             name=d["name"],
             path=path,
-            allow_substs=bool(d.get("allow_substs", False)),
+            allow_substs=bool(d.get("allow_substs", True)),
         )
 
 
@@ -79,7 +80,7 @@ class ParameterValueDefinition:
 
     name: str
     value: Any  # resolved value (from "value" or "default" in YAML)
-    type: str = "string"
+    type: Optional[str] = None  # declared type; None when the design gives none
 
     @classmethod
     def from_dict(cls, d: dict) -> ParameterValueDefinition:
@@ -87,5 +88,5 @@ class ParameterValueDefinition:
         return cls(
             name=d["name"],
             value=value,
-            type=d.get("type", "string"),
+            type=d.get("type"),
         )

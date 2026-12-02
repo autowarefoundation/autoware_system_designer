@@ -25,7 +25,6 @@ def test_launch_xml_attributes_are_escaped():
         inputs=[{"name": "in<"}],
         outputs=[],
         param_files=[],
-        parameter_files=[],
         param_values=[{"name": "p", "default_value": value}],
         launch_state="node",
         package_name="pkg",

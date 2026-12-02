@@ -38,7 +38,7 @@
               "name": "rate_hz",
               "parameter_type": "OVERRIDE",
               "type": "double",
-              "value": "20.0"
+              "value": 20.0
             }
           ],
           "ports": [
@@ -110,7 +110,7 @@
               "yaml_path": "/parameters/0/param_values/0"
             },
             "type": "double",
-            "value": "20.0"
+            "value": 20.0
           }
         ],
         "path": "/feeder",
@@ -746,5 +746,5 @@
     "mode": "default",
     "system_name": "Tuned"
   },
-  "schema_version": "1.2"
+  "schema_version": "1.3"
 }

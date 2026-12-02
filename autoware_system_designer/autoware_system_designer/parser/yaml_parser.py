@@ -24,11 +24,24 @@ import yaml
 
 from autoware_system_designer.common.deployment_config import deploy_config
 from autoware_system_designer.common.exceptions import ValidationError
+from autoware_system_designer.common.parameter_types import EXPONENT_FLOAT
 
 logger = logging.getLogger(__name__)
 
+
+def _exponent_float_loader(base):
+    """Loader reading a plain scalar in exponent notation (1e-3) as a float, as rcl and YAML 1.2 do."""
+
+    class Loader(base):
+        pass
+
+    Loader.add_implicit_resolver("tag:yaml.org,2002:float", EXPONENT_FLOAT, list("-+0123456789."))
+    return Loader
+
+
 # libyaml-backed loader when PyYAML is built with it.
-_SafeLoader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+_SafeLoader = _exponent_float_loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+_PythonSafeLoader = _exponent_float_loader(yaml.SafeLoader)
 
 
 @dataclass
@@ -112,9 +125,9 @@ class YamlParser:
         try:
             return cls._parse_with(_SafeLoader, content)
         except yaml.YAMLError:
-            if _SafeLoader is yaml.SafeLoader:
+            if not hasattr(yaml, "CSafeLoader"):
                 raise
-            return cls._parse_with(yaml.SafeLoader, content)
+            return cls._parse_with(_PythonSafeLoader, content)
 
     def _load(self, file_path: Union[str, Path]) -> _CacheEntry:
         """Parsed content of a file, served from the cache while its stamp is unchanged."""

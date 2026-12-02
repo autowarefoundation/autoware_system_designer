@@ -184,7 +184,7 @@
                   "name": "score_threshold",
                   "parameter_type": "DEFAULT",
                   "type": "double",
-                  "value": "0.5"
+                  "value": 0.5
                 }
               ],
               "plugin": "pipeline::Filter",
@@ -278,7 +278,7 @@
                   "yaml_path": "/param_values/0"
                 },
                 "type": "double",
-                "value": "0.5"
+                "value": 0.5
               }
             ],
             "path": "/perception/pipeline/filter_primary",
@@ -368,7 +368,7 @@
                   "name": "score_threshold",
                   "parameter_type": "DEFAULT",
                   "type": "double",
-                  "value": "0.5"
+                  "value": 0.5
                 }
               ],
               "plugin": "pipeline::Filter",
@@ -462,7 +462,7 @@
                   "yaml_path": "/param_values/0"
                 },
                 "type": "double",
-                "value": "0.5"
+                "value": 0.5
               }
             ],
             "path": "/perception/pipeline/filter_secondary",
@@ -1527,5 +1527,5 @@
     "mode": "default",
     "system_name": "Chain"
   },
-  "schema_version": "1.2"
+  "schema_version": "1.3"
 }

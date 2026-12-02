@@ -17,7 +17,7 @@ parameters:
     param_values:
 {% for config in node.parameters %}
       - name: {{ config.name }}
-        value: {{ config.value }}
+        value: {{ config.value | launch_param_attr }}
 {% endfor %}
 {% else %}
     param_values: []
