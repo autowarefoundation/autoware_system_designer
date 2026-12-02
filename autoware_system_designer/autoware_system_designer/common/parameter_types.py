@@ -114,7 +114,7 @@ def scalar_text(value: Any) -> str:
     return str(value)
 
 
-# A float in exponent notation that YAML 1.1 reads as a string: no fraction or no exponent sign (1e-3, 1.5e3).
+# A float in exponent notation; includes the forms YAML 1.1 reads as a string (1e-3, 1.5e3).
 EXPONENT_FLOAT = re.compile(r"^[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)[eE][-+]?[0-9]+$")
 
 
