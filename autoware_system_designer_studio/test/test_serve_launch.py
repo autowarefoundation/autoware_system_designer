@@ -153,7 +153,11 @@ async def main():
     server = await asyncio.start_unix_server(serve, sock)
     await stop.wait()
     server.close()
-    os.unlink(sock)
+    # Python 3.13 and later remove the socket file in server.close().
+    try:
+        os.unlink(sock)
+    except FileNotFoundError:
+        pass
 
 
 asyncio.run(main())

@@ -37,7 +37,7 @@ setup(
         ),
     ],
     install_requires=["setuptools"],
-    tests_require=["pytest"],
+    extras_require={"test": ["pytest"]},
     zip_safe=True,
     maintainer="Taekjin Lee",
     maintainer_email="taekjin.lee@tier4.jp",
