@@ -58,14 +58,14 @@ test("bit rates shorten to a capacity label", () => {
 test("the model resolves parts to the device they lie in", () => {
   const model = wiring.model(RECORD);
   assert.equal(model.logical, false);
-  assert.equal(model.owner("main.switch"), "main");
+  assert.equal(model.owner("ecu_1.switch"), "ecu_1");
   assert.equal(model.owner("lidar_rear_upper"), "lidar_rear_upper");
   assert.deepEqual(
-    model.parts.get("main").map((p) => p.id),
-    ["main.switch"],
+    model.parts.get("ecu_1").map((p) => p.id),
+    ["ecu_1.switch"],
   );
-  assert.deepEqual(wiring.deviceEnvironments(model, model.byId.get("main")), [
-    "main/host",
+  assert.deepEqual(wiring.deviceEnvironments(model, model.byId.get("ecu_1")), [
+    "ecu_1/host",
   ]);
 });
 
@@ -95,8 +95,8 @@ test("an empty record lays out to nothing", () => {
 test("hosting devices form the core row, shared switches rails, the rest hangs or sits above", () => {
   const layout = wiring.layout(wiring.model(RECORD));
   const rows = Object.fromEntries(layout.devices.map((d) => [d.id, d.row]));
-  ["main", "sub", "perception1", "perception2", "addon", "logging"].forEach(
-    (id) => assert.equal(rows[id], "core", id),
+  ["ecu_1", "ecu_2", "ecu_3", "ecu_4", "ecu_5", "ecu_6"].forEach((id) =>
+    assert.equal(rows[id], "core", id),
   );
   assert.deepEqual(
     layout.rails.map((rail) => rail.id),
@@ -107,7 +107,7 @@ test("hosting devices form the core row, shared switches rails, the rest hangs o
   assert.equal(rows.radar_gateway, "below");
   assert.equal(rows.radar_front_center, "below");
   assert.equal(box(layout, "gnss").y < layout.rails[0].y, true);
-  assert.equal(layout.rails[1].y < box(layout, "main").y, true);
+  assert.equal(layout.rails[1].y < box(layout, "ecu_1").y, true);
   assert.equal(
     box(layout, "radar_front_center").y > box(layout, "radar_gateway").y,
     true,
@@ -115,8 +115,8 @@ test("hosting devices form the core row, shared switches rails, the rest hangs o
   assert.deepEqual(
     layout.parts.map((p) => [p.id, p.parent, p.bar]),
     [
-      ["main.switch", "main", true],
-      ["sub.switch", "sub", true],
+      ["ecu_1.switch", "ecu_1", true],
+      ["ecu_2.switch", "ecu_2", true],
     ],
   );
 });
@@ -196,16 +196,16 @@ test("a time sync domain lights its paths and points at its members", () => {
   const layout = wiring.layout(model);
   const all = wiring.syncOverlay(model, layout, "");
   assert.deepEqual(
-    all.badges.get("main").map((b) => b.text),
-    ["GM ecus", "GM sensors_main"],
+    all.badges.get("ecu_1").map((b) => b.text),
+    ["GM ecus", "GM sensors_1"],
   );
   assert.deepEqual(
-    all.badges.get("sub").map((b) => b.text),
-    ["GM sensors_sub ← ecus"],
+    all.badges.get("ecu_2").map((b) => b.text),
+    ["GM sensors_2 ← ecus"],
   );
   assert.notEqual(all.lit.get("c10"), all.lit.get("c19"));
 
-  const one = wiring.syncOverlay(model, layout, "sensors_sub");
+  const one = wiring.syncOverlay(model, layout, "sensors_2");
   assert.deepEqual([...one.lit.keys()].sort(), [
     "c23",
     "c24",
@@ -223,7 +223,7 @@ test("a time sync domain lights its paths and points at its members", () => {
     true,
   );
   // A member behind a hung switch is entered from its side.
-  const main = wiring.syncOverlay(model, layout, "sensors_main");
+  const main = wiring.syncOverlay(model, layout, "sensors_1");
   assert.equal(
     main.arrows.find((a) => a.device === "radar_front_center").dir,
     "right",
@@ -234,7 +234,7 @@ test("a peripheral lights the paths to its hosts and marks both ends", () => {
   const model = wiring.model(RECORD);
   const one = wiring.peripheralOverlay(model, "lidar_rear_upper");
   assert.deepEqual([...one.lit.keys()].sort(), ["c0", "c19"]);
-  assert.deepEqual([...one.devices].sort(), ["lidar_rear_upper", "main"]);
+  assert.deepEqual([...one.devices].sort(), ["ecu_1", "lidar_rear_upper"]);
   const all = wiring.peripheralOverlay(model, "");
   assert.equal(all.devices.size > 2, true);
 });

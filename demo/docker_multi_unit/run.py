@@ -45,7 +45,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -115,7 +115,7 @@ class Unit:
     service of the environment, "native" for the daemon started on this machine. ``netns`` is the
     service holding its network namespace, None on this machine's network; ``address`` is that
     namespace's and None there too. ``main`` marks the units of the daemon that has the others as
-    peers.
+    peers; that daemon's own place has an empty name when no unit is bound to its environment.
     """
 
     name: str
@@ -147,6 +147,10 @@ def _docker_compose(project: str, file: Path, *args: str, **kwargs) -> subproces
 
 def _export_file(name: str) -> Path:
     return STATE_DIR / "export" / f"{name}.json"
+
+
+def _project(name: str) -> str:
+    return f"asd-{name.lower()}"
 
 
 def _compose_file(name: str) -> Path:
@@ -200,7 +204,7 @@ class Architecture:
         if not _export_file(name).is_file():
             build()
         self.name = name
-        self.project = f"asd-{name.lower()}"
+        self.project = _project(name)
         self.record: dict = json.loads(_export_file(name).read_text())
         # Resolved devices: parts of composite devices included, interfaces with their network attachments.
         self.devices: Dict[str, dict] = {device["id"]: device for device in self.record["wiring"]["devices"]}
@@ -210,8 +214,14 @@ class Architecture:
             )
         hosting = [device_id for device_id, device in self.devices.items() if device["environments"]]
         self.host_device: Optional[str] = HOST_DEVICE or (hosting[0] if len(hosting) == 1 else None)
-        self.environments = [env for env in self.record["environments"] if env["compute_units"]]
-        main = self.record["main_environment"] or self.environments[0]["id"]
+        bound = [env for env in self.record["environments"] if env["compute_units"]]
+        if not bound:
+            raise ArchitectureError(f"no compute unit is bound in E/E architecture '{name}'")
+        main = self.record["main_environment"] or bound[0]["id"]
+        # The main environment runs its daemon even with no unit bound to it.
+        self.environments = [env for env in self.record["environments"] if env in bound or env["id"] == main]
+        if not any(env["id"] == main for env in self.environments):
+            raise ArchitectureError(f"E/E architecture '{name}' has no main environment '{main}'")
         # Units on other devices than this machine: DDS and the forwards to them cross the bridge network.
         self.distributed = any(env["device"] != self.host_device for env in self.environments)
 
@@ -233,22 +243,19 @@ class Architecture:
             else:
                 netns = holders.setdefault(env["network_namespace"], service)
                 self.services[service] = self._on_device(env, netns == service, netns, memory)
-            for unit in env["compute_units"]:
-                self.units.append(
-                    Unit(
-                        name=unit,
-                        environment=env["id"],
-                        service=service,
-                        port=env["daemon_port"],
-                        address=None if netns is None else env["address"],
-                        device=env["device"],
-                        netns=netns,
-                        main=env["id"] == main,
-                    )
-                )
-        if not self.units:
-            raise ArchitectureError(f"no compute unit is bound in E/E architecture '{name}'")
-        self.main: Unit = next(unit for unit in self.units if unit.main)
+            place = Unit(
+                name="",
+                environment=env["id"],
+                service=service,
+                port=env["daemon_port"],
+                address=None if netns is None else env["address"],
+                device=env["device"],
+                netns=netns,
+                main=env["id"] == main,
+            )
+            if place.main:
+                self.main: Unit = place
+            self.units += [replace(place, name=unit) for unit in env["compute_units"]]
 
     def _service(self, env: dict) -> dict:
         port = env["daemon_port"]
@@ -496,6 +503,8 @@ def _start_native(architecture: Architecture) -> None:
 
 
 def up(name: str) -> int:
+    if name not in architectures():
+        raise ArchitectureError(f"no E/E architecture '{name}' of {SYSTEM} in {ARCHITECTURE_DIR}")
     _close_tunnel()
     _stop_native()
     build()
@@ -512,10 +521,14 @@ def up(name: str) -> int:
     return 0
 
 
-def down(architecture: Architecture, *args: str) -> int:
+def down(name: str, *args: str) -> int:
+    """Stops the stand-in from the Compose file it was started with; nothing to stop without one."""
     _close_tunnel()
     _stop_native()
-    return architecture.compose("down", *args).returncode if architecture.services else 0
+    file = _compose_file(name)
+    if not file.is_file():
+        return 0
+    return _docker_compose(_project(name), file, "down", *args).returncode
 
 
 def show_units(architecture: Architecture) -> None:
@@ -562,7 +575,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         elif args.command == "up":
             return up(args.architecture)
         elif args.command == "down":
-            return down(Architecture(args.architecture), *args.args)
+            return down(args.architecture, *args.args)
         elif args.command == "compose":
             return Architecture(args.architecture).compose(*args.args).returncode
         elif args.command == "units":

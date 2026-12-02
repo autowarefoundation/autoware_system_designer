@@ -354,6 +354,13 @@ class DeploymentBuilder:
             except ValidationError as exc:
                 logger.warning(f"E/E architecture '{name}' is left out of the build: {exc}")
                 continue
+            except Exception as exc:  # experimental format: a malformed description never fails the build
+                logger.warning(
+                    f"E/E architecture '{name}' is left out of the build: malformed description "
+                    f"({type(exc).__name__}: {exc})"
+                )
+                logger.debug("E/E architecture resolution failure", exc_info=True)
+                continue
             artifacts.ee_architectures.append(record)
         self._bind_deploy_architectures(artifacts, system_config, names)
 

@@ -225,7 +225,7 @@ Top-level entry point defining the complete system.
   - `name`: Unit identifier referenced by `components[].compute_unit` (e.g., `main_ecu`). Lowercase letters, digits and underscores, starting with a letter (`^[a-z][a-z0-9_]*$`); the name is used as the launcher directory and file name and as the runtime `--compute-unit` value.
   - `kind`: (Optional) Where the unit exists relative to the deployed vehicle. `onboard` (default) runs on the vehicle and gets a launcher; `offboard` is a participant outside the vehicle (infrastructure, cloud, remote operation) whose components are declared for wiring only. Offboard units get no launcher and no launch-command entry; their components remain in the structure export.
   - `description`: (Optional) Brief explanation of the unit.
-  - `requires`: (Optional) Capabilities the unit needs from the execution environment it is launched in (e.g., `[gpu]`). Names are free (`^[a-z][a-z0-9_]*$`); an E/E architecture may bind the unit only to an environment whose `provides` holds every one of them.
+  - `requires`: (Optional) Capabilities the unit needs from the execution environment it is launched in (e.g., `[gpu]`, or `gpu` for one). Names are free (`^[a-z][a-z0-9_]*$`); an E/E architecture may bind the unit only to an environment whose `provides` holds every one of them.
 - `peripherals`: (Optional) Hardware outside the compute units that components talk to (sensors, actuators, vehicle controllers), by logical name. The system design names no device; an E/E architecture binds each name to one.
   - `name`: Peripheral identifier (`^[a-z][a-z0-9_]*$`); the key an E/E architecture binds by.
   - `node`: (Optional) Gateway node(s) of the peripheral: the nodes that talk to its hardware, one path or a list (e.g., `/sensing/lidar/lidar_top`, or the receiver and sender of a CAN channel). How the hardware's data maps to the nodes' topics is the device's and the driver's, not the system design's. The interfaces and addresses each gateway node's compute unit reaches the device by are derived from it.
@@ -284,7 +284,7 @@ Describes the hardware a system is deployed on: device instances with their inte
 - `description`: (Optional) Brief explanation of the architecture.
 - `networks`: (Optional) Networks addressed over the wiring.
   - `name`: Network identifier (`^[a-z][a-z0-9_]*$`).
-  - `subnet`: (Optional) Address range in CIDR notation (e.g., `192.168.30.0/24`); interface addresses on the network lie inside it.
+  - `subnet`: (Optional) Address range in CIDR notation (e.g., `172.30.87.0/24`); interface addresses on the network lie inside it.
   - `vlan`: (Optional) VLAN id of the network on the interfaces it is on.
   - `carries`: (Optional) Traffic the network is for (e.g., `[dds]`, `[daemon, ptp]`). Names are free; `daemon` selects the addresses the studio daemons answer on.
   - `description`: (Optional) Brief explanation of the network.
@@ -307,14 +307,14 @@ Describes the hardware a system is deployed on: device instances with their inte
     - `network`: (Optional) `host` (default) shares the device's network namespace, loopback included; `own` has its own network namespace.
     - `address`: Fixed address of an environment whose `network` is `own`; not allowed otherwise.
     - `shared_memory`: (Optional) `true` when the environment shares the device's shared memory with the other environments of the device that set it. Default `false`.
-    - `provides`: (Optional) Capabilities the environment gives the compute units bound to it (e.g., `[gpu]`), matched by name against each unit's `requires`. A capability belongs to the environment, not the device: a container has a GPU only when it is passed through.
+    - `provides`: (Optional) Capabilities the environment gives the compute units bound to it (e.g., `[gpu]`, or `gpu` for one), matched by name against each unit's `requires`. A capability belongs to the environment, not the device: a container has a GPU only when it is passed through.
     - `daemon_port`: Loopback port of the environment's studio daemon. Required, and distinct, once compute units are bound to more than one environment.
     - `description`: (Optional) Brief explanation of the environment.
   - `parts`: (Optional, with `device`) Configuration of the parts of a composite device, each with `name` and its own `interfaces`, `environments` and `parts`. A part is referenced as `<device>.<part>`.
 - `connections`: (Optional) Physical connections between interfaces. An endpoint is `<device>.<interface>`; `<device>` alone stands for any port of a switch or router.
   - `link`: Two endpoints joined point to point. Or:
   - `bus`: Two or more endpoints on a shared medium (e.g., a CAN bus).
-  - `name`: (Optional) Connection identifier; the key a variant overrides and removes by.
+  - `name`: (Optional) Connection identifier. A variant overrides and removes a connection by its name or by its `link` / `bus` endpoints, in any order.
   - `bitrate`: (Optional) Capacity in bit/s. Default: the lowest `bitrate` of the joined interfaces.
   - `description`: (Optional) Brief explanation of the connection.
 - `time_sync`: (Optional) Time synchronization domains.
@@ -618,7 +618,7 @@ devices:
         daemon_port: 8782
 main_environment: ecu_a/host
 bindings:
-  - compute_unit: sensing_perception
+  - compute_unit: perception
     environment: ecu_a/host
   - compute_unit: map_localization
     environment: ecu_b/host

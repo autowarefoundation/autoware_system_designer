@@ -302,6 +302,15 @@ class _Resolver:
         except (ValueError, IndexError, TypeError):
             raise self.fail(f"{where} has invalid rate '{value}'; an integer or a number suffixed k, M or G") from None
 
+    def _names(self, value: Any, key: str, where: str) -> List[str]:
+        """Capability names of a key given as one name or a list of names."""
+        names = [value] if isinstance(value, str) else value
+        if names is None:
+            return []
+        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+            raise self.fail(f"{where} has invalid '{key}' {value!r}; a name or a list of names")
+        return list(names)
+
     def _address(self, text: Any, where: str) -> str:
         try:
             return str(ipaddress.ip_address(text))
@@ -470,7 +479,7 @@ class _Resolver:
                 "address": address,
                 "shared_memory": bool(environment.get("shared_memory", False)),
                 "daemon_port": environment.get("daemon_port"),
-                "provides": list(environment.get("provides") or []),
+                "provides": self._names(environment.get("provides"), "provides", f"environment '{key}'"),
                 "compute_units": [],
             }
 
@@ -513,7 +522,7 @@ class _Resolver:
     def _node(self, text: str, where: str, internal: Optional[str] = None, port_optional: bool = True) -> Node:
         """Interface an endpoint names; inside a device entity the endpoint is relative to its instance."""
         path = f"{internal}.{text}" if internal else text
-        if internal is None and path in self.devices:
+        if path in self.devices:
             if not port_optional or self.devices[path]["role"] not in FORWARDING_ROLES:
                 raise self.fail(f"{where} names device '{path}' and no interface of it")
             return path, None
@@ -637,7 +646,10 @@ class _Resolver:
                 raise self.fail(f"binds '{unit}', an {units[unit]} compute unit of system '{system_name}'")
             if key not in self.environments:
                 raise self.fail(f"binds '{unit}' to undeclared environment '{key}' {sorted(self.environments)}")
-            missing = [name for name in requirements.get(unit, []) if name not in self.environments[key]["provides"]]
+            required = self._names(
+                requirements.get(unit), "requires", f"compute unit '{unit}' of system '{system_name}'"
+            )
+            missing = [name for name in required if name not in self.environments[key]["provides"]]
             if missing:
                 raise self.fail(
                     f"binds '{unit}' to environment '{key}', which does not provide {missing} the unit requires"
@@ -744,7 +756,7 @@ class _Resolver:
                     "host_interface": host["interface"],
                     "device": device,
                 }
-                if parameter.get("value") not in derived:
+                if not isinstance(parameter.get("value"), str) or parameter["value"] not in derived:
                     raise self.fail(
                         f"peripheral '{name}' gives parameter '{parameter.get('name')}' an unknown value "
                         f"'{parameter.get('value')}' {sorted(derived)}"
@@ -879,7 +891,14 @@ class _Resolver:
                 units = [unit for gateway in gateways for unit in gateway["compute_units"]]
             else:
                 units = units_of.get(component, [])
-            units = [unit for unit in dict.fromkeys(units) if unit in self.environment_of]
+            units = list(dict.fromkeys(units))
+            bound = [unit for unit in units if unit in self.environment_of]
+            if declared[name].get("parameters") and units and not bound:
+                raise self.fail(
+                    f"peripheral '{name}' gives node parameters, and none of its compute unit(s) {units} is bound to "
+                    f"an environment"
+                )
+            units = bound
             hosts = [host for unit in units for host in self._hosts(unit, device, name, interfaces)]
             self._warn_namespace(name, device, hosts)
             records.append(
@@ -1074,10 +1093,12 @@ class _Resolver:
             )
         for record in records:
             source, name = record["source"], record["name"]
+            if source is not None and (not isinstance(source, str) or source not in domains):
+                raise self.fail(f"time sync domain '{name}' has undeclared source domain '{source}' {sorted(domains)}")
+        for record in records:
+            source, name = record["source"], record["name"]
             if source is None:
                 continue
-            if source not in domains:
-                raise self.fail(f"time sync domain '{name}' has undeclared source domain '{source}' {sorted(domains)}")
             device = record["grandmaster"]["device"]
             if not any(member_of.get(node) == source for node in member_of if node[0] == device):
                 raise self.fail(

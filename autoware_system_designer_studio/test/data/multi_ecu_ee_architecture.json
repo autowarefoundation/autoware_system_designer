@@ -1,64 +1,64 @@
 {
   "name": "MultiEcu",
   "description": "ECUs, switches, LiDARs, radars and vehicle CAN buses, with the time synchronization of the ECUs and sensors.",
-  "main_environment": "main/host",
+  "main_environment": "ecu_1/host",
   "networks": [
     {
       "name": "dds",
-      "subnet": "192.168.30.0/24",
+      "subnet": "10.0.30.0/24",
       "carries": ["dds", "daemon"],
       "description": "10GbE switch carrying DDS between the ECUs."
     },
     {
       "name": "hmi",
-      "subnet": "192.168.20.0/24",
+      "subnet": "10.0.20.0/24",
       "carries": ["ptp"],
       "description": "1GbE switch carrying HMI traffic and the time synchronization of the ECUs."
     },
     {
       "name": "lidar",
-      "subnet": "192.168.1.0/24",
+      "subnet": "10.0.11.0/24",
       "carries": ["sensor"],
-      "description": "LiDAR data on the switch ICs of the Autoware ECUs."
+      "description": "LiDAR data on the switch ICs of the first two ECUs."
     },
     {
       "name": "radar",
-      "subnet": "10.13.1.0/24",
+      "subnet": "10.0.1.0/24",
       "carries": ["sensor"],
-      "description": "Radar data on the switch ICs of the Autoware ECUs."
+      "description": "Radar data on the switch ICs of the first two ECUs."
     },
     {
-      "name": "addon",
-      "subnet": "192.168.90.0/24",
-      "description": "Direct link between the second perception ECU and the add-on ECU."
+      "name": "aux",
+      "subnet": "10.0.90.0/24",
+      "description": "Direct link between the fourth and the fifth ECU."
     }
   ],
   "devices": [
     {
-      "name": "main",
-      "device": "AutowareEcu.device",
-      "description": "Main ECU.",
+      "name": "ecu_1",
+      "device": "DemoEcu.device",
+      "description": "First ECU.",
       "interfaces": [
         {
-          "name": "enp5s0f0np0",
+          "name": "eth5",
           "network": "hmi",
-          "address": "192.168.20.11"
+          "address": "10.0.20.11"
         },
         {
-          "name": "enp5s0f1np1",
+          "name": "eth6",
           "network": "dds",
-          "address": "192.168.30.11"
+          "address": "10.0.30.11"
         },
         {
-          "name": "enp4s0",
+          "name": "eth4",
           "networks": [
             {
               "network": "lidar",
-              "address": "192.168.1.11"
+              "address": "10.0.11.11"
             },
             {
               "network": "radar",
-              "address": "10.13.1.166"
+              "address": "10.0.1.166"
             }
           ]
         }
@@ -71,30 +71,30 @@
       ]
     },
     {
-      "name": "sub",
-      "device": "AutowareEcu.device",
-      "description": "Sub ECU.",
+      "name": "ecu_2",
+      "device": "DemoEcu.device",
+      "description": "Second ECU.",
       "interfaces": [
         {
-          "name": "enp5s0f0np0",
+          "name": "eth5",
           "network": "hmi",
-          "address": "192.168.20.21"
+          "address": "10.0.20.21"
         },
         {
-          "name": "enp5s0f1np1",
+          "name": "eth6",
           "network": "dds",
-          "address": "192.168.30.21"
+          "address": "10.0.30.21"
         },
         {
-          "name": "enp4s0",
+          "name": "eth4",
           "networks": [
             {
               "network": "lidar",
-              "address": "192.168.1.21"
+              "address": "10.0.11.21"
             },
             {
               "network": "radar",
-              "address": "10.13.1.176"
+              "address": "10.0.1.176"
             }
           ]
         }
@@ -107,19 +107,19 @@
       ]
     },
     {
-      "name": "perception1",
-      "device": "PerceptionEcu.device",
-      "description": "Perception ECU of the camera group.",
+      "name": "ecu_3",
+      "device": "DemoGpuEcu.device",
+      "description": "Third ECU, with a GPU.",
       "interfaces": [
         {
-          "name": "mgbe1",
+          "name": "eth11",
           "network": "dds",
-          "address": "192.168.30.31"
+          "address": "10.0.30.31"
         },
         {
-          "name": "enP1p1s0",
+          "name": "eth9",
           "network": "hmi",
-          "address": "192.168.20.31"
+          "address": "10.0.20.31"
         }
       ],
       "environments": [
@@ -130,24 +130,24 @@
       ]
     },
     {
-      "name": "perception2",
-      "device": "PerceptionEcu.device",
-      "description": "Perception ECU of the add-on cameras.",
+      "name": "ecu_4",
+      "device": "DemoGpuEcu.device",
+      "description": "Fourth ECU, with a GPU.",
       "interfaces": [
         {
-          "name": "mgbe1",
+          "name": "eth11",
           "network": "dds",
-          "address": "192.168.30.32"
+          "address": "10.0.30.32"
         },
         {
-          "name": "enP1p1s0",
+          "name": "eth9",
           "network": "hmi",
-          "address": "192.168.20.32"
+          "address": "10.0.20.32"
         },
         {
-          "name": "mgbe0",
-          "network": "addon",
-          "address": "192.168.90.32"
+          "name": "eth10",
+          "network": "aux",
+          "address": "10.0.90.32"
         }
       ],
       "environments": [
@@ -158,27 +158,27 @@
       ]
     },
     {
-      "name": "addon",
+      "name": "ecu_5",
       "hardware": "x86_64",
-      "description": "Add-on ECU.",
+      "description": "Fifth ECU.",
       "interfaces": [
         {
-          "name": "enp7s0",
+          "name": "eth7",
           "bitrate": "10G",
           "network": "dds",
-          "address": "192.168.30.33"
+          "address": "10.0.30.33"
         },
         {
-          "name": "enp3s0f1",
+          "name": "eth3",
           "bitrate": "10G",
-          "network": "addon",
-          "address": "192.168.90.33"
+          "network": "aux",
+          "address": "10.0.90.33"
         },
         {
-          "name": "enp0s31f6",
+          "name": "eth0",
           "bitrate": "1G",
           "network": "hmi",
-          "address": "192.168.20.33"
+          "address": "10.0.20.33"
         }
       ],
       "environments": [
@@ -188,21 +188,21 @@
       ]
     },
     {
-      "name": "logging",
+      "name": "ecu_6",
       "hardware": "x86_64",
-      "description": "Logging ECU.",
+      "description": "Sixth ECU.",
       "interfaces": [
         {
-          "name": "enp3s0f0np0",
+          "name": "eth2",
           "bitrate": "10G",
           "network": "dds",
-          "address": "192.168.30.71"
+          "address": "10.0.30.71"
         },
         {
-          "name": "enp8s0",
+          "name": "eth8",
           "bitrate": "1G",
           "network": "hmi",
-          "address": "192.168.20.71"
+          "address": "10.0.20.71"
         }
       ],
       "environments": [
@@ -223,172 +223,172 @@
     },
     {
       "name": "lidar_rear_upper",
-      "device": "Pandar128E4X.device",
+      "device": "DemoLidarLong.device",
       "interfaces": [
         {
           "name": "eth",
           "network": "lidar",
-          "address": "192.168.1.202"
+          "address": "10.0.11.202"
         }
       ]
     },
     {
       "name": "lidar_left_upper",
-      "device": "Pandar128E4X.device",
+      "device": "DemoLidarLong.device",
       "interfaces": [
         {
           "name": "eth",
           "network": "lidar",
-          "address": "192.168.1.203"
+          "address": "10.0.11.203"
         }
       ]
     },
     {
       "name": "lidar_rear_lower",
-      "device": "PandarQT128.device",
+      "device": "DemoLidarShort.device",
       "interfaces": [
         {
           "name": "eth",
           "network": "lidar",
-          "address": "192.168.1.212"
+          "address": "10.0.11.212"
         }
       ]
     },
     {
       "name": "lidar_left_lower",
-      "device": "PandarQT128.device",
+      "device": "DemoLidarShort.device",
       "interfaces": [
         {
           "name": "eth",
           "network": "lidar",
-          "address": "192.168.1.213"
+          "address": "10.0.11.213"
         }
       ]
     },
     {
       "name": "lidar_front_upper",
-      "device": "Pandar128E4X.device",
+      "device": "DemoLidarLong.device",
       "interfaces": [
         {
           "name": "eth",
           "network": "lidar",
-          "address": "192.168.1.204"
+          "address": "10.0.11.204"
         }
       ]
     },
     {
       "name": "lidar_right_upper",
-      "device": "Pandar128E4X.device",
+      "device": "DemoLidarLong.device",
       "interfaces": [
         {
           "name": "eth",
           "network": "lidar",
-          "address": "192.168.1.205"
+          "address": "10.0.11.205"
         }
       ]
     },
     {
       "name": "lidar_front_lower",
-      "device": "PandarQT128.device",
+      "device": "DemoLidarShort.device",
       "interfaces": [
         {
           "name": "eth",
           "network": "lidar",
-          "address": "192.168.1.214"
+          "address": "10.0.11.214"
         }
       ]
     },
     {
       "name": "lidar_right_lower",
-      "device": "PandarQT128.device",
+      "device": "DemoLidarShort.device",
       "interfaces": [
         {
           "name": "eth",
           "network": "lidar",
-          "address": "192.168.1.215"
+          "address": "10.0.11.215"
         }
       ]
     },
     {
       "name": "radar_gateway",
       "role": "switch",
-      "description": "TE-2000 between the main ECU's switch IC and the radars."
+      "description": "Radar gateway between the first ECU's switch IC and the radars."
     },
     {
       "name": "radar_front_center",
-      "device": "ARS548.device",
+      "device": "DemoRadar.device",
       "interfaces": [
         {
           "name": "eth",
           "network": "radar",
-          "address": "10.13.1.114"
+          "address": "10.0.1.114"
         }
       ]
     },
     {
       "name": "radar_front_left",
-      "device": "ARS548.device",
+      "device": "DemoRadar.device",
       "interfaces": [
         {
           "name": "eth",
           "network": "radar",
-          "address": "10.13.1.115"
+          "address": "10.0.1.115"
         }
       ]
     },
     {
       "name": "radar_front_right",
-      "device": "ARS548.device",
+      "device": "DemoRadar.device",
       "interfaces": [
         {
           "name": "eth",
           "network": "radar",
-          "address": "10.13.1.116"
+          "address": "10.0.1.116"
         }
       ]
     },
     {
       "name": "radar_rear_center",
-      "device": "ARS548.device",
+      "device": "DemoRadar.device",
       "interfaces": [
         {
           "name": "eth",
           "network": "radar",
-          "address": "10.13.1.117"
+          "address": "10.0.1.117"
         }
       ]
     },
     {
       "name": "radar_rear_left",
-      "device": "ARS548.device",
+      "device": "DemoRadar.device",
       "interfaces": [
         {
           "name": "eth",
           "network": "radar",
-          "address": "10.13.1.118"
+          "address": "10.0.1.118"
         }
       ]
     },
     {
       "name": "radar_rear_right",
-      "device": "ARS548.device",
+      "device": "DemoRadar.device",
       "interfaces": [
         {
           "name": "eth",
           "network": "radar",
-          "address": "10.13.1.119"
+          "address": "10.0.1.119"
         }
       ]
     },
     {
       "name": "gnss",
       "role": "sensor",
-      "description": "Septentrio AsteRx SB3 GNSS receiver.",
+      "description": "GNSS receiver.",
       "interfaces": [
         {
           "name": "eth",
           "network": "hmi",
-          "address": "192.168.20.102"
+          "address": "10.0.20.102"
         }
       ]
     },
@@ -432,19 +432,19 @@
   "bindings": [
     {
       "compute_unit": "main_ecu",
-      "environment": "main/host"
+      "environment": "ecu_1/host"
     },
     {
-      "compute_unit": "wrapper_ecu",
-      "environment": "main/host"
+      "compute_unit": "vehicle_ecu",
+      "environment": "ecu_1/host"
     },
     {
-      "compute_unit": "perception_ecu_1",
-      "environment": "perception1/host"
+      "compute_unit": "camera_ecu_1",
+      "environment": "ecu_3/host"
     },
     {
-      "compute_unit": "perception_ecu_2",
-      "environment": "perception2/host"
+      "compute_unit": "camera_ecu_2",
+      "environment": "ecu_4/host"
     },
     {
       "peripheral": "lidar_rear_upper",
@@ -521,78 +521,78 @@
   ],
   "environments": [
     {
-      "id": "main/host",
-      "device": "main",
+      "id": "ecu_1/host",
+      "device": "ecu_1",
       "name": "host",
       "kind": "host",
       "network": "host",
-      "network_namespace": "main",
-      "address": "192.168.30.11",
+      "network_namespace": "ecu_1",
+      "address": "10.0.30.11",
       "shared_memory": false,
       "daemon_port": 8781,
       "provides": ["gpu"],
-      "compute_units": ["main_ecu", "wrapper_ecu"]
+      "compute_units": ["main_ecu", "vehicle_ecu"]
     },
     {
-      "id": "sub/host",
-      "device": "sub",
+      "id": "ecu_2/host",
+      "device": "ecu_2",
       "name": "host",
       "kind": "host",
       "network": "host",
-      "network_namespace": "sub",
-      "address": "192.168.30.21",
+      "network_namespace": "ecu_2",
+      "address": "10.0.30.21",
       "shared_memory": false,
       "daemon_port": 8784,
       "provides": ["gpu"],
       "compute_units": []
     },
     {
-      "id": "perception1/host",
-      "device": "perception1",
+      "id": "ecu_3/host",
+      "device": "ecu_3",
       "name": "host",
       "kind": "host",
       "network": "host",
-      "network_namespace": "perception1",
-      "address": "192.168.30.31",
+      "network_namespace": "ecu_3",
+      "address": "10.0.30.31",
       "shared_memory": false,
       "daemon_port": 8782,
       "provides": ["gpu"],
-      "compute_units": ["perception_ecu_1"]
+      "compute_units": ["camera_ecu_1"]
     },
     {
-      "id": "perception2/host",
-      "device": "perception2",
+      "id": "ecu_4/host",
+      "device": "ecu_4",
       "name": "host",
       "kind": "host",
       "network": "host",
-      "network_namespace": "perception2",
-      "address": "192.168.30.32",
+      "network_namespace": "ecu_4",
+      "address": "10.0.30.32",
       "shared_memory": false,
       "daemon_port": 8783,
       "provides": ["gpu"],
-      "compute_units": ["perception_ecu_2"]
+      "compute_units": ["camera_ecu_2"]
     },
     {
-      "id": "addon/host",
-      "device": "addon",
+      "id": "ecu_5/host",
+      "device": "ecu_5",
       "name": "host",
       "kind": "host",
       "network": "host",
-      "network_namespace": "addon",
-      "address": "192.168.30.33",
+      "network_namespace": "ecu_5",
+      "address": "10.0.30.33",
       "shared_memory": false,
       "daemon_port": null,
       "provides": [],
       "compute_units": []
     },
     {
-      "id": "logging/host",
-      "device": "logging",
+      "id": "ecu_6/host",
+      "device": "ecu_6",
       "name": "host",
       "kind": "host",
       "network": "host",
-      "network_namespace": "logging",
-      "address": "192.168.30.71",
+      "network_namespace": "ecu_6",
+      "address": "10.0.30.71",
       "shared_memory": false,
       "daemon_port": null,
       "provides": [],
@@ -602,100 +602,100 @@
   "wiring": {
     "devices": [
       {
-        "id": "main",
-        "name": "main",
+        "id": "ecu_1",
+        "name": "ecu_1",
         "parent": null,
-        "definition": "AutowareEcu.device",
+        "definition": "DemoEcu.device",
         "role": "ecu",
         "hardware": "x86_64",
-        "description": "Main ECU.",
+        "description": "First ECU.",
         "interfaces": [
           {
-            "name": "enp5s0f0np0",
+            "name": "eth5",
             "type": "ethernet",
             "bitrate": 1000000000,
             "description": "",
             "attachments": [
               {
                 "network": "hmi",
-                "address": "192.168.20.11"
+                "address": "10.0.20.11"
               }
             ]
           },
           {
-            "name": "enp5s0f1np1",
+            "name": "eth6",
             "type": "ethernet",
             "bitrate": 10000000000,
             "description": "",
             "attachments": [
               {
                 "network": "dds",
-                "address": "192.168.30.11"
+                "address": "10.0.30.11"
               }
             ]
           },
           {
-            "name": "enp3s0",
+            "name": "eth1",
             "type": "ethernet",
             "bitrate": 10000000000,
             "description": "Time synchronization of the sensors on the switch IC.",
             "attachments": []
           },
           {
-            "name": "enp4s0",
+            "name": "eth4",
             "type": "ethernet",
             "bitrate": 10000000000,
             "description": "Sensor data on the switch IC.",
             "attachments": [
               {
                 "network": "lidar",
-                "address": "192.168.1.11"
+                "address": "10.0.11.11"
               },
               {
                 "network": "radar",
-                "address": "10.13.1.166"
+                "address": "10.0.1.166"
               }
             ]
           },
           {
-            "name": "fintekcan0",
+            "name": "can10",
             "type": "can",
             "bitrate": null,
             "description": "",
             "attachments": []
           },
           {
-            "name": "fintekcan3",
+            "name": "can13",
             "type": "can",
             "bitrate": null,
             "description": "",
             "attachments": []
           },
           {
-            "name": "peakcan0",
+            "name": "can20",
             "type": "can",
             "bitrate": null,
             "description": "",
             "attachments": []
           },
           {
-            "name": "peakcan1",
+            "name": "can21",
             "type": "can",
             "bitrate": null,
             "description": "",
             "attachments": []
           }
         ],
-        "environments": ["main/host"]
+        "environments": ["ecu_1/host"]
       },
       {
-        "id": "main.switch",
+        "id": "ecu_1.switch",
         "name": "switch",
-        "parent": "main",
-        "definition": "SwitchIc.device",
+        "parent": "ecu_1",
+        "definition": "DemoSwitchIc.device",
         "role": "switch",
         "hardware": null,
-        "description": "10GbE switch IC on the board of an Autoware ECU.",
+        "description": "10GbE switch IC on the board of an ECU.",
         "interfaces": [
           {
             "name": "cpu0",
@@ -715,7 +715,7 @@
             "name": "link",
             "type": "ethernet",
             "bitrate": 10000000000,
-            "description": "Port to the switch IC of the other Autoware ECU.",
+            "description": "Port to the switch IC of the other ECU.",
             "attachments": []
           },
           {
@@ -764,100 +764,100 @@
         "environments": []
       },
       {
-        "id": "sub",
-        "name": "sub",
+        "id": "ecu_2",
+        "name": "ecu_2",
         "parent": null,
-        "definition": "AutowareEcu.device",
+        "definition": "DemoEcu.device",
         "role": "ecu",
         "hardware": "x86_64",
-        "description": "Sub ECU.",
+        "description": "Second ECU.",
         "interfaces": [
           {
-            "name": "enp5s0f0np0",
+            "name": "eth5",
             "type": "ethernet",
             "bitrate": 1000000000,
             "description": "",
             "attachments": [
               {
                 "network": "hmi",
-                "address": "192.168.20.21"
+                "address": "10.0.20.21"
               }
             ]
           },
           {
-            "name": "enp5s0f1np1",
+            "name": "eth6",
             "type": "ethernet",
             "bitrate": 10000000000,
             "description": "",
             "attachments": [
               {
                 "network": "dds",
-                "address": "192.168.30.21"
+                "address": "10.0.30.21"
               }
             ]
           },
           {
-            "name": "enp3s0",
+            "name": "eth1",
             "type": "ethernet",
             "bitrate": 10000000000,
             "description": "Time synchronization of the sensors on the switch IC.",
             "attachments": []
           },
           {
-            "name": "enp4s0",
+            "name": "eth4",
             "type": "ethernet",
             "bitrate": 10000000000,
             "description": "Sensor data on the switch IC.",
             "attachments": [
               {
                 "network": "lidar",
-                "address": "192.168.1.21"
+                "address": "10.0.11.21"
               },
               {
                 "network": "radar",
-                "address": "10.13.1.176"
+                "address": "10.0.1.176"
               }
             ]
           },
           {
-            "name": "fintekcan0",
+            "name": "can10",
             "type": "can",
             "bitrate": null,
             "description": "",
             "attachments": []
           },
           {
-            "name": "fintekcan3",
+            "name": "can13",
             "type": "can",
             "bitrate": null,
             "description": "",
             "attachments": []
           },
           {
-            "name": "peakcan0",
+            "name": "can20",
             "type": "can",
             "bitrate": null,
             "description": "",
             "attachments": []
           },
           {
-            "name": "peakcan1",
+            "name": "can21",
             "type": "can",
             "bitrate": null,
             "description": "",
             "attachments": []
           }
         ],
-        "environments": ["sub/host"]
+        "environments": ["ecu_2/host"]
       },
       {
-        "id": "sub.switch",
+        "id": "ecu_2.switch",
         "name": "switch",
-        "parent": "sub",
-        "definition": "SwitchIc.device",
+        "parent": "ecu_2",
+        "definition": "DemoSwitchIc.device",
         "role": "switch",
         "hardware": null,
-        "description": "10GbE switch IC on the board of an Autoware ECU.",
+        "description": "10GbE switch IC on the board of an ECU.",
         "interfaces": [
           {
             "name": "cpu0",
@@ -877,7 +877,7 @@
             "name": "link",
             "type": "ethernet",
             "bitrate": 10000000000,
-            "description": "Port to the switch IC of the other Autoware ECU.",
+            "description": "Port to the switch IC of the other ECU.",
             "attachments": []
           },
           {
@@ -926,179 +926,179 @@
         "environments": []
       },
       {
-        "id": "perception1",
-        "name": "perception1",
+        "id": "ecu_3",
+        "name": "ecu_3",
         "parent": null,
-        "definition": "PerceptionEcu.device",
+        "definition": "DemoGpuEcu.device",
         "role": "ecu",
-        "hardware": "jetson_orin",
-        "description": "Perception ECU of the camera group.",
+        "hardware": "arm64",
+        "description": "Third ECU, with a GPU.",
         "interfaces": [
           {
-            "name": "mgbe0",
+            "name": "eth10",
             "type": "ethernet",
             "bitrate": 10000000000,
             "description": "",
             "attachments": []
           },
           {
-            "name": "mgbe1",
+            "name": "eth11",
             "type": "ethernet",
             "bitrate": 10000000000,
             "description": "",
             "attachments": [
               {
                 "network": "dds",
-                "address": "192.168.30.31"
+                "address": "10.0.30.31"
               }
             ]
           },
           {
-            "name": "enP1p1s0",
+            "name": "eth9",
             "type": "ethernet",
             "bitrate": 1000000000,
             "description": "",
             "attachments": [
               {
                 "network": "hmi",
-                "address": "192.168.20.31"
+                "address": "10.0.20.31"
               }
             ]
           }
         ],
-        "environments": ["perception1/host"]
+        "environments": ["ecu_3/host"]
       },
       {
-        "id": "perception2",
-        "name": "perception2",
+        "id": "ecu_4",
+        "name": "ecu_4",
         "parent": null,
-        "definition": "PerceptionEcu.device",
+        "definition": "DemoGpuEcu.device",
         "role": "ecu",
-        "hardware": "jetson_orin",
-        "description": "Perception ECU of the add-on cameras.",
+        "hardware": "arm64",
+        "description": "Fourth ECU, with a GPU.",
         "interfaces": [
           {
-            "name": "mgbe0",
+            "name": "eth10",
             "type": "ethernet",
             "bitrate": 10000000000,
             "description": "",
             "attachments": [
               {
-                "network": "addon",
-                "address": "192.168.90.32"
+                "network": "aux",
+                "address": "10.0.90.32"
               }
             ]
           },
           {
-            "name": "mgbe1",
-            "type": "ethernet",
-            "bitrate": 10000000000,
-            "description": "",
-            "attachments": [
-              {
-                "network": "dds",
-                "address": "192.168.30.32"
-              }
-            ]
-          },
-          {
-            "name": "enP1p1s0",
-            "type": "ethernet",
-            "bitrate": 1000000000,
-            "description": "",
-            "attachments": [
-              {
-                "network": "hmi",
-                "address": "192.168.20.32"
-              }
-            ]
-          }
-        ],
-        "environments": ["perception2/host"]
-      },
-      {
-        "id": "addon",
-        "name": "addon",
-        "parent": null,
-        "definition": null,
-        "role": "ecu",
-        "hardware": "x86_64",
-        "description": "Add-on ECU.",
-        "interfaces": [
-          {
-            "name": "enp7s0",
+            "name": "eth11",
             "type": "ethernet",
             "bitrate": 10000000000,
             "description": "",
             "attachments": [
               {
                 "network": "dds",
-                "address": "192.168.30.33"
+                "address": "10.0.30.32"
               }
             ]
           },
           {
-            "name": "enp3s0f1",
-            "type": "ethernet",
-            "bitrate": 10000000000,
-            "description": "",
-            "attachments": [
-              {
-                "network": "addon",
-                "address": "192.168.90.33"
-              }
-            ]
-          },
-          {
-            "name": "enp0s31f6",
+            "name": "eth9",
             "type": "ethernet",
             "bitrate": 1000000000,
             "description": "",
             "attachments": [
               {
                 "network": "hmi",
-                "address": "192.168.20.33"
+                "address": "10.0.20.32"
               }
             ]
           }
         ],
-        "environments": ["addon/host"]
+        "environments": ["ecu_4/host"]
       },
       {
-        "id": "logging",
-        "name": "logging",
+        "id": "ecu_5",
+        "name": "ecu_5",
         "parent": null,
         "definition": null,
         "role": "ecu",
         "hardware": "x86_64",
-        "description": "Logging ECU.",
+        "description": "Fifth ECU.",
         "interfaces": [
           {
-            "name": "enp3s0f0np0",
+            "name": "eth7",
             "type": "ethernet",
             "bitrate": 10000000000,
             "description": "",
             "attachments": [
               {
                 "network": "dds",
-                "address": "192.168.30.71"
+                "address": "10.0.30.33"
               }
             ]
           },
           {
-            "name": "enp8s0",
+            "name": "eth3",
+            "type": "ethernet",
+            "bitrate": 10000000000,
+            "description": "",
+            "attachments": [
+              {
+                "network": "aux",
+                "address": "10.0.90.33"
+              }
+            ]
+          },
+          {
+            "name": "eth0",
             "type": "ethernet",
             "bitrate": 1000000000,
             "description": "",
             "attachments": [
               {
                 "network": "hmi",
-                "address": "192.168.20.71"
+                "address": "10.0.20.33"
               }
             ]
           }
         ],
-        "environments": ["logging/host"]
+        "environments": ["ecu_5/host"]
+      },
+      {
+        "id": "ecu_6",
+        "name": "ecu_6",
+        "parent": null,
+        "definition": null,
+        "role": "ecu",
+        "hardware": "x86_64",
+        "description": "Sixth ECU.",
+        "interfaces": [
+          {
+            "name": "eth2",
+            "type": "ethernet",
+            "bitrate": 10000000000,
+            "description": "",
+            "attachments": [
+              {
+                "network": "dds",
+                "address": "10.0.30.71"
+              }
+            ]
+          },
+          {
+            "name": "eth8",
+            "type": "ethernet",
+            "bitrate": 1000000000,
+            "description": "",
+            "attachments": [
+              {
+                "network": "hmi",
+                "address": "10.0.20.71"
+              }
+            ]
+          }
+        ],
+        "environments": ["ecu_6/host"]
       },
       {
         "id": "hub_10g",
@@ -1126,10 +1126,10 @@
         "id": "lidar_rear_upper",
         "name": "lidar_rear_upper",
         "parent": null,
-        "definition": "Pandar128E4X.device",
+        "definition": "DemoLidarLong.device",
         "role": "sensor",
         "hardware": null,
-        "description": "Hesai Pandar128E4X LiDAR.",
+        "description": "Long-range LiDAR.",
         "interfaces": [
           {
             "name": "eth",
@@ -1139,7 +1139,7 @@
             "attachments": [
               {
                 "network": "lidar",
-                "address": "192.168.1.202"
+                "address": "10.0.11.202"
               }
             ]
           }
@@ -1150,10 +1150,10 @@
         "id": "lidar_left_upper",
         "name": "lidar_left_upper",
         "parent": null,
-        "definition": "Pandar128E4X.device",
+        "definition": "DemoLidarLong.device",
         "role": "sensor",
         "hardware": null,
-        "description": "Hesai Pandar128E4X LiDAR.",
+        "description": "Long-range LiDAR.",
         "interfaces": [
           {
             "name": "eth",
@@ -1163,7 +1163,7 @@
             "attachments": [
               {
                 "network": "lidar",
-                "address": "192.168.1.203"
+                "address": "10.0.11.203"
               }
             ]
           }
@@ -1174,10 +1174,10 @@
         "id": "lidar_rear_lower",
         "name": "lidar_rear_lower",
         "parent": null,
-        "definition": "PandarQT128.device",
+        "definition": "DemoLidarShort.device",
         "role": "sensor",
         "hardware": null,
-        "description": "Hesai PandarQT128 LiDAR.",
+        "description": "Short-range LiDAR.",
         "interfaces": [
           {
             "name": "eth",
@@ -1187,7 +1187,7 @@
             "attachments": [
               {
                 "network": "lidar",
-                "address": "192.168.1.212"
+                "address": "10.0.11.212"
               }
             ]
           }
@@ -1198,10 +1198,10 @@
         "id": "lidar_left_lower",
         "name": "lidar_left_lower",
         "parent": null,
-        "definition": "PandarQT128.device",
+        "definition": "DemoLidarShort.device",
         "role": "sensor",
         "hardware": null,
-        "description": "Hesai PandarQT128 LiDAR.",
+        "description": "Short-range LiDAR.",
         "interfaces": [
           {
             "name": "eth",
@@ -1211,7 +1211,7 @@
             "attachments": [
               {
                 "network": "lidar",
-                "address": "192.168.1.213"
+                "address": "10.0.11.213"
               }
             ]
           }
@@ -1222,10 +1222,10 @@
         "id": "lidar_front_upper",
         "name": "lidar_front_upper",
         "parent": null,
-        "definition": "Pandar128E4X.device",
+        "definition": "DemoLidarLong.device",
         "role": "sensor",
         "hardware": null,
-        "description": "Hesai Pandar128E4X LiDAR.",
+        "description": "Long-range LiDAR.",
         "interfaces": [
           {
             "name": "eth",
@@ -1235,7 +1235,7 @@
             "attachments": [
               {
                 "network": "lidar",
-                "address": "192.168.1.204"
+                "address": "10.0.11.204"
               }
             ]
           }
@@ -1246,10 +1246,10 @@
         "id": "lidar_right_upper",
         "name": "lidar_right_upper",
         "parent": null,
-        "definition": "Pandar128E4X.device",
+        "definition": "DemoLidarLong.device",
         "role": "sensor",
         "hardware": null,
-        "description": "Hesai Pandar128E4X LiDAR.",
+        "description": "Long-range LiDAR.",
         "interfaces": [
           {
             "name": "eth",
@@ -1259,7 +1259,7 @@
             "attachments": [
               {
                 "network": "lidar",
-                "address": "192.168.1.205"
+                "address": "10.0.11.205"
               }
             ]
           }
@@ -1270,10 +1270,10 @@
         "id": "lidar_front_lower",
         "name": "lidar_front_lower",
         "parent": null,
-        "definition": "PandarQT128.device",
+        "definition": "DemoLidarShort.device",
         "role": "sensor",
         "hardware": null,
-        "description": "Hesai PandarQT128 LiDAR.",
+        "description": "Short-range LiDAR.",
         "interfaces": [
           {
             "name": "eth",
@@ -1283,7 +1283,7 @@
             "attachments": [
               {
                 "network": "lidar",
-                "address": "192.168.1.214"
+                "address": "10.0.11.214"
               }
             ]
           }
@@ -1294,10 +1294,10 @@
         "id": "lidar_right_lower",
         "name": "lidar_right_lower",
         "parent": null,
-        "definition": "PandarQT128.device",
+        "definition": "DemoLidarShort.device",
         "role": "sensor",
         "hardware": null,
-        "description": "Hesai PandarQT128 LiDAR.",
+        "description": "Short-range LiDAR.",
         "interfaces": [
           {
             "name": "eth",
@@ -1307,7 +1307,7 @@
             "attachments": [
               {
                 "network": "lidar",
-                "address": "192.168.1.215"
+                "address": "10.0.11.215"
               }
             ]
           }
@@ -1321,7 +1321,7 @@
         "definition": null,
         "role": "switch",
         "hardware": null,
-        "description": "TE-2000 between the main ECU's switch IC and the radars.",
+        "description": "Radar gateway between the first ECU's switch IC and the radars.",
         "interfaces": [],
         "environments": []
       },
@@ -1329,10 +1329,10 @@
         "id": "radar_front_center",
         "name": "radar_front_center",
         "parent": null,
-        "definition": "ARS548.device",
+        "definition": "DemoRadar.device",
         "role": "sensor",
         "hardware": null,
-        "description": "Continental ARS548 radar.",
+        "description": "Radar.",
         "interfaces": [
           {
             "name": "eth",
@@ -1342,7 +1342,7 @@
             "attachments": [
               {
                 "network": "radar",
-                "address": "10.13.1.114"
+                "address": "10.0.1.114"
               }
             ]
           }
@@ -1353,10 +1353,10 @@
         "id": "radar_front_left",
         "name": "radar_front_left",
         "parent": null,
-        "definition": "ARS548.device",
+        "definition": "DemoRadar.device",
         "role": "sensor",
         "hardware": null,
-        "description": "Continental ARS548 radar.",
+        "description": "Radar.",
         "interfaces": [
           {
             "name": "eth",
@@ -1366,7 +1366,7 @@
             "attachments": [
               {
                 "network": "radar",
-                "address": "10.13.1.115"
+                "address": "10.0.1.115"
               }
             ]
           }
@@ -1377,10 +1377,10 @@
         "id": "radar_front_right",
         "name": "radar_front_right",
         "parent": null,
-        "definition": "ARS548.device",
+        "definition": "DemoRadar.device",
         "role": "sensor",
         "hardware": null,
-        "description": "Continental ARS548 radar.",
+        "description": "Radar.",
         "interfaces": [
           {
             "name": "eth",
@@ -1390,7 +1390,7 @@
             "attachments": [
               {
                 "network": "radar",
-                "address": "10.13.1.116"
+                "address": "10.0.1.116"
               }
             ]
           }
@@ -1401,10 +1401,10 @@
         "id": "radar_rear_center",
         "name": "radar_rear_center",
         "parent": null,
-        "definition": "ARS548.device",
+        "definition": "DemoRadar.device",
         "role": "sensor",
         "hardware": null,
-        "description": "Continental ARS548 radar.",
+        "description": "Radar.",
         "interfaces": [
           {
             "name": "eth",
@@ -1414,7 +1414,7 @@
             "attachments": [
               {
                 "network": "radar",
-                "address": "10.13.1.117"
+                "address": "10.0.1.117"
               }
             ]
           }
@@ -1425,10 +1425,10 @@
         "id": "radar_rear_left",
         "name": "radar_rear_left",
         "parent": null,
-        "definition": "ARS548.device",
+        "definition": "DemoRadar.device",
         "role": "sensor",
         "hardware": null,
-        "description": "Continental ARS548 radar.",
+        "description": "Radar.",
         "interfaces": [
           {
             "name": "eth",
@@ -1438,7 +1438,7 @@
             "attachments": [
               {
                 "network": "radar",
-                "address": "10.13.1.118"
+                "address": "10.0.1.118"
               }
             ]
           }
@@ -1449,10 +1449,10 @@
         "id": "radar_rear_right",
         "name": "radar_rear_right",
         "parent": null,
-        "definition": "ARS548.device",
+        "definition": "DemoRadar.device",
         "role": "sensor",
         "hardware": null,
-        "description": "Continental ARS548 radar.",
+        "description": "Radar.",
         "interfaces": [
           {
             "name": "eth",
@@ -1462,7 +1462,7 @@
             "attachments": [
               {
                 "network": "radar",
-                "address": "10.13.1.119"
+                "address": "10.0.1.119"
               }
             ]
           }
@@ -1476,7 +1476,7 @@
         "definition": null,
         "role": "sensor",
         "hardware": null,
-        "description": "Septentrio AsteRx SB3 GNSS receiver.",
+        "description": "GNSS receiver.",
         "interfaces": [
           {
             "name": "eth",
@@ -1486,7 +1486,7 @@
             "attachments": [
               {
                 "network": "hmi",
-                "address": "192.168.20.102"
+                "address": "10.0.20.102"
               }
             ]
           }
@@ -1566,14 +1566,14 @@
         "type": "ethernet",
         "bitrate": 10000000000,
         "description": "",
-        "internal": "main",
+        "internal": "ecu_1",
         "endpoints": [
           {
-            "device": "main",
-            "interface": "enp4s0"
+            "device": "ecu_1",
+            "interface": "eth4"
           },
           {
-            "device": "main.switch",
+            "device": "ecu_1.switch",
             "interface": "cpu0"
           }
         ]
@@ -1585,14 +1585,14 @@
         "type": "ethernet",
         "bitrate": 10000000000,
         "description": "",
-        "internal": "main",
+        "internal": "ecu_1",
         "endpoints": [
           {
-            "device": "main",
-            "interface": "enp3s0"
+            "device": "ecu_1",
+            "interface": "eth1"
           },
           {
-            "device": "main.switch",
+            "device": "ecu_1.switch",
             "interface": "cpu1"
           }
         ]
@@ -1604,14 +1604,14 @@
         "type": "ethernet",
         "bitrate": 10000000000,
         "description": "",
-        "internal": "sub",
+        "internal": "ecu_2",
         "endpoints": [
           {
-            "device": "sub",
-            "interface": "enp4s0"
+            "device": "ecu_2",
+            "interface": "eth4"
           },
           {
-            "device": "sub.switch",
+            "device": "ecu_2.switch",
             "interface": "cpu0"
           }
         ]
@@ -1623,14 +1623,14 @@
         "type": "ethernet",
         "bitrate": 10000000000,
         "description": "",
-        "internal": "sub",
+        "internal": "ecu_2",
         "endpoints": [
           {
-            "device": "sub",
-            "interface": "enp3s0"
+            "device": "ecu_2",
+            "interface": "eth1"
           },
           {
-            "device": "sub.switch",
+            "device": "ecu_2.switch",
             "interface": "cpu1"
           }
         ]
@@ -1645,8 +1645,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "main",
-            "interface": "enp5s0f1np1"
+            "device": "ecu_1",
+            "interface": "eth6"
           },
           {
             "device": "hub_10g",
@@ -1664,8 +1664,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "sub",
-            "interface": "enp5s0f1np1"
+            "device": "ecu_2",
+            "interface": "eth6"
           },
           {
             "device": "hub_10g",
@@ -1683,8 +1683,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "perception1",
-            "interface": "mgbe1"
+            "device": "ecu_3",
+            "interface": "eth11"
           },
           {
             "device": "hub_10g",
@@ -1702,8 +1702,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "perception2",
-            "interface": "mgbe1"
+            "device": "ecu_4",
+            "interface": "eth11"
           },
           {
             "device": "hub_10g",
@@ -1721,8 +1721,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "addon",
-            "interface": "enp7s0"
+            "device": "ecu_5",
+            "interface": "eth7"
           },
           {
             "device": "hub_10g",
@@ -1740,8 +1740,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "logging",
-            "interface": "enp3s0f0np0"
+            "device": "ecu_6",
+            "interface": "eth2"
           },
           {
             "device": "hub_10g",
@@ -1759,8 +1759,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "main",
-            "interface": "enp5s0f0np0"
+            "device": "ecu_1",
+            "interface": "eth5"
           },
           {
             "device": "hub_1g",
@@ -1778,8 +1778,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "sub",
-            "interface": "enp5s0f0np0"
+            "device": "ecu_2",
+            "interface": "eth5"
           },
           {
             "device": "hub_1g",
@@ -1797,8 +1797,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "perception1",
-            "interface": "enP1p1s0"
+            "device": "ecu_3",
+            "interface": "eth9"
           },
           {
             "device": "hub_1g",
@@ -1816,8 +1816,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "perception2",
-            "interface": "enP1p1s0"
+            "device": "ecu_4",
+            "interface": "eth9"
           },
           {
             "device": "hub_1g",
@@ -1835,8 +1835,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "addon",
-            "interface": "enp0s31f6"
+            "device": "ecu_5",
+            "interface": "eth0"
           },
           {
             "device": "hub_1g",
@@ -1854,8 +1854,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "logging",
-            "interface": "enp8s0"
+            "device": "ecu_6",
+            "interface": "eth8"
           },
           {
             "device": "hub_1g",
@@ -1892,12 +1892,12 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "perception2",
-            "interface": "mgbe0"
+            "device": "ecu_4",
+            "interface": "eth10"
           },
           {
-            "device": "addon",
-            "interface": "enp3s0f1"
+            "device": "ecu_5",
+            "interface": "eth3"
           }
         ]
       },
@@ -1911,11 +1911,11 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "main.switch",
+            "device": "ecu_1.switch",
             "interface": "link"
           },
           {
-            "device": "sub.switch",
+            "device": "ecu_2.switch",
             "interface": "link"
           }
         ]
@@ -1930,7 +1930,7 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "main.switch",
+            "device": "ecu_1.switch",
             "interface": "p1"
           },
           {
@@ -1949,7 +1949,7 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "main.switch",
+            "device": "ecu_1.switch",
             "interface": "p2"
           },
           {
@@ -1968,7 +1968,7 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "main.switch",
+            "device": "ecu_1.switch",
             "interface": "p3"
           },
           {
@@ -1987,7 +1987,7 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "main.switch",
+            "device": "ecu_1.switch",
             "interface": "p4"
           },
           {
@@ -2006,7 +2006,7 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "sub.switch",
+            "device": "ecu_2.switch",
             "interface": "p1"
           },
           {
@@ -2025,7 +2025,7 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "sub.switch",
+            "device": "ecu_2.switch",
             "interface": "p2"
           },
           {
@@ -2044,7 +2044,7 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "sub.switch",
+            "device": "ecu_2.switch",
             "interface": "p3"
           },
           {
@@ -2063,7 +2063,7 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "sub.switch",
+            "device": "ecu_2.switch",
             "interface": "p4"
           },
           {
@@ -2082,7 +2082,7 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "main.switch",
+            "device": "ecu_1.switch",
             "interface": "p5"
           },
           {
@@ -2215,8 +2215,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "main",
-            "interface": "fintekcan0"
+            "device": "ecu_1",
+            "interface": "can10"
           },
           {
             "device": "vcu",
@@ -2234,8 +2234,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "main",
-            "interface": "peakcan0"
+            "device": "ecu_1",
+            "interface": "can20"
           },
           {
             "device": "vcu",
@@ -2253,8 +2253,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "main",
-            "interface": "peakcan1"
+            "device": "ecu_1",
+            "interface": "can21"
           },
           {
             "device": "brake",
@@ -2272,8 +2272,8 @@
         "internal": null,
         "endpoints": [
           {
-            "device": "main",
-            "interface": "fintekcan3"
+            "device": "ecu_1",
+            "interface": "can13"
           },
           {
             "device": "imu",
@@ -2286,51 +2286,51 @@
   "time_sync": [
     {
       "name": "ecus",
-      "description": "Main ECU's system clock to the other ECUs over the 1GbE switch.",
+      "description": "First ECU's system clock to the other ECUs over the 1GbE switch.",
       "profile": "ptpv2",
       "reference": "ntp",
       "source": null,
       "grandmaster": {
-        "device": "main",
-        "interface": "enp5s0f0np0"
+        "device": "ecu_1",
+        "interface": "eth5"
       },
       "members": [
         {
-          "device": "sub",
-          "interface": "enp5s0f0np0",
+          "device": "ecu_2",
+          "interface": "eth5",
           "path": ["c10", "c11"]
         },
         {
-          "device": "perception1",
-          "interface": "enP1p1s0",
+          "device": "ecu_3",
+          "interface": "eth9",
           "path": ["c10", "c12"]
         },
         {
-          "device": "perception2",
-          "interface": "enP1p1s0",
+          "device": "ecu_4",
+          "interface": "eth9",
           "path": ["c10", "c13"]
         },
         {
-          "device": "addon",
-          "interface": "enp0s31f6",
+          "device": "ecu_5",
+          "interface": "eth0",
           "path": ["c10", "c14"]
         },
         {
-          "device": "logging",
-          "interface": "enp8s0",
+          "device": "ecu_6",
+          "interface": "eth8",
           "path": ["c10", "c15"]
         }
       ]
     },
     {
-      "name": "sensors_main",
-      "description": "Main ECU's system clock to the sensors on its switch IC.",
+      "name": "sensors_1",
+      "description": "First ECU's system clock to the sensors on its switch IC.",
       "profile": "gptp",
       "reference": "ntp",
       "source": null,
       "grandmaster": {
-        "device": "main",
-        "interface": "enp3s0"
+        "device": "ecu_1",
+        "interface": "eth1"
       },
       "members": [
         {
@@ -2386,14 +2386,14 @@
       ]
     },
     {
-      "name": "sensors_sub",
-      "description": "Sub ECU's clock, synchronized to the main ECU, to the LiDARs on its switch IC.",
+      "name": "sensors_2",
+      "description": "Second ECU's clock, synchronized to the first ECU, to the LiDARs on its switch IC.",
       "profile": "gptp",
       "reference": null,
       "source": "ecus",
       "grandmaster": {
-        "device": "sub",
-        "interface": "enp3s0"
+        "device": "ecu_2",
+        "interface": "eth1"
       },
       "members": [
         {
@@ -2429,18 +2429,18 @@
         {
           "interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.202"
+          "address": "10.0.11.202"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp4s0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth4",
           "peer_interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.11",
+          "address": "10.0.11.11",
           "path": ["c0", "c19"]
         }
       ]
@@ -2454,18 +2454,18 @@
         {
           "interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.203"
+          "address": "10.0.11.203"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp4s0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth4",
           "peer_interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.11",
+          "address": "10.0.11.11",
           "path": ["c0", "c20"]
         }
       ]
@@ -2479,18 +2479,18 @@
         {
           "interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.212"
+          "address": "10.0.11.212"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp4s0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth4",
           "peer_interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.11",
+          "address": "10.0.11.11",
           "path": ["c0", "c21"]
         }
       ]
@@ -2504,18 +2504,18 @@
         {
           "interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.213"
+          "address": "10.0.11.213"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp4s0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth4",
           "peer_interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.11",
+          "address": "10.0.11.11",
           "path": ["c0", "c22"]
         }
       ]
@@ -2529,18 +2529,18 @@
         {
           "interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.204"
+          "address": "10.0.11.204"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp4s0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth4",
           "peer_interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.11",
+          "address": "10.0.11.11",
           "path": ["c0", "c18", "c23"]
         }
       ]
@@ -2554,18 +2554,18 @@
         {
           "interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.205"
+          "address": "10.0.11.205"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp4s0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth4",
           "peer_interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.11",
+          "address": "10.0.11.11",
           "path": ["c0", "c18", "c24"]
         }
       ]
@@ -2579,18 +2579,18 @@
         {
           "interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.214"
+          "address": "10.0.11.214"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp4s0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth4",
           "peer_interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.11",
+          "address": "10.0.11.11",
           "path": ["c0", "c18", "c25"]
         }
       ]
@@ -2604,18 +2604,18 @@
         {
           "interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.215"
+          "address": "10.0.11.215"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp4s0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth4",
           "peer_interface": "eth",
           "network": "lidar",
-          "address": "192.168.1.11",
+          "address": "10.0.11.11",
           "path": ["c0", "c18", "c26"]
         }
       ]
@@ -2629,18 +2629,18 @@
         {
           "interface": "eth",
           "network": "radar",
-          "address": "10.13.1.114"
+          "address": "10.0.1.114"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp4s0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth4",
           "peer_interface": "eth",
           "network": "radar",
-          "address": "10.13.1.166",
+          "address": "10.0.1.166",
           "path": ["c0", "c27", "c28"]
         }
       ]
@@ -2654,18 +2654,18 @@
         {
           "interface": "eth",
           "network": "radar",
-          "address": "10.13.1.115"
+          "address": "10.0.1.115"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp4s0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth4",
           "peer_interface": "eth",
           "network": "radar",
-          "address": "10.13.1.166",
+          "address": "10.0.1.166",
           "path": ["c0", "c27", "c29"]
         }
       ]
@@ -2679,18 +2679,18 @@
         {
           "interface": "eth",
           "network": "radar",
-          "address": "10.13.1.116"
+          "address": "10.0.1.116"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp4s0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth4",
           "peer_interface": "eth",
           "network": "radar",
-          "address": "10.13.1.166",
+          "address": "10.0.1.166",
           "path": ["c0", "c27", "c30"]
         }
       ]
@@ -2704,18 +2704,18 @@
         {
           "interface": "eth",
           "network": "radar",
-          "address": "10.13.1.117"
+          "address": "10.0.1.117"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp4s0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth4",
           "peer_interface": "eth",
           "network": "radar",
-          "address": "10.13.1.166",
+          "address": "10.0.1.166",
           "path": ["c0", "c27", "c31"]
         }
       ]
@@ -2729,18 +2729,18 @@
         {
           "interface": "eth",
           "network": "radar",
-          "address": "10.13.1.118"
+          "address": "10.0.1.118"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp4s0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth4",
           "peer_interface": "eth",
           "network": "radar",
-          "address": "10.13.1.166",
+          "address": "10.0.1.166",
           "path": ["c0", "c27", "c32"]
         }
       ]
@@ -2754,18 +2754,18 @@
         {
           "interface": "eth",
           "network": "radar",
-          "address": "10.13.1.119"
+          "address": "10.0.1.119"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp4s0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth4",
           "peer_interface": "eth",
           "network": "radar",
-          "address": "10.13.1.166",
+          "address": "10.0.1.166",
           "path": ["c0", "c27", "c33"]
         }
       ]
@@ -2779,18 +2779,18 @@
         {
           "interface": "eth",
           "network": "hmi",
-          "address": "192.168.20.102"
+          "address": "10.0.20.102"
         }
       ],
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "enp5s0f0np0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "eth5",
           "peer_interface": "eth",
           "network": "hmi",
-          "address": "192.168.20.11",
+          "address": "10.0.20.11",
           "path": ["c10", "c16"]
         }
       ]
@@ -2804,9 +2804,9 @@
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "fintekcan3",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "can13",
           "peer_interface": "can",
           "network": null,
           "address": null,
@@ -2823,9 +2823,9 @@
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "fintekcan0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "can10",
           "peer_interface": "can1",
           "network": null,
           "address": null,
@@ -2833,9 +2833,9 @@
         },
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "peakcan0",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "can20",
           "peer_interface": "can2",
           "network": null,
           "address": null,
@@ -2852,9 +2852,9 @@
       "hosts": [
         {
           "compute_unit": "main_ecu",
-          "environment": "main/host",
-          "device": "main",
-          "interface": "peakcan1",
+          "environment": "ecu_1/host",
+          "device": "ecu_1",
+          "interface": "can21",
           "peer_interface": "can",
           "network": null,
           "address": null,

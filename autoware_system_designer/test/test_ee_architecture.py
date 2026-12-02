@@ -26,6 +26,7 @@ from pipeline_harness import FIXTURES_DIR, run_pipeline, stage_case
 from autoware_system_designer.builder.config.config_registry import ConfigRegistry
 from autoware_system_designer.builder.ee_architecture import (
     cross_unit_pairs,
+    parse_bitrate,
     peripheral_arguments,
     resolve_ee_architecture,
     system_units,
@@ -1035,3 +1036,116 @@ def test_gateway_node_on_no_compute_unit_carries_no_flow(tmp_path):
     )["analysis"]["default"]
     assert all(flow["target"]["name"] is not None for flow in analysis["flows"])
     assert analysis["disconnected"] == []
+
+
+def test_time_sync_source_of_a_later_domain_is_checked_before_any_chain_is_followed(tmp_path):
+    # can_side is checked first; its chain runs through tail, whose source is undeclared.
+    text = WIRED.replace("\nmain_environment:", CHAINED + "\nmain_environment:", 1).replace(
+        "    reference: ntp\n", "    source: tail\n"
+    )
+    text = text.replace(
+        "\nmain_environment:", "  - {name: tail, source: ghost, grandmaster: lidar.eth}\n\nmain_environment:"
+    )
+    text = text.replace("members: [ecu_b.eth0, lidar.eth]", "members: [ecu_b.eth0]")
+    assert "undeclared source domain 'ghost'" in _wired_rejected(tmp_path, text)
+    assert "undeclared source domain" in _wired_rejected(tmp_path, WIRED.replace("reference: ntp", "source: [ecus]"))
+
+
+def test_peripheral_parameter_value_that_is_no_name_is_rejected(tmp_path):
+    peripherals = NODE_PERIPHERALS.replace("value: address}", "value: [address]}")
+    assert "unknown value" in _wired_rejected(tmp_path, WIRED, peripherals)
+
+
+@pytest.mark.parametrize("requires, provides", [("gpu", "gpu"), ("[gpu]", "gpu"), ("gpu", "[gpu]")])
+def test_one_capability_may_be_written_without_a_list(tmp_path, requires, provides):
+    text = SYSTEM.read_text().replace("  - name: sub_ecu\n", f"  - name: sub_ecu\n    requires: {requires}\n", 1)
+    path = tmp_path / SYSTEM.name
+    path.write_text(text)
+    system = ConfigParser().parse_entity_file(str(path))
+    provided = TWO_DEVICES.replace(
+        "{name: host, daemon_port: 8782}", f"{{name: host, daemon_port: 8782, provides: {provides}}}"
+    )
+    record = resolve_ee_architecture(_architecture(tmp_path, provided), system)
+    assert {e["id"]: e["provides"] for e in record["environments"]}["ecu_b/host"] == ["gpu"]
+
+
+def test_capabilities_that_are_no_names_are_rejected(tmp_path):
+    text = TWO_DEVICES.replace("{name: host, daemon_port: 8782}", "{name: host, daemon_port: 8782, provides: {a: 1}}")
+    assert "invalid 'provides'" in _rejected(tmp_path, text)
+    system = _system_requiring(tmp_path, "sub_ecu", "[gpu]")
+    with pytest.raises(ValidationError) as excinfo:
+        resolve_ee_architecture(_architecture(tmp_path, TWO_DEVICES), system)
+    assert "invalid 'requires'" in str(excinfo.value)
+
+
+def test_variant_removes_and_replaces_unnamed_connections_by_their_endpoints(tmp_path):
+    base = tmp_path / "Bench.ee_architecture.yaml"
+    base.write_text(WIRED)
+    variant = tmp_path / "BenchSlow.ee_architecture.yaml"
+    variant.write_text(
+        "autoware_system_design_format: 0.5.0\n\nname: BenchSlow.ee_architecture\n\nbase: Bench.ee_architecture\n\n"
+        "override:\n  connections:\n    - {link: [ecu_b.eth0, ecu_a.switch.p2], bitrate: 100M}\n"
+        "remove:\n  connections:\n    - {link: [lidar.eth, ecu_a.switch.p1]}\n"
+    )
+    architecture = ConfigRegistry([str(base), str(variant)]).get_ee_architecture("BenchSlow.ee_architecture")
+    assert architecture.connections[0] == {"link": ["ecu_b.eth0", "ecu_a.switch.p2"], "bitrate": "100M"}
+    assert [c.get("name") for c in architecture.connections] == [None, "vehicle_can"]
+
+
+def test_variant_keeps_a_binding_that_is_no_mapping_for_the_resolver_to_reject(tmp_path):
+    base = tmp_path / "Bench.ee_architecture.yaml"
+    base.write_text(TWO_DEVICES)
+    variant = tmp_path / "BenchOdd.ee_architecture.yaml"
+    variant.write_text(
+        "autoware_system_design_format: 0.5.0\n\nname: BenchOdd.ee_architecture\n\nbase: Bench.ee_architecture\n\n"
+        "override:\n  bindings:\n    - sub_ecu\n"
+    )
+    architecture = ConfigRegistry([str(base), str(variant)]).get_ee_architecture("BenchOdd.ee_architecture")
+    with pytest.raises(ValidationError) as excinfo:
+        resolve_ee_architecture(architecture, _system())
+    assert "binds neither or both" in str(excinfo.value)
+
+
+def test_peripheral_parameters_of_a_node_on_no_bound_unit_are_rejected(tmp_path):
+    peripherals = (
+        "peripherals:\n  - name: vcu\n    node: /sim/monitor\n    parameters:\n"
+        "      - {name: can_interface, value: host_interface}\n"
+    )
+    text = WIRED.replace("  - {peripheral: lidar_front, device: lidar}\n", "")
+    assert "none of its compute unit(s) ['remote_ecu'] is bound" in _wired_rejected(tmp_path, text, peripherals)
+
+
+def test_link_inside_a_device_entity_may_name_a_switch_part_without_a_port(tmp_path):
+    lookup = _device_lookup(tmp_path)
+    board = tmp_path / "unported" / "Board.device.yaml"
+    board.parent.mkdir()
+    board.write_text(BOARD_DEVICE.replace("  - link: [eth0, switch.p0]", "  - link: [eth0, switch]"))
+    devices = {"Board.device": ConfigParser().parse_entity_file(str(board))}
+    record = resolve_ee_architecture(
+        _architecture(tmp_path, WIRED),
+        _system_with_peripherals(tmp_path),
+        lambda name: devices.get(name) or lookup(name),
+    )
+    (internal,) = [c for c in record["wiring"]["connections"] if c["internal"]]
+    assert internal["endpoints"] == [
+        {"device": "ecu_a", "interface": "eth0"},
+        {"device": "ecu_a.switch", "interface": None},
+    ]
+
+
+def test_malformed_architecture_warns_and_is_left_out(tmp_path, monkeypatch):
+    workspace = _stage_with_deployment(tmp_path, "[Bench.ee_architecture]")
+
+    def broken(*args, **kwargs):
+        raise KeyError("ghost")
+
+    monkeypatch.setattr("autoware_system_designer.deploy.resolve_ee_architecture", broken)
+    with _warnings() as messages:
+        run = run_pipeline(workspace, "units_pkg/multi.deployments.yaml", tmp_path)
+    assert any("'Bench' is left out of the build: malformed description (KeyError" in m for m in messages)
+    assert load_build_artifacts(str(run.out_root), run.system_name).ee_architectures == []
+
+
+def test_suffixed_rates_are_rounded_to_whole_bits():
+    assert parse_bitrate("4.1G") == 4_100_000_000
+    assert parse_bitrate("2.01k") == 2010

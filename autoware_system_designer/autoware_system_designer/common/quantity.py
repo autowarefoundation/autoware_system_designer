@@ -27,4 +27,4 @@ def parse_scaled(value: Any) -> Optional[int]:
         return value
     text = str(value)
     scale = SCALE_SUFFIX.get(text[-1])
-    return int(float(text[:-1]) * scale) if scale else int(float(text))
+    return round(float(text[:-1]) * scale) if scale else round(float(text))

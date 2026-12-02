@@ -82,9 +82,12 @@ describe() {
 
 serve() {
   local install="${OUT}/install" studio=autoware-system-designer-studio
+  local -a options=()
   if [[ -n "${ASD_INSTALL_ROOT:-}" ]]; then
     install="${ASD_INSTALL_ROOT}"
     studio="${install}/autoware_system_designer_studio/bin/autoware-system-designer-studio"
+    # Launches take the mounted workspace's environment, which this shell does not source.
+    options=(--env-script "${install}/setup.bash")
   else
     use_workspace
   fi
@@ -97,6 +100,7 @@ serve() {
   write_ssh_config
   exec "${studio}" serve \
     --install-root "${install}" \
+    "${options[@]}" \
     --ee-architecture "${ASD_EE_ARCHITECTURE:?E/E architecture of the environment}" \
     --environment "${ASD_ENVIRONMENT:?environment of this daemon}"
 }

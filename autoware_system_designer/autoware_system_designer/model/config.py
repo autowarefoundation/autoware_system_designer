@@ -60,11 +60,17 @@ class ComputeUnit:
 
     @classmethod
     def from_dict(cls, d: dict) -> "ComputeUnit":
+        # One name or a list of names; the E/E architecture resolution rejects entries that are no name.
+        requires = d.get("requires")
+        if requires is None:
+            requires = []
+        elif not isinstance(requires, list):
+            requires = [requires]
         return cls(
             name=d["name"],
             kind=d.get("kind", "onboard"),
             description=d.get("description", ""),
-            requires=list(d.get("requires") or []),
+            requires=list(requires),
         )
 
 
