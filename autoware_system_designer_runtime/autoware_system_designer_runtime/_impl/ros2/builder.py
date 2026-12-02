@@ -24,11 +24,12 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
+from ...run_log import member_dir_name
 from ..core.config import ActorConfig
 from ..core.coordinator import Coordinator, CoordinatorBuilder, _MemberEntry
 from ..core.regular_actor import NodeSpec
 from .common.namespace import node_fqn, unique_node_name
-from .common.params import params_dict
+from .common.params import parameter_layers, params_dict, write_parameter_files
 from .launchers.composable import ComposableNodeActor, ComposableSpec, composable_spec, glog_spec_for
 from .launchers.container import RosWorker, container_cmdline
 from .launchers.launch_file import include_cmdline
@@ -122,7 +123,8 @@ def populate_builder(
     ``coord.run()`` and ``await worker.stop()`` in the finally block.
     """
     nodes = collect_nodes(system_data, ecu=ecu)
-    builder = CoordinatorBuilder(default_config=config or ActorConfig())
+    config = config or ActorConfig()
+    builder = CoordinatorBuilder(default_config=config)
     worker = RosWorker(ecu)
     global_files = _global_param_files(nodes)
 
@@ -144,7 +146,12 @@ def populate_builder(
         if state == "single_node":
             if not name or not n["launcher"].get("executable"):
                 continue
-            spec = NodeSpec(name=unique_node_name(n), cmd=node_cmdline(n, extra_param_files=global_files))
+            member = unique_node_name(n)
+            # Inline parameters are written as files beside the member's logs.
+            files = write_parameter_files(
+                parameter_layers(n, global_files), config.output_dir / member_dir_name(member)
+            )
+            spec = NodeSpec(name=member, cmd=node_cmdline(n, files))
             builder.add_node(spec)
 
         elif state == "node_container":

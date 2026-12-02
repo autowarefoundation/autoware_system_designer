@@ -12,7 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from autoware_system_designer_runtime._impl.ros2.common.params import _ros_args, parameter_layers, resolve_value
+import yaml
+
+from autoware_system_designer_runtime._impl.ros2.common.params import (
+    _ros_args,
+    parameter_layers,
+    resolve_value,
+    write_parameter_files,
+)
 
 
 def test_command_substitution_runs_without_a_shell():
@@ -57,13 +64,27 @@ def test_parameter_layers_follow_the_launcher_tiers():
     ]
 
 
-def test_ros_args_keep_the_layer_order():
-    args = _ros_args(name="node", namespace="/", parameters=parameter_layers(_layered_spec()), remaps=[])
-    sources = [value.partition(":=")[0] for flag, value in zip(args, args[1:]) if flag in ("-p", "--params-file")]
-    assert sources == [
-        "global_value",
+def _file_values(path):
+    with open(path) as f:
+        return yaml.safe_load(f)["/**"]["ros__parameters"]
+
+
+def test_parameter_files_keep_the_layer_order(tmp_path):
+    files = write_parameter_files(parameter_layers(_layered_spec()), tmp_path)
+    args = _ros_args(name="node", namespace="/", parameter_files=files, remaps=[])
+    assert [value for flag, value in zip(args, args[1:]) if flag == "--params-file"] == files
+    assert "-p" not in args
+    assert [f if f.startswith("/cfg/") else _file_values(f) for f in files] == [
+        {"global_value": 1},
         "/cfg/car_a/description.param.yaml",
-        "default_value",
+        {"default_value": 2},
         "/cfg/car_a/override.param.yaml",
-        "override_value",
+        {"override_value": 3},
     ]
+    assert all(f.startswith(str(tmp_path)) for f in files if not f.startswith("/cfg/"))
+
+
+def test_parameter_files_take_names_rcl_rejects_as_arguments(tmp_path):
+    layer = {"rate": 10.0, "inputs_names.11": "stop", "source.101.name": "main", "empty": []}
+    (path,) = write_parameter_files([layer], tmp_path)
+    assert _file_values(path) == {"rate": 10.0, "inputs_names.11": "stop", "source.101.name": "main"}

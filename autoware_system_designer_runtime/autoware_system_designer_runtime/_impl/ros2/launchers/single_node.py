@@ -16,12 +16,12 @@
 
 from __future__ import annotations
 
-from typing import Mapping, Optional
+from typing import Mapping, Sequence
 
-from ..common.params import _ros_args, build_cmd, parameter_layers, remap_pairs
+from ..common.params import _ros_args, build_cmd, remap_pairs
 
 
-def node_cmdline(spec: Mapping, extra_param_files: Optional[list[str]] = None) -> list[str]:
+def node_cmdline(spec: Mapping, parameter_files: Sequence[str] = ()) -> list[str]:
     launcher = spec["launcher"]
     extra_args = launcher.get("args", "")
     cmd = build_cmd(launcher)
@@ -30,7 +30,7 @@ def node_cmdline(spec: Mapping, extra_param_files: Optional[list[str]] = None) -
     cmd += _ros_args(
         name=spec["name"],
         namespace=spec["namespace"],
-        parameters=parameter_layers(spec, extra_param_files or []),
+        parameter_files=parameter_files,
         remaps=remap_pairs(launcher.get("ports", [])),
     )
     return cmd
