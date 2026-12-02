@@ -38,7 +38,7 @@
               "name": "rate_hz",
               "parameter_type": "DEFAULT",
               "type": "double",
-              "value": "10.0"
+              "value": 10.0
             }
           ],
           "ports": [
@@ -107,7 +107,7 @@
               "yaml_path": "/param_values/0"
             },
             "type": "double",
-            "value": "10.0"
+            "value": 10.0
           }
         ],
         "path": "/talker",

@@ -12,10 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import re
+import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from autoware_system_designer.common.parameter_types import float_text
 from autoware_system_designer.common.source_location import SourceLocation
 from autoware_system_designer.model.domain import ParameterType
 
@@ -28,8 +29,6 @@ def parameter_type_to_str(value) -> str:
         return value.name
     return str(value)
 
-
-_SCIENTIFIC_NOTATION_PATTERN = re.compile(r"^[+-]?\d+(\.\d+)?[eE][+-]?\d+$")
 
 _TYPE_ALIASES: Dict[str, str] = {
     "str": "string",
@@ -87,35 +86,21 @@ def canonical_parameter_type(data_type: Optional[str], value: Any) -> str:
     return normalized or "string"
 
 
-def _float_to_decimal_str(value: float) -> str:
-    """Convert a float to a decimal string without scientific notation."""
-    s = repr(value)
-    if "e" in s or "E" in s:
-        return f"{value:.15f}".rstrip("0").rstrip(".")
-    return s
-
-
-def normalize_parameter_value(value: Any) -> Any:
-    """Render floats and scientific-notation strings as plain decimal strings.
-
-    Handles two cases:
-    - float: Python's YAML parser converts unquoted '1e-3' to float 0.001,
-      which json.dumps may re-serialize as '1e-05' for very small values.
-    - str: quoted '1e-3' remains a string and must be expanded to '0.001'.
-    """
-    if isinstance(value, float):
-        return _float_to_decimal_str(value)
-    if isinstance(value, str) and _SCIENTIFIC_NOTATION_PATTERN.match(value.strip()):
-        return _float_to_decimal_str(float(value))
+def _json_value(value: Any) -> Any:
+    """Parameter value for the JSON export; a non-finite float, which JSON lacks, as its YAML text."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return float_text(value)
+    if isinstance(value, (list, tuple)):
+        return [_json_value(item) for item in value]
     return value
 
 
 @dataclass(eq=False)
 class Parameter:
-    """A single parameter; values and type names are stored in canonical export form."""
+    """A single parameter; the value keeps its native type and the type name is canonical."""
 
     name: str
-    value: Any
+    value: Any = field(metadata={"dump": _json_value})
     data_type: str = field(default="string", metadata={"alias": "type"})
     # path to the schema file if available
     schema_path: Optional[str] = field(default=None, metadata={"exclude": True})
@@ -129,9 +114,9 @@ class Parameter:
         self.assign(self.value, self.data_type)
 
     def assign(self, value: Any, data_type: Optional[str]) -> None:
-        """Store a value with its canonical type name and normalized rendering."""
+        """Store a value with its canonical type name."""
         self.data_type = canonical_parameter_type(data_type, value)
-        self.value = normalize_parameter_value(value)
+        self.value = value
 
 
 class ParameterList:

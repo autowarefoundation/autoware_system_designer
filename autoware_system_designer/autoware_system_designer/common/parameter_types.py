@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
@@ -86,6 +87,25 @@ def coerce_numeric_value(value: Any, type_name: Optional[str]) -> Any:
     raise ValueError(f"Invalid numeric value '{value}' for type '{type_name}'")
 
 
+def float_text(value: float) -> str:
+    """Decimal text of a float that YAML reads back as the same float."""
+    if math.isnan(value):
+        return ".nan"
+    if math.isinf(value):
+        return ".inf" if value > 0 else "-.inf"
+    text = format(Decimal(repr(value)), "f")
+    return text if "." in text else text + ".0"
+
+
+def scalar_text(value: Any) -> str:
+    """Text of a scalar value that YAML reads back as the same bool or number."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float):
+        return float_text(value)
+    return str(value)
+
+
 def to_launch_param_attr(value: Any) -> str:
     """Serialize a parameter value for a launch XML ``value`` attribute.
 
@@ -103,4 +123,4 @@ def to_launch_param_attr(value: Any) -> str:
         if reparsed is None:
             return "'" + value.replace("'", "''") + "'"
         return value
-    return str(value)
+    return scalar_text(value)

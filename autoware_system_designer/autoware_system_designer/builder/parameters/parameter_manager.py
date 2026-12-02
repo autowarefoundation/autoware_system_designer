@@ -18,7 +18,7 @@ import re
 from typing import TYPE_CHECKING, Any, Collection, Dict, List, Optional
 
 from autoware_system_designer.common.exceptions import ParameterConfigurationError, ValidationError
-from autoware_system_designer.common.parameter_types import coerce_numeric_value, normalize_type_name
+from autoware_system_designer.common.parameter_types import coerce_numeric_value, normalize_type_name, scalar_text
 from autoware_system_designer.common.source_location import SourceLocation, format_source, source_from_config
 from autoware_system_designer.model.execution import LaunchState
 from autoware_system_designer.model.export_schema import LauncherParamFileData, LauncherParamValueData
@@ -354,7 +354,7 @@ class ParameterManager:
         param_value = self.parameters.get_parameter(param_name)
 
         if param_value is not None:
-            return str(param_value)
+            return scalar_text(param_value)
         else:
             logger.warning(
                 f"Parameter not found for substitution: {param_name} in {self.instance.name}{format_source(self._substitution_source_context)}"

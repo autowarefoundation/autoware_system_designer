@@ -34,10 +34,25 @@ def test_string_with_quotes_is_escaped():
     assert yaml.safe_load(attr) == "it's null"
 
 
-def test_scalars_keep_current_rendering():
-    assert to_launch_param_attr(True) == "True"
+def test_scalars_read_back_as_the_same_value():
+    assert to_launch_param_attr(True) == "true"
+    assert to_launch_param_attr(False) == "false"
     assert to_launch_param_attr(0.5) == "0.5"
     assert to_launch_param_attr(3) == "3"
+
+
+def test_floats_are_lossless_decimals():
+    for value in [1e-05, 1e-20, 1e22, 1.0, -0.0, 0.1, 123456789.123456789, 5e-324, 1.7976931348623157e308]:
+        attr = to_launch_param_attr(value)
+        assert "e" not in attr.lower()
+        parsed = yaml.safe_load(attr)
+        assert isinstance(parsed, float) and parsed == value
+
+
+def test_non_finite_floats_use_yaml_spelling():
+    assert to_launch_param_attr(float("inf")) == ".inf"
+    assert to_launch_param_attr(float("-inf")) == "-.inf"
+    assert to_launch_param_attr(float("nan")) == ".nan"
 
 
 def test_lists_roundtrip_through_yaml():
