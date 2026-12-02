@@ -285,7 +285,7 @@ Describes the hardware a system is deployed on: device instances with their inte
 - `networks`: (Optional) Networks addressed over the wiring.
   - `name`: Network identifier (`^[a-z][a-z0-9_]*$`).
   - `subnet`: (Optional) Address range in CIDR notation (e.g., `172.30.87.0/24`); interface addresses on the network lie inside it.
-  - `vlan`: (Optional) VLAN id of the network on the interfaces it is on.
+  - `vlan`: (Optional) VLAN id of the network on the interfaces it is on. Shown in the studio wiring view; no check reads it.
   - `carries`: (Optional) Traffic the network is for (e.g., `[dds]`, `[daemon, ptp]`). Names are free; `daemon` selects the addresses the studio daemons answer on.
   - `description`: (Optional) Brief explanation of the network.
 - `devices`: Device instances of the vehicle: ECUs, switches, routers, sensors, actuators.
@@ -299,7 +299,7 @@ Describes the hardware a system is deployed on: device instances with their inte
     - `type`: (Optional, inline only) `ethernet` (default), `can`, `lin`, `flexray`, `serial`, `gmsl`, `usb` or `other`.
     - `bitrate`: (Optional, inline only) Capacity in bit/s, as an integer or with suffix `k`, `M`, `G` (e.g., `500k`, `10G`).
     - `data_rate`: (Optional, inline only) Data the device sends on the interface in bit/s, in the form of `bitrate` (e.g., a LiDAR's `200M`).
-    - `network`, `address`: (Optional) Declared network the interface is on and its fixed address there, the same on every vehicle of the architecture.
+    - `network`, `address`: (Optional) Declared network the interface is on and its fixed address there, the same on every vehicle of the architecture. An address is assigned once per network.
     - `networks`: (Optional) List of `{network, address}` for an interface on several networks (VLANs, secondary addresses).
   - `environments`: Execution environments on the device. A device without one hosts no compute unit.
     - `name`: Environment identifier (`^[a-z][a-z0-9_]*$`); referenced as `<device>/<environment>`.
@@ -326,7 +326,7 @@ Describes the hardware a system is deployed on: device instances with their inte
   - `reference`: (Optional, without `source`) External time the grandmaster's device follows (e.g., `ntp`, `gnss`).
 - `main_environment`: `<device>/<environment>` whose daemon serves the compute units of the other environments. Required once compute units are bound to more than one environment.
 - `bindings`: What the system's logical names are on this hardware. Each entry is one of:
-  - `compute_unit` + `environment`: Name of an `onboard` compute unit and the `<device>/<environment>` it is launched in. Several units may share one environment. The build fails when the environment does not provide a capability the unit requires.
+  - `compute_unit` + `environment`: Name of an `onboard` compute unit and the `<device>/<environment>` it is launched in. Several units may share one environment. The architecture fails to resolve when the environment does not provide a capability the unit requires.
   - `peripheral` + `device`: Name of a peripheral of the system and the device instance it is. `interface` (Optional) narrows it to one interface of the device, for a device with several channels each served by its own gateway nodes (e.g., the main and the sub CAN channel of a vehicle controller).
 
 A deployments table lists the architectures its system is deployed on under `ee_architectures`. Architectures and the devices they instantiate are local to the package of the deployments table: the build looks them up among that package's files only, not across the workspace. Each is checked against the system and exported with it. A deploy names the architecture of its vehicle with `ee_architecture`, one of the listed; the build sets the deploy's argument of every peripheral parameter from it, and a studio daemon running in another architecture warns when it launches the deploy:

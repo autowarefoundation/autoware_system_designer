@@ -151,11 +151,25 @@ def test_environment_with_its_own_network_is_its_own_namespace(tmp_path):
         ("{name: host, daemon_port: 8782}", "{name: host, network: own, daemon_port: 8782}", "needs an address"),
         ("{name: host, daemon_port: 8782}", "{name: host, address: 10.0.1.9, daemon_port: 8782}", "takes no address"),
         ("  - name: ecu_b\n", "  - name: ecu_a\n", "duplicate device"),
+        ("daemon_port: 8782", "daemon_port: '8782'", "invalid daemon_port"),
+        ("daemon_port: 8782", "daemon_port: 8782.5", "invalid daemon_port"),
+        ("{name: host, daemon_port: 8782}", "{name: host, network: bridge, daemon_port: 8782}", "invalid network"),
     ],
 )
 def test_rejected_descriptions(tmp_path, old, new, expected):
     assert old in TWO_DEVICES
     assert expected in _rejected(tmp_path, TWO_DEVICES.replace(old, new))
+
+
+def test_an_address_may_repeat_on_another_network(tmp_path):
+    text = TWO_DEVICES.replace("subnet: 10.0.2.0/24", "subnet: 10.0.1.0/24").replace(
+        "address: 10.0.2.2", "address: 10.0.1.1"
+    )
+    devices = {device["id"]: device for device in _resolve(tmp_path, text)["wiring"]["devices"]}
+    assert devices["ecu_b"]["interfaces"][0]["attachments"] == [{"network": "data", "address": "10.0.1.1"}]
+
+    own = ", network: own, address: 10.0.1.1, daemon_port: 8782}"
+    assert "more than once" in _rejected(tmp_path, TWO_DEVICES.replace(", daemon_port: 8782}", own))
 
 
 def test_fields_outside_the_resolver_pass_unchecked(tmp_path):
@@ -564,6 +578,14 @@ def test_time_sync_members_carry_the_path_from_the_grandmaster(tmp_path):
     assert (domain["profile"], domain["reference"], domain["source"]) == ("ptpv2", "ntp", None)
 
 
+def test_time_sync_grandmaster_on_a_switch_reaches_members_on_its_other_ports(tmp_path):
+    text = WIRED.replace("grandmaster: ecu_a.eth0", "grandmaster: ecu_a.switch.p1").replace(
+        "members: [ecu_b.eth0, lidar.eth]", "members: [ecu_b.eth0]"
+    )
+    (domain,) = _resolve_wired(tmp_path, text)["time_sync"]
+    assert domain["members"] == [{"device": "ecu_b", "interface": "eth0", "path": ["c2"]}]
+
+
 CHAINED = """
   - name: can_side
     source: ecus
@@ -616,6 +638,9 @@ def test_time_sync_domain_takes_its_time_from_a_domain_its_grandmaster_is_in(tmp
             "neither or both",
         ),
         ("bitrate: 500k", "bitrate: 1Gbps", "invalid rate '1Gbps'"),
+        ("bitrate: 500k", "bitrate: inf", "invalid rate 'inf'"),
+        ("bitrate: 500k", "bitrate: -500k", "invalid rate '-500k'"),
+        ("  - link: [ecu_a.switch.p1, lidar.eth]\n", "  - ecu_a.switch.p1\n", "neither or both"),
         ("{peripheral: vcu, device: vcu}", "{peripheral: vcu}", "binding of peripheral 'vcu' has no 'device'"),
         ("{name: can, type: can}", "{type: can}", "has no 'name'"),
     ],

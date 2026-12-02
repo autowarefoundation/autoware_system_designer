@@ -280,7 +280,8 @@ class _Resolver:
         self.devices: Dict[str, Dict[str, Any]] = {}
         self.environments: Dict[str, Dict[str, Any]] = {}
         self.device_networks: Dict[str, List[Tuple[str, Optional[str]]]] = {}
-        self.addresses: List[str] = []
+        # (network, address) of every assigned address; the network is None for an environment's own address.
+        self.addresses: List[Tuple[Optional[str], str]] = []
         self.connections: List[Dict[str, Any]] = []
         self.connections_of: Dict[Node, List[int]] = {}
         self.environment_of: Dict[str, Dict[str, Any]] = {}
@@ -298,8 +299,11 @@ class _Resolver:
 
     def _rate(self, value: Any, where: str) -> Optional[int]:
         try:
-            return parse_bitrate(value)
-        except (ValueError, IndexError, TypeError):
+            rate = parse_bitrate(value)
+            if rate is not None and rate < 0:
+                raise ValueError(value)
+            return rate
+        except (ValueError, IndexError, TypeError, OverflowError):
             raise self.fail(f"{where} has invalid rate '{value}'; an integer or a number suffixed k, M or G") from None
 
     def _names(self, value: Any, key: str, where: str) -> List[str]:
@@ -380,7 +384,7 @@ class _Resolver:
                 subnet = self.networks[network]
                 if subnet is not None and ipaddress.ip_address(address) not in subnet:
                     raise self.fail(f"{where} has address {address} outside {subnet} of network '{network}'")
-                self.addresses.append(address)
+                self.addresses.append((network, address))
             attachments.append({"network": network, "address": address})
         repeated = _duplicates(attachment["network"] for attachment in attachments)
         if repeated:
@@ -460,12 +464,21 @@ class _Resolver:
         for environment in environments:
             key = f"{device_id}/{environment['name']}"
             network = environment.get("network", NETWORK_HOST)
+            if network not in (NETWORK_HOST, NETWORK_OWN):
+                raise self.fail(
+                    f"environment '{key}' has invalid network '{network}'; '{NETWORK_HOST}' or '{NETWORK_OWN}'"
+                )
+            daemon_port = environment.get("daemon_port")
+            if daemon_port is not None and (
+                isinstance(daemon_port, bool) or not isinstance(daemon_port, int) or not 0 < daemon_port <= 65535
+            ):
+                raise self.fail(f"environment '{key}' has invalid daemon_port '{daemon_port}'; a port number")
             address = environment.get("address")
             if network == NETWORK_OWN:
                 if address is None:
                     raise self.fail(f"environment '{key}' has its own network and needs an address")
                 address = self._address(address, f"environment '{key}'")
-                self.addresses.append(address)
+                self.addresses.append((None, address))
             elif address is not None:
                 raise self.fail(f"environment '{key}' shares the device's network and takes no address")
             record["environments"].append(key)
@@ -478,7 +491,7 @@ class _Resolver:
                 "network_namespace": key if network == NETWORK_OWN else device_id,
                 "address": address,
                 "shared_memory": bool(environment.get("shared_memory", False)),
-                "daemon_port": environment.get("daemon_port"),
+                "daemon_port": daemon_port,
                 "provides": self._names(environment.get("provides"), "provides", f"environment '{key}'"),
                 "compute_units": [],
             }
@@ -509,9 +522,16 @@ class _Resolver:
             raise self.fail(f"duplicate device(s) {repeated}")
         for device in devices:
             self._add_device(device["name"], device, device.get("device"), None, ())
-        repeated = _duplicates(self.addresses)
+        repeated = self._repeated_addresses()
         if repeated:
             raise self.fail(f"address(es) {repeated} are assigned more than once")
+
+    def _repeated_addresses(self) -> List[str]:
+        """Addresses assigned twice on one network; an environment's own address is unique over all networks."""
+        repeated = [address for _, address in _duplicates(self.addresses)]
+        own = {address for network, address in self.addresses if network is None}
+        repeated += [address for network, address in self.addresses if network is not None and address in own]
+        return list(dict.fromkeys(repeated))
 
     # ---- connections
 
@@ -577,7 +597,7 @@ class _Resolver:
 
     def read_connections(self) -> None:
         connections = self.architecture.connections or []
-        repeated = _duplicates(c["name"] for c in connections if c.get("name"))
+        repeated = _duplicates(c["name"] for c in connections if isinstance(c, dict) and c.get("name"))
         if repeated:
             raise self.fail(f"duplicate connection(s) {repeated}")
         for connection in connections:
@@ -607,7 +627,7 @@ class _Resolver:
         seen: Set[Node] = set(sources)
         while queue:
             source, node, via, hops = queue.popleft()
-            exits = [node] if via is None else self._exits(node)
+            exits = self._exits(node)
             for exit_node in exits:
                 for index in self.connections_of.get(exit_node, []):
                     if index == via or (types is not None and self.connections[index]["type"] not in types):
