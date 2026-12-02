@@ -522,6 +522,8 @@ class ParameterManager:
                 config_registry,
                 file_parameter_type,
                 direct_parameter_type,
+                parameter_file_sources=parameter_file_sources,
+                parameter_sources=parameter_sources,
                 resolver=resolver,
                 resolved=resolved,
             )
@@ -554,6 +556,9 @@ class ParameterManager:
         config_registry: Optional["ConfigRegistry"] = None,
         file_parameter_type: ParameterType = ParameterType.OVERRIDE_FILE,
         direct_parameter_type: ParameterType = ParameterType.OVERRIDE,
+        *,
+        parameter_file_sources: Optional[List[SourceLocation]] = None,
+        parameter_sources: Optional[List[SourceLocation]] = None,
         resolver=None,
         resolved: bool = False,
     ):
@@ -580,8 +585,10 @@ class ParameterManager:
             config_registry,
             file_parameter_type,
             direct_parameter_type,
-            resolver,
-            resolved,
+            parameter_file_sources=parameter_file_sources,
+            parameter_sources=parameter_sources,
+            resolver=resolver,
+            resolved=resolved,
         )
 
     def _apply_parameters_recursive(
@@ -592,6 +599,9 @@ class ParameterManager:
         config_registry,
         file_parameter_type,
         direct_parameter_type,
+        *,
+        parameter_file_sources=None,
+        parameter_sources=None,
         resolver=None,
         resolved=False,
     ):
@@ -604,6 +614,8 @@ class ParameterManager:
                 config_registry,
                 file_parameter_type,
                 direct_parameter_type,
+                parameter_file_sources=parameter_file_sources,
+                parameter_sources=parameter_sources,
                 resolver=resolver,
                 resolved=resolved,
             )
@@ -616,8 +628,10 @@ class ParameterManager:
                 config_registry,
                 file_parameter_type,
                 direct_parameter_type,
-                resolver,
-                resolved,
+                parameter_file_sources=parameter_file_sources,
+                parameter_sources=parameter_sources,
+                resolver=resolver,
+                resolved=resolved,
             )
 
     def _apply_parameters_to_instance(
