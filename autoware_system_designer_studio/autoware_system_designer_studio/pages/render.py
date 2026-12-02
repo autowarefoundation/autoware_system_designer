@@ -243,6 +243,9 @@ class Site:
                 },
             },
             deploy_names=[v["name"] for v in export.deploy_variants()],
+            deploy_architectures={
+                v["name"]: v["ee_architecture"] for v in export.deploy_variants() if v["ee_architecture"]
+            },
             launch_commands=launch_command_records(export),
         )
 

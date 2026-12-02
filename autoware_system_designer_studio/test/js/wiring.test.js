@@ -468,3 +468,78 @@ test("a loaded connection shows its load over its capacity and is marked by util
   );
   assert.deepEqual(wiring.loadOf("1G", undefined), { cls: "", text: "1G" });
 });
+
+const device = (id, role, extra = {}) => ({
+  id,
+  name: id,
+  role,
+  interfaces: [{ name: "e0" }, { name: "e1" }],
+  environments: [],
+  ...extra,
+});
+
+test("the environments of a device include those of parts at any depth", () => {
+  const model = wiring.model({
+    wiring: {
+      devices: [
+        device("ecu", "ecu", { environments: ["ecu/host"] }),
+        device("board", "other", { parent: "ecu" }),
+        device("soc", "other", { parent: "board", environments: ["soc/os"] }),
+      ],
+      connections: [],
+    },
+  });
+  assert.deepEqual(wiring.deviceEnvironments(model, model.byId.get("ecu")), [
+    "ecu/host",
+    "soc/os",
+  ]);
+});
+
+test("a bus with a rail among its ends ends on the rail", () => {
+  const end = (id) => ({ device: id });
+  const model = wiring.model({
+    wiring: {
+      devices: [device("a", "ecu"), device("b", "ecu"), device("sw", "switch")],
+      connections: [
+        { id: "l0", kind: "link", endpoints: [end("a"), end("sw")] },
+        { id: "l1", kind: "link", endpoints: [end("b"), end("sw")] },
+        { id: "can", kind: "bus", endpoints: [end("a"), end("sw")] },
+      ],
+    },
+  });
+  const layout = wiring.layout(model);
+  const wire = layout.wires.find((w) => w.id === "can");
+  assert.deepEqual(wire.ends.map((e) => e.owner).sort(), ["a", "sw"]);
+  const rail = layout.rails.find((r) => r.id === "sw");
+  const onRail = wire.ends.find((e) => e.owner === "sw");
+  assert.equal(onRail.y, rail.y);
+  assert.ok(rail.x1 <= onRail.x && onRail.x <= rail.x2);
+  wire.segments.forEach((s) => assert.ok(s.x1 === s.x2 || s.y1 === s.y2));
+});
+
+test("devices hung by a bus with two ends on one device are placed once", () => {
+  const model = wiring.model({
+    wiring: {
+      devices: [
+        device("a", "ecu"),
+        device("s1", "sensor"),
+        device("s2", "sensor"),
+      ],
+      connections: [
+        {
+          id: "can",
+          kind: "bus",
+          endpoints: [
+            { device: "a", interface: "e0" },
+            { device: "a", interface: "e1" },
+            { device: "s1" },
+            { device: "s2" },
+          ],
+        },
+      ],
+    },
+  });
+  const layout = wiring.layout(model);
+  const sensors = box(layout, "s1").w + box(layout, "s2").w;
+  assert.ok(box(layout, "a").w < 2 * sensors);
+});

@@ -235,13 +235,11 @@ def _add_environment(parser: argparse.ArgumentParser) -> None:
 
 
 def _environment_binding(args: argparse.Namespace, install_root: Path) -> Optional[architecture.EnvironmentBinding]:
+    """The daemon's place in the E/E architecture it names; raises ArchitectureError when the exports give none."""
     if args.ee_architecture is None:
         return None
     systems, _ = discover_systems(install_root)
-    try:
-        return architecture.resolve(systems, args.ee_architecture, args.environment)
-    except architecture.ArchitectureError as exc:
-        sys.exit(str(exc))
+    return architecture.resolve(systems, args.ee_architecture, args.environment)
 
 
 async def _serve(daemon: ServeDaemon) -> None:
@@ -269,10 +267,8 @@ def _serve_binding(args: argparse.Namespace, install_root: Path) -> Optional[arc
     serving only the units --compute-unit names."""
     try:
         return _environment_binding(args, install_root)
-    except SystemExit as exc:
-        logger.warning(
-            f"serving without an E/E architecture, only compute unit(s) {args.compute_units or []}: {exc.code}"
-        )
+    except architecture.ArchitectureError as exc:
+        logger.warning(f"serving without an E/E architecture, only compute unit(s) {args.compute_units or []}: {exc}")
         return None
 
 
@@ -319,14 +315,14 @@ def _run_serve(args: argparse.Namespace) -> None:
 
 def _run_environment(args: argparse.Namespace) -> None:
     install_root = _install_root(args)
-    if args.environment is not None:
-        view = _environment_binding(args, install_root).to_view()
-    else:
-        systems, _ = discover_systems(install_root)
-        try:
+    try:
+        if args.environment is not None:
+            view = _environment_binding(args, install_root).to_view()
+        else:
+            systems, _ = discover_systems(install_root)
             view = architecture.describe(systems, args.ee_architecture)
-        except architecture.ArchitectureError as exc:
-            sys.exit(str(exc))
+    except architecture.ArchitectureError as exc:
+        sys.exit(str(exc))
     print(json.dumps(view, indent=2), flush=True)
 
 

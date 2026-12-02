@@ -201,6 +201,8 @@
       const top = [];
       const bottom = [];
       const wired = new Set();
+      // Connections whose hung devices have their slot on this device.
+      const hanging = new Set();
       byOwner.get(device.id).forEach((c) => {
         c.endpoints.forEach((e, index) => {
           if (owner(e.device) !== device.id) return;
@@ -234,9 +236,10 @@
           }
           slot.side = "bottom";
           bottom.push(slot);
-          const hung = kids(device.id).filter(
-            (kid) => place.get(kid).via === c,
-          );
+          const hung = hanging.has(c)
+            ? []
+            : kids(device.id).filter((kid) => place.get(kid).via === c);
+          hanging.add(c);
           // The first device hung by the connection sits under its port, the others in columns beside it.
           hung.forEach((kid, i) => {
             const w = subtreeW(kid) + G.leafGap;
@@ -683,6 +686,14 @@
             x1 -= 24;
             x2 += 24;
           }
+          // A rail on the lane joins it by a drop of its own past the other ends.
+          anchors.forEach((a) => {
+            if (!a.rail) return;
+            x2 += G.portStep;
+            a.rail.xs.push(x2);
+            line(x2, a.rail.y, x2, laneAt);
+            end(a, x2, a.rail.y, laneAt > a.rail.y ? "up" : "down");
+          });
           line(x1, laneAt, x2, laneAt);
           wire.run = { x1, x2, y: laneAt };
           const named = isLink(c)

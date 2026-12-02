@@ -425,7 +425,16 @@
     mount({ side, main, inspector }, { config, store }) {
       const records = config.eeArchitectures || [];
       const names = records.map((record) => record.name);
-      store.define("architecture", names[0] || "", (v) => names.includes(v));
+      // Architecture of a deploy, when the deploy names one of the exported.
+      const deployArchitecture = (deploy) => {
+        const name = (config.deployArchitectures || {})[deploy];
+        return names.includes(name) ? name : "";
+      };
+      store.define(
+        "architecture",
+        deployArchitecture(store.get("deploy")) || names[0] || "",
+        (v) => names.includes(v),
+      );
       store.define("wiring", VIEWS[0][0], (v) =>
         VIEWS.some(([id]) => id === v),
       );
@@ -619,6 +628,7 @@
       }
 
       function showView() {
+        if (!model) return;
         const view = store.get("wiring");
         const analysis = model.analysis.get(store.get("mode"));
         views.mark(view);
@@ -658,9 +668,12 @@
           : "";
         note.hidden = !model.logical;
         diagram.show(model);
+        if (!model.timeSync.some((d) => d.name === store.get("domain")))
+          store.set("domain", "");
         const focused = model.peripherals.some(
           (p) => p.name === store.get("peripheral"),
         );
+        if (!focused) store.set("peripheral", "");
         select(
           focused ? { type: "peripheral", id: store.get("peripheral") } : null,
         );
@@ -669,6 +682,10 @@
       }
 
       store.onChange("architecture", load);
+      store.onChange("deploy", (deploy) => {
+        const name = deployArchitecture(deploy);
+        if (name) store.set("architecture", name);
+      });
       // A peripheral focused here or on a gateway node elsewhere shows in the inspector.
       store.onChange("peripheral", (name) => {
         if (!model) return;

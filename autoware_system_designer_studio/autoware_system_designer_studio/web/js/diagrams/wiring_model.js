@@ -375,12 +375,14 @@
     return INFRA_ROLES.has(device.role);
   }
 
-  // Environments of a device and of its parts.
-  function deviceEnvironments(wiringModel, device) {
+  // Environments of a device and of its parts, at any depth.
+  function deviceEnvironments(wiringModel, device, seen = new Set()) {
+    if (seen.has(device.id)) return [];
+    seen.add(device.id);
     return [
       ...device.environments,
-      ...(wiringModel.parts.get(device.id) || []).flatMap(
-        (p) => p.environments,
+      ...(wiringModel.parts.get(device.id) || []).flatMap((p) =>
+        deviceEnvironments(wiringModel, p, seen),
       ),
     ];
   }
