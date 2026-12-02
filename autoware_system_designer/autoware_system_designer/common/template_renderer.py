@@ -92,7 +92,9 @@ def _yaml_param_value(param: Mapping[str, Any]) -> str:
         value = list(value)
     if isinstance(value, (bool, int, float)):
         return scalar_text(value)
-    if isinstance(value, str) and "\n" in value:
+    # Text holding a line break is written as a JSON string, which YAML reads on one line.
+    items = value if isinstance(value, list) else [value]
+    if any(isinstance(item, str) and "\n" in item for item in items):
         return json.dumps(value)
     # A one-element flow sequence keeps the scalar on one line without a document end marker.
     return yaml.safe_dump([value], default_flow_style=True, width=1_000_000_000).strip()[1:-1]

@@ -47,6 +47,7 @@ def test_parameter_set_values_read_back_as_their_type():
         {"name": "flag_text", "type": "string", "value": "true"},
         {"name": "mapping_text", "type": "string", "value": "a: b # c"},
         {"name": "lines", "type": "string", "value": "l1\nl2"},
+        {"name": "line_items", "type": "string_array", "value": ["a\nb", "c"]},
         {"name": "gain", "type": "double", "value": 1e-05},
         {"name": "scales", "type": "double_array", "value": [1, 2]},
         {"name": "untyped", "type": None, "value": "$(var map_path)/x"},
@@ -61,7 +62,10 @@ def test_parameter_set_values_read_back_as_their_type():
         ("flag_text", "string", "true"),
         ("mapping_text", "string", "a: b # c"),
         ("lines", "string", "l1\nl2"),
+        ("line_items", "string_array", ["a\nb", "c"]),
         ("gain", "double", 1e-05),
         ("scales", "double_array", [1.0, 2.0]),
         ("untyped", None, "$(var map_path)/x"),
     ]
+    value_lines = [line.strip() for line in text.splitlines() if line.strip().startswith("value:")]
+    assert [yaml.safe_load(line)["value"] for line in value_lines] == [v["value"] for v in read]
