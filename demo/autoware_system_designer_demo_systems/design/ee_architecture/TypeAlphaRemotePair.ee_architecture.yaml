@@ -21,9 +21,6 @@ override:
           bitrate: 1G
           network: vehicle
           address: 172.30.87.12
-        - name: can0
-          type: can
-          bitrate: 500k
       environments:
         - name: map_localization
           kind: container
@@ -38,7 +35,7 @@ override:
       profile: ptpv2
       grandmaster: ecu_a.eth0
       reference: ntp
-      members: [ecu_b.eth0]
+      members: [ecu_b.eth0, ecu_d.eth0]
   bindings:
     - compute_unit: map_localization
       environment: ecu_b/map_localization

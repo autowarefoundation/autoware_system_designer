@@ -2,7 +2,7 @@ autoware_system_design_format: 0.5.0
 
 name: TypeAlphaBridge.ee_architecture
 
-description: Three ECUs on one vehicle network, one compute unit on each, synchronized to ecu_a; the LiDARs reach ecu_a through a sensor switch, the camera has a direct link and the vehicle controller is on the CAN bus of ecu_b.
+description: Four ECUs on one vehicle network, one compute unit on each, synchronized to ecu_a; the LiDARs reach ecu_a through a sensor switch, the camera has a direct link and the vehicle controller is on the CAN bus of ecu_d.
 
 networks:
   - name: vehicle
@@ -37,9 +37,6 @@ devices:
         bitrate: 1G
         network: vehicle
         address: 172.30.87.12
-      - name: can0
-        type: can
-        bitrate: 500k
     environments:
       - name: host
         daemon_port: 8782
@@ -53,6 +50,19 @@ devices:
     environments:
       - name: host
         daemon_port: 8783
+  - name: ecu_d
+    hardware: x86_64
+    interfaces:
+      - name: eth0
+        bitrate: 1G
+        network: vehicle
+        address: 172.30.87.14
+      - name: can0
+        type: can
+        bitrate: 500k
+    environments:
+      - name: host
+        daemon_port: 8784
   - name: vehicle_switch
     device: DemoSwitch.device
   - name: sensor_switch
@@ -93,6 +103,8 @@ connections:
     link: [ecu_b.eth0, vehicle_switch.p2]
   - name: ecu_c_vehicle
     link: [ecu_c.eth0, vehicle_switch.p3]
+  - name: ecu_d_vehicle
+    link: [ecu_d.eth0, vehicle_switch.p4]
   - name: ecu_a_sensor
     link: [ecu_a.eth1, sensor_switch.up]
   - name: lidar_top
@@ -106,14 +118,14 @@ connections:
   - name: camera_front
     link: [camera_front.gmsl0, ecu_a.gmsl0]
   - name: vehicle_can
-    bus: [ecu_b.can0, vcu.can0]
+    bus: [ecu_d.can0, vcu.can0]
 
 time_sync:
   - name: ecu_ptp
     profile: ptpv2
     grandmaster: ecu_a.eth0
     reference: ntp
-    members: [ecu_b.eth0, ecu_c.eth0]
+    members: [ecu_b.eth0, ecu_c.eth0, ecu_d.eth0]
   - name: sensor_ptp
     profile: ptpv2
     grandmaster: ecu_a.eth1
@@ -130,6 +142,8 @@ bindings:
     environment: ecu_b/host
   - compute_unit: planning_control
     environment: ecu_c/host
+  - compute_unit: vehicle_system
+    environment: ecu_d/host
   - peripheral: lidar_top
     device: lidar_top
   - peripheral: lidar_left

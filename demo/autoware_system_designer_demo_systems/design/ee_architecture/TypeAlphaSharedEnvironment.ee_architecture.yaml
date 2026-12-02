@@ -18,7 +18,7 @@ override:
       profile: ptpv2
       grandmaster: ecu_a.eth0
       reference: ntp
-      members: [ecu_b.eth0]
+      members: [ecu_b.eth0, ecu_d.eth0]
   bindings:
     - compute_unit: planning_control
       environment: ecu_b/host

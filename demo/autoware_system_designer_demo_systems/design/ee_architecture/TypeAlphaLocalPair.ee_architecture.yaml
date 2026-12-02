@@ -2,7 +2,7 @@ autoware_system_design_format: 0.5.0
 
 name: TypeAlphaLocalPair.ee_architecture
 
-description: TypeAlphaBridge without ecu_b; map_localization runs in a second container of ecu_a, which takes over the CAN bus.
+description: TypeAlphaBridge without ecu_b; map_localization runs in a second container of ecu_a.
 
 base: TypeAlphaBridge.ee_architecture
 
@@ -28,9 +28,6 @@ override:
         - name: gmsl0
           type: gmsl
           bitrate: 6G
-        - name: can0
-          type: can
-          bitrate: 500k
       environments:
         - name: sensing_perception
           kind: container
@@ -40,16 +37,13 @@ override:
           kind: container
           shared_memory: true
           daemon_port: 8782
-  connections:
-    - name: vehicle_can
-      bus: [ecu_a.can0, vcu.can0]
   main_environment: ecu_a/sensing_perception
   time_sync:
     - name: ecu_ptp
       profile: ptpv2
       grandmaster: ecu_a.eth0
       reference: ntp
-      members: [ecu_c.eth0]
+      members: [ecu_c.eth0, ecu_d.eth0]
   bindings:
     - compute_unit: sensing_perception
       environment: ecu_a/sensing_perception

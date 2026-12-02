@@ -33,6 +33,10 @@ override:
           kind: container
           shared_memory: true
           daemon_port: 8783
+        - name: vehicle_system
+          kind: container
+          shared_memory: true
+          daemon_port: 8784
   main_environment: ecu/host
   bindings:
     - compute_unit: sensing_perception

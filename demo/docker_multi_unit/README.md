@@ -4,14 +4,15 @@ One studio daemon per execution environment of the compute units, each in its ow
 standing in for a multi-ECU bench.
 The containers build the system designer packages of this checkout and run the demo system
 `autoware_system_designer_demo_systems:TypeAlpha`: the nodes of
-[`autoware_system_designer_demo_nodes`](../autoware_system_designer_demo_nodes/README.md) on three onboard
-units, exchanging `std_msgs` messages, every unit subscribing topics published on the other two.
+[`autoware_system_designer_demo_nodes`](../autoware_system_designer_demo_nodes/README.md) on four onboard
+units, exchanging `std_msgs` messages, every unit subscribing topics published on the others.
 
 | Unit                 | Components                                 | Daemon port |
 | -------------------- | ------------------------------------------ | ----------- |
 | `sensing_perception` | sensing, perception, robot state publisher | 8781        |
-| `map_localization`   | map, localization, vehicle                 | 8782        |
+| `map_localization`   | map, localization                          | 8782        |
 | `planning_control`   | planning, control                          | 8783        |
+| `vehicle_system`     | vehicle, system monitor                    | 8784        |
 
 In `TypeAlphaSharedEnvironment` one daemon on port 8782 serves `map_localization` and `planning_control`.
 
@@ -25,14 +26,14 @@ A description added there and listed in the deployments table is a new architect
 
 ## Architectures
 
-| Architecture                 | Stands for                                       | Network                                              | `sensing_perception` reaches its peers by |
-| ---------------------------- | ------------------------------------------------ | ---------------------------------------------------- | ----------------------------------------- |
-| `TypeAlphaHost`              | containers of one ECU                            | host network and IPC, DDS on loopback                | the shared loopback                       |
-| `TypeAlphaNativeMain`        | one ECU: its operating system and two containers | host network and IPC, DDS on loopback                | the shared loopback                       |
-| `TypeAlphaBridge`            | separate ECUs                                    | bridge network `172.30.87.0/24`, fixed addresses     | SSH forwards it keeps as tunnel jobs      |
-| `TypeAlphaLocalPair`         | two containers of the main ECU and a second ECU  | the same network, two units in one network namespace | the shared loopback, an SSH forward       |
-| `TypeAlphaRemotePair`        | the main ECU and two containers of a second ECU  | the same network, two peers behind one address       | two SSH forwards from one destination     |
-| `TypeAlphaSharedEnvironment` | the main ECU and one environment of two units    | the same network, one daemon serving two units       | one SSH forward, one link for both units  |
+| Architecture                 | Stands for                                                   | Network                                              | `sensing_perception` reaches its peers by |
+| ---------------------------- | ------------------------------------------------------------ | ---------------------------------------------------- | ----------------------------------------- |
+| `TypeAlphaHost`              | containers of one ECU                                        | host network and IPC, DDS on loopback                | the shared loopback                       |
+| `TypeAlphaNativeMain`        | one ECU: its operating system and three containers           | host network and IPC, DDS on loopback                | the shared loopback                       |
+| `TypeAlphaBridge`            | separate ECUs                                                | bridge network `172.30.87.0/24`, fixed addresses     | SSH forwards it keeps as tunnel jobs      |
+| `TypeAlphaLocalPair`         | two containers of the main ECU and two more ECUs             | the same network, two units in one network namespace | the shared loopback, an SSH forward       |
+| `TypeAlphaRemotePair`        | the main ECU, two containers of a second ECU and a third ECU | the same network, two peers behind one address       | two SSH forwards from one destination     |
+| `TypeAlphaSharedEnvironment` | the main ECU, one environment of two units and a third ECU   | the same network, one daemon serving two units       | one SSH forward, one link for both units  |
 
 `run.py` builds the workspace in a container, reads each architecture from the export
 (`autoware-system-designer-studio environment --ee-architecture <name>`) and derives a Compose
@@ -74,7 +75,7 @@ whose device `ASD_HOST_DEVICE` names has an environment of kind `host`:
 ASD_HOST_DEVICE=ecu_a ASD_NATIVE_INSTALL=~/ws/install ./run.py up TypeAlphaBridge
 ```
 
-runs `ecu_a/host` here and `ecu_b`, `ecu_c` as containers. The daemon here opens its forwards with
+runs `ecu_a/host` here and `ecu_b`, `ecu_c`, `ecu_d` as containers. The daemon here opens its forwards with
 `--ssh-config` on a configuration written under the state directory, and DDS crosses the bridge
 network from this machine's address on it.
 
@@ -166,7 +167,7 @@ The tests carry the marker `docker` and are skipped without a Docker daemon. The
 architecture in turn and drive every unit through its main daemon alone: the peers connect without
 mismatch, a peer on another device through an SSH forward, every unit launches, each
 unit receives a topic of another unit, member output is readable, a shutdown ends one unit's
-processes and leaves the others running, and the past runs of all three are listed and read. The
+processes and leaves the others running, and the past runs of all units are listed and read. The
 units of a device other than the main daemon's also stay reachable over a slow, lossy link, and are
 reported `unreachable` and then read anew when the device is paused, taken off the network, or
 killed and started again. The units, their services and devices are read from `run.py`; the
