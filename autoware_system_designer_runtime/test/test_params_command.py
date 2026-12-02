@@ -17,6 +17,7 @@ import yaml
 from autoware_system_designer_runtime._impl.ros2.common.params import (
     _ros_args,
     parameter_layers,
+    params_dict,
     resolve_value,
     write_parameter_files,
 )
@@ -30,6 +31,12 @@ def test_command_substitution_runs_without_a_shell():
 
 def test_command_substitution_falls_back_when_the_command_fails():
     assert resolve_value("$(command 'definitely-missing-binary-asd' 'fallback')") == "fallback"
+
+
+def test_command_substitution_is_text_without_allow_substs():
+    text = "$(command 'echo hello')"
+    assert resolve_value(text, "string", allow_substs=False) == text
+    assert params_dict([{"name": "cmd", "value": text, "type": "string", "allow_substs": False}]) == {"cmd": text}
 
 
 def _layered_spec():
