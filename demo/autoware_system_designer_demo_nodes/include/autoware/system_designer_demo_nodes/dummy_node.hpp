@@ -127,6 +127,10 @@ public:
               .allow_undeclared_parameters(true)
               .automatically_declare_parameters_from_overrides(true))
   {
+    // Parameters as launched, including the ones the E/E architecture resolves (addresses, interfaces).
+    for (const auto & parameter : get_parameters(list_parameters({}, 0).names)) {
+      RCLCPP_INFO(get_logger(), "parameter %s: %s", parameter.get_name().c_str(), parameter.value_to_string().c_str());
+    }
   }
 
 protected:
