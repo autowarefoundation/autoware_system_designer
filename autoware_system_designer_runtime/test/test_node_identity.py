@@ -14,7 +14,12 @@
 
 """Names and values the runtime hands to ROS must survive rcl and stay unique."""
 
-from autoware_system_designer_runtime._impl.ros2.common.params import _ros_arg_for_param
+import pytest
+import yaml
+
+from autoware_system_designer_runtime._impl.core.config import ActorConfig
+from autoware_system_designer_runtime._impl.ros2.builder import populate_builder
+from autoware_system_designer_runtime._impl.ros2.common.params import write_parameter_files
 from autoware_system_designer_runtime._impl.ros2.launchers.composable import glog_spec_for
 
 
@@ -36,10 +41,32 @@ def test_glog_for_a_root_namespace_container():
     assert spec.name == "/glog_component_solo_container"
 
 
-def test_empty_list_param_is_omitted_so_the_node_default_applies():
-    assert _ros_arg_for_param("launch.perception", []) == []
-    assert _ros_arg_for_param("launch.perception", ()) == []
+def _written(values, directory):
+    files = write_parameter_files([values], directory)
+    return [yaml.safe_load(open(f))["/**"]["ros__parameters"] for f in files]
 
 
-def test_populated_list_param_is_rendered():
-    assert _ros_arg_for_param("launch.map", ["a", "b"]) == ["-p", "launch.map:=[a, b]"]
+def test_empty_list_param_is_omitted_so_the_node_default_applies(tmp_path):
+    assert _written({"launch.perception": [], "launch.planning": ()}, tmp_path) == []
+
+
+def test_populated_list_param_is_rendered(tmp_path):
+    assert _written({"launch.map": ["a", "b"], "launch.sensing": ("c",)}, tmp_path) == [
+        {"launch.map": ["a", "b"], "launch.sensing": ["c"]}
+    ]
+
+
+def _single_node(path, value):
+    return {
+        "entity_type": "node",
+        "name": "gate",
+        "path": path,
+        "launcher": {"launch_state": "single_node", "package": "pkg", "executable": "gate"},
+        "parameters": [{"name": "rate", "value": value}],
+    }
+
+
+def test_members_sharing_a_directory_are_rejected(tmp_path):
+    system = {"children": [_single_node("a/b_c", 1.0), _single_node("a_b/c", 2.0)]}
+    with pytest.raises(ValueError, match="share the directory"):
+        populate_builder(system, config=ActorConfig(output_dir=tmp_path))

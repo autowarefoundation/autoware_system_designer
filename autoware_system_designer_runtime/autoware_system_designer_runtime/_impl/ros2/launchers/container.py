@@ -43,7 +43,7 @@ def container_cmdline(spec: Mapping) -> list[str]:
     cmd += _ros_args(
         name=spec["name"],
         namespace=spec["namespace"],
-        parameters=[],
+        parameter_files=[],
         remaps=[],
     )
     return cmd

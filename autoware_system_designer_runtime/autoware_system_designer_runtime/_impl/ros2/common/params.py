@@ -20,6 +20,7 @@ import logging
 import re
 import shlex
 import subprocess
+from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Sequence, Union
 
 from .namespace import parent_namespace
@@ -142,27 +143,56 @@ def remap_pairs(ports: Iterable[Mapping[str, Any]]) -> list[tuple[str, str]]:
     return [(p["remap_target"], p["topic"]) for p in ports if p.get("remap_target") and p.get("topic")]
 
 
-def _ros_arg_for_param(name: str, value: Any) -> list[str]:
-    """Render ``-p name:=value`` in a yaml.safe_dump-typed form ROS 2 will accept."""
-    import yaml
-
+def _settable_param(name: str, value: Any) -> bool:
+    """Whether rcl can set the parameter from a parameter file."""
     if not _VALID_PARAM_KEY.match(name):
         logger.warning("skipping unsafe param name %r", name)
-        return []
+        return False
     # An empty sequence carries no element type, so rcl rejects it; the name is
     # left unset and the node's declared default applies.
     if isinstance(value, (list, tuple)) and not value:
         logger.debug("param %r resolves to an empty list; omitted so the node default applies", name)
-        return []
-    encoded = yaml.safe_dump(value, default_flow_style=True).strip()
-    return ["-p", f"{name}:={encoded}"]
+        return False
+    return True
+
+
+def _settable_values(values: Mapping[str, Any]) -> dict[str, Any]:
+    return {k: list(v) if isinstance(v, tuple) else v for k, v in values.items() if _settable_param(k, v)}
+
+
+def parameter_file_text(values: Mapping[str, Any]) -> str:
+    """Parameter file content setting *values* on any node."""
+    import yaml
+
+    return yaml.safe_dump({"/**": {"ros__parameters": dict(values)}}, default_flow_style=False)
+
+
+def write_parameter_files(layers: Sequence[ParameterLayer], directory: Path) -> list[str]:
+    """Parameter files of *layers* in their order; each inline layer is written to *directory*.
+
+    A parameter file takes every name a node can declare, e.g. ``inputs_names.11``, which rcl
+    rejects from ``-p``.
+    """
+    files: list[str] = []
+    for index, layer in enumerate(layers):
+        if isinstance(layer, str):
+            files.append(layer)
+            continue
+        values = _settable_values(layer)
+        if not values:
+            continue
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"parameters_{index}.param.yaml"
+        path.write_text(parameter_file_text(values))
+        files.append(str(path))
+    return files
 
 
 def _ros_args(
     *,
     name: str,
     namespace: Any,
-    parameters: Sequence[ParameterLayer],
+    parameter_files: Sequence[str],
     remaps: Sequence[tuple[str, str]],
 ) -> list[str]:
     args: list[str] = ["--ros-args"]
@@ -171,13 +201,9 @@ def _ros_args(
         args += ["-r", f"__ns:={ns}"]
     if name:
         args += ["-r", f"__node:={name}"]
-    # rcl applies --params-file and -p in command-line order, last wins.
-    for layer in parameters:
-        if isinstance(layer, str):
-            args += ["--params-file", layer]
-        else:
-            for k, v in layer.items():
-                args += _ros_arg_for_param(k, v)
+    # rcl applies parameter files in command-line order, last wins.
+    for path in parameter_files:
+        args += ["--params-file", path]
     for src, dst in remaps:
         args += ["-r", f"{src}:={dst}"]
     return args
