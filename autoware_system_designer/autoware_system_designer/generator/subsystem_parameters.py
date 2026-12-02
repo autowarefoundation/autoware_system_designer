@@ -118,7 +118,7 @@ def plan_node_parameters(node: Dict[str, Any]) -> List[Dict[str, Any]]:
             chunk = None
             continue
         value = item["value"]
-        if "$(" in str(value):
+        if "$(" in str(value) and item.get("allow_substs", True):
             entries.append({"name": item["name"], "value": value, "type": item.get("type")})
             inline_after_chunk.add(item["name"])
             continue

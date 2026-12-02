@@ -212,6 +212,13 @@ class ParameterFileList:
         # not found, return None
         return None
 
+    def allows_substs(self, parameter_name) -> bool:
+        """Substitution setting of the default parameter file of a name; True for an unknown name."""
+        for param_file in self.list:
+            if param_file.name == parameter_name and not param_file.is_override:
+                return param_file.allow_substs
+        return True
+
     def add_parameter_file(
         self,
         parameter_name,

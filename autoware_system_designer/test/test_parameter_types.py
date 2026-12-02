@@ -210,3 +210,82 @@ def test_types_in_the_launcher_and_the_structure(tmp_path):
     assert stored["gain"] == (1e-05, "double")
     assert stored["file_text"] == ("1", "string")
     assert stored["file_arg"] == ("$(var vehicle_id)", None)
+
+
+_LITERAL_NODE = """\
+autoware_system_design_format: 0.4.0
+name: Probe.node
+description: Node with a parameter file whose substitutions are text.
+package:
+  name: ty_pkg
+  provider: dummy
+launch:
+  plugin: ty::Probe
+  executable: probe_node
+  node_output: screen
+subscribers: []
+publishers: []
+param_files:
+  - name: defaults_param_path
+    default: config/defaults.param.yaml
+    allow_substs: {allow_substs}
+  - name: vehicle_param_path
+    default: $(var vehicle_id)/vehicle.param.yaml
+    allow_substs: {allow_substs}
+param_values: []
+processes: []
+"""
+
+_OVERRIDE_SET = """\
+autoware_system_design_format: 0.4.0
+name: Tune.parameter_set
+description: Launch-time file given for a name of the node.
+parameters:
+  - node: /probe
+    param_files:
+      - vehicle_param_path: $(var vehicle_id)/override.param.yaml
+    param_values: []
+"""
+
+
+def _stage_literal(tmp_path: Path, allow_substs: str) -> Path:
+    workspace = _stage(tmp_path)
+    pkg = workspace / "ty_pkg"
+    (pkg / "Probe.node.yaml").write_text(_LITERAL_NODE.format(allow_substs=allow_substs))
+    (pkg / "Tune.parameter_set.yaml").write_text(_OVERRIDE_SET)
+    system = pkg / "Typed.system.yaml"
+    system.write_text(
+        system.read_text().replace(
+            "    compute_unit: main_ecu\n", "    compute_unit: main_ecu\n    parameter_set: [Tune.parameter_set]\n"
+        )
+    )
+    return workspace
+
+
+def _probe_params(run) -> list:
+    root = ET.parse(run.launcher_dir("default") / "main_ecu" / "probe" / "probe.launch.xml").getroot()
+    return root.find("node").findall("param")
+
+
+def test_allow_substs_false_keeps_file_substitutions_as_text(tmp_path):
+    run = run_pipeline(_stage_literal(tmp_path, "false"), "ty_pkg/Typed.system.yaml", tmp_path)
+    params = _probe_params(run)
+    values = {p.get("name"): (p.get("value"), p.get("type")) for p in params if p.get("name")}
+    assert values["file_arg"] == ("\\$(var vehicle_id)", "str")
+    assert values["file_text"] == ("1", "str")
+    files = {p.get("from"): p.get("allow_substs") for p in params if p.get("from")}
+    assert files == {
+        "$(var vehicle_id)/vehicle.param.yaml": "false",
+        "$(var vehicle_id)/override.param.yaml": "false",
+    }
+
+
+def test_allow_substs_defaults_to_true(tmp_path):
+    workspace = _stage_literal(tmp_path, "true")
+    node = workspace / "ty_pkg" / "Probe.node.yaml"
+    node.write_text(node.read_text().replace("    allow_substs: true\n", ""))
+    run = run_pipeline(workspace, "ty_pkg/Typed.system.yaml", tmp_path)
+    params = _probe_params(run)
+    values = {p.get("name"): (p.get("value"), p.get("type")) for p in params if p.get("name")}
+    assert values["file_arg"] == ("$(var vehicle_id)", None)
+    assert {p.get("allow_substs") for p in params if p.get("from")} == {"true"}

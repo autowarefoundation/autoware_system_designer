@@ -9,7 +9,12 @@ from typing import Any, Mapping, Tuple
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
-from autoware_system_designer.common.parameter_types import is_launch_text, to_launch_arg_attr, to_launch_param_attr
+from autoware_system_designer.common.parameter_types import (
+    escape_launch_substitutions,
+    is_launch_text,
+    to_launch_arg_attr,
+    to_launch_param_attr,
+)
 
 
 def _get_template_directories() -> list[str]:
@@ -79,6 +84,8 @@ def _launch_param_value(param: Mapping[str, Any]) -> Markup:
     """The ``value`` attribute of a launch XML ``<param>``, with ``type="str"`` where the value needs it."""
     data_type = param.get("type")
     text = to_launch_param_attr(param["value"], data_type)
+    if not param.get("allow_substs", True):
+        text = escape_launch_substitutions(text)
     attrs = Markup('value="{}"').format(text)
     if is_launch_text(param["value"], data_type):
         attrs += Markup(' type="str"')
