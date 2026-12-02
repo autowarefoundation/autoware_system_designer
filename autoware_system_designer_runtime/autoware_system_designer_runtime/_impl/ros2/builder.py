@@ -128,6 +128,16 @@ def populate_builder(
     worker = RosWorker(ecu)
     global_files = _global_param_files(nodes)
 
+    # Each member owns one directory for its logs and parameter files.
+    member_dirs: dict[str, str] = {}
+
+    def member_dir(member: str) -> Path:
+        dir_name = member_dir_name(member)
+        other = member_dirs.setdefault(dir_name, member)
+        if other != member:
+            raise ValueError(f"members {other!r} and {member!r} share the directory {dir_name!r}")
+        return config.output_dir / dir_name
+
     composables_by_target: dict[str, list[dict[str, Any]]] = defaultdict(list)
     container_entries: dict[str, _MemberEntry] = {}
     inject_glog = _glog_available()
@@ -148,16 +158,16 @@ def populate_builder(
                 continue
             member = unique_node_name(n)
             # Inline parameters are written as files beside the member's logs.
-            files = write_parameter_files(
-                parameter_layers(n, global_files), config.output_dir / member_dir_name(member)
-            )
+            files = write_parameter_files(parameter_layers(n, global_files), member_dir(member))
             spec = NodeSpec(name=member, cmd=node_cmdline(n, files))
             builder.add_node(spec)
 
         elif state == "node_container":
             if not name:
                 continue
-            spec = NodeSpec(name=unique_node_name(n), cmd=container_cmdline(n))
+            member = unique_node_name(n)
+            member_dir(member)
+            spec = NodeSpec(name=member, cmd=container_cmdline(n))
             entry = builder.add_node(spec)
             container_entries[node_fqn(name, n.get("namespace"))] = entry
 
@@ -165,7 +175,9 @@ def populate_builder(
             is_global_loader = n["launcher"].get("package") == "autoware_global_parameter_loader"
             extra_files = [] if is_global_loader else global_files
             cmd = include_cmdline(n, global_files=extra_files)
-            spec = NodeSpec(name=unique_node_name(n), cmd=cmd)
+            member = unique_node_name(n)
+            member_dir(member)
+            spec = NodeSpec(name=member, cmd=cmd)
             builder.add_node(spec)
 
         # composable_node: handled below by the container hook

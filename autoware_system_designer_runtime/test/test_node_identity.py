@@ -14,8 +14,11 @@
 
 """Names and values the runtime hands to ROS must survive rcl and stay unique."""
 
+import pytest
 import yaml
 
+from autoware_system_designer_runtime._impl.core.config import ActorConfig
+from autoware_system_designer_runtime._impl.ros2.builder import populate_builder
 from autoware_system_designer_runtime._impl.ros2.common.params import write_parameter_files
 from autoware_system_designer_runtime._impl.ros2.launchers.composable import glog_spec_for
 
@@ -51,3 +54,19 @@ def test_populated_list_param_is_rendered(tmp_path):
     assert _written({"launch.map": ["a", "b"], "launch.sensing": ("c",)}, tmp_path) == [
         {"launch.map": ["a", "b"], "launch.sensing": ["c"]}
     ]
+
+
+def _single_node(path, value):
+    return {
+        "entity_type": "node",
+        "name": "gate",
+        "path": path,
+        "launcher": {"launch_state": "single_node", "package": "pkg", "executable": "gate"},
+        "parameters": [{"name": "rate", "value": value}],
+    }
+
+
+def test_members_sharing_a_directory_are_rejected(tmp_path):
+    system = {"children": [_single_node("a/b_c", 1.0), _single_node("a_b/c", 2.0)]}
+    with pytest.raises(ValueError, match="share the directory"):
+        populate_builder(system, config=ActorConfig(output_dir=tmp_path))
