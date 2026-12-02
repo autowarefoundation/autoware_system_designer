@@ -491,6 +491,7 @@ class ParameterManager:
         source: Optional[SourceLocation] = None,
         parameter_file_sources: Optional[List[SourceLocation]] = None,
         parameter_sources: Optional[List[SourceLocation]] = None,
+        resolver=None,
     ):
         """Apply parameters directly to a target node using new parameter set format.
 
@@ -507,6 +508,7 @@ class ParameterManager:
             config_registry: Registry for resolving paths
             file_parameter_type: ParameterType for parameters loaded from files
             direct_parameter_type: ParameterType for directly specified parameters
+            resolver: Substitution scope of the parameter set; defaults to the instance resolver
         """
         # Handle global parameters (root node)
         if is_root_namespace(node_path):
@@ -516,6 +518,7 @@ class ParameterManager:
                 config_registry,
                 file_parameter_type,
                 direct_parameter_type,
+                resolver=resolver,
             )
             return
 
@@ -535,6 +538,7 @@ class ParameterManager:
                 direct_parameter_type,
                 parameter_file_sources=parameter_file_sources,
                 parameter_sources=parameter_sources,
+                resolver=resolver,
             )
 
     def apply_parameters_to_all_nodes(
@@ -544,6 +548,7 @@ class ParameterManager:
         config_registry: Optional["ConfigRegistry"] = None,
         file_parameter_type: ParameterType = ParameterType.OVERRIDE_FILE,
         direct_parameter_type: ParameterType = ParameterType.OVERRIDE,
+        resolver=None,
     ):
         """Apply parameters to all nodes in the instance tree.
 
@@ -568,6 +573,7 @@ class ParameterManager:
             config_registry,
             file_parameter_type,
             direct_parameter_type,
+            resolver,
         )
 
     def _apply_parameters_recursive(
@@ -578,6 +584,7 @@ class ParameterManager:
         config_registry,
         file_parameter_type,
         direct_parameter_type,
+        resolver=None,
     ):
         """Recursively apply parameters to instance tree."""
         if instance.entity_type == "node":
@@ -588,6 +595,7 @@ class ParameterManager:
                 config_registry,
                 file_parameter_type,
                 direct_parameter_type,
+                resolver=resolver,
             )
 
         for child in instance.children.values():
@@ -598,6 +606,7 @@ class ParameterManager:
                 config_registry,
                 file_parameter_type,
                 direct_parameter_type,
+                resolver,
             )
 
     def _apply_parameters_to_instance(
@@ -611,8 +620,13 @@ class ParameterManager:
         *,
         parameter_file_sources: Optional[List[SourceLocation]] = None,
         parameter_sources: Optional[List[SourceLocation]] = None,
+        resolver=None,
     ):
-        """Apply parameters directly to a target instance object."""
+        """Apply parameters directly to a target instance object.
+
+        The files and values resolve in *resolver*, the scope of the parameter set that gives them.
+        """
+        resolver = resolver or self.parameter_resolver
 
         # Apply parameter files first (as overrides, not defaults)
         if param_files:
@@ -622,8 +636,8 @@ class ParameterManager:
                     pf_source = parameter_file_sources[idx]
                 for param_name, param_path in param_file_mapping.items():
                     # Resolve parameter file path if resolver is available
-                    if self.parameter_resolver:
-                        param_path = self.parameter_resolver.resolve_parameter_file_path(param_path, source=pf_source)
+                    if resolver:
+                        param_path = resolver.resolve_parameter_file_path(param_path, source=pf_source)
 
                     target_instance.parameter_manager.parameter_files.add_parameter_file(
                         param_name,
@@ -641,6 +655,7 @@ class ParameterManager:
                         config_registry=config_registry,
                         parameter_type=file_parameter_type,
                         source=pf_source,
+                        resolver=resolver,
                     )
 
         # Apply parameters (these override parameter files)
@@ -654,8 +669,8 @@ class ParameterManager:
                 explicit_type = param.get("type")
 
                 # Resolve parameter value if resolver is available
-                if self.parameter_resolver:
-                    param_value = self.parameter_resolver.resolve_parameter_value(param_value, source=p_source)
+                if resolver:
+                    param_value = resolver.resolve_parameter_value(param_value, source=p_source)
 
                 param_type = explicit_type
                 param_value = self._normalize_parameter_value(param_value, param_type, p_source)
