@@ -431,3 +431,23 @@ def test_index_with_systems_also_lists_unbuilt_workspace_systems(tmp_path):
     text = Site([system]).render("index.html")
     assert 'class="system-sources" hidden' in text and "/api/system_sources" in text
     assert "joins the list above" in text
+
+
+def test_config_carries_the_e_e_architectures_of_the_system(tmp_path):
+    _, system = _system(tmp_path)
+    text = Site([system]).render(f"{SITE}/config.js")
+    assert "eeArchitectures: []" in text
+    record = {"name": "Bridge", "wiring": {"devices": [{"id": "ecu_a"}], "connections": []}}
+    system.manifest["ee_architectures"] = [record, "not a record", {"description": "nameless"}]
+    text = Site([system]).render(f"{SITE}/config.js")
+    assert json.loads(text.partition("eeArchitectures: ")[2].partition(",\n")[0]) == [record]
+
+
+def test_config_maps_each_deploy_to_the_e_e_architecture_it_names(tmp_path):
+    _, system = _system(tmp_path)
+    system.manifest["deploy_variants"] = [
+        {"name": "bridge", "arguments": [], "ee_architecture": "Bridge"},
+        {"name": "bench", "arguments": []},
+    ]
+    text = Site([system]).render(f"{SITE}/config.js")
+    assert json.loads(text.partition("deployArchitectures: ")[2].partition(",\n")[0]) == {"bridge": "Bridge"}

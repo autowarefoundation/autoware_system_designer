@@ -25,7 +25,11 @@ publishers:
 
 param_files: []
 
-param_values: []
+param_values:
+  - name: can_interface
+    type: string
+    default: ""
+    description: CAN interface of the vehicle controller bus.
 
 # processes
 processes:

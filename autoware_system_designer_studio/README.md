@@ -51,7 +51,7 @@ stylesheet per area; `pages/assets.py` declares the load order of each page.
 | Path                               | Role                                                                                   |
 | ---------------------------------- | -------------------------------------------------------------------------------------- |
 | `js/core/`                         | `SD` namespace, page events, theme, editor links, selection store, daemon client       |
-| `js/diagrams/`                     | `DiagramBase`, the three diagram modules (registered on `SD.diagrams`)                 |
+| `js/diagrams/`                     | `DiagramBase`, the three diagram modules (registered on `SD.diagrams`), `SD.wiring`    |
 | `js/inspector/`                    | info panel of the selected element                                                     |
 | `js/shell/`                        | workbench frame: activity registry and rail, system menu, panel layout, status bar     |
 | `js/widgets/`                      | building blocks activities share: controls, main view, terminal, namespace tree, marks |
@@ -68,12 +68,31 @@ selector, the mode, which every activity reads, and the launch bar; other select
 live in the activity that uses them, as store keys mirrored in the URL. The system selector lists
 the systems of the site by package, each with its icon.
 
-| Activity | Rail items                                                   | Side panel                                      | Main area                                            |
-| -------- | ------------------------------------------------------------ | ----------------------------------------------- | ---------------------------------------------------- |
-| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | depth, entity search, image download (PNG, SVG) | diagram canvas; inspector shows the selected element |
-| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                            | the view of the mode                                 |
-| Replay   | Replay                                                       | scope tree (`?scope=`)                          | boundary, bag match, configuration, run (daemon)     |
-| Build    | Build                                                        | target, compute unit, start; job list (daemon)  | log of the selected job (`?job=`)                    |
+| Activity | Rail items                                                   | Side panel                                      | Main area                                                     |
+| -------- | ------------------------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------- |
+| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | depth, entity search, image download (PNG, SVG) | diagram canvas; inspector shows the selected element          |
+| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                            | the view of the mode                                          |
+| Replay   | Replay                                                       | scope tree (`?scope=`)                          | boundary, bag match, configuration, run (daemon)              |
+| E/E      | E/E                                                          | architecture, view, load, environments          | wiring or units diagram; inspector shows the selected element |
+| Build    | Build                                                        | target, compute unit, start; job list (daemon)  | log of the selected job (`?job=`)                             |
+
+The E/E activity draws an E/E architecture the system is declared for (`?architecture=`) from the
+record in the system's `deployment.json`, laid out from the record alone. Devices hosting an
+environment form the middle row, each with the interfaces its connections leave by; a device made
+of parts shows them inside. A switch or router joining several of them is a rail above the row,
+with the devices reached only through it over the rails. Buses and links between the hosting
+devices run under the row, and every other device hangs below the device it is wired to. Each
+connection carries its capacity, a dash where the description gives none. `?wiring=sync` lights
+the paths of the time sync domains from each grandmaster to its members (`?domain=` for one),
+`?wiring=peripherals` the paths from each peripheral to the hosts of its nodes (`?peripheral=`).
+Compute units are listed per environment in the side panel and in the inspector of a device. An
+architecture without connections is drawn with its devices joined by their networks. With the
+analysis of the top bar's mode, each connection shows its load over its capacity, marked when
+busy or over it; the inspector of a connection lists the flows on it. `?wiring=units` draws the
+compute units inside their devices, the peripherals beside the unit whose node drives them, and
+one line per peripheral and unit and per pair of units exchanging topics, with the rate each way;
+the inspector of a line lists its topics with their frequency (bit rate only when measured), and of
+a unit its flows in and out.
 
 The launch bar is the Launch activity's part of the top bar, shown on every activity: its drawer
 toggle, with a daemon launch of every unit of the shown mode and deploy and shutdown of every
@@ -158,12 +177,15 @@ autoware-system-designer-studio serve \
     --bag-dir /data/bags \         # where the bag of a dropped file is searched, beside the replay logs (repeatable)
     --log-root /data/asd_logs \    # run logs: launch/, replay/ (default: /tmp/autoware_system_designer_logs)
     --config-root ~/asd \          # kept files: records/, replay_setups/ (default: ~/.autoware/system_designer)
-    --port 8780 \                  # 0 picks a free port
+    --port 8780 \                  # 0 picks a free port (default: the environment's daemon port, else 8780)
+    --ee-architecture TypeAlphaBridge \  # E/E architecture the systems are deployed on, see E/E architecture
+    --environment ecu_a/host \     # execution environment of the architecture this daemon runs in
     --workspace . \                # colcon workspace builds run in (default: install parent holding src/)
-    --compute-unit main_ecu \      # units local to this daemon (repeatable; default: every onboard unit)
+    --compute-unit main_ecu \      # units local to this daemon (repeatable; default: the environment's, else every onboard unit)
     --peer sub_ecu=http://127.0.0.1:8782 \  # daemon serving another unit (repeatable), see Peers
     --peer-ssh sub_ecu=sub-ecu \   # SSH destination a peer on another device is forwarded from
-    --site-file bench.site.yaml \  # peer bindings of a site (default: $AUTOWARE_SYSTEM_DESIGNER_SITE_FILE)
+    --ssh-config ~/asd/ssh_config \  # SSH configuration of those forwards (default: the user's)
+    --site-file bench.site.yaml \  # architecture, environment and peer bindings of a site (default: $AUTOWARE_SYSTEM_DESIGNER_SITE_FILE)
     --env-script install/setup.bash \  # sourced once into the environment launch jobs run in
     --rviz-config autoware.rviz    # opened by rviz.start (default: autoware_launch's autoware.rviz)
 ```
@@ -514,6 +536,40 @@ shell, or pass `--env-script` with a setup script, sourced once at start into th
 Without `ROS_DISTRO` in that environment `launch.start` and `rviz.start` answer `unavailable`. RViz
 also needs the display of that environment (`DISPLAY` or `WAYLAND_DISPLAY`).
 
+### E/E architecture
+
+An export carries the [E/E architectures](../autoware_system_designer.instructions.md) its
+deployments table lists, with every compute unit bound to an execution environment. A daemon told
+the architecture and the environment it runs in takes its place from them:
+
+```bash
+autoware-system-designer-studio serve --ee-architecture TypeAlphaBridge --environment ecu_a/host
+```
+
+| From the architecture | The daemon                                                                                   |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| Bindings              | serves the compute units bound to its environment, over every system declared for it         |
+| `daemon_port`         | listens on its environment's port                                                            |
+| `main_environment`    | in that environment, has the daemons of the other environments as [peers](#peers)            |
+| Network namespace     | reaches a peer sharing its own on the peer's loopback port, any other through an SSH forward |
+| Addresses             | forwards from the peer environment's address, user, port and keys from the SSH configuration |
+
+The same two names come from the site file (`ee_architecture`, `environment`), which the flags
+replace. `--port`, `--compute-unit`, `--peer` and `--peer-ssh` and the site file's `peers` replace
+what the architecture gives, unit by unit. Without an architecture the daemon serves every onboard
+unit, or the ones `--compute-unit` names; an architecture or environment the exports do not hold
+warns and the daemon runs without one, serving only the units `--compute-unit` names. `health` reports the place under `ee_architecture`
+(`name`, `environment`, `main`, `port`, `compute_units`, `peers`), and
+
+```bash
+autoware-system-designer-studio environment --ee-architecture TypeAlphaBridge --environment ecu_a/host
+```
+
+prints the same record without serving. Without `--environment` it prints the architecture itself:
+`name`, `main_environment`, `networks`, `devices` and every environment with its device, kind, network
+namespace, address, `daemon_port`, `provides` and compute units, which is what a tool that sets the
+environments up reads.
+
 ### Peers
 
 One daemon runs per execution environment and serves the compute units in it. A daemon given the
@@ -526,8 +582,9 @@ autoware-system-designer-studio serve --port 8781 --compute-unit main_ecu \
 
 A binding names a compute unit and the `http://127.0.0.1:<port>` its daemon answers on; a peer checks
 `Host` like any daemon, so the address is the peer's own loopback port or a forward that keeps the
-port, and never the port of the daemon given the binding. Bindings also come from a site file,
-which a `--peer` of the same unit replaces:
+port, and never the port of the daemon given the binding. Bindings come from the
+[E/E architecture](#ee-architecture) when the daemon is given one, and from a site file; a site
+file's binding replaces the architecture's, a `--peer` of the same unit both:
 
 ```yaml
 peers:
@@ -547,7 +604,8 @@ ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=5 -o 
 as a job of kind `tunnel`, one per peer address, started again 1 s to 15 s after it ends. Only the
 running tunnel job stays in `jobs.list`; its log is the output of `ssh`. The destination is a host
 of the SSH configuration of the daemon's user or `[user@]host`; user, port, keys and host key
-checking come from that configuration, and nothing is ever prompted for. A forward that carries no
+checking come from that configuration, or from the file `--ssh-config` names in its place, and
+nothing is ever prompted for. A forward that carries no
 traffic for 15 s ends, so a frozen or disconnected device turns `unreachable` within that time.
 
 A unit is either local (`--compute-unit`) or bound to a peer. The daemon keeps one link per peer
@@ -582,7 +640,8 @@ for a peer reached directly.
 
 ### Multi-unit environment
 
-[`demo/docker_multi_unit`](../demo/docker_multi_unit/README.md) runs the daemons of the demo system
-`TypeAlpha` in Docker containers, as containers of one ECU, as separate ECUs reached over SSH, or
-as a mix of both, one daemon peered with the others in each, with tests that drive them through its
-API and cut devices off.
+[`demo/docker_multi_unit`](../demo/docker_multi_unit/README.md) runs one daemon per execution
+environment of the demo system `TypeAlpha` in Docker containers, on the stand-in of each of its
+E/E architectures: containers of one ECU, separate ECUs reached over SSH, and mixes of both. Each
+daemon is given its architecture and environment only, with tests that drive the units through the
+main daemon's API and cut devices off.

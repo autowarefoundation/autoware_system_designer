@@ -21,6 +21,8 @@ Follow this directory structure for consistency (not mandatory).
 - **Parameter Sets**: `src/<package_name>/design/parameter_set/` (suffix: `.parameter_set.yaml`)
 - **Subsystems** (sub format): `src/<package_name>/design/subsystem/` (suffix: `.subsystem.yaml`)
 - **Deployments** (sub format): `src/<package_name>/deployment/` (suffix: `.deployments.yaml`)
+- **E/E Architectures**: `src/<package_name>/design/ee_architecture/` (suffix: `.ee_architecture.yaml`), in the package of the deployments table
+- **Devices**: `src/<package_name>/design/device/` (suffix: `.device.yaml`), in the package of the deployments table
 
 ## 4. Main Formats: Configuration Entities & Schemas
 
@@ -219,12 +221,26 @@ Top-level entry point defining the complete system.
   - `description`: (Optional) Description of the mode.
   - `default`: (Optional) `true`/`false` to mark as default mode.
 - `parameter_sets`: List of parameter set files. Can be an empty list `[]`.
+- `compute_units`: (Optional) Compute units the system is deployed on. A unit is one independently launched environment (an ECU, a container or a partition) with no copy-free IPC to other units; the hardware or execution environment hosting it is outside the system design. Components on different units communicate over the network only, so a node group cannot span units. Once declared, every component's `compute_unit` must name one of them, and each onboard unit gets a launcher in every mode even when no component of that mode runs on it.
+  - `name`: Unit identifier referenced by `components[].compute_unit` (e.g., `main_ecu`). Lowercase letters, digits and underscores, starting with a letter (`^[a-z][a-z0-9_]*$`); the name is used as the launcher directory and file name and as the runtime `--compute-unit` value.
+  - `kind`: (Optional) Where the unit exists relative to the deployed vehicle. `onboard` (default) runs on the vehicle and gets a launcher; `offboard` is a participant outside the vehicle (infrastructure, cloud, remote operation) whose components are declared for wiring only. Offboard units get no launcher and no launch-command entry; their components remain in the structure export.
+  - `description`: (Optional) Brief explanation of the unit.
+  - `requires`: (Optional) Capabilities the unit needs from the execution environment it is launched in (e.g., `[gpu]`, or `gpu` for one). Names are free (`^[a-z][a-z0-9_]*$`); an E/E architecture may bind the unit only to an environment whose `provides` holds every one of them.
+- `peripherals`: (Optional) Hardware outside the compute units that components talk to (sensors, actuators, vehicle controllers), by logical name. The system design names no device; an E/E architecture binds each name to one.
+  - `name`: Peripheral identifier (`^[a-z][a-z0-9_]*$`); the key an E/E architecture binds by.
+  - `node`: (Optional) Gateway node(s) of the peripheral: the nodes that talk to its hardware, one path or a list (e.g., `/sensing/lidar/lidar_top`, or the receiver and sender of a CAN channel). How the hardware's data maps to the nodes' topics is the device's and the driver's, not the system design's. The interfaces and addresses each gateway node's compute unit reaches the device by are derived from it.
+  - `component`: (Optional) Top-level component whose nodes talk to the peripheral, for a peripheral naming no node; its compute units reach the device.
+  - `parameters`: (Optional, with `node`) Parameters of the gateway nodes whose values the bound E/E architecture gives, set on every gateway node. Network information of the hardware belongs here, not in parameter files.
+    - `name`: Parameter name of the nodes.
+    - `value`: `address` (the peripheral's address on the network both are on), `interface` (the peripheral's interface), `network`, `host_address` or `host_interface` (of the compute unit's device that reaches the peripheral), or `device` (the bound device instance).
+    - Each parameter is set to the system argument `<peripheral>_<parameter>`, declared by the build; a deployment that names an E/E architecture sets it (Section 4.5).
+  - `description`: (Optional) Brief explanation of the peripheral.
 - `components`: Top-level instances.
   - `name`: Name of the component instance.
   - `entity`: Reference to module/node (e.g., `SensingModule.module`).
   - `description`: (Optional) Brief explanation of the component.
   - `namespace`: ROS namespace prefix.
-  - `compute_unit`: Compute unit the component runs on (e.g., `main_ecu`).
+  - `compute_unit`: Compute unit the component runs on (e.g., `main_ecu`); a declared `compute_units` entry when the system declares any.
   - `parameter_set`: (Optional) Parameter set file name(s) to apply. Can be a string or an array of strings.
 - `node_groups`: (Optional) Group nodes into a ROS 2 component container (synthetic container node).
   - `name`: Unique group name. It will be used as the component name for the container.
@@ -235,8 +251,8 @@ Top-level entry point defining the complete system.
 **Mode-Specific Overrides:**
 Each mode can define overrides using the mode name as a key:
 
-- `override`: Dictionary containing mode-specific overrides. All system configuration fields can be overridden (e.g., `variables`, `variable_files`, `modes`, `parameter_sets`, `components`, `connections`). The variant resolver applies the appropriate merge strategy for each field type (key-based replacement for fields with identifiers, append for lists without keys, dictionary merge for dictionaries).
-- `remove`: Dictionary specifying what to remove in this mode. All system configuration fields can be removed (e.g., `modes`, `parameter_sets`, `components`, `variables`, `connections`). The variant resolver applies the appropriate removal strategy (key-based removal for fields with identifiers, full match for lists without keys). When components are removed, connections involving them are automatically filtered out.
+- `override`: Dictionary containing mode-specific overrides. All system configuration fields can be overridden (e.g., `variables`, `variable_files`, `modes`, `parameter_sets`, `compute_units`, `components`, `connections`). The variant resolver applies the appropriate merge strategy for each field type (key-based replacement for fields with identifiers, append for lists without keys, dictionary merge for dictionaries).
+- `remove`: Dictionary specifying what to remove in this mode. All system configuration fields can be removed (e.g., `modes`, `parameter_sets`, `compute_units`, `components`, `variables`, `connections`). The variant resolver applies the appropriate removal strategy (key-based removal for fields with identifiers, full match for lists without keys). When components are removed, connections involving them are automatically filtered out.
 
 ### 4.4. Parameter Set Configuration (`.parameter_set.yaml`)
 
@@ -255,6 +271,129 @@ Overrides parameters for specific nodes within the system hierarchy.
     - `name`: Parameter name.
     - `type`: Parameter type (`bool`, `int`, `double`, `string`, etc.).
     - `value`: Override value (not `default`).
+
+### 4.5. E/E Architecture Configuration (`.ee_architecture.yaml`)
+
+> **Experimental.** The E/E architecture (`.ee_architecture.yaml`, `.device.yaml`, and `peripherals` and compute unit `requires` in a system) is under development. Its format is not fixed and has no JSON schema. A failure in it warns and never fails a build or lint: a design file that fails to load is skipped, an architecture that fails to resolve is left out of the export, and a deploy whose architecture is missing binds the peripheral arguments by hand. A daemon launching a deploy of another architecture warns.
+
+Describes the hardware a system is deployed on: device instances with their interfaces, the connections between interfaces, the networks addressed over them, time synchronization, and the binding of each compute unit to an execution environment and of each peripheral to a device. A system design names compute units and peripherals only; an E/E architecture names devices, compute units and peripherals only, never components. The same system runs on another architecture without a change to its design. Addresses, interface names and ports of the hardware belong here, not in node parameters.
+**Fields:**
+
+- `autoware_system_design_format`: Must be a version up to the supported `DESIGN_FORMAT_VERSION`.
+- `name`: Must match filename.
+- `description`: (Optional) Brief explanation of the architecture.
+- `networks`: (Optional) Networks addressed over the wiring.
+  - `name`: Network identifier (`^[a-z][a-z0-9_]*$`).
+  - `subnet`: (Optional) Address range in CIDR notation (e.g., `172.30.87.0/24`); interface addresses on the network lie inside it.
+  - `vlan`: (Optional) VLAN id of the network on the interfaces it is on. Shown in the studio wiring view; no check reads it.
+  - `carries`: (Optional) Traffic the network is for (e.g., `[dds]`, `[daemon, ptp]`). Names are free; `daemon` selects the addresses the studio daemons answer on.
+  - `description`: (Optional) Brief explanation of the network.
+- `devices`: Device instances of the vehicle: ECUs, switches, routers, sensors, actuators.
+  - `name`: Instance identifier (`^[a-z][a-z0-9_]*$`).
+  - `device`: (Optional) Device entity the instance is of (e.g., `MainEcu.device`, Section 4.6). Its interfaces, environments and parts are then configured by name here; `role` and `hardware` come from the entity. Without it, the instance is described inline.
+  - `role`: (Optional, inline only) `ecu`, `switch`, `router`, `sensor`, `actuator` or `other`. Default `ecu` with environments, else `other`. A `switch` or `router` forwards between its interfaces.
+  - `hardware`: (Optional, inline only) Hardware class (e.g., `x86_64`, `jetson_orin`).
+  - `description`: (Optional) Brief explanation of the device.
+  - `interfaces`: (Optional) Interfaces of the instance.
+    - `name`: Interface name on the device (e.g., `eth0`, `can0`, `p1`); no dots.
+    - `type`: (Optional, inline only) `ethernet` (default), `can`, `lin`, `flexray`, `serial`, `gmsl`, `usb` or `other`.
+    - `bitrate`: (Optional, inline only) Capacity in bit/s, as an integer or with suffix `k`, `M`, `G` (e.g., `500k`, `10G`).
+    - `data_rate`: (Optional, inline only) Data the device sends on the interface in bit/s, in the form of `bitrate` (e.g., a LiDAR's `200M`).
+    - `network`, `address`: (Optional) Declared network the interface is on and its fixed address there, the same on every vehicle of the architecture. An address is assigned once per network.
+    - `networks`: (Optional) List of `{network, address}` for an interface on several networks (VLANs, secondary addresses).
+  - `environments`: Execution environments on the device. A device without one hosts no compute unit.
+    - `name`: Environment identifier (`^[a-z][a-z0-9_]*$`); referenced as `<device>/<environment>`.
+    - `kind`: (Optional) `host` (default, the device's operating system), `container` or `vm`.
+    - `network`: (Optional) `host` (default) shares the device's network namespace, loopback included; `own` has its own network namespace.
+    - `address`: Fixed address of an environment whose `network` is `own`; not allowed otherwise.
+    - `shared_memory`: (Optional) `true` when the environment shares the device's shared memory with the other environments of the device that set it. Default `false`.
+    - `provides`: (Optional) Capabilities the environment gives the compute units bound to it (e.g., `[gpu]`, or `gpu` for one), matched by name against each unit's `requires`. A capability belongs to the environment, not the device: a container has a GPU only when it is passed through.
+    - `daemon_port`: Loopback port of the environment's studio daemon. Required, and distinct, once compute units are bound to more than one environment.
+    - `description`: (Optional) Brief explanation of the environment.
+  - `parts`: (Optional, with `device`) Configuration of the parts of a composite device, each with `name` and its own `interfaces`, `environments` and `parts`. A part is referenced as `<device>.<part>`.
+- `connections`: (Optional) Physical connections between interfaces. An endpoint is `<device>.<interface>`; `<device>` alone stands for any port of a switch or router.
+  - `link`: Two endpoints joined point to point. Or:
+  - `bus`: Two or more endpoints on a shared medium (e.g., a CAN bus).
+  - `name`: (Optional) Connection identifier. A variant overrides and removes a connection by its name or by its `link` / `bus` endpoints, in any order.
+  - `bitrate`: (Optional) Capacity in bit/s. Default: the lowest `bitrate` of the joined interfaces.
+  - `description`: (Optional) Brief explanation of the connection.
+- `time_sync`: (Optional) Time synchronization domains.
+  - `name`: Domain identifier.
+  - `profile`: (Optional) Synchronization profile (e.g., `ptpv2`, `gptp`).
+  - `grandmaster`: `<device>.<interface>` the domain's time is sent from.
+  - `members`: (Optional) `<device>.<interface>` entries synchronized to the grandmaster. An interface is a member of one domain.
+  - `source`: (Optional) Domain the grandmaster's device takes its time from; the device has a member interface in it.
+  - `reference`: (Optional, without `source`) External time the grandmaster's device follows (e.g., `ntp`, `gnss`).
+- `main_environment`: `<device>/<environment>` whose daemon serves the compute units of the other environments. Required once compute units are bound to more than one environment.
+- `bindings`: What the system's logical names are on this hardware. Each entry is one of:
+  - `compute_unit` + `environment`: Name of an `onboard` compute unit and the `<device>/<environment>` it is launched in. Several units may share one environment. The architecture fails to resolve when the environment does not provide a capability the unit requires.
+  - `peripheral` + `device`: Name of a peripheral of the system and the device instance it is. `interface` (Optional) narrows it to one interface of the device, for a device with several channels each served by its own gateway nodes (e.g., the main and the sub CAN channel of a vehicle controller).
+
+A deployments table lists the architectures its system is deployed on under `ee_architectures`. Architectures and the devices they instantiate are local to the package of the deployments table: the build looks them up among that package's files only, not across the workspace. Each is checked against the system and exported with it. A deploy names the architecture of its vehicle with `ee_architecture`, one of the listed; the build sets the deploy's argument of every peripheral parameter from it, and a studio daemon running in another architecture warns when it launches the deploy:
+
+```yaml
+base: TypeAlpha.system
+ee_architectures:
+  - TypeAlphaBridge.ee_architecture
+deploy_list:
+  - name: vehicle_x
+    ee_architecture: TypeAlphaBridge.ee_architecture
+```
+
+**Rules:**
+
+- Every `onboard` compute unit of the system is bound exactly once; `offboard` units are not bound. Every peripheral of the system is bound exactly once.
+- Addresses are unique within the architecture.
+- A connection joins interfaces of one `type`. An interface is in one connection of the architecture, and in one of the device entity it belongs to.
+- Once the architecture declares connections, a path of them joins each peripheral's device (its bound interface, when given) to the device of every compute unit of its gateway nodes, and each time sync member to its grandmaster. A path passes through switches, routers and ports wired on inside a composite device.
+- An environment outside the main environment's network namespace has an address: its own, or an interface address of its device on a network that carries `daemon`; when no network carries it, on a network the main environment's device is on.
+- A connection between compute units in different environments of one device, where not both set `shared_memory`, warns to disable the DDS shared memory transport there.
+- A peripheral naming one node twice warns. A gateway node whose environment has its own network namespace warns when it reaches the peripheral over a bus interface, or over an Ethernet interface on a network its own address is not on. A peripheral whose device is in a time sync domain warns when the device of a gateway node's compute unit has no interface on that time base (domains joined by `source` are one time base).
+
+**Derived and exported with each architecture:**
+
+- One record per environment, with its compute units and the address its daemon answers on.
+- `wiring`: every device, parts included, with its interfaces, and every connection with its capacity.
+- `peripherals`: for each, its device (and bound interface) and addresses, its gateway nodes with their components and compute units, per compute unit the interface, network and address that reach it and the connections on the way, and the value of each of its node parameters.
+- `time_sync`: for each member, the connections from the grandmaster.
+- `analysis`: per mode, the flows into and out of the compute units and the load on each connection. A flow is one peripheral and the gateway nodes it reaches on one unit in that mode, at the `data_rate` of the device's interfaces, or the topics one unit publishes to another, with their output rate and no bit rate, since message sizes are measured, not declared; topics between units of one device stay off the wiring and travel over Ethernet connections otherwise. The load of a link is that of its busiest direction, of a bus the sum of its senders; a load over the capacity warns. A peripheral none of whose gateway nodes is in the mode is listed under `disconnected` and carries no flow.
+
+The system structure export of each mode lists under `metadata.peripherals` the peripherals with their gateway nodes in that mode, independent of any architecture.
+
+A variant (`base`) replaces `networks`, `devices`, `connections` and `time_sync` by `name` and `bindings` by `compute_unit` or `peripheral` under `override`, sets `main_environment` there, and drops entries under `remove` (see Section 5).
+
+### 4.6. Device Configuration (`.device.yaml`)
+
+Describes one kind of hardware, instantiated by E/E architectures and as a part of other devices. It holds what is the same for every instance; addresses, networks and daemon ports are set on the instance.
+**Fields:**
+
+- `autoware_system_design_format`: Must be a version up to the supported `DESIGN_FORMAT_VERSION`.
+- `name`: Must match filename (e.g., `MainEcu.device`).
+- `description`: (Optional) Brief explanation of the device.
+- `role`: (Optional) `ecu`, `switch`, `router`, `sensor`, `actuator` or `other` (default).
+- `hardware`: (Optional) Hardware class.
+- `interfaces`: (Optional) Interfaces, each with `name`, `type`, `bitrate`, `data_rate` and `description` as in Section 4.5.
+- `environments`: (Optional) Execution environments, each with `name`, `kind`, `network`, `shared_memory`, `provides` and `description`.
+- `parts`: (Optional) Devices inside this one, e.g., the SoCs of a board or an on-board switch.
+  - `name`: Part identifier.
+  - `device`: Device entity of the part.
+  - `description`: (Optional) Brief explanation of the part.
+- `connections`: (Optional) Connections inside the device, in the form of Section 4.5. An endpoint is `<interface>` of the device itself or `<part>.<interface>`. An interface connected here and by an architecture is a port wired on through the device.
+
+```yaml
+name: MainEcu.device
+role: ecu
+hardware: x86_64
+interfaces:
+  - { name: eth0, bitrate: 10G }
+  - { name: can0, type: can }
+environments:
+  - { name: host, provides: [gpu] }
+parts:
+  - { name: switch, device: SwitchIc.device }
+connections:
+  - link: [eth0, switch.p0]
+```
 
 ## 5. Base-Variant Pattern
 
@@ -286,7 +425,7 @@ When not using `base`, you must define all required fields directly as specified
 
 The `override` section merges items into the base configuration. Merge behavior depends on field type:
 
-- **Key-based merging** (lists with identifiable keys like `name`): Items with matching keys replace existing items; new keys are appended. Examples: `variables`, `modes`, `components`, `instances`, `subscribers`, `publishers`, `servers`, `clients`, `param_values`, `processes`.
+- **Key-based merging** (lists with identifiable keys like `name`): Items with matching keys replace existing items; new keys are appended. Examples: `variables`, `modes`, `compute_units`, `components`, `instances`, `subscribers`, `publishers`, `servers`, `clients`, `param_values`, `processes`.
 - **Append-only merging** (lists without keys): All override items are appended. Examples: `connections`, `variable_files`, `parameter_sets`.
 - **Dictionary merging**: Fields are merged recursively (e.g., `launch` configuration in nodes).
 
@@ -380,10 +519,10 @@ connections:
     - publisher.*
 ```
 
-### System Example (0.4.0)
+### System Example (0.5.0)
 
 ```yaml
-autoware_system_design_format: 0.4.0
+autoware_system_design_format: 0.5.0
 name: AutowareSample.system
 variables:
   - name: config_path
@@ -400,6 +539,11 @@ modes:
   - name: LoggingSimulation
     description: Logged data replay simulation mode
 parameter_sets: []
+compute_units:
+  - name: main_ecu
+  - name: remote_ecu
+    kind: offboard
+    description: Remote operation station.
 components:
   - name: sensing
     entity: SampleSensorKit.module
@@ -443,6 +587,41 @@ parameters:
       - name: build_only
         type: bool
         value: false
+```
+
+### E/E Architecture Example (0.5.0)
+
+```yaml
+autoware_system_design_format: 0.5.0
+name: TypeAlphaBridge.ee_architecture
+networks:
+  - name: vehicle
+    subnet: 172.30.87.0/24
+devices:
+  - name: ecu_a
+    hardware: x86_64
+    interfaces:
+      - name: eth0
+        network: vehicle
+        address: 172.30.87.11
+    environments:
+      - name: host
+        daemon_port: 8781
+  - name: ecu_b
+    hardware: x86_64
+    interfaces:
+      - name: eth0
+        network: vehicle
+        address: 172.30.87.12
+    environments:
+      - name: host
+        daemon_port: 8782
+main_environment: ecu_a/host
+bindings:
+  - compute_unit: perception
+    environment: ecu_a/host
+  - compute_unit: map_localization
+    environment: ecu_b/host
 ```
 
 ## 8. Build System Functions

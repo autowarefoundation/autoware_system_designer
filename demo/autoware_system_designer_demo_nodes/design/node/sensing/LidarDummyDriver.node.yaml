@@ -28,6 +28,14 @@ param_values:
   - name: composable_node
     type: bool
     default: false
+  - name: sensor_ip
+    type: string
+    default: ""
+    description: Address of the LiDAR.
+  - name: host_ip
+    type: string
+    default: ""
+    description: Address the driver receives the LiDAR data on.
 
 # processes
 processes:

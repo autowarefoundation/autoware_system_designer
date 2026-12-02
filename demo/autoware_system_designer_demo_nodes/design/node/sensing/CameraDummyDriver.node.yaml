@@ -31,6 +31,10 @@ param_values:
   - name: composable_node
     type: bool
     default: false
+  - name: device
+    type: string
+    default: ""
+    description: Interface of the camera link on the host.
 
 # processes
 processes:

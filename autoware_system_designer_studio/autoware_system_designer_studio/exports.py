@@ -242,6 +242,15 @@ class SystemExport:
             if isinstance(unit, dict) and isinstance(unit.get("name"), str)
         ]
 
+    def ee_architectures(self) -> list[dict[str, Any]]:
+        """Resolved records of the E/E architectures the system is declared for."""
+        records = self.manifest.get("ee_architectures")
+        return [
+            record
+            for record in (records if isinstance(records, list) else [])
+            if isinstance(record, dict) and isinstance(record.get("name"), str)
+        ]
+
     def build_script_units(self, mode: str) -> list[str]:
         """Launched units of ``mode`` with a generated build script; a unit without packages has none."""
         scripts_dir = self.export_dir / BUILD_SCRIPTS_SUBDIR / mode
@@ -261,7 +270,14 @@ class SystemExport:
                 for item in (items if isinstance(items, list) else [])
                 if isinstance(item, dict) and isinstance(item.get("name"), str)
             }
-            views.append({"name": variant["name"], "arguments": arguments})
+            architecture = variant.get("ee_architecture")
+            views.append(
+                {
+                    "name": variant["name"],
+                    "arguments": arguments,
+                    "ee_architecture": architecture if isinstance(architecture, str) else None,
+                }
+            )
         return views
 
     def to_view(self, served_units: Optional[Iterable[str]], pages: dict[str, str]) -> dict[str, Any]:

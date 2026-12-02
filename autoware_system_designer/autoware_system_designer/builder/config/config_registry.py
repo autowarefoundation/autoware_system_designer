@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Type
 
 from autoware_system_designer.builder.resolution.variant_resolver import (
+    EeArchitectureVariantResolver,
     ModuleVariantResolver,
     NodeVariantResolver,
     SystemVariantResolver,
@@ -37,9 +38,12 @@ from autoware_system_designer.common.exceptions import (
 from autoware_system_designer.common.path_utils import canonical_path
 from autoware_system_designer.common.source_location import SourceLocation, format_source, source_from_config
 from autoware_system_designer.model.config import (
+    EXPERIMENTAL_FILE_SUFFIXES,
     Config,
     ConfigSubType,
     ConfigType,
+    DeviceConfig,
+    EeArchitectureConfig,
     ModuleConfig,
     NodeConfig,
     ParameterSetConfig,
@@ -262,6 +266,7 @@ class ConfigRegistry:
 
         for file_path in config_yaml_file_paths:
             logger.debug(f"Loading entity from: {file_path}")
+            experimental = str(file_path).endswith(EXPERIMENTAL_FILE_SUFFIXES)
 
             # ── format-version gate ──────────────────────────────────
             try:
@@ -275,6 +280,9 @@ class ConfigRegistry:
                 if not ver_result.compatible:
                     # Major version mismatch → stop immediately
                     src = SourceLocation(file_path=Path(file_path))
+                    if experimental:
+                        logger.warning(f"Skipping E/E design file: {ver_result.message}{format_source(src)}")
+                        continue
                     raise FormatVersionError(f"{ver_result.message}{format_source(src)}")
                 if ver_result.minor_newer:
                     # Minor version newer than tool → warn and track
@@ -310,6 +318,9 @@ class ConfigRegistry:
 
             except Exception as e:
                 src = SourceLocation(file_path=Path(file_path))
+                if experimental:
+                    logger.warning(f"Skipping E/E design file that fails to load: {e}{format_source(src)}")
+                    continue
                 error = annotate_error(e, f"loading design file {file_path}", src)
                 # Newer-minor files loaded so far may be related to the failure.
                 if self.minor_version_mismatch_files:
@@ -463,6 +474,20 @@ class ConfigRegistry:
             self.get_system,
         )
 
+    def get_ee_architecture(self, name: str) -> EeArchitectureConfig:
+        """Get an E/E architecture entity by name. Resolves base/variant if applicable."""
+        return self._get_entity_with_base(
+            name,
+            ConfigType.EE_ARCHITECTURE,
+            ValidationError,
+            EeArchitectureVariantResolver,
+            self.get_ee_architecture,
+        )
+
+    def get_device(self, name: str) -> DeviceConfig:
+        """Get a device entity by name."""
+        return self._get_entity_with_base(name, ConfigType.DEVICE, ValidationError)
+
     def get_entity_by_type(self, name: str, entity_type: str) -> Config:
         """Get an entity by name and type."""
         if entity_type == ConfigType.NODE:
@@ -473,6 +498,10 @@ class ConfigRegistry:
             return self.get_parameter_set(name)
         elif entity_type == ConfigType.SYSTEM:
             return self.get_system(name)
+        elif entity_type == ConfigType.EE_ARCHITECTURE:
+            return self.get_ee_architecture(name)
+        elif entity_type == ConfigType.DEVICE:
+            return self.get_device(name)
         else:
             raise ValidationError(f"Unknown entity type: {entity_type}")
 

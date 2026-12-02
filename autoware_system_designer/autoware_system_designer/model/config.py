@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, TypedDict, Union
 
@@ -48,18 +48,29 @@ class ComputeUnit:
     An ``onboard`` unit runs on the deployed vehicle and gets a launcher. An
     ``offboard`` unit is a participant outside the vehicle (infrastructure,
     cloud, remote operation); its components are declared for wiring only.
+
+    ``requires`` names the capabilities (e.g. ``gpu``) the unit's execution
+    environment has to provide, whatever hardware that turns out to be.
     """
 
     name: str
     kind: str = "onboard"  # one of COMPUTE_UNIT_KINDS
     description: str = ""
+    requires: List[str] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, d: dict) -> "ComputeUnit":
+        # One name or a list of names; the E/E architecture resolution rejects entries that are no name.
+        requires = d.get("requires")
+        if requires is None:
+            requires = []
+        elif not isinstance(requires, list):
+            requires = [requires]
         return cls(
             name=d["name"],
             kind=d.get("kind", "onboard"),
             description=d.get("description", ""),
+            requires=list(requires),
         )
 
 
@@ -127,6 +138,12 @@ class ParameterSetItemDict(TypedDict, total=False):
     param_values: List[Dict[str, Any]]
 
 
+DEVICE_ROLES = ("ecu", "switch", "router", "sensor", "actuator", "other")
+
+# Design files of the experimental E/E architecture; a failure in one warns and leaves the file out.
+EXPERIMENTAL_FILE_SUFFIXES = (".ee_architecture.yaml", ".device.yaml")
+
+
 class ConfigType:
     """Constants for entity types."""
 
@@ -134,11 +151,13 @@ class ConfigType:
     MODULE = "module"
     PARAMETER_SET = "parameter_set"
     SYSTEM = "system"
+    EE_ARCHITECTURE = "ee_architecture"
+    DEVICE = "device"
 
     @classmethod
     def get_all_types(cls) -> List[str]:
         """Get all valid entity types."""
-        return [cls.NODE, cls.MODULE, cls.PARAMETER_SET, cls.SYSTEM]
+        return [cls.NODE, cls.MODULE, cls.PARAMETER_SET, cls.SYSTEM, cls.EE_ARCHITECTURE, cls.DEVICE]
 
 
 class ConfigSubType:
@@ -217,6 +236,7 @@ class SystemConfig(Config):
     mode_configs: Optional[Dict[str, Dict[str, Any]]] = None  # Mode-specific overrides/removals
     parameter_sets: Optional[List[str]] = None  # System-level parameter sets
     compute_units: Optional[List[ComputeUnit]] = None  # Declared units; None when the system declares none
+    peripherals: Optional[List[Dict[str, Any]]] = None  # Hardware a component talks to, by logical name
     components: Optional[List[ComponentDict]] = None
     connections: Optional[List[Any]] = None
     variables: Optional[List[VariableDict]] = None
@@ -226,3 +246,40 @@ class SystemConfig(Config):
     # Boundary ports of a subsystem, each bound to a topic; absent from system files.
     inputs: Optional[List[PortDefinition]] = None
     outputs: Optional[List[PortDefinition]] = None
+
+
+@dataclass
+class EeArchitectureConfig(Config):
+    """Data structure for E/E architecture entities.
+
+    The physical side of a deployment: networks, devices with their execution
+    environments, the connections between device interfaces, time
+    synchronization, and the binding of each compute unit to one environment
+    and of each peripheral to one device. It names compute units and
+    peripherals only, never components.
+    """
+
+    base: Optional[str] = None  # Parent entity name for variants
+    networks: Optional[List[Dict[str, Any]]] = None
+    devices: Optional[List[Dict[str, Any]]] = None
+    connections: Optional[List[Dict[str, Any]]] = None
+    time_sync: Optional[List[Dict[str, Any]]] = None
+    bindings: Optional[List[Dict[str, Any]]] = None
+    main_environment: Optional[str] = None
+
+
+@dataclass
+class DeviceConfig(Config):
+    """Data structure for device entities.
+
+    One kind of hardware: its interfaces, the execution environments it
+    offers, and for a composite device its parts and the connections between
+    them. An E/E architecture instantiates it by name.
+    """
+
+    role: str = "other"  # one of DEVICE_ROLES
+    hardware: Optional[str] = None
+    interfaces: Optional[List[Dict[str, Any]]] = None
+    environments: Optional[List[Dict[str, Any]]] = None
+    parts: Optional[List[Dict[str, Any]]] = None
+    connections: Optional[List[Dict[str, Any]]] = None

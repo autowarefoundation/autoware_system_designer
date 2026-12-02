@@ -70,6 +70,8 @@ logger = logging.getLogger(__name__)
 
 SITE_FILE_ENV = "AUTOWARE_SYSTEM_DESIGNER_SITE_FILE"
 SITE_PEERS_KEY = "peers"
+SITE_ARCHITECTURE_KEY = "ee_architecture"
+SITE_ENVIRONMENT_KEY = "environment"
 
 PEER_CONNECTING = "connecting"
 PEER_CONNECTED = "connected"
@@ -208,8 +210,7 @@ def site_file_path(explicit: Optional[Path]) -> Optional[Path]:
     return Path(named).expanduser() if named else None
 
 
-def load_site_file(path: Path) -> list[PeerSpec]:
-    """Peer bindings of a site file."""
+def _read_site_file(path: Path) -> dict[str, Any]:
     import yaml
 
     try:
@@ -217,9 +218,25 @@ def load_site_file(path: Path) -> list[PeerSpec]:
     except (OSError, yaml.YAMLError) as exc:
         raise PeerConfigError(f"cannot read site file {path}: {exc}") from exc
     if content is None:
-        return []
+        return {}
     if not isinstance(content, dict):
         raise PeerConfigError(f"site file {path} must be a mapping")
+    return content
+
+
+def load_site_environment(path: Path) -> tuple[Optional[str], Optional[str]]:
+    """E/E architecture of the site and the environment of this daemon, as a site file names them."""
+    content = _read_site_file(path)
+    architecture, environment = content.get(SITE_ARCHITECTURE_KEY), content.get(SITE_ENVIRONMENT_KEY)
+    for key, value in ((SITE_ARCHITECTURE_KEY, architecture), (SITE_ENVIRONMENT_KEY, environment)):
+        if value is not None and not isinstance(value, str):
+            raise PeerConfigError(f"site file {path}: {key} must be a name")
+    return architecture, environment
+
+
+def load_site_file(path: Path) -> list[PeerSpec]:
+    """Peer bindings of a site file."""
+    content = _read_site_file(path)
     peers = content.get(SITE_PEERS_KEY) or {}
     if not isinstance(peers, dict):
         raise PeerConfigError(f"site file {path}: {SITE_PEERS_KEY} must map compute units to peers")
@@ -365,8 +382,9 @@ class PeerClient:
 class PeerTunnel:
     """The SSH forward a peer's address answers on, kept running as a job; ``job`` is the current one."""
 
-    def __init__(self, url: str, destination: str, runner: jobs.JobRunner) -> None:
+    def __init__(self, url: str, destination: str, runner: jobs.JobRunner, config: Optional[Path] = None) -> None:
         self.destination = destination
+        self._config = config
         self.job: Optional[jobs.Job] = None
         self._port = urlsplit(url).port
         self._runner = runner
@@ -374,7 +392,8 @@ class PeerTunnel:
     def argv(self) -> list[str]:
         forward = f"127.0.0.1:{self._port}:127.0.0.1:{self._port}"
         options = [arg for option in SSH_OPTIONS for arg in ("-o", option)]
-        return [shutil.which(SSH) or SSH, "-N", *options, "-L", forward, "--", self.destination]
+        config = [] if self._config is None else ["-F", str(self._config)]
+        return [shutil.which(SSH) or SSH, *config, "-N", *options, "-L", forward, "--", self.destination]
 
     async def run(self) -> None:
         delay = TUNNEL_RESTART_MIN_S
@@ -828,6 +847,7 @@ class PeerRegistry:
         runner: jobs.JobRunner,
         local_units: Iterable[str] = (),
         port: int = 0,
+        ssh_config: Optional[Path] = None,
     ) -> None:
         specs = merge_specs(specs)
         validate_specs(specs, local_units, port)
@@ -836,7 +856,13 @@ class PeerRegistry:
             units_by_url.setdefault(spec.url, []).append(spec.unit)
         ssh_by_url = {spec.url: spec.ssh for spec in specs}
         self.links = [
-            PeerLink(url, units, hub, describe, PeerTunnel(url, ssh_by_url[url], runner) if ssh_by_url[url] else None)
+            PeerLink(
+                url,
+                units,
+                hub,
+                describe,
+                PeerTunnel(url, ssh_by_url[url], runner, ssh_config) if ssh_by_url[url] else None,
+            )
             for url, units in units_by_url.items()
         ]
         self._by_unit = {unit: link for link in self.links for unit in link.units}

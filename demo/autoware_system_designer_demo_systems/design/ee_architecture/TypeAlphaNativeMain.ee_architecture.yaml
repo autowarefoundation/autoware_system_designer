@@ -1,0 +1,43 @@
+autoware_system_design_format: 0.5.0
+
+name: TypeAlphaNativeMain.ee_architecture
+
+description: TypeAlphaHost with sensing_perception on the ECU's operating system, beside the containers of the other units.
+
+base: TypeAlphaHost.ee_architecture
+
+override:
+  devices:
+    - name: ecu
+      hardware: x86_64
+      interfaces:
+        - name: eth1
+          bitrate: 10G
+          network: sensor
+          address: 172.30.88.1
+        - name: gmsl0
+          type: gmsl
+          bitrate: 6G
+        - name: can0
+          type: can
+          bitrate: 500k
+      environments:
+        - name: host
+          shared_memory: true
+          daemon_port: 8781
+        - name: map_localization
+          kind: container
+          shared_memory: true
+          daemon_port: 8782
+        - name: planning_control
+          kind: container
+          shared_memory: true
+          daemon_port: 8783
+        - name: vehicle_system
+          kind: container
+          shared_memory: true
+          daemon_port: 8784
+  main_environment: ecu/host
+  bindings:
+    - compute_unit: sensing_perception
+      environment: ecu/host

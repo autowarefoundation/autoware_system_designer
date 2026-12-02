@@ -1,0 +1,48 @@
+autoware_system_design_format: 0.4.1
+
+name: SystemMonitorDummy.node
+
+description: Dummy system monitor that watches the kinematic state and the control command and periodically publishes the emergency control request.
+
+package:
+  name: autoware_system_designer_demo_nodes
+  provider: dummy
+
+launch:
+  plugin: autoware::system_designer_demo_nodes::SystemMonitor
+  executable: system_monitor_node
+
+# interfaces
+subscribers:
+  - name: kinematics
+    message_type: std_msgs/msg/Float64MultiArray
+  - name: control_cmd
+    message_type: std_msgs/msg/Float32
+
+publishers:
+  - name: emergency_control_cmd
+    message_type: std_msgs/msg/Bool
+
+param_files: []
+param_values: []
+
+# processes
+processes:
+  - name: queue_kinematics
+    trigger_conditions:
+      - on_input: kinematics
+    outcomes:
+      - to_queue: kinematics
+  - name: queue_control_cmd
+    trigger_conditions:
+      - on_input: control_cmd
+    outcomes:
+      - to_queue: control_cmd
+  - name: judge
+    trigger_conditions:
+      - periodic: 10.0 # Hz
+    reads:
+      - from_queue: kinematics
+      - from_queue: control_cmd
+    outcomes:
+      - to_output: emergency_control_cmd

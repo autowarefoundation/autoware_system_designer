@@ -13,10 +13,17 @@
 # limitations under the License.
 
 import logging
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from autoware_system_designer.builder.resolution.connection_resolver import filter_connections_by_removed_entities
-from autoware_system_designer.model.config import ComputeUnit, ModuleConfig, NodeConfig, RemapEntry, SystemConfig
+from autoware_system_designer.model.config import (
+    ComputeUnit,
+    EeArchitectureConfig,
+    ModuleConfig,
+    NodeConfig,
+    RemapEntry,
+    SystemConfig,
+)
 from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
 
 logger = logging.getLogger(__name__)
@@ -195,6 +202,7 @@ class SystemVariantResolver(VariantResolver):
             {"field": "modes", "key_field": "name"},
             {"field": "parameter_sets", "key_field": None},  # Parameter sets are appended
             {"field": "compute_units", "key_field": "name", "converter": ComputeUnit.from_dict},
+            {"field": "peripherals", "key_field": "name"},
             {"field": "components", "key_field": "name"},
             {"field": "connections", "key_field": None},
             {"field": "node_groups", "key_field": "name"},
@@ -234,6 +242,7 @@ class SystemVariantResolver(VariantResolver):
             {"field": "modes", "key_field": "name"},
             {"field": "parameter_sets", "key_field": None},  # Remove parameter sets by value
             {"field": "compute_units", "key_field": "name"},
+            {"field": "peripherals", "key_field": "name"},
             {"field": "components", "key_field": "name"},
             {"field": "variables", "key_field": "name"},
             {"field": "connections", "key_field": None},
@@ -241,6 +250,90 @@ class SystemVariantResolver(VariantResolver):
             {"field": "remaps", "key_field": "source"},
         ]
         self._resolve_removals(system_config, remove_config, remove_specs)
+
+
+class EeArchitectureVariantResolver(VariantResolver):
+    """Resolver for E/E architecture entity variants."""
+
+    _SPECS = [
+        {"field": "networks", "key_field": "name"},
+        {"field": "devices", "key_field": "name"},
+        {"field": "time_sync", "key_field": "name"},
+    ]
+
+    @staticmethod
+    def _binding_key(binding: Any) -> Optional[Tuple[str, Any]]:
+        """Bound name of a binding: its compute unit or its peripheral; None for an entry that is no mapping."""
+        if not isinstance(binding, dict):
+            return None
+        kind = "peripheral" if "peripheral" in binding else "compute_unit"
+        value = binding.get(kind)
+        return (kind, value) if isinstance(value, str) else None
+
+    @staticmethod
+    def _connection_keys(connection: Any) -> List[Tuple[str, Any]]:
+        """Keys a connection is matched by: its name, and its kind with the set of its endpoints."""
+        if not isinstance(connection, dict):
+            return []
+        keys: List[Tuple[str, Any]] = []
+        if isinstance(connection.get("name"), str):
+            keys.append(("name", connection["name"]))
+        for kind in ("link", "bus"):
+            ends = connection.get(kind)
+            if isinstance(ends, list) and all(isinstance(end, str) for end in ends):
+                keys.append((kind, frozenset(ends)))
+        return keys
+
+    def _resolve_keyed(self, base: List[Any], removals: List[Any], overrides: List[Any], keys_of) -> List[Any]:
+        """Entries of a list with the removed ones dropped and each override replacing the entry it matches by any
+        key, or appended when it matches none."""
+        removed = {key for spec in removals or [] for key in keys_of(spec)}
+        entries = [dict(e) if isinstance(e, dict) else e for e in base or [] if not removed & set(keys_of(e))]
+        for override in overrides or []:
+            index = next(
+                (i for i, entry in enumerate(entries) if set(keys_of(entry)) & set(keys_of(override))),
+                None,
+            )
+            if index is None:
+                entries.append(override)
+            else:
+                entries[index] = override
+        return entries
+
+    def _resolve_bindings(self, architecture: EeArchitectureConfig, config_yaml: Dict[str, Any]) -> None:
+        def keys_of(binding: Any) -> List[Tuple[str, Any]]:
+            key = self._binding_key(binding)
+            return [] if key is None else [key]
+
+        architecture.bindings = self._resolve_keyed(
+            architecture.bindings,
+            (config_yaml.get("remove") or {}).get("bindings"),
+            (config_yaml.get("override") or {}).get("bindings"),
+            keys_of,
+        )
+
+    def _resolve_connections(self, architecture: EeArchitectureConfig, config_yaml: Dict[str, Any]) -> None:
+        architecture.connections = self._resolve_keyed(
+            architecture.connections,
+            (config_yaml.get("remove") or {}).get("connections"),
+            (config_yaml.get("override") or {}).get("connections"),
+            self._connection_keys,
+        )
+
+    def resolve(self, architecture: EeArchitectureConfig, config_yaml: Dict[str, Any]):
+        """
+        Apply variant rules from config_yaml to architecture.
+        Modifies architecture in-place.
+        """
+        remove_config = config_yaml.get("remove", {})
+        if remove_config:
+            self._resolve_removals(architecture, remove_config, self._SPECS)
+        self._resolve_merges(architecture, config_yaml, self._SPECS)
+        self._resolve_connections(architecture, config_yaml)
+        self._resolve_bindings(architecture, config_yaml)
+        main_environment = (config_yaml.get("override") or {}).get("main_environment")
+        if main_environment:
+            architecture.main_environment = main_environment
 
 
 class NodeVariantResolver(VariantResolver):

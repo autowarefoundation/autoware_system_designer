@@ -121,6 +121,7 @@
     // ── Data transformation ─────────────────────────────────────────────────────
 
     transformDataToElk(root) {
+      this._indexGateways(root);
       this.elementData.clear();
       this.portToEdges.clear();
       this.portToNode.clear();
@@ -173,7 +174,8 @@
           style.nodeBaseH,
           style.nodeBaseH +
             maxPorts * (style.portSize + style.portSpacing * 2) +
-            (containerTarget ? style.badgeH + style.badgePad : 0),
+            (containerTarget ? style.badgeH + style.badgePad : 0) +
+            this._gatewayIconReserve(instance, style),
         );
 
         const title = this._titleOf(instance);
@@ -293,6 +295,17 @@
       if (rootNode?.ports.length)
         return { id: CANVAS_ID, children: [rootNode], edges: [] };
       return rootNode;
+    }
+
+    // Node path -> peripherals it is a gateway of: the hardware the node talks to.
+    _indexGateways(root) {
+      this.gateways = new Map();
+      (root?.peripherals || []).forEach((peripheral) => {
+        (peripheral?.nodes || []).forEach((path) => {
+          if (!this.gateways.has(path)) this.gateways.set(path, []);
+          this.gateways.get(path).push(peripheral.name);
+        });
+      });
     }
 
     _indexParents(root) {
@@ -990,6 +1003,24 @@
       visit(laidOut, 0);
     }
 
+    _isGateway(instance) {
+      return (
+        instance?.entity_type === "node" &&
+        !!this.gateways?.get(instance.path)?.length
+      );
+    }
+
+    _gatewayIconSize(style) {
+      return Math.round(style.badgeH * 1.5);
+    }
+
+    // Height a gateway node with inputs adds for its hardware mark above them.
+    // Ports stay centered on their side, so twice the slot lowers them by one.
+    _gatewayIconReserve(instance, style) {
+      if (!this._isGateway(instance) || !instance.in_ports?.length) return 0;
+      return (this._gatewayIconSize(style) + style.badgePad) * 2;
+    }
+
     calculateNodeWidth(instance, style, title, depth) {
       const maxWestLabelW = (instance.in_ports || []).reduce(
         (max, p) =>
@@ -1098,6 +1129,14 @@
       const containerTarget = this.getContainerTarget(userData);
       if (containerTarget) {
         this._appendBadge(g, node, style, containerTarget);
+      }
+      if (this._isGateway(userData)) {
+        this._appendGatewayIcon(
+          g,
+          node,
+          style,
+          this.gateways.get(userData.path),
+        );
       }
 
       if (node.labels?.length > 0) {
@@ -1258,6 +1297,47 @@
       };
 
       return rect;
+    }
+
+    // Hardware mark on the input side of a gateway node, above its inputs, so
+    // hardware reads as the node's source in the left-to-right flow; a double
+    // click opens its first peripheral in the E/E view.
+    _appendGatewayIcon(g, node, style, peripherals) {
+      const size = this._gatewayIconSize(style);
+      const pad = style.badgePad;
+      const westTops = (node.ports || [])
+        .filter((port) => (port.x || 0) + port.width / 2 <= node.width / 2)
+        .map((port) => port.y || 0);
+      const y = westTops.length
+        ? Math.min(...westTops) - style.portSpacing - pad - size
+        : Math.round(style.nodeBaseH / 2);
+      const icon = document.createElementNS(SVG_NS, "g");
+      icon.setAttribute("transform", `translate(${pad * 2},${y})`);
+      icon.classList.add("gateway-icon");
+      icon.dataset.peripherals = peripherals.join(" ");
+      const title = document.createElementNS(SVG_NS, "title");
+      title.textContent = `Gateway of ${peripherals.join(", ")}; double-click to open in E/E`;
+      const back = document.createElementNS(SVG_NS, "rect");
+      back.setAttribute("width", size);
+      back.setAttribute("height", size);
+      back.setAttribute("rx", Math.max(1, Math.round(style.cornerR * 0.6)));
+      back.classList.add("gateway-icon-back");
+      // Plug on a 10-unit grid: cable from the left, prongs to the right.
+      const glyph = document.createElementNS(SVG_NS, "path");
+      glyph.setAttribute(
+        "d",
+        "M0.5 5H3M7 3v4H5a2 2 0 0 1 0-4zM7 4h2.5M7 6h2.5",
+      );
+      glyph.setAttribute("transform", `scale(${size / 10})`);
+      glyph.setAttribute("stroke-width", 1);
+      glyph.classList.add("gateway-icon-glyph");
+      icon.append(title, back, glyph);
+      icon.addEventListener("dblclick", (event) => {
+        event.stopPropagation();
+        if (this.hasDragged) return;
+        this.options.onOpenPeripheral?.(peripherals[0]);
+      });
+      g.appendChild(icon);
     }
 
     _appendBadge(g, node, style, containerTarget) {

@@ -21,6 +21,7 @@ the exported JSON; the artifacts manifest (``deployment.json``) makes a
 finished export self-describing, so artifacts can be reloaded without a build.
 """
 
+import copy
 import json
 import logging
 import os
@@ -33,6 +34,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from autoware_system_designer.builder.config.config_registry import ConfigRegistry, format_duplicate_report
 from autoware_system_designer.builder.deployment_instance import DeploymentInstance
+from autoware_system_designer.builder.ee_architecture import peripheral_arguments, resolve_ee_architecture
 from autoware_system_designer.builder.export.instance_to_json import collect_system_structure
 from autoware_system_designer.builder.export.json_io import (
     extract_system_structure_data,
@@ -70,10 +72,14 @@ from autoware_system_designer.generator.ros2_launcher.generate_module_launcher i
 from autoware_system_designer.generator.subsystem_launcher import generate_subsystem_launcher
 from autoware_system_designer.generator.subsystem_parameters import PackagePaths
 from autoware_system_designer.model import serde
-from autoware_system_designer.model.config import NodeConfig, SystemConfig
+from autoware_system_designer.model.config import EXPERIMENTAL_FILE_SUFFIXES, NodeConfig, SystemConfig
 from autoware_system_designer.model.export_schema import SCHEMA_VERSION
 from autoware_system_designer.parser.data_validator import split_package_qualifier
-from autoware_system_designer.parser.deployment_parser import peek_target_system_name, resolve_input_target
+from autoware_system_designer.parser.deployment_parser import (
+    deployment_ee_architectures,
+    peek_target_system_name,
+    resolve_input_target,
+)
 from autoware_system_designer.parser.subsystem_parser import (
     KIND_SUBSYSTEM,
     KIND_SYSTEM,
@@ -86,6 +92,8 @@ from autoware_system_designer.parser.subsystem_parser import (
 from autoware_system_designer.parser.yaml_parser import yaml_parser
 
 logger = logging.getLogger(__name__)
+
+EE_ARCHITECTURE_SUFFIX = ".ee_architecture"
 
 
 @dataclass
@@ -104,6 +112,8 @@ class BuildArtifacts:
     compute_units: List[Dict[str, Any]] = field(default_factory=list)
     # Units each mode gets launchers for; the launchable set export consumers list.
     launch_units: Dict[str, List[str]] = field(default_factory=dict)
+    # E/E architectures the deployment declares the system for, resolved against its compute units.
+    ee_architectures: List[Dict[str, Any]] = field(default_factory=list)
     file_package_map: Dict[str, str] = field(default_factory=dict)
     package_resolution_by_name: Dict[str, Optional[str]] = field(default_factory=dict)
     packages_without_provider: List[str] = field(default_factory=list)
@@ -160,6 +170,7 @@ def load_build_artifacts(output_root_dir: str, system_name: str) -> BuildArtifac
         mode_keys=payload.get("mode_keys", []),
         compute_units=payload.get("compute_units", []),
         launch_units=payload.get("launch_units", {}),
+        ee_architectures=payload.get("ee_architectures", []),
         file_package_map=payload.get("file_package_map", {}),
         package_resolution_by_name=payload.get("package_resolution_by_name", {}),
         packages_without_provider=payload.get("packages_without_provider", []),
@@ -181,13 +192,17 @@ class DeploymentBuilder:
         self._undefined_variables: Dict[str, Dict[str, List[str]]] = {}
         # Values holding $(command ...), by source location, over every mode.
         self._command_uses: Dict[str, str] = {}
+        # Built system structure of each mode.
+        self._structures: Dict[str, Dict[str, Any]] = {}
 
     def build(self) -> BuildArtifacts:
         try:
             system_config, deploy_variants, _table_path = self._resolve_target(self.deploy_config)
+            system_config = self._with_peripheral_arguments(system_config)
             artifacts = self._init_artifacts(system_config, deploy_variants)
             self._check_deploy_arguments(artifacts)
             self._build_modes(system_config, artifacts)
+            self._resolve_ee_architectures(system_config, artifacts)
             self._check_used_duplicates()
             self._check_undefined_variables(artifacts)
             self._report_command_substitutions()
@@ -286,6 +301,133 @@ class DeploymentBuilder:
             file_package_map=self.config_registry.file_package_map,
             config_registry=self.config_registry,
         )
+
+    @staticmethod
+    def _with_peripheral_arguments(system_config: SystemConfig) -> SystemConfig:
+        """Copy of the system declaring a system argument for each node parameter a peripheral takes from the E/E
+        architecture; the registry's system stays as its file declares it."""
+        declared = {argument.get("name") for argument in system_config.arguments or [] if isinstance(argument, dict)}
+        added = []
+        for entry in peripheral_arguments(system_config.peripherals):
+            if entry["argument"] in declared:
+                logger.warning(
+                    f"System {system_config.full_name} declares argument '{entry['argument']}', which parameter "
+                    f"'{entry['parameter']}' of peripheral '{entry['peripheral']}' is bound by; the system's own "
+                    f"argument is kept"
+                )
+                continue
+            declared.add(entry["argument"])
+            added.append(
+                {
+                    "name": entry["argument"],
+                    "description": f"{entry['value']} of peripheral '{entry['peripheral']}', set by the E/E architecture",
+                }
+            )
+        if not added:
+            return system_config
+        system_config = copy.copy(system_config)
+        system_config.arguments = [*(system_config.arguments or []), *added]
+        return system_config
+
+    def _resolve_ee_architectures(self, system_config: SystemConfig, artifacts: BuildArtifacts) -> None:
+        """Resolve the E/E architectures the deployments table lists; one that fails warns and is left out."""
+        names = deployment_ee_architectures(self.deploy_config.deployment_file)
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        if duplicates:
+            logger.warning(f"E/E architecture(s) {duplicates} are listed more than once in the deployments table")
+        names = list(dict.fromkeys(name.removesuffix(EE_ARCHITECTURE_SUFFIX) for name in names))
+        local = None
+        if names:
+            local = ConfigRegistry(
+                self._local_ee_design_files(),
+                self.config_registry.package_paths,
+                self.config_registry.file_package_map,
+            )
+        for name in names:
+            try:
+                record = resolve_ee_architecture(
+                    local.get_ee_architecture(name),
+                    system_config,
+                    local.get_device,
+                    self._structures,
+                )
+            except ValidationError as exc:
+                logger.warning(f"E/E architecture '{name}' is left out of the build: {exc}")
+                continue
+            except Exception as exc:  # experimental format: a malformed description never fails the build
+                logger.warning(
+                    f"E/E architecture '{name}' is left out of the build: malformed description "
+                    f"({type(exc).__name__}: {exc})"
+                )
+                logger.debug("E/E architecture resolution failure", exc_info=True)
+                continue
+            artifacts.ee_architectures.append(record)
+        self._bind_deploy_architectures(artifacts, system_config, names)
+
+    def _local_ee_design_files(self) -> List[str]:
+        """E/E architecture and device files of the package holding the deployments table.
+
+        They are local to that package, like the deployments table, and never looked up across the workspace.
+        """
+        root = self._deployment_package_root()
+        files = sorted(str(path) for suffix in EXPERIMENTAL_FILE_SUFFIXES for path in Path(root).rglob(f"*{suffix}"))
+        logger.debug(f"E/E design files of package '{root}': {files}")
+        return files
+
+    def _deployment_package_root(self) -> str:
+        """Package directory of the deployments table: the registered package containing it, else the nearest
+        directory with a package.xml, else the table's own directory."""
+        table = Path(canonical_path(self.deploy_config.deployment_file))
+        containing = [
+            Path(canonical_path(path))
+            for path in self.config_registry.package_paths.values()
+            if path and is_within(str(table), canonical_path(path))
+        ]
+        if containing:
+            return str(max(containing, key=lambda path: len(path.parts)))
+        for directory in table.parents:
+            if (directory / "package.xml").is_file():
+                return str(directory)
+        return str(table.parent)
+
+    @staticmethod
+    def _bind_deploy_architectures(artifacts: BuildArtifacts, system_config: SystemConfig, names: List[str]) -> None:
+        """Set the peripheral arguments of each deploy from the E/E architecture it names.
+
+        A deploy naming an architecture the build has no record of keeps no architecture and binds the arguments
+        by hand; an argument the deploy sets itself keeps the deploy's value.
+        """
+        records = {record["name"]: record for record in artifacts.ee_architectures}
+        bound = sorted({entry["argument"] for entry in peripheral_arguments(system_config.peripherals)})
+        for deploy_item in artifacts.deploy_variants:
+            name = deploy_item.pop("ee_architecture", None)
+            if name is not None:
+                name = name.removesuffix(EE_ARCHITECTURE_SUFFIX)
+                if name not in records:
+                    reason = "failed to resolve" if name in names else f"the deployments table does not list {names}"
+                    logger.warning(
+                        f"Deployment '{deploy_item.get('name')}' names E/E architecture '{name}', which {reason}"
+                    )
+                    name = None
+            if name is None:
+                if bound:
+                    logger.warning(
+                        f"Deployment '{deploy_item.get('name')}' has no E/E architecture; its launches bind "
+                        f"argument(s) {bound} by hand"
+                    )
+                continue
+            deploy_item["ee_architecture"] = name
+            arguments = list(deploy_item.get("arguments") or [])
+            deploy_item["arguments"] = arguments
+            given = {argument.get("name") for argument in arguments if isinstance(argument, dict)}
+            for parameter in (p for peripheral in records[name]["peripherals"] for p in peripheral["parameters"]):
+                if parameter["argument"] in given:
+                    logger.warning(
+                        f"Deployment '{deploy_item.get('name')}' sets argument '{parameter['argument']}', which "
+                        f"E/E architecture '{name}' sets; the deployment's value is kept"
+                    )
+                    continue
+                arguments.append({"name": parameter["argument"], "value": parameter["resolved"]})
 
     def _export_workspace_root(self) -> Optional[str]:
         """Token base for exported paths; None when the export tree sits outside the workspace.
@@ -491,6 +633,7 @@ class DeploymentBuilder:
                     mode_name, mode_system_config, artifacts
                 )
                 structure_payload = self._export_mode_structure(mode_key, deploy_instance, artifacts)
+                self._structures[mode_key] = structure_payload["data"]
                 resolver = deploy_instance.parameter_resolver
                 for location, value in (resolver.command_uses if resolver else {}).items():
                     self._command_uses.setdefault(location, value)

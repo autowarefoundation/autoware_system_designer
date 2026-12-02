@@ -1,0 +1,51 @@
+autoware_system_design_format: 0.5.0
+
+name: TypeAlphaLocalPair.ee_architecture
+
+description: TypeAlphaBridge without ecu_b; map_localization runs in a second container of ecu_a.
+
+base: TypeAlphaBridge.ee_architecture
+
+remove:
+  devices:
+    - name: ecu_b
+  connections:
+    - name: ecu_b_vehicle
+
+override:
+  devices:
+    - name: ecu_a
+      hardware: x86_64
+      interfaces:
+        - name: eth0
+          bitrate: 1G
+          network: vehicle
+          address: 172.30.87.11
+        - name: eth1
+          bitrate: 10G
+          network: sensor
+          address: 172.30.88.1
+        - name: gmsl0
+          type: gmsl
+          bitrate: 6G
+      environments:
+        - name: sensing_perception
+          kind: container
+          shared_memory: true
+          daemon_port: 8781
+        - name: map_localization
+          kind: container
+          shared_memory: true
+          daemon_port: 8782
+  main_environment: ecu_a/sensing_perception
+  time_sync:
+    - name: ecu_ptp
+      profile: ptpv2
+      grandmaster: ecu_a.eth0
+      reference: ntp
+      members: [ecu_c.eth0, ecu_d.eth0]
+  bindings:
+    - compute_unit: sensing_perception
+      environment: ecu_a/sensing_perception
+    - compute_unit: map_localization
+      environment: ecu_a/map_localization

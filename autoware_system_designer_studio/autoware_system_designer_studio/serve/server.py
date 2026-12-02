@@ -51,7 +51,21 @@ from autoware_system_designer_runtime.control_protocol import DEFAULT_POLICY, ME
 from .. import exports
 from ..pages import assets
 from ..pages.render import ICON_FILE, INDEX_PAGE, SYSTEMS_DIR, Site, system_pages
-from . import api, browse, build, events, jobs, launch, peers, record_watch, replay, runs, sources, storage
+from . import (
+    api,
+    architecture,
+    browse,
+    build,
+    events,
+    jobs,
+    launch,
+    peers,
+    record_watch,
+    replay,
+    runs,
+    sources,
+    storage,
+)
 from .events import TOPIC_DAEMON, TOPIC_SYSTEMS_CHANGED
 from .http import (
     CLIENT_HEADER,
@@ -160,6 +174,7 @@ def _error_response(error: api.ApiError, request_id: Any = None, *, with_id: boo
 class ServeDaemon:
     """One daemon instance; ``served_units`` None means every onboard unit is local to it.
 
+    ``environment`` is the daemon's place in an E/E architecture, None when it was given none.
     ``workspace`` is the colcon workspace builds run in, None when this daemon does not build.
     ``launch_env`` is the environment launch jobs run in (this process's when None; see launch.capture_env).
     ``log_root``, ``config_root`` and ``record_root`` override the roots of the settings file at
@@ -174,6 +189,8 @@ class ServeDaemon:
         *,
         port: int,
         served_units: Optional[Iterable[str]] = None,
+        environment: Optional[architecture.EnvironmentBinding] = None,
+        ssh_config: Optional[Path] = None,
         workspace: Optional[Path] = None,
         record_root: Optional[Path] = None,
         log_root: Optional[Path] = None,
@@ -190,6 +207,7 @@ class ServeDaemon:
     ) -> None:
         self.install_root = install_root
         self.served_units = None if served_units is None else sorted(set(served_units))
+        self.environment = environment
         self.workspace = workspace
         self.storage = storage.Storage.load(
             settings_path, log_root=log_root, config_root=config_root, record_root=record_root
@@ -202,7 +220,9 @@ class ServeDaemon:
         self.heartbeat_s = heartbeat_s
         self.hub = events.EventHub(max_event_subscribers, heartbeat_s)
         self.jobs = jobs.JobRunner(self.hub)
-        self.peers = peers.PeerRegistry(peer_specs, self.hub, self._describe, self.jobs, self.served_units or (), port)
+        self.peers = peers.PeerRegistry(
+            peer_specs, self.hub, self._describe, self.jobs, self.served_units or (), port, ssh_config
+        )
         self.methods = api.MethodRegistry()
         self.methods.register("health", self._health, get_path="health")
         self.methods.register("systems.list", self._systems_list, get_path="systems")
@@ -373,6 +393,7 @@ class ServeDaemon:
             "started_at": self._started_at,
             "install_root": str(self.install_root),
             "served_units": self.served_units,
+            "ee_architecture": None if self.environment is None else self.environment.to_view(),
             "workspace": None if self.workspace is None else str(self.workspace),
             "record_root": str(self.records.record_root),
             "bag_dirs": [str(directory) for directory in self.bag_dirs],
@@ -500,6 +521,7 @@ class ServeDaemon:
         if not isinstance(mode, str) or mode not in system.mode_keys():
             raise api.ApiError(api.INVALID_PARAMS, f"unknown mode {mode!r} of {system.id}")
         self._mode_conflict(system.id, mode)
+        self._check_deploy_architecture(system, api.str_param(params, "deploy"))
         launch_id = api.str_param(params, "launch")
         if launch_id is not None and not launch.valid_launch_id(launch_id):
             raise api.ApiError(api.INVALID_PARAMS, "launch must be an id of letters, digits, '_', '.' and '-'")
@@ -516,6 +538,21 @@ class ServeDaemon:
             entry[1] -= 1
             if not entry[1] and self._starting.get(key) is entry:
                 del self._starting[key]
+
+    def _check_deploy_architecture(self, system: exports.SystemExport, deploy: Optional[str]) -> None:
+        """Warns of a deploy built for another E/E architecture than the one this daemon runs in."""
+        if deploy is None or self.environment is None:
+            return
+        variant = next((v for v in system.deploy_variants() if v.get("name") == deploy), None)
+        wanted = (variant or {}).get("ee_architecture")
+        if wanted is not None and wanted != self.environment.architecture:
+            logger.warning(
+                "deploy variant %r of %s is for E/E architecture %r; this daemon runs in %r",
+                deploy,
+                system.id,
+                wanted,
+                self.environment.architecture,
+            )
 
     async def _start_unit(
         self, system: exports.SystemExport, compute_unit: str, mode: str, status: str, params: dict[str, Any]

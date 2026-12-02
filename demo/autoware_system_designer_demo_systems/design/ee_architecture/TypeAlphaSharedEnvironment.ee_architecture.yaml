@@ -1,0 +1,24 @@
+autoware_system_design_format: 0.5.0
+
+name: TypeAlphaSharedEnvironment.ee_architecture
+
+description: TypeAlphaBridge without ecu_c; map_localization and planning_control share the environment of ecu_b.
+
+base: TypeAlphaBridge.ee_architecture
+
+remove:
+  devices:
+    - name: ecu_c
+  connections:
+    - name: ecu_c_vehicle
+
+override:
+  time_sync:
+    - name: ecu_ptp
+      profile: ptpv2
+      grandmaster: ecu_a.eth0
+      reference: ntp
+      members: [ecu_b.eth0, ecu_d.eth0]
+  bindings:
+    - compute_unit: planning_control
+      environment: ecu_b/host
