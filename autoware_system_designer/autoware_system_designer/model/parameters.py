@@ -36,9 +36,11 @@ def _infer_array_type(value: Any) -> str:
         return "string_array"
     if all(isinstance(e, bool) for e in value):
         return "bool_array"
+    if any(isinstance(e, bool) for e in value):
+        return "string_array"
     if all(isinstance(e, int) for e in value):
         return "int_array"
-    if all(isinstance(e, float) for e in value):
+    if all(isinstance(e, (int, float)) for e in value):
         return "double_array"
     return "string_array"
 

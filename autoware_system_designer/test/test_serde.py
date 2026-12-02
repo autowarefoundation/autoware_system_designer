@@ -32,6 +32,16 @@ def test_parameter_record_keeps_native_value():
     assert param.value == "2e-3"
 
 
+def test_array_type_is_inferred_from_every_element():
+    assert Parameter("p", [1, 2]).data_type == "int_array"
+    assert Parameter("p", [1, 2.5]).data_type == "double_array"
+    assert Parameter("p", [True, False]).data_type == "bool_array"
+    assert Parameter("p", [True, 1]).data_type == "string_array"
+    assert Parameter("p", ["a", 1]).data_type == "string_array"
+    assert Parameter("p", []).data_type == "string_array"
+    assert Parameter("p", [1, 2], "array").data_type == "int_array"
+
+
 def test_parameter_dump_non_finite_float_as_yaml_text():
     assert dump(Parameter("limit", float("inf"), "double"))["value"] == ".inf"
     assert dump(Parameter("limits", [0.0, float("-inf")], "double_array"))["value"] == [0.0, "-.inf"]

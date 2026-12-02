@@ -910,27 +910,6 @@ class ParameterManager:
         logger.warning(f"Parameter file not found: {resolved_path}{format_source(source)}")
         return None
 
-    def _infer_ros_param_type(self, value: Any) -> str:
-        if isinstance(value, bool):
-            return "bool"
-        if isinstance(value, int):
-            return "int"
-        if isinstance(value, float):
-            return "double"
-        if isinstance(value, list):
-            if len(value) == 0:
-                return "string_array"
-            if isinstance(value[0], bool):
-                return "bool_array"
-            if isinstance(value[0], int):
-                return "int_array"
-            if isinstance(value[0], float):
-                return "double_array"
-            if isinstance(value[0], str):
-                return "string_array"
-            return "string_array"
-        return "string"
-
     def _load_parameters_from_file(
         self,
         file_path: str,
@@ -984,13 +963,13 @@ class ParameterManager:
             active_resolver = (resolver or self.parameter_resolver) if allow_substs else None
             for p_name, p_value in flattened_params.items():
                 # The file types its values; text holding a substitution is typed once substituted.
-                untyped = allow_substs and isinstance(p_value, str) and has_substitution(p_value)
+                is_text = isinstance(p_value, str) and not (allow_substs and has_substitution(p_value))
                 if active_resolver:
                     p_value = active_resolver.resolve_parameter_value(p_value, source=source)
                 self.parameters.set_parameter(
                     p_name,
                     p_value,
-                    data_type=None if untyped else self._infer_ros_param_type(p_value),
+                    data_type="string" if is_text else None,
                     allow_substs=allow_substs,
                     parameter_type=effective_type,
                     source=source,
