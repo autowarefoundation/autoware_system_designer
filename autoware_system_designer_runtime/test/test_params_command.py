@@ -88,3 +88,8 @@ def test_parameter_files_take_names_rcl_rejects_as_arguments(tmp_path):
     layer = {"rate": 10.0, "inputs_names.11": "stop", "source.101.name": "main", "empty": []}
     (path,) = write_parameter_files([layer], tmp_path)
     assert _file_values(path) == {"rate": 10.0, "inputs_names.11": "stop", "source.101.name": "main"}
+
+
+def test_parameter_files_take_nested_tuples(tmp_path):
+    (path,) = write_parameter_files([{"polygon": ((0.0, 1.0), (2.0, 3.0))}], tmp_path)
+    assert _file_values(path) == {"polygon": [[0.0, 1.0], [2.0, 3.0]]}

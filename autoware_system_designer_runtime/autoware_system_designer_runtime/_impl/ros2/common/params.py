@@ -193,8 +193,17 @@ def _settable_param(name: str, value: Any) -> bool:
     return True
 
 
+def _yaml_value(value: Any) -> Any:
+    """*value* with every tuple as a list, the sequence type safe_dump takes."""
+    if isinstance(value, (list, tuple)):
+        return [_yaml_value(e) for e in value]
+    if isinstance(value, Mapping):
+        return {k: _yaml_value(v) for k, v in value.items()}
+    return value
+
+
 def _settable_values(values: Mapping[str, Any]) -> dict[str, Any]:
-    return {k: list(v) if isinstance(v, tuple) else v for k, v in values.items() if _settable_param(k, v)}
+    return {k: _yaml_value(v) for k, v in values.items() if _settable_param(k, v)}
 
 
 def parameter_file_text(values: Mapping[str, Any]) -> str:
