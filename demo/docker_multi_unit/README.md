@@ -79,6 +79,11 @@ runs `ecu_a/host` here and `ecu_b`, `ecu_c`, `ecu_d` as containers. The daemon h
 `--ssh-config` on a configuration written under the state directory, and DDS crosses the bridge
 network from this machine's address on it.
 
+`ASD_HOST_DEVICE` names the device of the main environment: a main daemon in a container reaches
+its peers by the addresses of the architecture, and this machine does not answer on one. The export of an
+architecture is kept in the state directory and taken anew when a description or a device file is
+newer than it; an architecture the workspace does not export is reported and left out.
+
 ## Use
 
 ```bash

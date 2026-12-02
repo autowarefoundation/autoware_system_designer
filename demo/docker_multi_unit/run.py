@@ -89,6 +89,8 @@ PASS_GPUS = os.environ.get("ASD_GPUS") != "none"
 USER = "asd"
 SSHD_PORT = 2222
 KIND_HOST = "host"
+DEFAULT_DAEMON_PORT = 8780  # the studio's, for a lone environment that declares none
+DESIGN_SUFFIXES = (SUFFIX, ".device.yaml")
 NETWORK_OWN = "own"
 NATIVE = "native"
 
@@ -191,21 +193,31 @@ def build() -> None:
     for name in architectures():
         described = _describe(name)
         if described.returncode != 0:
-            raise ArchitectureError(f"no export of E/E architecture '{name}':\n{described.stderr.strip()}")
+            # The workspace exports the architectures its deployments table lists and that resolve.
+            print(f"no export of E/E architecture '{name}': {described.stderr.strip()}", file=sys.stderr)
+            _export_file(name).unlink(missing_ok=True)
+            continue
         _export_file(name).write_text(described.stdout)
+
+
+def _stale(name: str) -> bool:
+    """Whether the kept export of an architecture is missing or older than a description beside the design."""
+    export = _export_file(name)
+    if not export.is_file():
+        return True
+    designs = [path for suffix in DESIGN_SUFFIXES for path in ARCHITECTURE_DIR.parent.rglob(f"*{suffix}")]
+    return any(path.stat().st_mtime > export.stat().st_mtime for path in designs)
 
 
 class Architecture:
     """The stand-in of an E/E architecture: the one place its export is read."""
 
-    def __init__(self, name: str) -> None:
-        if name not in architectures():
-            raise ArchitectureError(f"no E/E architecture '{name}' of {SYSTEM} in {ARCHITECTURE_DIR}")
-        if not _export_file(name).is_file():
-            build()
+    def __init__(self, name: str, record: Optional[dict] = None) -> None:
+        if record is None:
+            record = self._exported(name)
         self.name = name
         self.project = _project(name)
-        self.record: dict = json.loads(_export_file(name).read_text())
+        self.record: dict = record
         # Resolved devices: parts of composite devices included, interfaces with their network attachments.
         self.devices: Dict[str, dict] = {device["id"]: device for device in self.record["wiring"]["devices"]}
         if HOST_DEVICE is not None and HOST_DEVICE not in self.devices:
@@ -219,9 +231,22 @@ class Architecture:
             raise ArchitectureError(f"no compute unit is bound in E/E architecture '{name}'")
         main = self.record["main_environment"] or bound[0]["id"]
         # The main environment runs its daemon even with no unit bound to it.
-        self.environments = [env for env in self.record["environments"] if env in bound or env["id"] == main]
-        if not any(env["id"] == main for env in self.environments):
+        self.environments = [
+            {**env, "daemon_port": env["daemon_port"] or DEFAULT_DAEMON_PORT}
+            for env in self.record["environments"]
+            if env in bound or env["id"] == main
+        ]
+        main_device = next((env["device"] for env in self.environments if env["id"] == main), None)
+        if main_device is None:
             raise ArchitectureError(f"E/E architecture '{name}' has no main environment '{main}'")
+        # The main daemon reaches the other devices by the addresses of the architecture, which this machine's
+        # network does not hold.
+        on_host = any(env["device"] == HOST_DEVICE for env in self.environments)
+        if on_host and HOST_DEVICE != main_device:
+            raise ArchitectureError(
+                f"ASD_HOST_DEVICE '{HOST_DEVICE}' is not the device '{main_device}' of the main environment of "
+                f"E/E architecture '{name}'"
+            )
         # Units on other devices than this machine: DDS and the forwards to them cross the bridge network.
         self.distributed = any(env["device"] != self.host_device for env in self.environments)
 
@@ -256,6 +281,17 @@ class Architecture:
             if place.main:
                 self.main: Unit = place
             self.units += [replace(place, name=unit) for unit in env["compute_units"]]
+
+    @staticmethod
+    def _exported(name: str) -> dict:
+        """Export of an architecture of the system, taken anew when a description is newer than it."""
+        if name not in architectures():
+            raise ArchitectureError(f"no E/E architecture '{name}' of {SYSTEM} in {ARCHITECTURE_DIR}")
+        if _stale(name):
+            build()
+        if not _export_file(name).is_file():
+            raise ArchitectureError(f"the workspace exports no E/E architecture '{name}'")
+        return json.loads(_export_file(name).read_text())
 
     def _service(self, env: dict) -> dict:
         port = env["daemon_port"]
@@ -353,6 +389,8 @@ class Architecture:
         for network in self.record["networks"]:
             name = network["name"]
             if name in used:
+                if not network.get("subnet"):
+                    raise ArchitectureError(f"network '{name}' of E/E architecture '{self.name}' has no subnet")
                 gateway = {"gateway": gateways[name]} if name in gateways else {}
                 networks[name] = {"ipam": {"config": [{"subnet": network["subnet"], **gateway}]}}
         config: dict = {"name": self.project, "services": self.services}
