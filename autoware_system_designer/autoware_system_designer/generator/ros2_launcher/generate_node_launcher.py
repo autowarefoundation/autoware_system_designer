@@ -19,10 +19,12 @@ from typing import Any, Dict, Optional
 
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.naming import pascal_to_snake
+from autoware_system_designer.common.parameter_types import to_launch_arg_attr
 from autoware_system_designer.common.path_utils import export_path
 from autoware_system_designer.common.template_renderer import TemplateRenderer
 from autoware_system_designer.model.config import ConfigType, NodeConfig
 from autoware_system_designer.model.execution import LaunchState
+from autoware_system_designer.model.parameters import canonical_parameter_type
 from autoware_system_designer.parser.data_parser import ConfigParser
 
 
@@ -58,6 +60,8 @@ def create_node_launcher_xml(node_config: NodeConfig) -> str:
     if launch_state != LaunchState.ROS2_LAUNCH_FILE:
         template_data["executable_name"] = launch_config.get("executable")
         template_data["container_target"] = launch_config.get("container_target")
+        if launch_state == LaunchState.NODE_CONTAINER:
+            template_data["container_name"] = template_data["node_name"]
         if launch_state == LaunchState.COMPOSABLE_NODE:
             template_data["plugin_name"] = launch_config.get("plugin")
 
@@ -76,7 +80,8 @@ def create_node_launcher_xml(node_config: NodeConfig) -> str:
     template_data["param_values"] = [
         {
             "name": pv.name,
-            "default_value": (str(pv.value).lower() if pv.type == "bool" or isinstance(pv.value, bool) else pv.value),
+            "default_value": to_launch_arg_attr(pv.value),
+            "is_string": canonical_parameter_type(pv.type, pv.value) == "string",
         }
         for pv in (node_config.param_values or [])
     ]
