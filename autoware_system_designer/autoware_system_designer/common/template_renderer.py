@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import os
 from functools import lru_cache
 from typing import Any, Mapping, Tuple
 
+import yaml
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
 from autoware_system_designer.common.parameter_types import (
     escape_launch_substitutions,
     is_launch_text,
+    scalar_text,
     to_launch_arg_attr,
     to_launch_param_attr,
+    typed_parameter_value,
 )
 
 
@@ -77,7 +81,21 @@ def _environment(template_dirs: Tuple[str, ...]) -> Environment:
     env.filters["launch_param_attr"] = to_launch_param_attr
     env.filters["launch_arg_attr"] = to_launch_arg_attr
     env.filters["launch_param_value"] = _launch_param_value
+    env.filters["yaml_param_value"] = _yaml_param_value
     return env
+
+
+def _yaml_param_value(param: Mapping[str, Any]) -> str:
+    """Single-line YAML text of a parameter value that reads back as the value of its type."""
+    value = typed_parameter_value(param["value"], param.get("type"))
+    if isinstance(value, tuple):
+        value = list(value)
+    if isinstance(value, (bool, int, float)):
+        return scalar_text(value)
+    if isinstance(value, str) and "\n" in value:
+        return json.dumps(value)
+    # A one-element flow sequence keeps the scalar on one line without a document end marker.
+    return yaml.safe_dump([value], default_flow_style=True, width=1_000_000_000).strip()[1:-1]
 
 
 def _launch_param_value(param: Mapping[str, Any]) -> Markup:
