@@ -5,7 +5,8 @@ import json
 import logging
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
+from urllib.parse import unquote
 
 import yaml
 
@@ -26,6 +27,20 @@ class CustomDumper(yaml.SafeDumper):
 
 
 CustomDumper.add_representer(list, CustomDumper.represent_list)
+
+
+def _resolve_json_pointer(document: Any, pointer: str) -> Any:
+    """Value at a JSON pointer (RFC 6901) of a document; LookupError when there is none."""
+    target = document
+    for token in unquote(pointer).split("/")[1:] if pointer else []:
+        token = token.replace("~1", "/").replace("~0", "~")
+        if isinstance(target, dict):
+            target = target[token]
+        elif isinstance(target, list) and token.isdigit():
+            target = target[int(token)]
+        else:
+            raise LookupError(token)
+    return target
 
 
 class SchemaToRosParamConverter:
@@ -66,75 +81,59 @@ class SchemaToRosParamConverter:
             return False
 
     def _resolve_refs(
-        self, schema_data: Union[Dict[str, Any], List[Any]], root_schema: Dict[str, Any]
+        self,
+        schema_data: Union[Dict[str, Any], List[Any]],
+        root_schema: Dict[str, Any],
+        base_dir: Optional[Path] = None,
+        active_refs: Tuple[Tuple[str, str], ...] = (),
     ) -> Union[Dict[str, Any], List[Any]]:
-        """Resolve $ref references in the schema."""
-        if isinstance(schema_data, dict):
-            if "$ref" in schema_data:
-                ref_path = schema_data["$ref"]
-                # Handle references to external files
-                if isinstance(ref_path, str) and not ref_path.startswith("#"):
-                    file_path, _, def_path = ref_path.partition("#")
+        """Schema with every $ref replaced by its target; keys beside a $ref override the target's.
 
-                    # Resolve external file path relative to current schema location
-                    external_file_path = self.schema_path.parent / file_path
-                    if not external_file_path.exists():
-                        self.logger.warning(f"Referenced file not found: {external_file_path}")
-                        return schema_data
-
-                    try:
-                        with open(external_file_path, "r") as f:
-                            external_schema = json.load(f)
-
-                        # If there's a definition path (after #), resolve it
-                        if def_path:
-                            if def_path.startswith("/definitions/"):
-                                def_name = def_path.replace("/definitions/", "")
-                                if "definitions" in external_schema and def_name in external_schema["definitions"]:
-                                    resolved = self._resolve_refs(
-                                        external_schema["definitions"][def_name], external_schema
-                                    )
-                                    # Merge any additional properties (excluding $ref)
-                                    if isinstance(resolved, dict):
-                                        resolved = resolved.copy()
-                                        for key, value in schema_data.items():
-                                            if key != "$ref":
-                                                resolved[key] = value
-                                        return resolved
-                            else:
-                                # Handle other paths if needed, or root reference
-                                pass
-                        else:
-                            # Use the whole external file
-                            return self._resolve_refs(external_schema, external_schema)
-
-                    except Exception as e:
-                        self.logger.error(f"Error loading referenced file {external_file_path}: {e}")
-                        return schema_data
-
-                # Handle internal references
-                elif isinstance(ref_path, str) and ref_path.startswith("#/definitions/"):
-                    def_name = ref_path.replace("#/definitions/", "")
-                    if "definitions" in root_schema and def_name in root_schema["definitions"]:
-                        resolved = self._resolve_refs(root_schema["definitions"][def_name], root_schema)
-                        # Merge any additional properties (excluding $ref)
-                        if isinstance(resolved, dict):
-                            resolved = resolved.copy()
-                            for key, value in schema_data.items():
-                                if key != "$ref":
-                                    resolved[key] = value
-                            return resolved
-                return schema_data
-            else:
-                # Recursively resolve refs in nested objects
-                resolved = {}
-                for key, value in schema_data.items():
-                    resolved[key] = self._resolve_refs(value, root_schema)
-                return resolved
-        elif isinstance(schema_data, list):
-            return [self._resolve_refs(item, root_schema) for item in schema_data]
-        else:
+        A $ref is "<file>#<JSON pointer>" with either part optional; a file is relative to
+        the schema holding the reference. A reference that cannot be resolved stays in place.
+        """
+        base_dir = base_dir or self.schema_path.parent
+        if isinstance(schema_data, list):
+            return [self._resolve_refs(item, root_schema, base_dir, active_refs) for item in schema_data]
+        if not isinstance(schema_data, dict):
             return schema_data
+
+        ref = schema_data.get("$ref")
+        if not isinstance(ref, str):
+            return {
+                key: self._resolve_refs(value, root_schema, base_dir, active_refs) for key, value in schema_data.items()
+            }
+
+        file_part, _, pointer = ref.partition("#")
+        document, document_dir = root_schema, base_dir
+        if file_part:
+            external_path = base_dir / file_part
+            try:
+                with open(external_path, "r") as f:
+                    document = json.load(f)
+            except (OSError, ValueError) as e:
+                self.logger.warning(f"Unresolved $ref '{ref}' in {self.schema_path}: {e}")
+                return schema_data
+            document_dir = external_path.parent
+
+        ref_key = (str(document_dir / file_part) if file_part else str(id(root_schema)), pointer)
+        if ref_key in active_refs:
+            self.logger.warning(f"Unresolved $ref '{ref}' in {self.schema_path}: it refers to itself")
+            return schema_data
+        try:
+            target = _resolve_json_pointer(document, pointer)
+        except LookupError:
+            self.logger.warning(f"Unresolved $ref '{ref}' in {self.schema_path}: no such location")
+            return schema_data
+
+        resolved = self._resolve_refs(target, document, document_dir, active_refs + (ref_key,))
+        if not isinstance(resolved, dict):
+            return resolved
+        resolved = dict(resolved)
+        for key, value in schema_data.items():
+            if key != "$ref":
+                resolved[key] = self._resolve_refs(value, root_schema, base_dir, active_refs)
+        return resolved
 
     def _extract_defaults_from_resolved_schema(self, resolved_schema: Dict[str, Any]) -> Dict[str, Any]:
         """Extract default values from a resolved schema."""
@@ -164,8 +163,6 @@ class SchemaToRosParamConverter:
                     nested_defaults = self._extract_defaults_from_properties(prop_data)
                     if nested_defaults:
                         defaults[prop_name] = nested_defaults
-                elif prop_data.get("type") == "array" and "default" in prop_data:
-                    defaults[prop_name] = prop_data["default"]
 
         return defaults
 

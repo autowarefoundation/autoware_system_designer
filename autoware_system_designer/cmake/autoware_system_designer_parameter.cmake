@@ -41,7 +41,8 @@ macro(autoware_system_designer_parameter)
       # Create output files list for dependencies
       set(CONFIG_FILES "")
       foreach(SCHEMA_FILE ${SCHEMA_FILES})
-        get_filename_component(SCHEMA_NAME ${SCHEMA_FILE} NAME_WE)
+        get_filename_component(SCHEMA_NAME ${SCHEMA_FILE} NAME)
+        string(REGEX REPLACE "\\.schema\\.json$" "" SCHEMA_NAME "${SCHEMA_NAME}")
         list(APPEND CONFIG_FILES "${CONFIG_OUTPUT_DIR}/${SCHEMA_NAME}.param.yaml")
       endforeach()
 
