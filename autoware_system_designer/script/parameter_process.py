@@ -105,7 +105,7 @@ class SchemaToRosParamConverter:
             }
 
         file_part, _, pointer = ref.partition("#")
-        document, document_dir = root_schema, base_dir
+        document, document_dir, document_key = root_schema, base_dir, str(id(root_schema))
         if file_part:
             external_path = base_dir / file_part
             try:
@@ -115,8 +115,9 @@ class SchemaToRosParamConverter:
                 self.logger.warning(f"Unresolved $ref '{ref}' in {self.schema_path}: {e}")
                 return schema_data
             document_dir = external_path.parent
+            document_key = str(external_path.resolve())
 
-        ref_key = (str(document_dir / file_part) if file_part else str(id(root_schema)), pointer)
+        ref_key = (document_key, pointer)
         if ref_key in active_refs:
             self.logger.warning(f"Unresolved $ref '{ref}' in {self.schema_path}: it refers to itself")
             return schema_data
