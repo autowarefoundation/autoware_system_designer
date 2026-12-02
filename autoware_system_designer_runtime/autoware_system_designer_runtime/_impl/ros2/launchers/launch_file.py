@@ -42,7 +42,7 @@ import logging
 import sys
 from typing import Mapping, Optional
 
-from ..common.params import params_dict
+from ..common.params import params_dict, scalar_text
 
 logger = logging.getLogger(__name__)
 
@@ -52,11 +52,9 @@ logger = logging.getLogger(__name__)
 
 def _launch_arg_str(value: object) -> str:
     """Launch-argument text of a resolved value; booleans in the lowercase form launch files compare against."""
-    if isinstance(value, bool):
-        return "true" if value else "false"
     if isinstance(value, list):
         return json.dumps(value)
-    return str(value)
+    return scalar_text(value)
 
 
 def include_cmdline(spec: Mapping, global_files: Optional[list[str]] = None) -> list[str]:

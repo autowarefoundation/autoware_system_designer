@@ -4,13 +4,13 @@
 {# One priority tier: values expanded from files, files loaded at launch time, then direct values. #}
 {% macro param_tier(node, file_value_types, file_type, value_types) %}
 {% for param in node.param_values if param.parameter_type in file_value_types %}
-<param name="{{ param.name }}" value="{{ param.value | launch_param_attr }}"/>
+<param name="{{ param.name }}" {{ param | launch_param_value }}/>
 {% endfor %}
 {% for param_file in node.launch_time_param_files|default([]) if param_file.parameter_type == file_type %}
 <param from="{{ param_file.path }}" allow_substs="{{ param_file.allow_substs | lower }}"/>
 {% endfor %}
 {% for param in node.param_values if param.parameter_type in value_types %}
-<param name="{{ param.name }}" value="{{ param.value | launch_param_attr }}"/>
+<param name="{{ param.name }}" {{ param | launch_param_value }}/>
 {% endfor %}
 {% endmacro %}
 {% macro node_configuration(node) %}
@@ -25,7 +25,7 @@
 {% if entry.path is defined %}
 <param from="{{ entry.path }}" allow_substs="{{ entry.allow_substs | lower }}"/>
 {% else %}
-<param name="{{ entry.name }}" value="{{ entry.value | launch_param_attr }}"/>
+<param name="{{ entry.name }}" {{ entry | launch_param_value }}/>
 {% endif %}
 {% endfor %}
 {% else %}
@@ -50,7 +50,7 @@
 {% if param.name in forward_args %}
     <arg name="{{ param.name }}" value="$(var {{ param.name }})"/>
 {% else %}
-    <arg name="{{ param.name }}" value="{{ param.value }}"/>
+    <arg name="{{ param.name }}" value="{{ param.value | launch_arg_attr }}"/>
 {% endif %}
 {% endif %}
 {% endfor %}
@@ -59,7 +59,7 @@
 {% if param.name in forward_args %}
     <arg name="{{ param.name }}" value="$(var {{ param.name }})"/>
 {% else %}
-    <arg name="{{ param.name }}" value="{{ param.value }}"/>
+    <arg name="{{ param.name }}" value="{{ param.value | launch_arg_attr }}"/>
 {% endif %}
 {% endif %}
 {% endfor %}
@@ -68,7 +68,7 @@
 {% if param.name in forward_args %}
     <arg name="{{ param.name }}" value="$(var {{ param.name }})"/>
 {% else %}
-    <arg name="{{ param.name }}" value="{{ param.value }}"/>
+    <arg name="{{ param.name }}" value="{{ param.value | launch_arg_attr }}"/>
 {% endif %}
 {% endif %}
 {% endfor %}

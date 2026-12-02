@@ -79,7 +79,7 @@ class ParameterValueDefinition:
 
     name: str
     value: Any  # resolved value (from "value" or "default" in YAML)
-    type: str = "string"
+    type: Optional[str] = None  # declared type; None when the design gives none
 
     @classmethod
     def from_dict(cls, d: dict) -> ParameterValueDefinition:
@@ -87,5 +87,5 @@ class ParameterValueDefinition:
         return cls(
             name=d["name"],
             value=value,
-            type=d.get("type", "string"),
+            type=d.get("type"),
         )

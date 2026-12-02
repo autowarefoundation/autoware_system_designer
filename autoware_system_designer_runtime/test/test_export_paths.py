@@ -71,3 +71,38 @@ def test_bool_hint_coerces_written_values(value, expected):
 def test_empty_bool_value_is_not_false():
     """An empty value carries no truth; coercing it would hide a missing parameter."""
     assert resolve_value("", "bool") == ""
+
+
+def test_string_hint_keeps_the_text():
+    for text in ["123", "off", "1.10", "012", "", "null", "[a, b]"]:
+        assert resolve_value(text, "string") == text
+    assert resolve_value(123, "string") == "123"
+
+
+def test_int_hint_accepts_integral_decimal_text():
+    assert resolve_value("1.0", "int") == 1
+    assert resolve_value("12", "int") == 12
+    assert resolve_value("1.5", "int") == 1.5
+
+
+def test_bool_hint_reads_only_boolean_spellings(monkeypatch):
+    from autoware_system_designer_runtime._impl.ros2.common import params
+
+    warnings = []
+    monkeypatch.setattr(params.logger, "warning", lambda *args: warnings.append(args))
+    assert resolve_value("On", "bool") is True
+    assert resolve_value("0", "bool") is False
+    assert not warnings
+    assert resolve_value("maybe", "bool") == "maybe"
+    assert len(warnings) == 1
+
+
+def test_untyped_text_is_read_as_yaml():
+    assert resolve_value("0.5") == 0.5
+    assert resolve_value("off") is False
+    assert resolve_value("base_link") == "base_link"
+
+
+def test_native_values_pass_through():
+    assert resolve_value(1e-05, "double") == 1e-05
+    assert resolve_value([1, 2], "int_array") == [1, 2]

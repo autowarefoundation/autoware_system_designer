@@ -18,7 +18,12 @@ import re
 from typing import TYPE_CHECKING, Any, Collection, Dict, List, Optional
 
 from autoware_system_designer.common.exceptions import ParameterConfigurationError, ValidationError
-from autoware_system_designer.common.parameter_types import coerce_numeric_value, normalize_type_name, scalar_text
+from autoware_system_designer.common.parameter_types import (
+    coerce_numeric_value,
+    has_substitution,
+    normalize_type_name,
+    scalar_text,
+)
 from autoware_system_designer.common.source_location import SourceLocation, format_source, source_from_config
 from autoware_system_designer.model.execution import LaunchState
 from autoware_system_designer.model.export_schema import LauncherParamFileData, LauncherParamValueData
@@ -286,7 +291,7 @@ class ParameterManager:
             if param.value is not None and isinstance(param.value, str):
                 resolved_value = self.resolve_substitutions(param.value, source=getattr(param, "source", None))
                 if resolved_value != param.value:
-                    param.value = resolved_value
+                    param.assign(resolved_value, param.data_type)
 
         # Resolve all parameter file paths
         for param_file in self.parameter_files.list:
@@ -652,28 +657,7 @@ class ParameterManager:
                 if self.parameter_resolver:
                     param_value = self.parameter_resolver.resolve_parameter_value(param_value, source=p_source)
 
-                # When no type is declared, re-parse resolved strings via YAML so that
-                # values like "-1.1" or "true" coming from $(var ...) substitutions
-                # recover their proper Python type (mirrors ROS 2 XML launch behaviour).
-                # Exclude YAML 1.1 boolean spellings ("on"/"off"/"yes"/"no") that
-                # safe_load coerces to bool but are intentionally untyped strings here.
-                _YAML11_BOOL_STRINGS = frozenset({"yes", "no", "on", "off", "y", "n"})
-                if (
-                    not explicit_type
-                    and isinstance(param_value, str)
-                    and not param_value.startswith("$(")
-                    and param_value.strip().lower() not in _YAML11_BOOL_STRINGS
-                ):
-                    import yaml as _yaml
-
-                    try:
-                        _parsed = _yaml.safe_load(param_value)
-                        if isinstance(_parsed, (bool, int, float)):
-                            param_value = _parsed
-                    except Exception:
-                        pass
-
-                param_type = explicit_type or self._infer_ros_param_type(param_value)
+                param_type = explicit_type
                 param_value = self._normalize_parameter_value(param_value, param_type, p_source)
 
                 target_instance.parameter_manager.parameters.set_parameter(
@@ -974,12 +958,14 @@ class ParameterManager:
 
             active_resolver = resolver or self.parameter_resolver
             for p_name, p_value in flattened_params.items():
+                # The file types its values; text holding a substitution is typed once substituted.
+                untyped = isinstance(p_value, str) and has_substitution(p_value)
                 if active_resolver:
                     p_value = active_resolver.resolve_parameter_value(p_value, source=source)
                 self.parameters.set_parameter(
                     p_name,
                     p_value,
-                    data_type=self._infer_ros_param_type(p_value),
+                    data_type=None if untyped else self._infer_ros_param_type(p_value),
                     parameter_type=effective_type,
                     source=source,
                 )

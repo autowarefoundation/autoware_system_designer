@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from decimal import Decimal, InvalidOperation
-from typing import Any, Optional
+from typing import Any, Dict, Optional, Tuple
 
 import yaml
 
@@ -25,6 +25,13 @@ INTEGER_TYPES = {
 FLOAT_TYPES = {"float", "double", "float32", "float64"}
 ARRAY_TYPES = {"array", "string_array", "bool_array", "int_array", "double_array"}
 PATH_TYPES = {"directory"}
+
+_CANONICAL_TYPE_NAMES: Dict[str, str] = {
+    **{name: "string" for name in STRING_TYPES | PATH_TYPES},
+    **{name: "bool" for name in BOOL_TYPES},
+    **{name: "int" for name in INTEGER_TYPES},
+    **{name: "double" for name in FLOAT_TYPES},
+}
 
 ALLOWED_PARAMETER_TYPES = STRING_TYPES | BOOL_TYPES | INTEGER_TYPES | FLOAT_TYPES | ARRAY_TYPES | PATH_TYPES
 NUMERIC_TYPES = INTEGER_TYPES | FLOAT_TYPES
@@ -106,16 +113,85 @@ def scalar_text(value: Any) -> str:
     return str(value)
 
 
-def to_launch_param_attr(value: Any) -> str:
+def canonical_type_name(type_name: Any) -> Optional[str]:
+    """Canonical ROS 2 name of a declared parameter type; None when no type is declared."""
+    normalized = normalize_type_name(type_name)
+    if not normalized:
+        return None
+    return _CANONICAL_TYPE_NAMES.get(normalized, normalized)
+
+
+def has_substitution(text: str) -> bool:
+    """Whether text holds a substitution still to be resolved."""
+    return "$(" in text or "${" in text
+
+
+def read_untyped_text(text: str) -> Tuple[Any, Optional[str]]:
+    """Value and type of a string without a declared type, as launch reads it.
+
+    A bool or number is returned as such, and text that YAML reads as itself or as
+    null is a string. Text holding a substitution, or reading as a sequence or
+    mapping, has no type until launch.
+    """
+    if has_substitution(text):
+        return text, None
+    try:
+        parsed = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return text, "string"
+    if isinstance(parsed, bool):
+        return parsed, "bool"
+    if isinstance(parsed, int):
+        return parsed, "int"
+    if isinstance(parsed, float):
+        return parsed, "double"
+    if parsed is None or parsed == text:
+        return text, "string"
+    return text, None
+
+
+def typed_parameter_value(value: Any, data_type: Optional[str]) -> Any:
+    """Value in the form of its type: text for a string, floats for a double array."""
+    if data_type == "string" and isinstance(value, (bool, int, float)):
+        return scalar_text(value)
+    if data_type == "double_array" and isinstance(value, (list, tuple)):
+        return [float(e) if isinstance(e, int) and not isinstance(e, bool) else e for e in value]
+    return value
+
+
+def is_launch_text(value: Any, data_type: Optional[str]) -> bool:
+    """Whether a launch XML parameter needs ``type="str"`` to stay the string it is.
+
+    True for a string-typed value that YAML would read as another type, and for one
+    whose text is only known after a launch-time substitution.
+    """
+    if data_type != "string":
+        return False
+    text = typed_parameter_value(value, data_type)
+    if not isinstance(text, str):
+        return False
+    if has_substitution(text):
+        return True
+    try:
+        return yaml.safe_load(text) != text
+    except yaml.YAMLError:
+        return True
+
+
+def to_launch_param_attr(value: Any, data_type: Optional[str] = None) -> str:
     """Serialize a parameter value for a launch XML ``value`` attribute.
 
-    The XML frontend re-parses the attribute as YAML: a bare string that reads
-    back as YAML null (``null``, ``~``, empty) is single-quoted so it stays a
-    string; lists are emitted as YAML flow sequences.
+    The XML frontend reads the attribute as YAML unless the parameter carries
+    ``type="str"``. A string-typed value is emitted verbatim; see is_launch_text.
+    A string without a type that reads as YAML null (``null``, ``~``, empty) is
+    single-quoted so it stays a string. Lists are YAML flow sequences.
     """
+    value = typed_parameter_value(value, data_type)
     if isinstance(value, (list, tuple)):
         return yaml.safe_dump(list(value), default_flow_style=True, width=1_000_000_000).strip()
     if isinstance(value, str):
+        if data_type == "string":
+            return value
         try:
             reparsed = yaml.safe_load(value)
         except yaml.YAMLError:
@@ -123,4 +199,11 @@ def to_launch_param_attr(value: Any) -> str:
         if reparsed is None:
             return "'" + value.replace("'", "''") + "'"
         return value
+    return scalar_text(value)
+
+
+def to_launch_arg_attr(value: Any) -> str:
+    """Serialize a value for the ``value`` attribute of a launch XML ``<arg>``."""
+    if isinstance(value, (list, tuple)):
+        return yaml.safe_dump(list(value), default_flow_style=True, width=1_000_000_000).strip()
     return scalar_text(value)

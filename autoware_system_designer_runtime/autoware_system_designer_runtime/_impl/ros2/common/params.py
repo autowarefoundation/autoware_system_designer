@@ -20,6 +20,7 @@ import logging
 import re
 import shlex
 import subprocess
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional, Sequence, Union
 
@@ -33,49 +34,85 @@ _COMMAND_SUB = re.compile(r"^\$\(command\s+'(.+?)'(?:\s+'([^']*)')?\s*\)$", re.D
 _VALID_PARAM_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_./]*$")
 
 
-def resolve_value(value: Any, type_hint: Optional[str] = None) -> Any:
-    """Coerce a JSON param value to a Python value using *type_hint*.
+_BOOL_TEXT = {
+    **{text: True for text in ("true", "1", "yes", "on")},
+    **{text: False for text in ("false", "0", "no", "off")},
+}
 
-    ``$(command '<cmd>' ...)`` substitutions are resolved by running the
-    command, split into arguments without a shell, and using its stdout.
-    """
+
+def _command_output(text: str) -> Optional[str]:
+    """Stdout of a ``$(command '<cmd>' ...)`` substitution, run without a shell; None for other text."""
+    m = _COMMAND_SUB.match(text.strip())
+    if not m:
+        return None
+    cmd_str = m.group(1)
+    fallback = m.group(2) if m.group(2) is not None else ""
+    try:
+        argv = shlex.split(cmd_str)
+        if not argv:
+            return fallback
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=30)
+        if result.returncode == 0:
+            return result.stdout.strip()
+        logger.warning(
+            "command substitution failed (rc=%d): %s\n%s",
+            result.returncode,
+            cmd_str,
+            result.stderr.strip(),
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("command substitution error: %s: %s", cmd_str, exc)
+    return fallback
+
+
+def scalar_text(value: Any) -> str:
+    """Text of a scalar that YAML reads back as the same bool or number."""
     if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float, list)):
+        return "true" if value else "false"
+    if isinstance(value, float):
+        if value != value:
+            return ".nan"
+        if value in (float("inf"), float("-inf")):
+            return ".inf" if value > 0 else "-.inf"
+        text = format(Decimal(repr(value)), "f")
+        return text if "." in text else text + ".0"
+    return str(value)
+
+
+def resolve_value(value: Any, type_hint: Optional[str] = None) -> Any:
+    """Python value of a JSON param value of type *type_hint*.
+
+    A ``string`` value is its text. Text of another type is read by that type, and
+    text without a type, or not readable by its type, as YAML. The output of a
+    ``$(command ...)`` substitution is text.
+    """
+    hint = (type_hint or "").strip().lower()
+
+    if isinstance(value, (bool, int, float)):
+        return scalar_text(value) if hint == "string" else value
+    if isinstance(value, list):
         return value
 
     s = str(value)
 
-    m = _COMMAND_SUB.match(s.strip())
-    if m:
-        cmd_str = m.group(1)
-        fallback = m.group(2) if m.group(2) is not None else ""
-        try:
-            argv = shlex.split(cmd_str)
-            if not argv:
-                return fallback
-            result = subprocess.run(argv, capture_output=True, text=True, timeout=30)
-            if result.returncode == 0:
-                return result.stdout.strip()
-            logger.warning(
-                "command substitution failed (rc=%d): %s\n%s",
-                result.returncode,
-                cmd_str,
-                result.stderr.strip(),
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("command substitution error: %s: %s", cmd_str, exc)
-        return fallback
+    output = _command_output(s)
+    if output is not None:
+        return output
 
-    hint = (type_hint or "").strip().lower()
-
-    # An empty value carries no truth: it falls through rather than reading as False.
+    if hint == "string":
+        return s
+    # An empty value carries no truth: it falls through to the YAML reading.
     if hint == "bool" and s != "":
-        return s.lower() not in ("false", "0", "no", "off")
+        known = _BOOL_TEXT.get(s.strip().lower())
+        if known is not None:
+            return known
+        logger.warning("bool parameter value %r is not a boolean spelling", s)
     if hint == "int":
         try:
-            return int(s)
-        except ValueError:
+            number = Decimal(s.strip())
+            if number.is_finite() and number == number.to_integral_value():
+                return int(number)
+        except (InvalidOperation, ValueError):
             pass
     if hint == "double":
         try:

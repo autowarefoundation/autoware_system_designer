@@ -390,7 +390,7 @@ def test_subsystem_parameter_order():
     # A later value of an inline name opens a new file; a launch-time file closes the open one.
     assert plan_node_parameters(node) == [
         {"values": {"a": 1, "b": "x"}},
-        {"name": "s", "value": "$(var s)"},
+        {"name": "s", "value": "$(var s)", "type": None},
         {"values": {"s": False}},
         {"path": "$(var dir)/f.yaml", "allow_substs": True},
         {"values": {"s": True, "a": 2}},
@@ -429,3 +429,19 @@ def test_generate_subsystem_script(tmp_path):
     # Only the parameter files of the export reach the package source.
     assert [p.name for p in (package_dir / "exports" / "pipeline").iterdir()] == ["config"]
     assert not (package_dir / "config" / "pipeline").exists()
+
+
+def test_subsystem_parameter_file_values_follow_their_type():
+    from autoware_system_designer.generator.subsystem_parameters import plan_node_parameters
+
+    node = {
+        "param_values": [
+            {"name": "serial", "value": "012", "type": "string", "parameter_type": "DEFAULT"},
+            {"name": "count", "value": 12, "type": "int", "parameter_type": "DEFAULT"},
+            {"name": "scales", "value": [1, 2.5], "type": "double_array", "parameter_type": "DEFAULT"},
+            {"name": "listed", "value": "[a, b]", "type": None, "parameter_type": "DEFAULT"},
+        ],
+    }
+    assert plan_node_parameters(node) == [
+        {"values": {"serial": "012", "count": 12, "scales": [1.0, 2.5], "listed": ["a", "b"]}},
+    ]

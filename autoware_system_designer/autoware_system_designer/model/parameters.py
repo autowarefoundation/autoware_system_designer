@@ -14,9 +14,9 @@
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional
 
-from autoware_system_designer.common.parameter_types import float_text
+from autoware_system_designer.common.parameter_types import canonical_type_name, float_text, read_untyped_text
 from autoware_system_designer.common.source_location import SourceLocation
 from autoware_system_designer.model.domain import ParameterType
 
@@ -28,27 +28,6 @@ def parameter_type_to_str(value) -> str:
     if hasattr(value, "name"):
         return value.name
     return str(value)
-
-
-_TYPE_ALIASES: Dict[str, str] = {
-    "str": "string",
-    "boolean": "bool",
-    "float": "double",
-    "float32": "double",
-    "float64": "double",
-    "integer": "int",
-    "int8": "int",
-    "int16": "int",
-    "int32": "int",
-    "int64": "int",
-    "uint8": "int",
-    "uint16": "int",
-    "uint32": "int",
-    "uint64": "int",
-    "short": "int",
-    "long": "int",
-    "directory": "string",
-}
 
 
 def _infer_array_type(value: Any) -> str:
@@ -64,26 +43,30 @@ def _infer_array_type(value: Any) -> str:
     return "string_array"
 
 
-def canonical_parameter_type(data_type: Optional[str], value: Any) -> str:
-    """Canonical ROS 2 parameter type name; inferred from the value when absent."""
-    normalized = (data_type or "").strip().lower()
-    normalized = _TYPE_ALIASES.get(normalized, normalized)
+def canonical_parameter_type(data_type: Optional[str], value: Any) -> Optional[str]:
+    """Canonical ROS 2 parameter type name; inferred from the value when absent.
+
+    None for a string without a declared type whose type is only known at launch.
+    """
+    declared = canonical_type_name(data_type)
 
     # "array" without a subtype qualifier: infer the element type from value.
-    if normalized == "array":
+    if declared == "array":
         return _infer_array_type(value)
+    if declared:
+        return declared
 
-    if not normalized:
-        if isinstance(value, bool):
-            return "bool"
-        if isinstance(value, int):
-            return "int"
-        if isinstance(value, float):
-            return "double"
-        if isinstance(value, list):
-            return _infer_array_type(value)
-
-    return normalized or "string"
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, int):
+        return "int"
+    if isinstance(value, float):
+        return "double"
+    if isinstance(value, list):
+        return _infer_array_type(value)
+    if isinstance(value, str):
+        return read_untyped_text(value)[1]
+    return "string"
 
 
 def _json_value(value: Any) -> Any:
@@ -101,7 +84,8 @@ class Parameter:
 
     name: str
     value: Any = field(metadata={"dump": _json_value})
-    data_type: str = field(default="string", metadata={"alias": "type"})
+    # Canonical type name; None for a string whose type is only known at launch.
+    data_type: Optional[str] = field(default=None, metadata={"alias": "type"})
     # path to the schema file if available
     schema_path: Optional[str] = field(default=None, metadata={"exclude": True})
     # whether to allow substitutions in ROS launch
@@ -114,8 +98,11 @@ class Parameter:
         self.assign(self.value, self.data_type)
 
     def assign(self, value: Any, data_type: Optional[str]) -> None:
-        """Store a value with its canonical type name."""
-        self.data_type = canonical_parameter_type(data_type, value)
+        """Store a value with its canonical type name; a string without a type is read as launch reads it."""
+        if isinstance(value, str) and not canonical_type_name(data_type):
+            value, self.data_type = read_untyped_text(value)
+        else:
+            self.data_type = canonical_parameter_type(data_type, value)
         self.value = value
 
 
@@ -145,7 +132,7 @@ class ParameterList:
         self,
         parameter_name,
         parameter_value,
-        data_type: str = "string",
+        data_type: Optional[str] = None,
         schema_path: Optional[str] = None,
         allow_substs: bool = True,
         parameter_type: ParameterType = ParameterType.DEFAULT,
@@ -159,7 +146,7 @@ class ParameterList:
         Args:
             parameter_name: Name of the parameter
             parameter_value: Value of the parameter
-            data_type: Data type of the value
+            data_type: Declared type of the value; None to infer it from the value
             schema_path: Optional schema path
             allow_substs: Whether to allow substitutions
             parameter_type: Type of parameter with priority

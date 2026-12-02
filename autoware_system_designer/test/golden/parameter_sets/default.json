@@ -746,5 +746,5 @@
     "mode": "default",
     "system_name": "Tuned"
   },
-  "schema_version": "1.2"
+  "schema_version": "1.3"
 }
