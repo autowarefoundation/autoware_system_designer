@@ -44,6 +44,12 @@ override:
     - name: vehicle_can
       bus: [ecu_a.can0, vcu.can0]
   main_environment: ecu_a/sensing_perception
+  time_sync:
+    - name: ecu_ptp
+      profile: ptpv2
+      grandmaster: ecu_a.eth0
+      reference: ntp
+      members: [ecu_c.eth0]
   bindings:
     - compute_unit: sensing_perception
       environment: ecu_a/sensing_perception

@@ -13,6 +13,12 @@ remove:
     - name: ecu_c_vehicle
 
 override:
+  time_sync:
+    - name: ecu_ptp
+      profile: ptpv2
+      grandmaster: ecu_a.eth0
+      reference: ntp
+      members: [ecu_b.eth0]
   bindings:
     - compute_unit: planning_control
       environment: ecu_b/host

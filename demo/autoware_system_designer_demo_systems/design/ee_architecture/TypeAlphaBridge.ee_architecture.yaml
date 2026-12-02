@@ -2,12 +2,12 @@ autoware_system_design_format: 0.5.0
 
 name: TypeAlphaBridge.ee_architecture
 
-description: Three ECUs on one vehicle network, one compute unit on each; the LiDARs reach ecu_a through a sensor switch, the camera has a direct link and the vehicle controller is on the CAN bus of ecu_b.
+description: Three ECUs on one vehicle network, one compute unit on each, synchronized to ecu_a; the LiDARs reach ecu_a through a sensor switch, the camera has a direct link and the vehicle controller is on the CAN bus of ecu_b.
 
 networks:
   - name: vehicle
     subnet: 172.30.87.0/24
-    carries: [daemon, dds]
+    carries: [daemon, dds, ptp]
   - name: sensor
     subnet: 172.30.88.0/24
     carries: [ptp]
@@ -109,6 +109,11 @@ connections:
     bus: [ecu_b.can0, vcu.can0]
 
 time_sync:
+  - name: ecu_ptp
+    profile: ptpv2
+    grandmaster: ecu_a.eth0
+    reference: ntp
+    members: [ecu_b.eth0, ecu_c.eth0]
   - name: sensor_ptp
     profile: ptpv2
     grandmaster: ecu_a.eth1

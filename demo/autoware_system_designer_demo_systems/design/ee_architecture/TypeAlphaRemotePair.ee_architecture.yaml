@@ -33,6 +33,12 @@ override:
           kind: container
           shared_memory: true
           daemon_port: 8783
+  time_sync:
+    - name: ecu_ptp
+      profile: ptpv2
+      grandmaster: ecu_a.eth0
+      reference: ntp
+      members: [ecu_b.eth0]
   bindings:
     - compute_unit: map_localization
       environment: ecu_b/map_localization
