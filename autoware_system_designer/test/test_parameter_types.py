@@ -172,6 +172,8 @@ _DEFAULTS = """\
   ros__parameters:
     file_text: "1"
     file_number: 1
+    file_small: 1e-8
+    file_small_text: "1e-8"
     file_arg: $(var vehicle_id)
 """
 
@@ -193,6 +195,8 @@ def test_types_in_the_launcher_and_the_structure(tmp_path):
     assert params == {
         "file_text": ("1", "str"),
         "file_number": ("1", None),
+        "file_small": ("0.00000001", None),
+        "file_small_text": ("1e-8", None),
         "file_arg": ("$(var vehicle_id)", None),
         "vehicle_id": ("$(var vehicle_id)", "str"),
         "serial": ("012", "str"),
@@ -289,3 +293,27 @@ def test_allow_substs_defaults_to_true(tmp_path):
     values = {p.get("name"): (p.get("value"), p.get("type")) for p in params if p.get("name")}
     assert values["file_arg"] == ("$(var vehicle_id)", None)
     assert {p.get("allow_substs") for p in params if p.get("from")} == {"true"}
+
+
+def test_plain_exponent_notation_is_a_float_and_quoted_is_text():
+    from autoware_system_designer.parser.yaml_parser import yaml_parser
+
+    data = yaml_parser.load_config_from_string(
+        'plain: 1e-8\nno_sign: 1.5e3\nupper: -2E+3\nquoted: "1e-8"\nword: v1e5\nlisted: [1e-3, 2.0]\n'
+    )
+    assert data == {
+        "plain": 1e-08,
+        "no_sign": 1500.0,
+        "upper": -2000.0,
+        "quoted": "1e-8",
+        "word": "v1e5",
+        "listed": [0.001, 2.0],
+    }
+
+
+def test_untyped_exponent_text_is_a_float():
+    assert read_untyped_text("1e-3") == (0.001, "double")
+    assert read_untyped_text("1.5e3") == (1500.0, "double")
+    assert read_untyped_text("v1e5") == ("v1e5", "string")
+    param = Parameter("p", "1e-3", "string")
+    assert (param.value, param.data_type) == ("1e-3", "string")

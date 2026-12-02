@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Optional, Tuple
 
@@ -113,6 +114,10 @@ def scalar_text(value: Any) -> str:
     return str(value)
 
 
+# A float in exponent notation that YAML 1.1 reads as a string: no fraction or no exponent sign (1e-3, 1.5e3).
+EXPONENT_FLOAT = re.compile(r"^[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)[eE][-+]?[0-9]+$")
+
+
 def canonical_type_name(type_name: Any) -> Optional[str]:
     """Canonical ROS 2 name of a declared parameter type; None when no type is declared."""
     normalized = normalize_type_name(type_name)
@@ -129,8 +134,8 @@ def has_substitution(text: str) -> bool:
 def read_untyped_text(text: str) -> Tuple[Any, Optional[str]]:
     """Value and type of a string without a declared type, as launch reads it.
 
-    A bool or number is returned as such, and text that YAML reads as itself or as
-    null is a string. Text holding a substitution, or reading as a sequence or
+    A bool or number is returned as such, a float also in the exponent notation YAML
+    reads as text, and text that YAML reads as itself or as null is a string. Text holding a substitution, or reading as a sequence or
     mapping, has no type until launch.
     """
     if has_substitution(text):
@@ -145,6 +150,8 @@ def read_untyped_text(text: str) -> Tuple[Any, Optional[str]]:
         return parsed, "int"
     if isinstance(parsed, float):
         return parsed, "double"
+    if isinstance(parsed, str) and EXPONENT_FLOAT.match(parsed.strip()):
+        return float(parsed), "double"
     if parsed is None or parsed == text:
         return text, "string"
     return text, None
