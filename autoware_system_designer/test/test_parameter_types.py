@@ -22,6 +22,7 @@ import yaml
 from pipeline_harness import run_pipeline
 
 from autoware_system_designer.common.parameter_types import (
+    escape_launch_substitutions,
     is_launch_text,
     read_untyped_text,
     to_launch_arg_attr,
@@ -282,6 +283,10 @@ def test_allow_substs_false_keeps_file_substitutions_as_text(tmp_path):
         "$(var vehicle_id)/vehicle.param.yaml": "false",
         "$(var vehicle_id)/override.param.yaml": "false",
     }
+
+
+def test_escaped_text_keeps_its_backslashes():
+    assert escape_launch_substitutions(r"^\d+$(var a)") == r"^\\d+\$(var a)"
 
 
 def test_allow_substs_defaults_to_true(tmp_path):

@@ -211,7 +211,7 @@ def to_launch_param_attr(value: Any, data_type: Optional[str] = None) -> str:
 
 def escape_launch_substitutions(text: str) -> str:
     """Launch XML attribute text in which every substitution of *text* reads as written."""
-    return text.replace("$(", "\\$(")
+    return text.replace("\\", "\\\\").replace("$(", "\\$(")
 
 
 def to_launch_arg_attr(value: Any) -> str:
