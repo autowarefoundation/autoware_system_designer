@@ -89,3 +89,34 @@ test("entityKey is the path, plus a node's name when the path ends elsewhere", (
   assert.equal(NamespaceTree.entityKey(own), "/sensing/lidar");
   assert.equal(NamespaceTree.entityKey(placed), "/detection/replay");
 });
+
+function tree(paths) {
+  return NamespaceTree.build(paths.map((path) => ({ path, name: path })));
+}
+
+test("several top entries start closed with everything beneath them open", () => {
+  const expanded = new Set(["/stale"]);
+  NamespaceTree.expandInitial(
+    tree(["/sensing/lidar/top/driver", "/perception/detector"]),
+    expanded,
+  );
+  assert.deepEqual([...expanded].sort(), [
+    "/perception/detector",
+    "/sensing/lidar",
+    "/sensing/lidar/top",
+    "/sensing/lidar/top/driver",
+  ]);
+});
+
+test("a lone top entry starts open, its children closed and the rest open", () => {
+  const expanded = new Set();
+  NamespaceTree.expandInitial(
+    tree(["/perception/detection/lidar/detector", "/perception/tracker"]),
+    expanded,
+  );
+  assert.deepEqual([...expanded].sort(), [
+    "/perception",
+    "/perception/detection/lidar",
+    "/perception/detection/lidar/detector",
+  ]);
+});

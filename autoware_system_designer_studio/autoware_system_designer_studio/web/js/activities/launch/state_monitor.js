@@ -647,14 +647,7 @@
         node.children.forEach(index);
       };
       index(root);
-      // Top-level entries start folded; everything beneath them starts expanded.
-      expanded.clear();
-      const expand = (node) =>
-        node.children.forEach((child) => {
-          expanded.add(child.path);
-          expand(child);
-        });
-      root.children.forEach((child) => expand(child));
+      SD.NamespaceTree.expandInitial(root, expanded);
       if (run) placeRun();
       renderTree();
       renderLaunchers();

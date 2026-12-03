@@ -66,7 +66,7 @@
       });
     }
 
-    // Entities of the structure draw the tree; top-level entries start open.
+    // Entities of the structure draw the tree.
     function setStructure(data) {
       root = data
         ? SD.NamespaceTree.build(
@@ -77,7 +77,7 @@
           )
         : null;
       expanded.clear();
-      if (root) root.children.forEach((child) => expanded.add(child.path));
+      if (root) SD.NamespaceTree.expandInitial(root, expanded);
       render();
     }
 

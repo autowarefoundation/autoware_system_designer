@@ -152,5 +152,32 @@
     return matchCount;
   }
 
-  SD.NamespaceTree = { loadStructure, entities, entityKey, build, render };
+  // Depth of the entries a tree lists closed, everything beneath them open:
+  // the top entries, or the children of a lone top entry, which is open.
+  // `tops` is the number of top entries.
+  function foldDepth(tops) {
+    return tops === 1 ? 1 : 0;
+  }
+
+  // Fills `expanded` with the paths a tree starts open with.
+  function expandInitial(root, expanded) {
+    expanded.clear();
+    const fold = foldDepth(root.children.size);
+    const walk = (node, depth) =>
+      node.children.forEach((child) => {
+        if (depth !== fold) expanded.add(child.path);
+        walk(child, depth + 1);
+      });
+    walk(root, 0);
+  }
+
+  SD.NamespaceTree = {
+    loadStructure,
+    entities,
+    entityKey,
+    build,
+    render,
+    foldDepth,
+    expandInitial,
+  };
 })();

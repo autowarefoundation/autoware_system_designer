@@ -1072,25 +1072,31 @@
       };
     }
 
-    // Whether a group left untouched is open: a top group is closed and the
-    // groups under it open; the services group is open, the groups right under
-    // it closed and the deeper ones open. A filter text opens every group.
-    function groupOpen(key, path, depth) {
+    const inServices = (path) =>
+      path === `/${SERVICES}` || path.startsWith(`/${SERVICES}/`);
+
+    // Whether a group left untouched is open: the groups at depth `fold` are
+    // closed and the others open; the services group is open, the groups right
+    // under it closed and the deeper ones open. A filter text opens every group.
+    function groupOpen(key, path, depth, fold) {
       if (query) return true;
       if (folds.has(key)) return folds.get(key);
-      const services = `/${SERVICES}`;
-      return path === services || path.startsWith(`${services}/`)
-        ? depth !== 1
-        : depth > 0;
+      return depth !== (inServices(path) ? 1 : fold);
     }
 
     // A tree node's own rows drawn by `rowOf(row)`, then its sub-groups, each
     // level indented by depth. Root rows beside sub-groups sit in the group "/".
-    function appendTree(body, node, depth, span, rowOf) {
+    // `fold` is the depth of the groups listed closed, set by the top groups
+    // beside the services group.
+    function appendTree(body, node, depth, span, rowOf, fold) {
       const children =
         !depth && node.rows.length && node.children.length
           ? [rootGroup(node), ...node.children]
           : node.children;
+      if (!depth)
+        fold = SD.NamespaceTree.foldDepth(
+          children.filter((child) => !inServices(child.path)).length,
+        );
       if (children === node.children)
         node.rows.forEach((row) => {
           const tr = rowOf(row);
@@ -1099,9 +1105,9 @@
         });
       children.forEach((child) => {
         const key = `${list}:${child.path}`;
-        const open = groupOpen(key, child.path, depth);
+        const open = groupOpen(key, child.path, depth, fold);
         body.appendChild(groupElement(child, depth, open, key, span));
-        if (open) appendTree(body, child, depth + 1, span, rowOf);
+        if (open) appendTree(body, child, depth + 1, span, rowOf, fold);
       });
     }
 
