@@ -1,6 +1,7 @@
 // Launch: what a compute unit offers from its reach on the daemon, its session
 // of the shown mode and the session holding it, which session holds a unit,
-// and the labels of the peer daemon serving a unit.
+// the labels of the peer daemon serving a unit, and the launch arguments set
+// for a subsystem, in a request and in a launch command.
 (function () {
   const SD = window.SD;
   const launch = (SD.activities.launch ||= {});
@@ -82,7 +83,39 @@
     return lines.join("\n");
   }
 
+  // The declared launch arguments with a value set, name -> value; an
+  // argument left empty keeps its default.
+  function argumentOverrides(declared, values) {
+    const overrides = {};
+    (declared || []).forEach(({ name }) => {
+      const value = values?.[name];
+      if (typeof value === "string" && value !== "") overrides[name] = value;
+    });
+    return overrides;
+  }
+
+  function shellWord(text) {
+    return /^[\w@%+=:,./-]+$/.test(text)
+      ? text
+      : `'${text.replace(/'/g, "'\\''")}'`;
+  }
+
+  // `command` of a launch method with the overrides as its arguments:
+  // `--arg name=value` of the runtime, `name:=value` of ros2 launch.
+  function commandWithArguments(command, method, overrides) {
+    if (!command) return command;
+    return Object.entries(overrides).reduce(
+      (text, [name, value]) =>
+        method === "native"
+          ? `${text} --arg ${shellWord(`${name}=${value}`)}`
+          : `${text} ${shellWord(`${name}:=${value}`)}`,
+      command,
+    );
+  }
+
   launch.unitActions = unitActions;
+  launch.argumentOverrides = argumentOverrides;
+  launch.commandWithArguments = commandWithArguments;
   launch.unitHolder = unitHolder;
   launch.holderLabel = holderLabel;
   launch.peerLabel = peerLabel;

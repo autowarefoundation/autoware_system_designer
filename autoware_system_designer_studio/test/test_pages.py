@@ -263,6 +263,10 @@ def test_subsystem_export_carries_its_launch_file_interface(tmp_path):
         ],
     }
     assert subsystem.to_view(None, {})["kind"] == "subsystem"
+    # Its one unit is local to a daemon serving other units.
+    assert subsystem.to_view(["main_ecu"], {})["compute_units"] == [
+        {"name": SUBSYSTEM, "kind": "onboard", "description": "", "status": "available"}
+    ]
 
 
 def test_subsystem_pages_carry_the_kind_and_the_interface_view(tmp_path):
@@ -277,7 +281,19 @@ def test_subsystem_pages_carry_the_kind_and_the_interface_view(tmp_path):
     diagrams = json.loads(text.partition("diagrams: ")[2].partition(",\n")[0])
     assert [d["type"] for d in diagrams] == list(assets.DIAGRAMS)
     assert "kinds" not in diagrams[-1]
-    assert json.loads(text.partition("launchCommands: ")[2].rpartition("\n};")[0]) == []
+    data = site.render(f"{base}/data/default.js")
+    assert '"compute_units": [{"name": "sensing", "kind": "onboard", "description": ""}]' in data
+    # The subsystem launches as one unit of its own name, by its launch file or its structure alone.
+    assert json.loads(text.partition("launchCommands: ")[2].rpartition("\n};")[0]) == [
+        {
+            "mode": "default",
+            "unit": SUBSYSTEM,
+            "deploy": "",
+            "xml": "ros2 launch sensing_designs sensing.launch.xml",
+            "native": "ros2 run autoware_system_designer_runtime autoware-system-designer-launch "
+            f"install/{PKG}/share/{PKG}/exports/{SUBSYSTEM}/system_structure/default.json",
+        }
+    ]
     # Systems precede the subsystems of their package in the selector.
     listed = json.loads(text.partition("systems: ")[2].partition(",\n")[0])
     assert [(s["name"], s["kind"]) for s in listed] == [(SYSTEM, "system"), (SUBSYSTEM, "subsystem")]

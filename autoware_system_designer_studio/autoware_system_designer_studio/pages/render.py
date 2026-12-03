@@ -48,7 +48,7 @@ from autoware_system_designer_runtime.replay_record import (
 from autoware_system_designer_runtime.special_topics import special_topics
 
 from .. import latency
-from ..exports import TARGET_SYSTEM, SystemExport
+from ..exports import TARGET_SUBSYSTEM, TARGET_SYSTEM, SystemExport
 from ..vis_guide import inject_vis_guides
 from . import assets, system_icon
 from .launch_commands import launch_command_records, structure_path_arg
@@ -273,10 +273,12 @@ class Site:
         data, metadata = export.structure(mode)
         inject_vis_guides(data)
         # Declared compute units travel with each mode's tree; the node diagram groups components by them.
+        # A subsystem carries the one unit it launches as.
         # Peripherals mark their gateway nodes, the nodes that talk to the hardware.
+        declared_units = export.compute_units() if export.kind == TARGET_SUBSYSTEM else metadata.get("compute_units")
         view = {
             **data,
-            "compute_units": metadata.get("compute_units") or [],
+            "compute_units": declared_units or [],
             "peripherals": metadata.get("peripherals") or [],
             "mode": mode,
         }

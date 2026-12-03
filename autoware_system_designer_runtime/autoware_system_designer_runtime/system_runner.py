@@ -43,6 +43,7 @@ from ._impl.measure.session import TRACE_SUBDIR, MeasureOptions, MeasureSession,
 from ._impl.measure.tracer import TracerArming, TracerSwitches, locate_tracer
 from ._impl.ros2.builder import populate_builder
 from ._impl.ros2.common.substitutions import bind_variables, resolve_argument_values, unresolved_var_names
+from ._impl.ros2.launching_side import add_launching_side
 from ._impl.ros2.operation_mode import OperationModeGuard
 from .control_protocol import DEFAULT_POLICY, GUARD_POLICY, POLICIES
 from .export_tree import manifest_path, read_manifest, resolve_structure_paths
@@ -118,6 +119,20 @@ def bind_deploy_arguments(
     return resolved
 
 
+def bind_launching_side(
+    data: dict[str, Any],
+    json_path: str,
+    *,
+    deploy: Optional[str],
+    overrides: Mapping[str, str],
+) -> None:
+    """Adds the launching side of a subsystem to its structure *data*, the arguments bound; a system gets nothing."""
+    manifest = read_manifest(Path(json_path)) or {}
+    record = subsystem_record(manifest)
+    if record:
+        add_launching_side(data, bind_variables(dict(record), _deploy_arguments(manifest, deploy, overrides)))
+
+
 def parse_arg_overrides(items: Optional[Sequence[str]]) -> dict[str, str]:
     overrides: dict[str, str] = {}
     for item in items or []:
@@ -164,6 +179,7 @@ def launch_from_json(
         data = json.load(f)
     data = resolve_structure_paths(data, json_path)
     data = bind_deploy_arguments(data, json_path, deploy=deploy, overrides=arguments or {})
+    bind_launching_side(data["data"], json_path, deploy=deploy, overrides=arguments or {})
 
     out_dir = output_dir or ensure_output_dir()
     logger.info("logs: %s", out_dir)
