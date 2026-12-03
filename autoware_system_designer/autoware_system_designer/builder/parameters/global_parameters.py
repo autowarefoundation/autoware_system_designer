@@ -22,7 +22,7 @@ import logging
 import os
 from typing import TYPE_CHECKING, Any, Dict, Iterator, List
 
-from autoware_system_designer.common.exceptions import ParameterConfigurationError, error_context
+from autoware_system_designer.common.exceptions import ParameterConfigurationError, ValidationError, error_context
 from autoware_system_designer.common.parameter_types import coerce_numeric_value, normalize_type_name
 from autoware_system_designer.common.source_location import format_source, source_from_config
 from autoware_system_designer.model.execution import LaunchState
@@ -34,6 +34,9 @@ if TYPE_CHECKING:
     from autoware_system_designer.builder.instances.instances import Instance
 
 logger = logging.getLogger(__name__)
+
+# Package whose launch file sets global parameters outside the system design.
+GLOBAL_PARAMETER_LOADER_PACKAGE = "autoware_global_parameter_loader"
 
 
 def apply_global_parameters(instance: "Instance", config_registry: "ConfigRegistry") -> None:
@@ -48,12 +51,12 @@ def apply_global_parameters(instance: "Instance", config_registry: "ConfigRegist
         return
 
     nodes = list(_iter_nodes(instance))
+    _reject_global_parameter_loaders(instance, nodes)
     logger.info(f"Applying {len(parameters)} global parameter(s) to {len(nodes)} node(s)")
     for node in nodes:
         if node.launch_manager.launch_config.launch_state == LaunchState.ROS2_LAUNCH_FILE:
             node.launch_manager.global_parameters = [
-                {"name": p["name"], "value": p["value"], "type": p["type"]}
-                for p in parameters
+                {"name": p["name"], "value": p["value"], "type": p["type"]} for p in parameters
             ]
             continue
         for p in parameters:
@@ -64,6 +67,20 @@ def apply_global_parameters(instance: "Instance", config_registry: "ConfigRegist
                 parameter_type=ParameterType.GLOBAL,
                 source=p["source"],
             )
+
+
+def _reject_global_parameter_loaders(instance: "Instance", nodes: List["Instance"]) -> None:
+    """Reject a loader node: its parameters reach only the nodes sharing its launch scope, which the
+    scoped global parameters of a launch-file node break."""
+    loaders = [
+        node.path for node in nodes if node.launch_manager.launch_config.package_name == GLOBAL_PARAMETER_LOADER_PACKAGE
+    ]
+    if loaders:
+        source = source_from_config(instance.configuration, "/global_parameters")
+        raise ValidationError(
+            f"A system declaring global_parameters must not launch {GLOBAL_PARAMETER_LOADER_PACKAGE}; "
+            f"declare its parameter files under global_parameters instead: {', '.join(loaders)}{format_source(source)}"
+        )
 
 
 def _iter_nodes(instance: "Instance") -> Iterator["Instance"]:

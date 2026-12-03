@@ -15,6 +15,8 @@
 import pytest
 from pipeline_harness import run_pipeline, stage_case
 
+from autoware_system_designer.common.exceptions import ValidationError
+
 
 def _nodes(entity, out=None):
     out = {} if out is None else out
@@ -79,3 +81,39 @@ def test_launcher_scopes_the_globals_to_the_included_launch_file(run):
     user = (run.launcher_dir("default") / "main_ecu" / "user" / "user.launch.xml").read_text()
     assert '<param name="max_steer_angle" value="0.7"/>' in user
     assert user.index('name="max_steer_angle"') < user.index('name="wheel_base"')
+
+
+_LOADER_NODE = """autoware_system_design_format: 0.4.0
+
+name: GlobalParameterLoader.node
+
+package:
+  name: autoware_global_parameter_loader
+  provider: autoware
+
+launch:
+  ros2_launch_file: global_params.launch.py
+
+subscribers: []
+publishers: []
+param_files: []
+param_values: []
+processes: []
+"""
+
+
+def test_system_with_global_parameters_rejects_a_loader_node(tmp_path):
+    workspace = stage_case("global_parameters", tmp_path)
+    loader_dir = workspace / "autoware_global_parameter_loader"
+    loader_dir.mkdir()
+    (loader_dir / "GlobalParameterLoader.node.yaml").write_text(_LOADER_NODE)
+    system = workspace / "wrapper_pkg" / "Global.system.yaml"
+    system.write_text(
+        system.read_text().replace(
+            "components:\n",
+            "components:\n  - name: global_params\n    entity: GlobalParameterLoader.node\n    compute_unit: main_ecu\n",
+        )
+    )
+
+    with pytest.raises(ValidationError, match="must not launch autoware_global_parameter_loader"):
+        run_pipeline(workspace, "wrapper_pkg/Global.system.yaml", tmp_path, strict=True)
