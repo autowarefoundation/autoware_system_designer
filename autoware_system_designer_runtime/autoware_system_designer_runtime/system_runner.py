@@ -129,8 +129,12 @@ def bind_launching_side(
     """Adds the launching side of a subsystem to its structure *data*, the arguments bound; a system gets nothing."""
     manifest = read_manifest(Path(json_path)) or {}
     record = subsystem_record(manifest)
-    if record:
-        add_launching_side(data, bind_variables(dict(record), _deploy_arguments(manifest, deploy, overrides)))
+    if not record:
+        return
+    try:
+        add_launching_side(data, record, _deploy_arguments(manifest, deploy, overrides))
+    except ValueError as exc:
+        raise RuntimeError(f"{json_path}: {exc}; bind them with --arg NAME=VALUE.") from exc
 
 
 def parse_arg_overrides(items: Optional[Sequence[str]]) -> dict[str, str]:

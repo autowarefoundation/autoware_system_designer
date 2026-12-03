@@ -155,6 +155,8 @@
     let query = "";
     // Groups opened or closed by hand, by list and path: true for open.
     const folds = new Map();
+    // Depth of the groups listed closed, per list; kept while the design is shown.
+    const foldDepths = new Map();
     // The selected topic, kept in the store under `topic`, and the entity
     // selected with it.
     let selectedTopic = store.get("topic") || null;
@@ -593,6 +595,7 @@
       if (entitiesMode === mode) return;
       entities = await launch.modeEntities(config.dataBase, mode);
       design = designTopics(entities);
+      foldDepths.clear();
       entitiesMode = mode;
       followEntity(store.get("entity"));
       openSelection();
@@ -1087,16 +1090,18 @@
     // A tree node's own rows drawn by `rowOf(row)`, then its sub-groups, each
     // level indented by depth. Root rows beside sub-groups sit in the group "/".
     // `fold` is the depth of the groups listed closed, set by the top groups
-    // beside the services group.
+    // beside the services group the list first shows unfiltered.
     function appendTree(body, node, depth, span, rowOf, fold) {
       const children =
         !depth && node.rows.length && node.children.length
           ? [rootGroup(node), ...node.children]
           : node.children;
-      if (!depth)
-        fold = SD.NamespaceTree.foldDepth(
-          children.filter((child) => !inServices(child.path)).length,
-        );
+      if (!depth) {
+        const tops = children.filter((child) => !inServices(child.path));
+        if (!foldDepths.has(list) && !query && tops.length)
+          foldDepths.set(list, SD.NamespaceTree.foldDepth(tops.length));
+        fold = foldDepths.get(list) ?? 0;
+      }
       if (children === node.children)
         node.rows.forEach((row) => {
           const tr = rowOf(row);

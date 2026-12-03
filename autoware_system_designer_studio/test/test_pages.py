@@ -283,6 +283,8 @@ def test_subsystem_pages_carry_the_kind_and_the_interface_view(tmp_path):
     assert "kinds" not in diagrams[-1]
     data = site.render(f"{base}/data/default.js")
     assert '"compute_units": [{"name": "sensing", "kind": "onboard", "description": ""}]' in data
+    # The structure shown holds the launching side the subsystem launches with.
+    assert '"unique_id": "system_launch:loader/launch/params.launch.py"' in data
     # The subsystem launches as one unit of its own name, by its launch file or its structure alone.
     assert json.loads(text.partition("launchCommands: ")[2].rpartition("\n};")[0]) == [
         {

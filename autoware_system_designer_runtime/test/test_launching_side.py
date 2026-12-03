@@ -14,7 +14,10 @@
 
 """A subsystem launched alone gets its launching side as nodes of the structure."""
 
+import copy
 import json
+
+import pytest
 
 from autoware_system_designer_runtime._impl.ros2.builder import collect_nodes, populate_builder
 from autoware_system_designer_runtime._impl.ros2.common.params import parameter_layers
@@ -86,6 +89,7 @@ def _export(tmp_path, manifest):
                 ),
                 {**_node("/perception/tracker"), "parameters": [{"name": "use_sim_time", "value": True}]},
                 _node("/perception/fusion"),
+                _node("/perception/camera", "ros2_launch_file", ros2_launch_file="camera.launch.xml"),
             ],
         }
     }
@@ -122,7 +126,51 @@ def test_loader_sim_time_reaches_the_nodes_that_set_none(tmp_path):
     assert parameter_layers(nodes["/perception/fusion"]) == [{"use_sim_time": True}]
     assert parameter_layers(nodes["/perception/filter"]) == [{"use_sim_time": True}]
     assert [p["value"] for p in nodes["/perception/tracker"]["parameters"]] == [True]
+    assert "use_sim_time:=true" in include_cmdline(nodes["/perception/camera"])
     assert nodes["/pointcloud_container"]["parameters"] == []
+
+
+def _record(**launch):
+    record = copy.deepcopy(RECORD)
+    record["system_launches"][0].update(launch)
+    return record
+
+
+def test_loader_without_a_vehicle_model_is_not_launched(tmp_path):
+    arguments = [{"name": "use_sim_time", "value": "$(var use_sim_time)"}]
+    record = _record(arguments=arguments)
+
+    nodes = _launched(tmp_path, {"kind": "subsystem", "subsystem": record}, {"use_sim_time": "true"})
+
+    assert "/global_params" not in nodes
+    assert parameter_layers(nodes["/perception/fusion"]) == [{"use_sim_time": True}]
+
+
+def test_system_launch_besides_the_loader_sets_nothing_on_the_nodes(tmp_path):
+    record = _record(package="demo_launch")
+
+    nodes = _launched(tmp_path, {"kind": "subsystem", "subsystem": record}, {})
+
+    assert nodes["/global_params"]["launcher"]["package"] == "demo_launch"
+    assert parameter_layers(nodes["/perception/fusion"]) == []
+
+
+def test_system_launch_named_as_a_node_takes_its_package_in_the_name(tmp_path):
+    record = _record(file="launch/pointcloud_container.launch.xml")
+
+    nodes = _launched(tmp_path, {"kind": "subsystem", "subsystem": record}, {})
+
+    assert nodes["/autoware_global_parameter_loader_pointcloud_container"]["launcher"]["ros2_launch_file"] == (
+        "pointcloud_container.launch.xml"
+    )
+
+
+def test_argument_only_the_launching_side_uses_must_be_bound(tmp_path):
+    record = _record()
+    record["arguments"] = [a for a in record["arguments"] if a["name"] != "vehicle_model"]
+
+    with pytest.raises(RuntimeError, match="vehicle_model"):
+        _launched(tmp_path, {"kind": "subsystem", "subsystem": record}, {})
 
 
 def test_subsystem_members_are_built_with_the_launching_side(tmp_path):
@@ -138,4 +186,4 @@ def test_subsystem_members_are_built_with_the_launching_side(tmp_path):
 def test_system_structure_is_left_as_exported(tmp_path):
     nodes = _launched(tmp_path, {"argument_names": []}, {"container_name": "c"})
 
-    assert sorted(nodes) == ["/perception/filter", "/perception/fusion", "/perception/tracker"]
+    assert sorted(nodes) == ["/perception/camera", "/perception/filter", "/perception/fusion", "/perception/tracker"]

@@ -46,6 +46,7 @@ from autoware_system_designer_runtime.replay_record import (
     STORAGE_SUFFIXES,
 )
 from autoware_system_designer_runtime.special_topics import special_topics
+from autoware_system_designer_runtime.system_runner import bind_launching_side
 
 from .. import latency
 from ..exports import TARGET_SUBSYSTEM, TARGET_SYSTEM, SystemExport
@@ -271,6 +272,11 @@ class Site:
 
     def _structure(self, export: SystemExport, mode: str) -> str:
         data, metadata = export.structure(mode)
+        # A subsystem is shown with the launching side it launches with, its launch arguments at their defaults.
+        try:
+            bind_launching_side(data, str(export.structure_path(mode)), deploy=None, overrides={})
+        except RuntimeError as exc:
+            logger.warning("%s is shown without its launching side: %s", export.id, exc)
         inject_vis_guides(data)
         # Declared compute units travel with each mode's tree; the node diagram groups components by them.
         # A subsystem carries the one unit it launches as.
