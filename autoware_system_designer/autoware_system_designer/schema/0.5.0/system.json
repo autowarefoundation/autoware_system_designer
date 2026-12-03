@@ -227,7 +227,7 @@
         "param_files": {
           "type": "array",
           "description": "Parameter files resolved at build time; their '/**' values are applied in order",
-          "items": {"type": "string"}
+          "items": { "type": "string" }
         },
         "param_values": {
           "type": "array",
@@ -235,8 +235,8 @@
             "type": "object",
             "required": ["name", "value"],
             "properties": {
-              "name": {"type": "string"},
-              "type": {"type": "string"},
+              "name": { "type": "string" },
+              "type": { "type": "string" },
               "value": {}
             },
             "additionalProperties": false
