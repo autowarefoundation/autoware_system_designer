@@ -116,8 +116,17 @@
     render(root) {
       const subsystem = this.options.subsystem || {};
       const sheet = el("div", "subsystem-sheet");
+      const header = this.header(subsystem);
+      if (root.launching_side_error)
+        header.appendChild(
+          el(
+            "div",
+            "subsystem-launch-file subsystem-required",
+            `Shown without its launching side: ${root.launching_side_error}`,
+          ),
+        );
       sheet.append(
-        this.header(subsystem),
+        header,
         section(
           "Arguments",
           (subsystem.arguments || []).length,
@@ -163,17 +172,17 @@
             "Service",
           ),
         );
+      // The launching side added to the structure is no instance.
+      const instances = (root.children || []).filter(
+        (child) => !SD.NamespaceTree.launchingSide(child),
+      );
       sheet.append(
         section(
           "System launches",
           (subsystem.system_launches || []).length,
           this.systemLaunchTable(subsystem.system_launches || []),
         ),
-        section(
-          "Instance",
-          (root.children || []).length,
-          this.instanceTable(root.children || []),
-        ),
+        section("Instance", instances.length, this.instanceTable(instances)),
       );
       this.container.replaceChildren(sheet);
     }

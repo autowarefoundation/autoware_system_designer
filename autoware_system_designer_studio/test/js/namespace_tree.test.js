@@ -120,3 +120,30 @@ test("a lone top entry starts open, its children closed and the rest open", () =
     "/perception/detection/lidar/detector",
   ]);
 });
+
+test("the launching side of a subsystem is no top entry of its design", () => {
+  const expanded = new Set();
+  NamespaceTree.expandInitial(
+    NamespaceTree.build([
+      { path: "/perception/detection/detector", name: "detector" },
+      { path: "/perception/tracker", name: "tracker" },
+      {
+        path: "/pointcloud_container",
+        name: "pointcloud_container",
+        unique_id: "external_container:/pointcloud_container",
+      },
+      { path: "/pointcloud_container/filter", name: "filter" },
+      {
+        path: "/global_params",
+        name: "global_params",
+        unique_id: "system_launch:loader/launch/global_params.launch.py",
+      },
+    ]),
+    expanded,
+  );
+  assert.deepEqual([...expanded].sort(), [
+    "/perception",
+    "/perception/detection/detector",
+    "/pointcloud_container/filter",
+  ]);
+});

@@ -273,9 +273,11 @@ class Site:
     def _structure(self, export: SystemExport, mode: str) -> str:
         data, metadata = export.structure(mode)
         # A subsystem is shown with the launching side it launches with, its launch arguments at their defaults.
+        launching_side_error = ""
         try:
             bind_launching_side(data, str(export.structure_path(mode)), deploy=None, overrides={})
         except RuntimeError as exc:
+            launching_side_error = str(exc)
             logger.warning("%s is shown without its launching side: %s", export.id, exc)
         inject_vis_guides(data)
         # Declared compute units travel with each mode's tree; the node diagram groups components by them.
@@ -288,6 +290,8 @@ class Site:
             "peripherals": metadata.get("peripherals") or [],
             "mode": mode,
         }
+        if launching_side_error:
+            view["launching_side_error"] = launching_side_error
         return data_script_text(assets.DATA_GLOBAL, mode, view)
 
     def _latency(self, export: SystemExport, mode: str) -> Optional[str]:

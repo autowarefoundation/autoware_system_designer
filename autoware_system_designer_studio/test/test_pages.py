@@ -309,6 +309,21 @@ def test_subsystem_pages_carry_the_kind_and_the_interface_view(tmp_path):
     assert index.count('class="kind-tag"') == 1
 
 
+def test_subsystem_page_names_the_argument_its_launching_side_lacks(tmp_path):
+    install, _ = _system(tmp_path)
+    subsystem, systems = _subsystem(install)
+    manifest_file = subsystem.export_dir / "deployment.json"
+    manifest = json.loads(manifest_file.read_text())
+    manifest["subsystem"]["system_launches"][0]["arguments"] = [{"name": "id", "value": "$(var vehicle_id)"}]
+    manifest_file.write_text(json.dumps(manifest))
+    systems, _ = exports.discover_systems(install)
+
+    data = Site(systems).render(f"systems/{PKG}/{SUBSYSTEM}/data/default.js")
+
+    assert "system_launch:" not in data
+    assert '"launching_side_error": ' in data and "vehicle_id" in data.partition('"launching_side_error": ')[2]
+
+
 def test_system_icon_is_its_own_file_else_a_default_per_system(tmp_path):
     _, system = _system(tmp_path)
     site = Site([system])
