@@ -75,6 +75,14 @@ peripherals:
       - name: can_interface
         value: host_interface
 
+global_parameters:
+  param_files:
+    - $(find-pkg-share autoware_system_designer_demo_systems)/config/vehicle_info.param.yaml
+  param_values:
+    - name: use_sim_time
+      type: bool
+      value: false
+
 components:
   - name: sensing
     entity: SensingDummy.module
@@ -169,6 +177,11 @@ connections:
 # mode configuration
 simulation:
   override:
+    global_parameters:
+      param_values:
+        - name: use_sim_time
+          type: bool
+          value: true
     components:
       - name: object_recognition
         entity: PerceptionB.module
