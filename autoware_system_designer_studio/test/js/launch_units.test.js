@@ -162,3 +162,31 @@ test("the peer title lists address, state, version and differences", () => {
     "version 0.4.0, this daemon 0.5.0",
   ]);
 });
+
+test("launch arguments left empty keep their defaults", () => {
+  const { argumentOverrides } = global.window.SD.activities.launch;
+  const declared = [{ name: "vehicle_id" }, { name: "use_sim_time" }];
+  assert.deepEqual(
+    argumentOverrides(declared, {
+      vehicle_id: "car_a",
+      use_sim_time: "",
+      undeclared: "x",
+    }),
+    { vehicle_id: "car_a" },
+  );
+  assert.deepEqual(argumentOverrides(undefined, { vehicle_id: "car_a" }), {});
+});
+
+test("a launch command carries the arguments in the form of its method", () => {
+  const { commandWithArguments } = global.window.SD.activities.launch;
+  const overrides = { use_sim_time: "true", data_path: "/my models" };
+  assert.equal(
+    commandWithArguments("ros2 run pkg launch s.json", "native", overrides),
+    "ros2 run pkg launch s.json --arg use_sim_time=true --arg 'data_path=/my models'",
+  );
+  assert.equal(
+    commandWithArguments("ros2 launch pkg s.launch.xml", "xml", overrides),
+    "ros2 launch pkg s.launch.xml use_sim_time:=true 'data_path:=/my models'",
+  );
+  assert.equal(commandWithArguments("", "native", overrides), "");
+});

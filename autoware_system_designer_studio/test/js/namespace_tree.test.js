@@ -89,3 +89,61 @@ test("entityKey is the path, plus a node's name when the path ends elsewhere", (
   assert.equal(NamespaceTree.entityKey(own), "/sensing/lidar");
   assert.equal(NamespaceTree.entityKey(placed), "/detection/replay");
 });
+
+function tree(paths) {
+  return NamespaceTree.build(paths.map((path) => ({ path, name: path })));
+}
+
+test("several top entries start closed with everything beneath them open", () => {
+  const expanded = new Set(["/stale"]);
+  NamespaceTree.expandInitial(
+    tree(["/sensing/lidar/top/driver", "/perception/detector"]),
+    expanded,
+  );
+  assert.deepEqual([...expanded].sort(), [
+    "/perception/detector",
+    "/sensing/lidar",
+    "/sensing/lidar/top",
+    "/sensing/lidar/top/driver",
+  ]);
+});
+
+test("a lone top entry starts open, its children closed and the rest open", () => {
+  const expanded = new Set();
+  NamespaceTree.expandInitial(
+    tree(["/perception/detection/lidar/detector", "/perception/tracker"]),
+    expanded,
+  );
+  assert.deepEqual([...expanded].sort(), [
+    "/perception",
+    "/perception/detection/lidar",
+    "/perception/detection/lidar/detector",
+  ]);
+});
+
+test("the launching side of a subsystem is no top entry of its design", () => {
+  const expanded = new Set();
+  NamespaceTree.expandInitial(
+    NamespaceTree.build([
+      { path: "/perception/detection/detector", name: "detector" },
+      { path: "/perception/tracker", name: "tracker" },
+      {
+        path: "/pointcloud_container",
+        name: "pointcloud_container",
+        unique_id: "external_container:/pointcloud_container",
+      },
+      { path: "/pointcloud_container/filter", name: "filter" },
+      {
+        path: "/global_params",
+        name: "global_params",
+        unique_id: "system_launch:loader/launch/global_params.launch.py",
+      },
+    ]),
+    expanded,
+  );
+  assert.deepEqual([...expanded].sort(), [
+    "/perception",
+    "/perception/detection/detector",
+    "/pointcloud_container/filter",
+  ]);
+});

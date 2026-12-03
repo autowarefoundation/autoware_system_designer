@@ -132,8 +132,8 @@ def _run(
     launch_args: dict[str, str],
     global_params_files: list[str],
 ) -> int:
+    import os
     import signal
-    from pathlib import Path
 
     from ament_index_python.packages import get_package_share_directory
     from launch import LaunchDescription, LaunchService
@@ -141,7 +141,7 @@ def _run(
     from launch.launch_description_sources import AnyLaunchDescriptionSource
 
     pkg_share = get_package_share_directory(package)
-    full_path = str(Path(pkg_share) / "launch" / launch_file)
+    full_path = os.path.normpath(os.path.join(pkg_share, "launch", launch_file))
 
     actions = []
     for params_file in global_params_files:

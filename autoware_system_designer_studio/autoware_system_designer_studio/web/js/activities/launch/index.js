@@ -65,7 +65,6 @@
     group: "Monitor",
     order: 30,
     daemon: false,
-    subsystem: false,
     side: false,
     inspector: false,
     views: () => ({ key: "view", fallback: DEFAULT_VIEW, items: VIEWS }),

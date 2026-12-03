@@ -220,8 +220,11 @@ class SystemExport:
     def launch_units(self, mode: str) -> list[str]:
         """Units the manifest records as launched in ``mode``; without the record, the declared onboard units.
 
+        A subsystem is one unit of its own name, the compute unit its nodes carry.
         The launcher tree is not listed: files left by an earlier build would pass for units.
         """
+        if self.kind == TARGET_SUBSYSTEM:
+            return [self.name] if mode in self.mode_keys() else []
         recorded = self.manifest.get("launch_units")
         if isinstance(recorded, dict):
             units = recorded.get(mode)
@@ -281,8 +284,11 @@ class SystemExport:
         return views
 
     def to_view(self, served_units: Optional[Iterable[str]], pages: dict[str, str]) -> dict[str, Any]:
-        """API record of the system; ``served_units`` None means every onboard unit is local."""
-        served = None if served_units is None else set(served_units)
+        """API record of the system; ``served_units`` None means every onboard unit is local.
+
+        The unit of a subsystem is no unit of an E/E architecture and is always local.
+        """
+        served = None if served_units is None or self.kind == TARGET_SUBSYSTEM else set(served_units)
         units = [{**unit, "status": _unit_status(unit, served)} for unit in self.compute_units()]
         structure_dir = self.export_dir / STRUCTURE_SUBDIR
         default_mode = self.manifest.get("default_mode")

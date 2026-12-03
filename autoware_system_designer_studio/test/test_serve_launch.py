@@ -655,6 +655,32 @@ def test_one_system_runs_at_a_time(tmp_path, run_dir):
         running.close()
 
 
+def test_a_subsystem_launches_as_one_unit_of_its_name_with_its_arguments(launching):
+    export = launching.daemon.install_root / PKG / "share" / PKG / "exports" / "sensing"
+    (export / "system_structure").mkdir(parents=True)
+    (export / "system_structure" / "default.json").write_text("{}")
+    manifest = {
+        "kind": "subsystem",
+        "subsystem": {"launch_file": "launch/sensing.launch.xml", "arguments": [{"name": "vehicle_id"}]},
+        "default_mode": "default",
+        "mode_keys": ["default"],
+        "launch_units": {"default": []},
+    }
+    (export / "deployment.json").write_text(json.dumps(manifest))
+
+    subsystem = {"system": f"{PKG}:sensing", "compute_unit": "sensing"}
+    status, body = _start(launching, **subsystem, args={"behaviour": "nosocket", "vehicle_id": "car_a"})
+    assert status == 200, body
+    assert body["result"]["mode"] == "default"
+
+    _, job = launching.rpc({"method": "jobs.get", "params": {"job": body["result"]["job"]}})
+    argv = job["result"]["job"]["argv"]
+    assert argv[1] == str(export / "system_structure" / "default.json")
+    assert argv[argv.index("--compute-unit") + 1] == "sensing"
+    assert "vehicle_id=car_a" in argv
+    launching.rpc({"method": "launch.shutdown", "params": {"compute_unit": "sensing"}})
+
+
 def test_shutdown_of_a_launch_without_a_channel_cancels_its_job(launching):
     status, body = _start(launching, args={"behaviour": "nosocket"})
     assert status == 200, body

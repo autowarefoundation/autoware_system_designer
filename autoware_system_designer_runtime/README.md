@@ -41,6 +41,15 @@ deploy variant named by `--deploy`, read from the `deployment.json` beside
 `system_structure/`; `--arg NAME=VALUE` binds or overrides one argument directly.
 A system that declares no arguments needs neither.
 
+The structure of a subsystem launches alone: its launch arguments take their defaults unless
+bound by `--arg`, and the launching side its launch file expects is added from the
+`subsystem` record of `deployment.json`, a container per `external` node group and a
+launch-file wrapper per system launch. A system launch runs in a process of its own, so what
+it sets reaches no node of the subsystem. The two settings of the global parameter loader are
+carried over: its `use_sim_time` argument is set on every node and launch file that sets none,
+and the vehicle info of its `vehicle_model` argument is loaded; without that argument the
+loader is not run. Every argument the launching side uses must be bound.
+
 Each command of this package is installed twice: as a console script under
 `lib/<package>/`, reached with `ros2 run autoware_system_designer_runtime <command>`, and under
 `install/autoware_system_designer_runtime/bin/`, which `install/setup.bash` puts on `PATH`. The

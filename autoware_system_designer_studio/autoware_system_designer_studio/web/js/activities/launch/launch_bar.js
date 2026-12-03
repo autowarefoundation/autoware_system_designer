@@ -3,7 +3,8 @@
 // shutdown of every launched unit, the launch state of the daemon with the
 // system and mode launched over one mark per compute unit, and the last
 // control errors. Its
-// drawer holds the deploy, the launch options, the RViz start on the daemon
+// drawer holds the deploy, the launch options, the RViz start on the daemon,
+// the launch arguments of a subsystem
 // and one row per compute unit with the unit's state and controls; the launch
 // commands of the units open from it in a popup, by launch method.
 (function () {
@@ -157,7 +158,23 @@
       "Control",
     ]);
     const unitsEmpty = element("p", "main-empty");
-    drawer.append(optionRow, unitTable.element, unitsEmpty);
+    // A subsystem's launch arguments: an empty one keeps its default.
+    const argumentRow = element("div", "launch-drawer-row launch-arguments");
+    control.arguments.forEach((argument) => {
+      const input = element("input", "panel-search");
+      input.type = "text";
+      input.value = control.argumentValue(argument.name);
+      input.placeholder = argument.default ?? "required";
+      input.spellcheck = false;
+      input.addEventListener("change", () =>
+        control.setArgument(argument.name, input.value),
+      );
+      const wrapper = field(argument.name, input);
+      wrapper.title = argument.description || "";
+      argumentRow.appendChild(wrapper);
+    });
+    argumentRow.hidden = !control.arguments.length;
+    drawer.append(optionRow, argumentRow, unitTable.element, unitsEmpty);
     slots.drawer.appendChild(drawer);
     const popover = SD.popover(toggle, slots.drawer, {
       onOpen() {
@@ -331,7 +348,7 @@
       commandTable.body.replaceChildren(
         ...rows.map((row) => {
           const tr = element("tr");
-          const text = row[method];
+          const text = control.commandOf(row);
           const commandCell = element("td", "command-cell");
           const copyCell = element("td", "copy-cell");
           if (text) {

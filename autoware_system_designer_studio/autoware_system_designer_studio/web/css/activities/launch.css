@@ -183,6 +183,10 @@
   border-radius: 4px;
 }
 
+.launch-arguments input {
+  width: 180px;
+}
+
 /* Launch drawer: options and tools over one row per compute unit */
 .launch-drawer {
   display: flex;

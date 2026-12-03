@@ -263,6 +263,10 @@ def test_subsystem_export_carries_its_launch_file_interface(tmp_path):
         ],
     }
     assert subsystem.to_view(None, {})["kind"] == "subsystem"
+    # Its one unit is local to a daemon serving other units.
+    assert subsystem.to_view(["main_ecu"], {})["compute_units"] == [
+        {"name": SUBSYSTEM, "kind": "onboard", "description": "", "status": "available"}
+    ]
 
 
 def test_subsystem_pages_carry_the_kind_and_the_interface_view(tmp_path):
@@ -277,7 +281,21 @@ def test_subsystem_pages_carry_the_kind_and_the_interface_view(tmp_path):
     diagrams = json.loads(text.partition("diagrams: ")[2].partition(",\n")[0])
     assert [d["type"] for d in diagrams] == list(assets.DIAGRAMS)
     assert "kinds" not in diagrams[-1]
-    assert json.loads(text.partition("launchCommands: ")[2].rpartition("\n};")[0]) == []
+    data = site.render(f"{base}/data/default.js")
+    assert '"compute_units": [{"name": "sensing", "kind": "onboard", "description": ""}]' in data
+    # The structure shown holds the launching side the subsystem launches with.
+    assert '"unique_id": "system_launch:loader/launch/params.launch.py"' in data
+    # The subsystem launches as one unit of its own name, by its launch file or its structure alone.
+    assert json.loads(text.partition("launchCommands: ")[2].rpartition("\n};")[0]) == [
+        {
+            "mode": "default",
+            "unit": SUBSYSTEM,
+            "deploy": "",
+            "xml": "ros2 launch sensing_designs sensing.launch.xml",
+            "native": "ros2 run autoware_system_designer_runtime autoware-system-designer-launch "
+            f"install/{PKG}/share/{PKG}/exports/{SUBSYSTEM}/system_structure/default.json",
+        }
+    ]
     # Systems precede the subsystems of their package in the selector.
     listed = json.loads(text.partition("systems: ")[2].partition(",\n")[0])
     assert [(s["name"], s["kind"]) for s in listed] == [(SYSTEM, "system"), (SUBSYSTEM, "subsystem")]
@@ -289,6 +307,21 @@ def test_subsystem_pages_carry_the_kind_and_the_interface_view(tmp_path):
 
     index = site.render("index.html")
     assert index.count('class="kind-tag"') == 1
+
+
+def test_subsystem_page_names_the_argument_its_launching_side_lacks(tmp_path):
+    install, _ = _system(tmp_path)
+    subsystem, systems = _subsystem(install)
+    manifest_file = subsystem.export_dir / "deployment.json"
+    manifest = json.loads(manifest_file.read_text())
+    manifest["subsystem"]["system_launches"][0]["arguments"] = [{"name": "id", "value": "$(var vehicle_id)"}]
+    manifest_file.write_text(json.dumps(manifest))
+    systems, _ = exports.discover_systems(install)
+
+    data = Site(systems).render(f"systems/{PKG}/{SUBSYSTEM}/data/default.js")
+
+    assert "system_launch:" not in data
+    assert '"launching_side_error": ' in data and "vehicle_id" in data.partition('"launching_side_error": ')[2]
 
 
 def test_system_icon_is_its_own_file_else_a_default_per_system(tmp_path):

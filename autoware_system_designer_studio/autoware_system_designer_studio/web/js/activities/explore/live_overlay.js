@@ -3,7 +3,7 @@
 // system, with its container's state for a composable) and reach the canvas
 // through the host, which hands them to the diagram module shown. The side
 // panel, shown with a daemon, carries a switch for the overlay and the mark
-// legend; a subsystem, which the studio does not launch, has none. The mode's
+// legend. The mode's
 // latency record reloads after the daemon reported a new one.
 (function () {
   const SD = window.SD;
@@ -32,8 +32,7 @@
       toggleRow,
       SD.RunState.legend("live-legend"),
     );
-    const launchable = config.kind !== "subsystem";
-    panel.hidden = !launchable || !SD.daemon.health;
+    panel.hidden = !SD.daemon.health;
 
     // Entities of the shown mode, composables nested under their container.
     let entities = null;
@@ -81,7 +80,7 @@
     SD.on("launch.member", schedule);
     SD.on("launch.sessions", schedule);
     SD.on("daemon.records.changed", onRecord);
-    SD.on("daemon.health", () => (panel.hidden = !launchable));
+    SD.on("daemon.health", () => (panel.hidden = !SD.daemon.health));
     store.onChange("mode", schedule);
     schedule();
     function show() {

@@ -3,7 +3,8 @@
 // system and mode launched, whatever system and mode are shown. Per compute unit: its launcher, its reach
 // on the daemon, its session and what it offers; launch, shutdown, forget and
 // the measurement window through the daemon. The launch method names the
-// command shown; the launch options apply to every launch from here.
+// command shown; the launch options apply to every launch from here, and so
+// do the launch arguments set for a subsystem.
 // Page event: "launch.control" after any of it changed.
 (function () {
   const SD = window.SD;
@@ -11,6 +12,8 @@
   const launch = (SD.activities.launch ||= {});
 
   const METHOD_KEY = "workbench.launchMethod";
+  // Launch argument values set per subsystem, as JSON of name -> value.
+  const ARGUMENTS_KEY = "workbench.launchArguments";
   // Launch options by name: the preference holding each.
   const OPTION_KEYS = {
     measure: "workbench.launchMeasure",
@@ -46,6 +49,16 @@
     } = launch;
     const { unitActions, unitHolder, holderLabel, peerLabel, peerTitle } =
       launch;
+    const { argumentOverrides, commandWithArguments } = launch;
+    // Launch arguments a subsystem declares; a system declares none.
+    const declaredArguments = config.subsystem?.arguments || [];
+    const argumentsKey = `${ARGUMENTS_KEY}.${config.systemId}`;
+    let argumentValues = {};
+    try {
+      argumentValues = JSON.parse(SD.storage.get(argumentsKey) || "{}") || {};
+    } catch (error) {
+      argumentValues = {};
+    }
     const hasNative = config.launchCommands.some((record) => record.native);
     const methods = METHODS.filter(
       ([value]) => value !== "native" || hasNative,
@@ -76,6 +89,20 @@
     function setOption(name, value) {
       SD.storage.set(OPTION_KEYS[name], String(value));
     }
+
+    const launchArguments = () =>
+      argumentOverrides(declaredArguments, argumentValues);
+    const argumentValue = (name) => launchArguments()[name] || "";
+
+    function setArgument(name, value) {
+      argumentValues = { ...launchArguments(), [name]: value.trim() };
+      SD.storage.set(argumentsKey, JSON.stringify(launchArguments()));
+      changed();
+    }
+
+    // The command of a launch record in the shown method, with the launch arguments set.
+    const commandOf = (row) =>
+      commandWithArguments(row[method], method, launchArguments());
 
     function setMethod(value) {
       method = value;
@@ -161,6 +188,8 @@
         trace_sizes: option("trace_sizes"),
       };
       if (row.deploy) params.deploy = row.deploy;
+      const args = launchArguments();
+      if (Object.keys(args).length) params.args = args;
       errors.delete(unit);
       starting.add(unit);
       changed();
@@ -476,6 +505,10 @@
       setMethod,
       option,
       setOption,
+      arguments: declaredArguments,
+      argumentValue,
+      setArgument,
+      commandOf,
       offered,
       rows,
       summary,

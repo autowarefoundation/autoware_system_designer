@@ -101,6 +101,10 @@ unit. The state is of the mode launched, whatever mode is shown. The drawer hold
 compute unit with the unit's controls. "Launch commands" in the drawer opens a popup with the
 command of each unit, by launch method (designer runtime or XML launcher).
 
+A subsystem launches as one unit named after it, run alone under the designer runtime. The drawer
+then also holds a field per launch argument; an empty field keeps the argument's default, and the
+values set are kept per subsystem and shown in the launch commands.
+
 Launch has three main views. Control is the treemap of the
 mode, every block coloured by its live member state and marked, before its name, with the state, a
 busy log and, on a node, its restart count. Launch and Shutdown of each compute unit (and the

@@ -152,5 +152,46 @@
     return matchCount;
   }
 
-  SD.NamespaceTree = { loadStructure, entities, entityKey, build, render };
+  // Depth of the entries a tree lists closed, everything beneath them open:
+  // the top entries, or the children of a lone top entry, which is open.
+  // `tops` is the number of top entries.
+  function foldDepth(tops) {
+    return tops === 1 ? 1 : 0;
+  }
+
+  // Entities of a subsystem's launching side, by the prefix of their id.
+  const SYSTEM_LAUNCH_ID = "system_launch:";
+  const EXTERNAL_CONTAINER_ID = "external_container:";
+  const systemLaunch = (entity) =>
+    String(entity.unique_id || "").startsWith(SYSTEM_LAUNCH_ID);
+  const launchingSide = (entity) =>
+    systemLaunch(entity) ||
+    String(entity.unique_id || "").startsWith(EXTERNAL_CONTAINER_ID);
+
+  // Fills `expanded` with the paths a tree starts open with. A top entry of
+  // the launching side is no top entry of the design: it is listed closed and
+  // left out of their number.
+  function expandInitial(root, expanded) {
+    expanded.clear();
+    const aside = (node) => node.entities.some(launchingSide);
+    const tops = Array.from(root.children.values());
+    const fold = foldDepth(tops.filter((node) => !aside(node)).length);
+    const walk = (node, depth, closed) => {
+      if (depth !== closed) expanded.add(node.path);
+      node.children.forEach((child) => walk(child, depth + 1, closed));
+    };
+    tops.forEach((node) => walk(node, 0, aside(node) ? 0 : fold));
+  }
+
+  SD.NamespaceTree = {
+    loadStructure,
+    entities,
+    entityKey,
+    build,
+    render,
+    foldDepth,
+    expandInitial,
+    systemLaunch,
+    launchingSide,
+  };
 })();

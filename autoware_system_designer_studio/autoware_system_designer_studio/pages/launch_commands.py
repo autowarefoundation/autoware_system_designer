@@ -21,7 +21,7 @@ import logging
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from ..exports import KIND_ONBOARD, SystemExport
+from ..exports import KIND_ONBOARD, TARGET_SUBSYSTEM, SystemExport
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +118,22 @@ def _build_commands(
     return commands
 
 
+def _subsystem_commands(export: SystemExport) -> list[Command]:
+    """One command per mode with a structure: the subsystem's launch file, and its structure run alone."""
+    launch_command = (export.subsystem() or {}).get("launch_command", "")
+    commands = []
+    for mode in export.mode_keys():
+        if not export.structure_path(mode).is_file():
+            continue
+        structure_path = structure_path_arg(export.package, export.name, mode)
+        native = f"ros2 run {RUNTIME_PACKAGE} {RUNTIME_EXECUTABLE} {structure_path}"
+        commands.extend(Command(mode, unit, "", launch_command, native) for unit in export.launch_units(mode))
+    return commands
+
+
 def _export_commands(export: SystemExport) -> list[Command]:
+    if export.kind == TARGET_SUBSYSTEM:
+        return _subsystem_commands(export)
     return _build_commands(
         export.name,
         export.package,
@@ -135,6 +150,7 @@ def launch_command_records(export: SystemExport) -> list[dict[str, str]]:
 
     Both launch methods are listed: the exported XML launcher run by ``ros2 launch`` and the
     system_structure JSON run by the designer runtime (``native``, empty without a structure).
+    A subsystem lists its own launch file and its structure run alone, as one unit.
     """
     return [
         {"mode": cmd.mode, "unit": cmd.ecu, "deploy": cmd.deploy, "xml": cmd.xml, "native": cmd.native}
