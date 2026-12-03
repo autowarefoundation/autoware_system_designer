@@ -17,6 +17,7 @@ from autoware_system_designer.common.parameter_types import (
     scalar_text,
     to_launch_arg_attr,
     to_launch_param_attr,
+    to_set_parameter_attr,
     typed_parameter_value,
 )
 
@@ -82,6 +83,7 @@ def _environment(template_dirs: Tuple[str, ...]) -> Environment:
     env.filters["launch_arg_attr"] = to_launch_arg_attr
     env.filters["launch_param_value"] = _launch_param_value
     env.filters["yaml_param_value"] = _yaml_param_value
+    env.filters["set_parameter_attr"] = lambda param: to_set_parameter_attr(param["value"], param.get("type"))
     return env
 
 

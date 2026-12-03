@@ -246,6 +246,8 @@ class SystemConfig(Config):
     # Boundary ports of a subsystem, each bound to a topic; absent from system files.
     inputs: Optional[List[PortDefinition]] = None
     outputs: Optional[List[PortDefinition]] = None
+    # Parameters every node receives at the lowest priority: {"param_files": [...], "param_values": [...]}
+    global_parameters: Optional[Dict[str, Any]] = None
 
 
 @dataclass

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Optional
 from autoware_system_designer.builder.config.launch_manager import LaunchManager
 from autoware_system_designer.builder.ee_architecture import peripheral_arguments
 from autoware_system_designer.builder.instances.node_groups import apply_node_groups
+from autoware_system_designer.builder.parameters.global_parameters import apply_global_parameters
 from autoware_system_designer.builder.parameters.parameter_set_applier import apply_parameter_set
 from autoware_system_designer.common.exceptions import ValidationError, error_context
 from autoware_system_designer.common.source_location import SourceLocation, format_source, source_from_config
@@ -130,7 +131,10 @@ def set_system_instances(instance: "Instance", config_registry: "ConfigRegistry"
     # Third pass: node parameters an E/E architecture gives, bound at launch by their system arguments.
     apply_peripheral_parameters(instance, config_registry)
 
-    # Fourth pass: set node groups.
+    # Fourth pass: global parameters of the system, given to every node at the lowest priority.
+    apply_global_parameters(instance, config_registry)
+
+    # Fifth pass: set node groups.
     apply_node_groups(instance)
 
 

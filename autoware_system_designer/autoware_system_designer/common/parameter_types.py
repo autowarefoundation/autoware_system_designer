@@ -209,6 +209,17 @@ def to_launch_param_attr(value: Any, data_type: Optional[str] = None) -> str:
     return scalar_text(value)
 
 
+def to_set_parameter_attr(value: Any, data_type: Optional[str] = None) -> str:
+    """Serialize a value for the ``value`` attribute of a launch XML ``<set_parameter>``.
+
+    ``<set_parameter>`` has no ``type`` attribute and its value is read as YAML, so a
+    string that would read as another type is single-quoted.
+    """
+    if is_launch_text(value, data_type):
+        return "'" + str(typed_parameter_value(value, data_type)).replace("'", "''") + "'"
+    return to_launch_param_attr(value, data_type)
+
+
 def escape_launch_substitutions(text: str) -> str:
     """Launch XML attribute text in which every substitution of *text* reads as written."""
     return text.replace("\\", "\\\\").replace("$(", "\\$(")

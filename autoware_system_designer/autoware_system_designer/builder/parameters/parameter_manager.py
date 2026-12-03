@@ -188,6 +188,9 @@ class ParameterManager:
 
                 required |= cls._extract_used_system_args(param.get("value"), available_args)
 
+            for param in node.get("global_parameters", []):
+                required |= cls._extract_used_system_args(param.get("value"), available_args)
+
         return [arg for arg in system_args if arg in required]
 
     def get_parameters_for_launch(self) -> List[LauncherParamValueData]:
