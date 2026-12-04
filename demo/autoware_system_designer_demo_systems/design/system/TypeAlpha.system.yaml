@@ -28,9 +28,11 @@ communication_domains:
   - name: main
     description: Driving stack.
     id: 1
+    prefix: /main
   - name: mrm
     description: Minimal risk maneuver, joined to the main domain by the mrm bridge.
     id: 3
+    prefix: /mrm
 
 compute_units:
   - name: sensing_perception

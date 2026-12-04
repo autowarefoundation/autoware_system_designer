@@ -32,8 +32,10 @@ name: Probe.system
 communication_domains:
   - name: main
     id: 1
+    prefix: /main
   - name: mrm
     id: 3
+    prefix: /mrm
   - name: free
 
 compute_units:
@@ -146,7 +148,8 @@ def _stage_multi_with_bridge(tmp_path, bridge=True):
     )
     text = text.replace(
         "compute_units:\n",
-        "communication_domains:\n  - name: main\n    id: 1\n  - name: sub\n    id: 2\n  - name: far\n    id: 9\n\n"
+        "communication_domains:\n  - name: main\n    id: 1\n    prefix: /main\n  - name: sub\n    id: 2\n    prefix: /sub\n"
+        "  - name: far\n    id: 9\n\n"
         + (bridges if bridge else "")
         + "compute_units:\n",
     )
@@ -176,8 +179,12 @@ def test_bridge_carries_the_connections_between_its_domains(tmp_path, capfd):
         "name": "sub_bridge",
         "from_domain": 2,
         "to_domain": 1,
-        "topics": {topic["topic"]: {"type": "std_msgs/msg/String", "reversed": True}},
+        "topics": {topic["topic"]: {"type": "std_msgs/msg/String", "remap": topic["far_name"], "reversed": True}},
     }
+    # The listener reads the topic under the prefix of the talker's domain.
+    assert topic["far_name"] == "/main" + topic["topic"]
+    listener = (run.launcher_dir("default") / "sub_ecu").rglob("*.launch.xml")
+    assert any(f'to="{topic["far_name"]}"' in path.read_text() for path in listener)
 
     # The bridge is a member of its unit, started on its configuration in the installed deployment package.
     node = next(child for child in run.structure("default")["data"]["children"] if child["name"] == "sub_bridge")
@@ -268,8 +275,14 @@ def test_bridge_carries_a_service_from_the_domain_of_its_server(tmp_path, capfd)
     # A service names both domains itself, whichever is the origin of the file.
     config = yaml.safe_load((run.exports_dir / "domain_bridge" / "default" / "sub_bridge.yaml").read_text())
     assert config["services"] == {
-        service["service"]: {"type": "std_srvs/srv/Trigger", "from_domain": 2, "to_domain": 1}
+        service["service"]: {
+            "type": "std_srvs/srv/Trigger",
+            "remap": "/to_sub" + service["service"],
+            "from_domain": 2,
+            "to_domain": 1,
+        }
     }
+    assert service["far_name"] == "/to_sub" + service["service"]
     assert len(config["topics"]) == 1
     assert "carries topics and services only" not in capfd.readouterr().err
 
@@ -289,3 +302,44 @@ def test_bridge_of_a_domain_emptied_by_a_mode_is_a_defect(tmp_path, capfd):
 
     with pytest.raises(Exception, match=r"\[solo\] Domain bridge 'sub_bridge' joins the communication domain 'sub'"):
         run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "strict", strict=True)
+
+
+def test_shared_name_crosses_a_bridge_unchanged(tmp_path):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    plain = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "plain")
+    (topic,) = plain.structure("default")["metadata"]["domain_bridges"][0]["topics"]
+
+    system = workspace / "units_pkg" / "Multi.system.yaml"
+    system.write_text(
+        system.read_text().replace(
+            "    domains: [sub, main]\n", f"    domains: [sub, main]\n    shared_names: [{topic['topic']}]\n"
+        )
+    )
+    run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "shared")
+    (shared,) = run.structure("default")["metadata"]["domain_bridges"][0]["topics"]
+    assert "far_name" not in shared
+    config = yaml.safe_load((run.exports_dir / "domain_bridge" / "default" / "sub_bridge.yaml").read_text())
+    assert config["topics"] == {topic["topic"]: {"type": "std_msgs/msg/String", "reversed": True}}
+
+
+def test_bridged_domain_needs_a_prefix(tmp_path):
+    config = _parse(tmp_path, BRIDGE_SYSTEM.replace("    prefix: /mrm\n", ""))
+    with pytest.raises(ValidationError, match=r"joins \['mrm'\], declared without a prefix"):
+        check_domain_bridges(config)
+
+
+def test_two_domains_hold_a_node_of_one_path(tmp_path):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    system = workspace / "units_pkg" / "Multi.system.yaml"
+    text = system.read_text()
+    assert "  - name: talker\n" in text
+    component = text[text.index("  - name: talker\n") :].split("\n  - name:")[0]
+    twin = component.replace("  - name: talker\n", "  - name: talker_twin\n").replace("main_ecu", "sub_ecu")
+    twin += "\n    path: /talker" if "path:" not in twin else ""
+    system.write_text(text.replace(component, component + "\n" + twin.rstrip("\n")))
+    run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
+
+    twins = [child for child in run.structure("default")["data"]["children"] if child["path"] == "/talker"]
+    assert sorted(child["compute_unit"] for child in twins) == ["main_ecu", "sub_ecu"]
+    ports = [port["unique_id"] for child in twins for port in child["out_ports"]]
+    assert len(ports) == len(set(ports))

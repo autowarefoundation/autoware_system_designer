@@ -34,6 +34,8 @@ def domain_bridge_config(record: Dict[str, Any]) -> Dict[str, Any]:
     topics: Dict[str, Dict[str, Any]] = {}
     for entry in record.get("topics", []):
         topic: Dict[str, Any] = {"type": entry["message_type"]}
+        if entry.get("far_name"):
+            topic["remap"] = entry["far_name"]
         if entry["from"] != origin["name"]:
             topic["reversed"] = True
         topics[entry["topic"]] = topic
@@ -43,14 +45,14 @@ def domain_bridge_config(record: Dict[str, Any]) -> Dict[str, Any]:
         "to_domain": destination["id"],
         "topics": topics,
     }
-    services = {
-        entry["service"]: {
-            "type": entry["message_type"],
-            "from_domain": ids[entry["from"]],
-            "to_domain": ids[entry["to"]],
-        }
-        for entry in record.get("services", [])
-    }
+    services: Dict[str, Dict[str, Any]] = {}
+    for entry in record.get("services", []):
+        service: Dict[str, Any] = {"type": entry["message_type"]}
+        if entry.get("far_name"):
+            service["remap"] = entry["far_name"]
+        service["from_domain"] = ids[entry["from"]]
+        service["to_domain"] = ids[entry["to"]]
+        services[entry["service"]] = service
     if services:
         config["services"] = services
     return config
