@@ -44,12 +44,9 @@ def domain_bridge_types() -> Dict[str, Dict[str, Any]]:
     with open(DOMAIN_BRIDGE_TYPES_FILE) as f:
         types = yaml.safe_load(f) or {}
     for type_name, spec in types.items():
-        if not isinstance(spec, dict) or not all(
-            spec.get(key) for key in ("package", "executable", "domain_id_variable")
-        ):
+        if not isinstance(spec, dict) or not spec.get("package") or not spec.get("executable"):
             raise ValidationError(
-                f"Domain bridge type '{type_name}' in {DOMAIN_BRIDGE_TYPES_FILE} needs 'package', 'executable' "
-                "and 'domain_id_variable'"
+                f"Domain bridge type '{type_name}' in {DOMAIN_BRIDGE_TYPES_FILE} needs 'package' and 'executable'"
             )
     return types
 
@@ -70,8 +67,7 @@ def _domain_ids(system_config: SystemConfig) -> Dict[str, Optional[int]]:
 def check_domain_bridges(system_config: SystemConfig) -> None:
     """Each declared bridge is of a known type, runs on an onboard unit and joins two declared domains alone.
 
-    A domain without an identifier is the one of the environment its units are launched in, which a bridge
-    reaches only from a unit of that domain; a bridge joins at most one such domain.
+    Both domains carry an identifier: the bridge process enters them by it, whatever environment it runs in.
     Runs on the resolved config, like the communication domain check.
     """
     bridges = system_config.domain_bridges or []
@@ -116,27 +112,11 @@ def check_domain_bridges(system_config: SystemConfig) -> None:
         if other != bridge.name:
             raise error(f"joins {bridge.domains}, which domain bridge '{other}' joins already", "domains")
         without_id = [domain for domain in bridge.domains if ids[domain] is None]
-        if len(without_id) > 1:
-            raise error(f"joins {without_id}, both declared without an identifier", "domains")
-        if without_id and unit.communication_domain != without_id[0]:
+        if without_id:
             raise error(
-                f"reaches '{without_id[0]}', declared without an identifier, only from a compute unit of that "
-                f"domain; '{unit.name}' is in '{unit.communication_domain}'",
-                "compute_unit",
+                f"joins {without_id}, declared without an identifier; a bridged communication domain needs an 'id'",
+                "domains",
             )
-
-
-def _bridge_arguments(bridge: DomainBridge, system_config: SystemConfig, config_dir: str) -> str:
-    """Command line of the bridge process: the environment's identifier for a domain without one, then the file."""
-    ids = _domain_ids(system_config)
-    variable = domain_bridge_types()[bridge.type]["domain_id_variable"]
-    arguments = [
-        f"{option} $(env {variable} 0)"
-        for option, domain in zip(("--from", "--to"), bridge.domains)
-        if ids[domain] is None
-    ]
-    arguments.append(f"{config_dir.rstrip('/')}/{domain_bridge_config_file(bridge.name)}")
-    return " ".join(arguments)
 
 
 def apply_domain_bridges(instance: "Instance", config_dir: str) -> None:
@@ -161,7 +141,7 @@ def apply_domain_bridges(instance: "Instance", config_dir: str) -> None:
                 package_name=spec["package"],
                 node_output="both",
                 executable=spec["executable"],
-                args=_bridge_arguments(bridge, system_config, config_dir),
+                args=f"{config_dir.rstrip('/')}/{domain_bridge_config_file(bridge.name)}",
                 launch_time_args=True,
                 launch_state=LaunchState.SINGLE_NODE,
             )
@@ -193,7 +173,8 @@ def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
     """Export records of the declared bridges, each with the topics it carries and their direction.
 
     A bridge carries a connection whose publisher and subscriber run in its two domains. A connection
-    crossing domains no bridge joins is reported, as is one a bridge cannot carry.
+    crossing domains no bridge joins is reported, as is one a bridge cannot carry. A unit in no domain
+    is no participant of any; it is reported once it connects to a unit in one.
     """
     system_config = instance.configuration
     bridges = getattr(system_config, "domain_bridges", None) or []
@@ -203,10 +184,23 @@ def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
     ids = _domain_ids(system_config)
     by_domains = {frozenset(bridge.domains): bridge for bridge in bridges}
     topics: Dict[str, Dict[str, Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
+    outside: set = set()
 
     for out_port, publisher, in_port, subscriber in _cross_domain_connections(instance):
         source = unit_domains.get(publisher.compute_unit)
         target = unit_domains.get(subscriber.compute_unit)
+        if (source is None) != (target is None):
+            unit, peer = (
+                (publisher.compute_unit, subscriber.compute_unit)
+                if source is None
+                else (subscriber.compute_unit, publisher.compute_unit)
+            )
+            if (unit, peer) not in outside:
+                outside.add((unit, peer))
+                logger.warning(
+                    f"Compute unit '{unit}' is in no communication domain and connects to '{peer}' in "
+                    f"'{source or target}', e.g. '{out_port.port_path}' -> '{in_port.port_path}'"
+                )
         if source is None or target is None or source == target:
             continue
         connection = f"'{out_port.port_path}' -> '{in_port.port_path}'"
@@ -239,9 +233,7 @@ def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
             "name": bridge.name,
             "type": bridge.type,
             "compute_unit": bridge.compute_unit,
-            "domains": [
-                {"name": domain, **({} if ids[domain] is None else {"id": ids[domain]})} for domain in bridge.domains
-            ],
+            "domains": [{"name": domain, "id": ids[domain]} for domain in bridge.domains],
             "node": instance.children[bridge.name].path,
             "config_file": domain_bridge_config_file(bridge.name),
             "topics": sorted(topics[bridge.name].values(), key=lambda entry: entry["topic"]),

@@ -248,7 +248,7 @@
           },
           "domains": {
             "type": "array",
-            "description": "The two declared communication domains the bridge joins",
+            "description": "The two declared communication domains the bridge joins; both need an id",
             "items": { "type": "string" },
             "minItems": 2,
             "maxItems": 2,

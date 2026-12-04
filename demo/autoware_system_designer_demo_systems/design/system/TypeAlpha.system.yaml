@@ -26,7 +26,8 @@ modes:
 
 communication_domains:
   - name: main
-    description: Driving stack, in the domain of the environment its units are launched in.
+    description: Driving stack.
+    id: 1
   - name: mrm
     description: Minimal risk maneuver, joined to the main domain by the mrm bridge.
     id: 3

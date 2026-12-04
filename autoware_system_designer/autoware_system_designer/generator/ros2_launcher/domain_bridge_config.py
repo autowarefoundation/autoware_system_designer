@@ -23,9 +23,6 @@ from autoware_system_designer.common.path_utils import export_path
 
 _HEADER = "# This file is auto-generated domain bridge configuration by the Autoware System Designer\n"
 
-# Stands in the file for a domain declared without an identifier; the bridge's command line gives the actual one.
-_ENVIRONMENT_DOMAIN_ID = 0
-
 
 def domain_bridge_config(record: Dict[str, Any]) -> Dict[str, Any]:
     """Configuration of one bridge: its first domain is the default origin, topics of the other way are reversed."""
@@ -38,8 +35,8 @@ def domain_bridge_config(record: Dict[str, Any]) -> Dict[str, Any]:
         topics[entry["topic"]] = topic
     return {
         "name": record["name"],
-        "from_domain": origin.get("id", _ENVIRONMENT_DOMAIN_ID),
-        "to_domain": destination.get("id", _ENVIRONMENT_DOMAIN_ID),
+        "from_domain": origin["id"],
+        "to_domain": destination["id"],
         "topics": topics,
     }
 

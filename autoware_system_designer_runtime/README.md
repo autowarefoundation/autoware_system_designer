@@ -92,8 +92,7 @@ launched by one launcher share one domain; units of different domains are launch
 launcher with `--compute-unit`.
 
 A domain bridge of the system design is a member of its compute unit like a node. Its arguments
-name the configuration file the designer generated beside the launch files, and take the
-identifier of a domain declared without one from the launch environment.
+name the configuration file the designer generated beside the launch files.
 
 ### 4. Interactive control (`--interactive`)
 
