@@ -52,7 +52,7 @@ compute_units:
 domain_bridges:
   - name: mrm_bridge
     type: ros2_domain_bridge
-    compute_unit: vehicle_system
+    compute_unit: mrm
     domains: [main, mrm]
 
 peripherals:
