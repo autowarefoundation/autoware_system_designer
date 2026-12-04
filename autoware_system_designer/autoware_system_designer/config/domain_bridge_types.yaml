@@ -1,0 +1,6 @@
+# Bridge process of each domain bridge type.
+#   package, executable: the bridge executable
+
+ros2_domain_bridge:
+  package: domain_bridge
+  executable: domain_bridge

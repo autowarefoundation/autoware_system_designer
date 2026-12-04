@@ -23,6 +23,8 @@ instance's managers.
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict
 
+from autoware_system_designer.builder.compute_units import compute_unit_records
+from autoware_system_designer.builder.domain_bridges import domain_bridge_records
 from autoware_system_designer.builder.ee_architecture import peripheral_nodes
 from autoware_system_designer.model.export_schema import (
     SCHEMA_VERSION,
@@ -140,7 +142,7 @@ def _collect_parameter_files(instance: "Instance") -> list[ParameterFileData]:
 def _collect_compute_units(instance: "Instance") -> list[Dict[str, Any]]:
     """Compute units declared by the system config in effect for this mode."""
     configuration = getattr(instance, "configuration", None)
-    return dump(getattr(configuration, "compute_units", None) or [])
+    return compute_unit_records(configuration) if getattr(configuration, "compute_units", None) else []
 
 
 def _node_paths(instance: "Instance", paths: set) -> set:
@@ -177,6 +179,9 @@ def collect_system_structure(instance: "Instance", system_name: str, mode: str) 
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "compute_units": _collect_compute_units(instance),
     }
+    domain_bridges = domain_bridge_records(instance)
+    if domain_bridges:
+        metadata["domain_bridges"] = domain_bridges
     peripherals = _collect_peripherals(instance)
     if peripherals:
         metadata["peripherals"] = peripherals

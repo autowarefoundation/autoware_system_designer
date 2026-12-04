@@ -85,6 +85,15 @@ autoware-system-designer-launch SYSTEM.json \
     --log-level DEBUG
 ```
 
+A compute unit in a communication domain of the system design is launched in that domain: the
+launcher sets the domain's `id` for itself and its members, over the value of its environment, as
+the variable `domain_id_variable` of the middleware configuration names (`ROS_DOMAIN_ID`). Units
+launched by one launcher share one domain; units of different domains are launched one per
+launcher with `--compute-unit`.
+
+A domain bridge of the system design is a member of its compute unit like a node. Its arguments
+name the configuration file the designer generated beside the launch files.
+
 ### 4. Interactive control (`--interactive`)
 
 With `--interactive`, the launcher reads commands from stdin while running:
@@ -181,7 +190,7 @@ Each member gets its own directory under `--log-dir`:
 
 ```text
 /tmp/autoware_system_designer_logs/launch/20260521_153012/
-├── run.json           the run: system, mode, compute unit, deploy, launch, structure path, start time, member paths
+├── run.json           the run: system, mode, compute unit, deploy, launch, communication domain of the design, structure path, start time, member paths
 ├── rates.jsonl        counters per node and topic over the run (see Live rates)
 ├── trace/             tracer files of the run's processes
 └── <member>/          the member name with every character outside letters, digits, _ - . as _
@@ -501,7 +510,7 @@ What a replay sets on the middleware of its scope comes from `config/replay_midd
 | `launcher`              | Launcher settings set on every member of the scope                                                      | `use_intra_process_comms: false`                                                       |
 | `distro_variable`       | Environment variable that names the distribution                                                        | `ROS_DISTRO`                                                                           |
 | `isolation_environment` | Environment of a replay whose discovery stays on this host, by distribution; `default` is for any other | `humble`: `ROS_LOCALHOST_ONLY=1`, `default`: `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` |
-| `domain_id_variable`    | Environment variable that carries `--domain-id`                                                         | `ROS_DOMAIN_ID`                                                                        |
+| `domain_id_variable`    | Environment variable that carries a domain `id`                                                         | `ROS_DOMAIN_ID`                                                                        |
 | `identifier_types`      | Identifier message types `uuid_order` ranks, with the field of the bytes                                | `unique_identifier_msgs/msg/UUID: uuid`                                                |
 | `qos_value_names`       | Quality of service values a bag's metadata writes as numbers, each with its rmw name, by policy         | `durability`: `1: transient_local`, `2: volatile`                                      |
 

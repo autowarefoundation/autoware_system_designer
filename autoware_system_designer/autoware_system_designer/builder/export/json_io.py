@@ -148,6 +148,17 @@ def launch_target_compute_units(metadata: SystemStructureMetadata) -> List[str] 
     ]
 
 
+def compute_unit_domain_ids(metadata: SystemStructureMetadata) -> Dict[str, int]:
+    """Identifier of the communication domain of each declared unit that has one, by unit name."""
+
+    units = metadata.get("compute_units") if isinstance(metadata, dict) else None
+    return {
+        unit["name"]: unit["domain_id"]
+        for unit in (units if isinstance(units, list) else [])
+        if isinstance(unit, dict) and unit.get("name") and isinstance(unit.get("domain_id"), int)
+    }
+
+
 def launcher_compute_units(data: InstanceData, metadata: SystemStructureMetadata) -> List[str]:
     """Units a mode gets launchers for: the declared ``onboard`` units, else the units its components reference."""
 

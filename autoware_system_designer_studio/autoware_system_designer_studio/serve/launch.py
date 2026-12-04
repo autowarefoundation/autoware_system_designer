@@ -91,6 +91,7 @@ LAUNCHER = "autoware-system-designer-launch"
 RUNTIME_PACKAGE = "autoware_system_designer_runtime"
 RVIZ_JOB_KIND = "rviz"
 RVIZ = "rviz2"
+ROS_DOMAIN_ID_ENV = "ROS_DOMAIN_ID"
 # Default RViz configuration, looked up under the launch environment's ament prefixes.
 RVIZ_CONFIG_SHARE = Path("share/autoware_launch/rviz/autoware.rviz")
 
@@ -514,8 +515,22 @@ class LaunchManager:
                     f"{system_id} is shutting down mode {mode!r} on compute unit {running.compute_unit!r}",
                 )
 
+    def launched_domain_id(self) -> Optional[int]:
+        """Domain identifier of the launched unit its system declares first, among the launched units having one."""
+        launched = {
+            (session.system.id, session.compute_unit): session for session in self.sessions.values() if session.active
+        }
+        for system in {session.system.id: session.system for session in launched.values()}.values():
+            for unit in system.compute_units():
+                if (system.id, unit["name"]) in launched and "domain_id" in unit:
+                    return unit["domain_id"]
+        return None
+
     async def start_rviz(self) -> jobs.Job:
-        """RViz on the daemon's configuration as a job; one RViz per daemon (``conflict`` while it runs)."""
+        """RViz on the daemon's configuration as a job; one RViz per daemon (``conflict`` while it runs).
+
+        It joins the communication domain of the launched units, else the launch environment's.
+        """
         self._require_ros()
         rviz = shutil.which(RVIZ, path=self.env.get("PATH"))
         if rviz is None:
@@ -523,14 +538,18 @@ class LaunchManager:
         argv = [rviz]
         if self.rviz_config is not None:
             argv += ["-d", str(self.rviz_config)]
+        domain_id = self.launched_domain_id()
         spec = jobs.JobSpec(
             key=RVIZ_JOB_KIND,
             kind=RVIZ_JOB_KIND,
             title="rviz",
             argv=argv,
             cwd=self._cwd,
-            env=self.env,
-            params={"config": None if self.rviz_config is None else str(self.rviz_config)},
+            env=self.env if domain_id is None else {**self.env, ROS_DOMAIN_ID_ENV: str(domain_id)},
+            params={
+                "config": None if self.rviz_config is None else str(self.rviz_config),
+                "domain_id": domain_id,
+            },
         )
         return await self._jobs.start(spec)
 

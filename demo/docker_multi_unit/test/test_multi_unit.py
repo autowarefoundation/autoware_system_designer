@@ -36,10 +36,11 @@ LISTENERS = {
     "map_localization": ("/localization", "/sensing/lidar/concatenated/pointcloud"),
     "planning_control": ("/planning", "/perception/object_recognition/objects"),
     "vehicle_system": ("/system", "/localization/kinematic_state"),
+    "mrm": ("/mrm", "/localization/kinematic_state"),
 }
 MIN_RATE_HZ = 5.0  # the inputs arrive at 10 Hz or more
 # Processes a launch of the units leaves behind when it does not end cleanly.
-NODES = "autoware_system_designer_demo_nodes|component_container|robot_state_publisher"
+NODES = "autoware_system_designer_demo_nodes|component_container|robot_state_publisher|domain_bridge"
 # An SSH forward gone silent ends within 15 s and is tried again within 15 s.
 LINK_TIMEOUT_S = 90
 # Fast DDS participants frozen past their discovery lease do not always match their peers again.

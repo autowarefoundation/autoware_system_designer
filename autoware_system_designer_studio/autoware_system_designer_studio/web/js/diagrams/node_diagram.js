@@ -17,6 +17,16 @@
   // A box sits at most this many steps below the box holding it.
   const STEP_DROP_LIMIT = 3;
 
+  // Topics and services a domain bridge carries, a service under its name as
+  // the topic, from the domain of its server to the domain of its client.
+  const carriedBy = (bridge) => [
+    ...(bridge?.topics || []),
+    ...(bridge?.services || []).map((entry) => ({
+      ...entry,
+      topic: entry.service,
+    })),
+  ];
+
   // Direction priority of one link per pair of linked boxes. Cycle breaking
   // weighs links by it, so the boxes are ordered by the peers they feed and
   // are fed by; parallel links between one pair count once.
@@ -121,6 +131,7 @@
     // ── Data transformation ─────────────────────────────────────────────────────
 
     transformDataToElk(root) {
+      root = this._routeDomainBridges(root);
       this._indexGateways(root);
       this.elementData.clear();
       this.portToEdges.clear();
@@ -295,6 +306,134 @@
       if (rootNode?.ports.length)
         return { id: CANVAS_ID, children: [rootNode], edges: [] };
       return rootNode;
+    }
+
+    // Copy of the root whose bridged links pass through their domain bridge.
+    // A bridge is drawn once per direction it carries topics in; each box has
+    // an input and an output per topic, and a link between the two domains is
+    // one link into the box and one out of it.
+    _routeDomainBridges(root) {
+      const bridges = (root?.domain_bridges || [])
+        .map((bridge) => ({ ...bridge, topics: carriedBy(bridge) }))
+        .filter((bridge) => bridge.topics.length);
+      if (!bridges.length || !root.children?.length) return root;
+
+      const unitDomain = new Map(
+        (root.compute_units || []).map((unit) => [
+          unit.name,
+          unit.communication_domain,
+        ]),
+      );
+      const portDomain = new Map();
+      root.children.forEach((child) =>
+        [...(child.in_ports || []), ...(child.out_ports || [])].forEach(
+          (port) =>
+            portDomain.set(
+              String(port.unique_id),
+              unitDomain.get(child.compute_unit),
+            ),
+        ),
+      );
+
+      const children = [...root.children];
+      let links = [...(root.links || [])];
+      bridges.forEach((bridge) => {
+        const index = children.findIndex((c) => c.path === bridge.node);
+        if (index < 0) return;
+        const instance = children[index];
+        const label = (name) => {
+          const id = (bridge.domains || []).find((d) => d.name === name)?.id;
+          return Number.isInteger(id) ? `${name} (${id})` : name;
+        };
+        // Box of one direction: its id and the port pair of each topic.
+        const boxes = new Map();
+        const boxOf = (entry) => {
+          const direction = `${entry.from}>${entry.to}`;
+          if (!boxes.has(direction))
+            boxes.set(direction, {
+              id: boxes.size
+                ? `${instance.unique_id}__${direction}`
+                : String(instance.unique_id),
+              direction: `${label(entry.from)} \u2192 ${label(entry.to)}`,
+              pairs: new Map(),
+            });
+          return boxes.get(direction);
+        };
+        const pairOf = (entry) => {
+          const box = boxOf(entry);
+          if (!box.pairs.has(entry.topic)) {
+            // The input names the topic, the output the domain it leaves into.
+            const port = (side, peer) => ({
+              unique_id: `__bridge_${side}__${box.id}__${entry.topic}`,
+              bridge_peer: `__bridge_${peer}__${box.id}__${entry.topic}`,
+              name:
+                side === "in"
+                  ? entry.topic
+                  : `\u2192 ${entry.to}${entry.far_name ? ` ${entry.far_name}` : ""}`,
+              msg_type: entry.message_type,
+              topic: entry.topic.split("/").filter(Boolean),
+              communication_domain: side === "in" ? entry.from : entry.to,
+              domain_bridge: bridge.name,
+            });
+            box.pairs.set(entry.topic, {
+              in: port("in", "out"),
+              out: port("out", "in"),
+            });
+          }
+          return box.pairs.get(entry.topic);
+        };
+        const fed = new Set();
+        const routed = [];
+        links.forEach((link) => {
+          const from = portDomain.get(String(link.from_port?.unique_id));
+          const to = portDomain.get(String(link.to_port?.unique_id));
+          const entry = bridge.topics.find(
+            (t) =>
+              (t.topic === link.topic || t.far_name === link.topic) &&
+              t.from === from &&
+              t.to === to,
+          );
+          if (!entry) {
+            routed.push(link);
+            return;
+          }
+          const pair = pairOf(entry);
+          const mark = {
+            domain_bridge: bridge.name,
+            communication_domains: `${entry.from} \u2192 ${entry.to}`,
+          };
+          // Several subscribers of one publisher share the link into the bridge.
+          const feed = `${link.from_port.unique_id}>${entry.topic}`;
+          if (!fed.has(feed)) {
+            fed.add(feed);
+            routed.push({
+              ...link,
+              ...mark,
+              unique_id: `${link.unique_id}__into_bridge`,
+              to_port: pair.in,
+            });
+          }
+          routed.push({
+            ...link,
+            ...mark,
+            unique_id: `${link.unique_id}__out_of_bridge`,
+            from_port: pair.out,
+          });
+        });
+        links = routed;
+        const drawn = [...boxes.values()].map((box) => {
+          const ports = [...box.pairs.values()];
+          return {
+            ...instance,
+            unique_id: box.id,
+            domain_bridge: { type: bridge.type, direction: box.direction },
+            in_ports: ports.map((pair) => pair.in),
+            out_ports: ports.map((pair) => pair.out),
+          };
+        });
+        if (drawn.length) children.splice(index, 1, ...drawn);
+      });
+      return { ...root, children, links };
     }
 
     // Node path -> peripherals it is a gateway of: the hardware the node talks to.
@@ -586,7 +725,9 @@
     // Top-level components are wrapped in one dashed cluster per compute unit,
     // declared units first in declaration order. A cluster carries no ports:
     // links inside one unit belong to its cluster, links across units stay at
-    // the root and are routed across the cluster boundary.
+    // the root and are routed across the cluster boundary. A unit in a
+    // communication domain shows it over its name, and a link between units
+    // of two domains carries both, with the domain bridge its topic crosses by.
     _groupByComputeUnit(rootNode, root) {
       if (!rootNode?.children?.length) return;
 
@@ -597,6 +738,27 @@
       );
       const unitOf = (nodeId) =>
         this.elementData.get(nodeId)?.compute_unit || "";
+      // "main (1)" of a unit in a communication domain with an identifier,
+      // "main" without one, "" of a unit in none.
+      const domainOf = (name) => {
+        const unit = declared.get(name);
+        if (typeof unit?.communication_domain !== "string") return "";
+        return Number.isInteger(unit.domain_id)
+          ? `${unit.communication_domain} (${unit.domain_id})`
+          : unit.communication_domain;
+      };
+
+      // Domain bridge that carries a topic between the domains of two units.
+      const bridgeOf = (fromUnit, toUnit, topic) => {
+        const from = declared.get(fromUnit)?.communication_domain;
+        const to = declared.get(toUnit)?.communication_domain;
+        const bridge = (root.domain_bridges || []).find((entry) =>
+          carriedBy(entry).some(
+            (t) => t.from === from && t.to === to && t.topic === topic,
+          ),
+        );
+        return bridge?.name || "";
+      };
 
       const membersByUnit = new Map();
       for (const name of declared.keys()) membersByUnit.set(name, []);
@@ -630,10 +792,14 @@
           entity_type: "compute_unit",
           kind,
           description: unit.description || "",
+          ...(domainOf(name) ? { communication_domain: domainOf(name) } : {}),
           members: members.map((m) => this.elementData.get(m.id)?.name || m.id),
         });
         this.steps.set(clusterId, rootStep);
-        this.titles.set(clusterId, { caption: "", tokens: [name] });
+        this.titles.set(clusterId, {
+          caption: domainOf(name) ? `domain ${domainOf(name)}` : "",
+          tokens: [name],
+        });
         const cluster = {
           id: clusterId,
           labels: [{ text: kind }, { text: name }],
@@ -668,6 +834,14 @@
           fromUnit === toUnit ? clusterByUnit.get(fromUnit) : null;
         if (cluster) cluster.edges.push(edge);
         else rootEdges.push(edge);
+        const domains = [domainOf(fromUnit), domainOf(toUnit)];
+        const edgeData = this.elementData.get(edge.id);
+        if (edgeData?.domain_bridge) return;
+        if (edgeData && !domains.includes("") && domains[0] !== domains[1]) {
+          edgeData.communication_domains = `${domains[0]} \u2192 ${domains[1]}`;
+          const bridge = bridgeOf(fromUnit, toUnit, edgeData.topic);
+          if (bridge) edgeData.domain_bridge = bridge;
+        }
       });
 
       rootNode.children = [...clusters, ...ungrouped];
@@ -715,6 +889,9 @@
       const name = instance.name || String(instance.unique_id) || "Unnamed";
       if (instance.entity_type === "system")
         return { caption: "", tokens: [name] };
+      // A domain bridge box shows the direction it carries over its name.
+      if (instance.domain_bridge)
+        return { caption: instance.domain_bridge.direction, tokens: [name] };
       const segmentsOf = (text) =>
         String(text || "")
           .split("/")
@@ -841,7 +1018,10 @@
         fontSize,
         captionSize,
         lines,
-        width: Math.max(0, ...lines.map((entry) => entry.width)),
+        width: Math.max(
+          title.caption ? this.measureTextWidth(title.caption, captionSize) : 0,
+          ...lines.map((entry) => entry.width),
+        ),
         height: fontSize * 0.5 + captionSize * TITLE_LINE_HEIGHT + top,
       };
     }
@@ -1219,10 +1399,38 @@
           : defaults.light.stroke;
       }
 
-      const rect = document.createElementNS(SVG_NS, "rect");
-      rect.setAttribute("width", node.width);
-      rect.setAttribute("height", node.height);
-      rect.setAttribute("rx", style.cornerR);
+      // A domain bridge is a box with cut corners; its ports stay on the
+      // straight sides.
+      const isBridge = !!userData.domain_bridge;
+      const rect = document.createElementNS(
+        SVG_NS,
+        isBridge ? "polygon" : "rect",
+      );
+      if (isBridge) {
+        const w = node.width;
+        const h = node.height;
+        const cut = Math.min(w, h) * 0.22;
+        rect.setAttribute(
+          "points",
+          [
+            [cut, 0],
+            [w - cut, 0],
+            [w, cut],
+            [w, h - cut],
+            [w - cut, h],
+            [cut, h],
+            [0, h - cut],
+            [0, cut],
+          ]
+            .map((point) => point.join(","))
+            .join(" "),
+        );
+        rect.classList.add("domain-bridge");
+      } else {
+        rect.setAttribute("width", node.width);
+        rect.setAttribute("height", node.height);
+        rect.setAttribute("rx", style.cornerR);
+      }
       rect.setAttribute("fill", fillColor);
       rect.setAttribute("stroke", strokeColor);
       rect.setAttribute("stroke-width", style.borderW);
@@ -1243,7 +1451,7 @@
         e.stopPropagation();
         this.updateInfoPanel(
           userData,
-          isComputeUnit ? "Compute unit" : "Node",
+          isComputeUnit ? "Compute unit" : isBridge ? "Domain bridge" : "Node",
           userData,
         );
         this.clearHighlights();
@@ -1560,6 +1768,10 @@
         path.setAttribute("stroke-dasharray", `${ew} ${ew * 6}`);
         path.setAttribute("stroke-linecap", "round");
       }
+      if (edgeData.communication_domains) {
+        path.classList.add("cross-domain");
+        if (!edgeData.domain_bridge) path.classList.add("unbridged");
+      }
 
       path.onclick = (e) => {
         if (this.hasDragged) return;
@@ -1829,6 +2041,9 @@
 
         if (this._isPort(data)) {
           this._applyPortHighlight(currentId, colorPreset, direction);
+          // A topic entering a domain bridge leaves it on the paired port.
+          if (data.bridge_peer && !visited.has(data.bridge_peer))
+            queue.push(data.bridge_peer);
 
           (this.portToEdges.get(currentId) || []).forEach((edgeId) => {
             if (visited.has(edgeId)) return;

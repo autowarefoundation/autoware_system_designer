@@ -351,6 +351,12 @@
   color: var(--state-failed);
 }
 
+/* Communication domain of a compute unit */
+.unit-domain {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
 /* Main view frame: head with title and trailing controls, body or empty message */
 .main-view-head {
   display: flex;

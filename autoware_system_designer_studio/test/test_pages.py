@@ -62,6 +62,22 @@ def test_data_script_carries_the_structure_with_vis_guides_and_units(tmp_path):
     assert data["mode"] == "Runtime"
     assert [u["name"] for u in data["compute_units"]] == ["main_ecu", "sub_ecu", "infra"]
     assert "vis_guide" in data
+    assert data["domain_bridges"] == []
+
+
+def test_data_script_carries_the_domain_bridges_of_the_mode(tmp_path):
+    _, system = _system(tmp_path)
+    bridge = {
+        "name": "mrm_bridge",
+        "domains": [{"name": "main"}, {"name": "mrm", "id": 3}],
+        "topics": [{"topic": "/a", "message_type": "std_msgs/msg/Bool", "from": "main", "to": "mrm"}],
+    }
+    path = system.structure_path("Runtime")
+    structure = json.loads(path.read_text())
+    structure["metadata"]["domain_bridges"] = [bridge]
+    path.write_text(json.dumps(structure))
+    data = _script_object(Site([system]).render(f"{SITE}/data/Runtime.js"), assets.DATA_GLOBAL)
+    assert data["domain_bridges"] == [bridge]
 
 
 def test_data_script_keeps_declaration_key_order():
@@ -484,3 +500,20 @@ def test_config_maps_each_deploy_to_the_e_e_architecture_it_names(tmp_path):
     ]
     text = Site([system]).render(f"{SITE}/config.js")
     assert json.loads(text.partition("deployArchitectures: ")[2].partition(",\n")[0]) == {"bridge": "Bridge"}
+
+
+def test_compute_units_carry_the_communication_domain_of_a_unit(tmp_path):
+    _, system = _system(tmp_path)
+    system.manifest["compute_units"] = [
+        {"name": "main_ecu", "kind": "onboard", "requires": [], "communication_domain": "main", "domain_id": 1},
+        {"name": "sub_ecu"},
+        {"name": "free_ecu", "communication_domain": "free"},
+        {"name": "odd_ecu", "communication_domain": "odd", "domain_id": "2"},
+    ]
+    units = {unit["name"]: unit for unit in system.compute_units()}
+    assert units["main_ecu"]["communication_domain"] == "main" and units["main_ecu"]["domain_id"] == 1
+    assert "communication_domain" not in units["sub_ecu"]
+    assert units["free_ecu"]["communication_domain"] == "free" and "domain_id" not in units["free_ecu"]
+    assert "domain_id" not in units["odd_ecu"]
+    view = {unit["name"]: unit for unit in system.to_view(None, {})["compute_units"]}
+    assert view["main_ecu"]["domain_id"] == 1 and view["main_ecu"]["status"] == "available"

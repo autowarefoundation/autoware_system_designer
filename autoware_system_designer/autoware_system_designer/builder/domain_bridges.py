@@ -1,0 +1,351 @@
+# Copyright 2026 TIER IV, inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Domain bridges of a system: the generated bridge processes and the connections each one carries."""
+
+import logging
+from functools import lru_cache
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple
+
+import yaml
+
+from autoware_system_designer.builder.config.launch_manager import LaunchManager
+from autoware_system_designer.common.exceptions import ValidationError
+from autoware_system_designer.common.source_location import format_source, source_from_config
+from autoware_system_designer.model.config import DomainBridge, SystemConfig
+from autoware_system_designer.model.execution import LaunchConfig, LaunchState
+
+if TYPE_CHECKING:
+    from autoware_system_designer.builder.instances.instances import Instance
+
+logger = logging.getLogger(__name__)
+
+DOMAIN_BRIDGE_TYPES_FILE = Path(__file__).resolve().parents[1] / "config" / "domain_bridge_types.yaml"
+
+# Port roles of a topic connection; a connection of a server and a client is a service.
+_TOPIC_ROLES = (None, "publisher", "subscriber")
+_SERVICE_ROLES = {"server", "client"}
+
+
+@lru_cache(maxsize=None)
+def domain_bridge_types() -> Dict[str, Dict[str, Any]]:
+    """Bridge process spec of each domain bridge type, as declared in the domain bridge types file."""
+    with open(DOMAIN_BRIDGE_TYPES_FILE) as f:
+        types = yaml.safe_load(f) or {}
+    for type_name, spec in types.items():
+        if not isinstance(spec, dict) or not spec.get("package") or not spec.get("executable"):
+            raise ValidationError(
+                f"Domain bridge type '{type_name}' in {DOMAIN_BRIDGE_TYPES_FILE} needs 'package' and 'executable'"
+            )
+    return types
+
+
+def domain_bridge_config_file(bridge_name: str) -> str:
+    """File name of a bridge's generated configuration, inside the mode's bridge configuration directory."""
+    return f"{bridge_name}.yaml"
+
+
+def _unit_domains(system_config: SystemConfig) -> Dict[str, Optional[str]]:
+    return {unit.name: unit.communication_domain for unit in system_config.compute_units or []}
+
+
+def _domain_ids(system_config: SystemConfig) -> Dict[str, Optional[int]]:
+    return {domain.name: domain.id for domain in system_config.communication_domains or []}
+
+
+def _domain_prefixes(system_config: SystemConfig) -> Dict[str, Optional[str]]:
+    return {domain.name: domain.prefix for domain in system_config.communication_domains or []}
+
+
+def far_side_name(name: str, origin_prefix: str, is_service: bool) -> str:
+    """Name a topic or service of one domain takes in another: under the prefix of its domain.
+
+    A service is reached as a request sent to its domain.
+    """
+    return f"/to_{origin_prefix.lstrip('/')}{name}" if is_service else f"{origin_prefix}{name}"
+
+
+def scope_instances_by_domain(instance: "Instance") -> None:
+    """Mark the path of every instance with the communication domain of its compute unit."""
+    system_config = instance.configuration
+    unit_domains = _unit_domains(system_config) if getattr(system_config, "compute_units", None) else {}
+    for inst in instance.iter_tree():
+        inst.resolved_path.domain = unit_domains.get(inst.compute_unit) or ""
+
+
+def apply_bridge_names(instance: "Instance") -> None:
+    """Give each subscriber and client fed across a bridge the name its bridge exposes in its domain.
+
+    A name the bridge shares keeps the publisher's; a global port keeps its own.
+    """
+    system_config = instance.configuration
+    bridges = getattr(system_config, "domain_bridges", None) or []
+    if not bridges:
+        return
+    unit_domains = _unit_domains(system_config)
+    prefixes = _domain_prefixes(system_config)
+    by_domains = {frozenset(bridge.domains): bridge for bridge in bridges}
+    for out_port, publisher, in_port, subscriber in _cross_domain_connections(instance):
+        source = unit_domains.get(publisher.compute_unit)
+        target = unit_domains.get(subscriber.compute_unit)
+        if source is None or target is None or source == target or in_port.is_global:
+            continue
+        bridge = by_domains.get(frozenset((source, target)))
+        name = out_port.get_topic()
+        if bridge is None or name in bridge.shared_names:
+            continue
+        is_service = {out_port.role, in_port.role} == _SERVICE_ROLES
+        in_port.bridged_topic = far_side_name(name, prefixes[source], is_service).lstrip("/").split("/")
+
+
+def check_domain_bridges(system_config: SystemConfig) -> None:
+    """Each declared bridge is of a known type, runs on an onboard unit and joins two declared domains alone.
+
+    Both domains carry an identifier: the bridge process enters them by it, whatever environment it runs in.
+    Runs on the resolved config, like the communication domain check.
+    """
+    bridges = system_config.domain_bridges or []
+    if not bridges:
+        return
+    types = domain_bridge_types()
+    ids = _domain_ids(system_config)
+    prefixes = _domain_prefixes(system_config)
+    units = {unit.name: unit for unit in system_config.compute_units or []}
+    names = [bridge.name for bridge in bridges]
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    if duplicates:
+        src = source_from_config(system_config, "/domain_bridges")
+        raise ValidationError(f"Duplicate domain bridge declaration(s): {duplicates}{format_source(src)}")
+
+    joined: Dict[frozenset, str] = {}
+    for idx, bridge in enumerate(bridges):
+
+        def error(message: str, field: str) -> ValidationError:
+            src = source_from_config(system_config, f"/domain_bridges/{idx}/{field}")
+            return ValidationError(f"Domain bridge '{bridge.name}' {message}{format_source(src)}")
+
+        if bridge.type not in types:
+            raise error(f"uses unsupported type '{bridge.type}'. Supported types: {', '.join(sorted(types))}", "type")
+        unit = units.get(bridge.compute_unit)
+        if unit is None:
+            raise error(
+                f"references undeclared compute unit '{bridge.compute_unit}'; declared compute units: {list(units)}",
+                "compute_unit",
+            )
+        if unit.kind != "onboard":
+            raise error(f"runs on the {unit.kind} compute unit '{unit.name}', which gets no launcher", "compute_unit")
+        if len(bridge.domains) != 2 or bridge.domains[0] == bridge.domains[1]:
+            raise error(f"joins {bridge.domains}; a bridge joins two different communication domains", "domains")
+        undeclared = [domain for domain in bridge.domains if domain not in ids]
+        if undeclared:
+            raise error(
+                f"references undeclared communication domain(s) {undeclared}; "
+                f"declared communication domains: {list(ids)}",
+                "domains",
+            )
+        other = joined.setdefault(frozenset(bridge.domains), bridge.name)
+        if other != bridge.name:
+            raise error(f"joins {bridge.domains}, which domain bridge '{other}' joins already", "domains")
+        without_id = [domain for domain in bridge.domains if ids[domain] is None]
+        if without_id:
+            raise error(
+                f"joins {without_id}, declared without an identifier; a bridged communication domain needs an 'id'",
+                "domains",
+            )
+        without_prefix = [domain for domain in bridge.domains if not prefixes[domain]]
+        if without_prefix:
+            raise error(
+                f"joins {without_prefix}, declared without a prefix; "
+                "a bridged communication domain needs a 'prefix' for its names in the other domain",
+                "domains",
+            )
+
+
+def apply_domain_bridges(instance: "Instance", config_dir: str) -> None:
+    """Add the process of each declared bridge to the system as a node of the bridge's compute unit.
+
+    *config_dir* is where the launched bridge finds its generated configuration.
+    """
+    from autoware_system_designer.builder.instances.instances import Instance
+
+    system_config = instance.configuration
+    for bridge in system_config.domain_bridges or []:
+        if bridge.name in instance.children:
+            raise ValidationError(f"Domain bridge name '{bridge.name}' conflicts with existing system component name")
+        spec = domain_bridge_types()[bridge.type]
+        bridge_instance = Instance(
+            name=bridge.name, compute_unit=bridge.compute_unit, namespace=[], layer=instance.layer
+        )
+        bridge_instance.parent = instance
+        bridge_instance.entity_type = "node"
+        bridge_instance.launch_manager = LaunchManager(
+            launch_config=LaunchConfig(
+                package_name=spec["package"],
+                node_output="both",
+                executable=spec["executable"],
+                args=f"{config_dir.rstrip('/')}/{domain_bridge_config_file(bridge.name)}",
+                launch_time_args=True,
+                launch_state=LaunchState.SINGLE_NODE,
+            )
+        )
+        instance.children[bridge.name] = bridge_instance
+        logger.info(
+            "Created domain bridge '%s' (type=%s, compute_unit=%s, domains=%s)",
+            bridge.name,
+            bridge.type,
+            bridge.compute_unit,
+            bridge.domains,
+        )
+
+
+def _cross_domain_connections(instance: "Instance") -> Iterator[Tuple[Any, "Instance", Any, "Instance"]]:
+    """Connected node port pairs of the tree as (publishing port, its node, subscribing port, its node)."""
+    nodes = [inst for inst in instance.iter_tree() if inst.entity_type == "node"]
+    owners = {id(port): node for node in nodes for port in node.link_manager.get_all_out_ports()}
+    for node in nodes:
+        for in_port in node.link_manager.get_all_in_ports():
+            for server in in_port.servers:
+                for out_port in server.get_reference_list():
+                    owner = owners.get(id(out_port))
+                    if owner is not None:
+                        yield out_port, owner, in_port, node
+
+
+def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
+    """Export records of the declared bridges, each with the topics and services it carries and their direction.
+
+    A bridge carries a connection whose two ends run in its two domains: a topic from the publisher's
+    domain to the subscriber's, a service from the server's domain to the client's. A connection crossing
+    domains no bridge joins is reported, as is one a bridge cannot carry. A unit in no domain is no
+    participant of any; it is reported once it connects to a unit in one.
+    """
+    records, issues = _carried_connections(instance, report=True)
+    for issue in issues:
+        logger.warning(issue)
+    return records
+
+
+def domain_bridge_issues(instance: "Instance") -> List[str]:
+    """Defects that leave a connection or a bridge dead at runtime: a connection crossing domains no bridge
+    joins, and a bridge joining a domain where no node runs."""
+    return _carried_connections(instance, report=False)[1]
+
+
+def _populated_domains(instance: "Instance", unit_domains: Dict[str, Optional[str]], bridges: List[Any]) -> set:
+    """Communication domains holding a node of the tree, the bridge processes aside."""
+    bridge_names = {bridge.name for bridge in bridges}
+    return {
+        unit_domains.get(node.compute_unit)
+        for node in instance.iter_tree()
+        if node.entity_type == "node" and not (node.parent is instance and node.name in bridge_names)
+    }
+
+
+def _carried_connections(instance: "Instance", report: bool) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """Bridge records and the defects of ``domain_bridge_issues``; *report* logs the other findings."""
+    system_config = instance.configuration
+    issues: List[str] = []
+    bridges = getattr(system_config, "domain_bridges", None) or []
+    unit_domains = _unit_domains(system_config) if getattr(system_config, "compute_units", None) else {}
+    if not any(unit_domains.values()):
+        return [], issues
+    ids = _domain_ids(system_config)
+    by_domains = {frozenset(bridge.domains): bridge for bridge in bridges}
+    topics: Dict[str, Dict[Tuple[str, str], Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
+    services: Dict[str, Dict[str, Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
+    outside: set = set()
+
+    for out_port, publisher, in_port, subscriber in _cross_domain_connections(instance):
+        source = unit_domains.get(publisher.compute_unit)
+        target = unit_domains.get(subscriber.compute_unit)
+        if (source is None) != (target is None):
+            unit, peer = (
+                (publisher.compute_unit, subscriber.compute_unit)
+                if source is None
+                else (subscriber.compute_unit, publisher.compute_unit)
+            )
+            if report and (unit, peer) not in outside:
+                outside.add((unit, peer))
+                logger.warning(
+                    f"Compute unit '{unit}' is in no communication domain and connects to '{peer}' in "
+                    f"'{source or target}', e.g. '{out_port.port_path}' -> '{in_port.port_path}'"
+                )
+        if source is None or target is None or source == target:
+            continue
+        connection = f"'{out_port.port_path}' -> '{in_port.port_path}'"
+        crossing = f"crosses the communication domains '{source}' -> '{target}'"
+        bridge = by_domains.get(frozenset((source, target)))
+        if bridge is None:
+            issues.append(f"Connection {connection} {crossing}, which no domain bridge joins")
+            continue
+        if {out_port.role, in_port.role} == _SERVICE_ROLES:
+            service = out_port.get_topic()
+            entry = {"service": service, "message_type": out_port.msg_type, "from": source, "to": target}
+            if in_port.get_topic() != service:
+                entry["far_name"] = in_port.get_topic()
+            known = services[bridge.name].setdefault(service, entry)
+            if known["from"] != source:
+                raise ValidationError(
+                    f"Service '{service}' has servers in the communication domains '{source}' and "
+                    f"'{known['from']}'; domain bridge '{bridge.name}' carries a service from one domain"
+                )
+            continue
+        if out_port.role not in _TOPIC_ROLES or in_port.role not in _TOPIC_ROLES:
+            if report:
+                logger.warning(
+                    f"Connection {connection} {crossing}; "
+                    f"domain bridge '{bridge.name}' carries topics and services only"
+                )
+            continue
+        topic = out_port.get_topic()
+        shared = topic in bridge.shared_names
+        if in_port.is_global and not (shared and in_port.get_topic() == topic):
+            if report:
+                logger.warning(
+                    f"Connection {connection} {crossing} on a topic of the subscriber's own; domain bridge "
+                    f"'{bridge.name}' carries it only as a shared name equal to the publisher's"
+                )
+            continue
+        entry = {"topic": topic, "message_type": out_port.msg_type, "from": source, "to": target}
+        if not shared:
+            entry["far_name"] = in_port.get_topic()
+        key = (topic, source)
+        known = topics[bridge.name].setdefault(key, entry)
+        if shared and (topic, target) in topics[bridge.name]:
+            raise ValidationError(
+                f"Shared topic '{topic}' crosses the communication domains '{source}' and '{target}' in both "
+                f"directions; domain bridge '{bridge.name}' would return each message to its origin"
+            )
+
+    populated = _populated_domains(instance, unit_domains, bridges)
+    records = []
+    for bridge in bridges:
+        for domain in bridge.domains:
+            if domain not in populated:
+                issues.append(
+                    f"Domain bridge '{bridge.name}' joins the communication domain '{domain}', where no node runs"
+                )
+        record: Dict[str, Any] = {
+            "name": bridge.name,
+            "type": bridge.type,
+            "compute_unit": bridge.compute_unit,
+            "domains": [{"name": domain, "id": ids[domain]} for domain in bridge.domains],
+            "node": instance.children[bridge.name].path,
+            "config_file": domain_bridge_config_file(bridge.name),
+            "topics": sorted(topics[bridge.name].values(), key=lambda entry: (entry["topic"], entry["from"])),
+            "services": sorted(services[bridge.name].values(), key=lambda entry: entry["service"]),
+        }
+        records.append(record)
+    return records, issues

@@ -107,6 +107,35 @@
     "peripherals": {
       "description": "Experimental (E/E architecture): hardware outside the compute units that components talk to, by logical name; an E/E architecture binds each name to a device. Entries are not checked against a schema"
     },
+    "communication_domains": {
+      "type": "array",
+      "description": "Communication domains of the system. Compute units of one domain exchange topics directly; units of different domains do not",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "Lowercase letters, digits and underscores, starting with a letter; referenced by compute_units[].communication_domain"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Identifier the middleware knows the domain by; the launcher and the runtime hand it to the nodes of the domain's units. Without it the domain is the one of the environment its units are launched in"
+          },
+          "prefix": {
+            "type": "string",
+            "pattern": "^(/[a-z][a-z0-9_]*)+$",
+            "description": "Name prefix the topics and services of this domain take in another domain, across a domain bridge; required on a bridged domain"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "compute_units": {
       "type": "array",
       "items": {
@@ -128,6 +157,10 @@
           },
           "requires": {
             "description": "Experimental (E/E architecture): capabilities the unit's execution environment has to provide (e.g. gpu); not checked against a schema"
+          },
+          "communication_domain": {
+            "type": "string",
+            "description": "Name of the declared communication domain the unit's nodes run in; without it the unit runs in the domain of the environment it is launched in"
           }
         },
         "additionalProperties": false
@@ -196,6 +229,44 @@
             }
           }
         ]
+      }
+    },
+    "domain_bridges": {
+      "type": "array",
+      "description": "Bridges between communication domains. A bridge carries every connection whose ends lie in its two domains, in either direction",
+      "items": {
+        "type": "object",
+        "required": ["name", "type", "compute_unit", "domains"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "Lowercase letters, digits and underscores, starting with a letter; the bridge process takes it as its name"
+          },
+          "type": {
+            "type": "string",
+            "description": "Bridge process, one of the types the designer declares in config/domain_bridge_types.yaml"
+          },
+          "compute_unit": {
+            "type": "string",
+            "description": "Declared compute unit the bridge process runs on"
+          },
+          "domains": {
+            "type": "array",
+            "description": "The two declared communication domains the bridge joins; both need an id",
+            "items": { "type": "string" },
+            "minItems": 2,
+            "maxItems": 2,
+            "uniqueItems": true
+          },
+          "shared_names": {
+            "type": "array",
+            "description": "Topics and services the bridge carries under one name in both domains; every other one takes the prefix of its domain on the far side",
+            "items": { "type": "string", "pattern": "^/" },
+            "uniqueItems": true
+          }
+        },
+        "additionalProperties": false
       }
     },
     "node_groups": {

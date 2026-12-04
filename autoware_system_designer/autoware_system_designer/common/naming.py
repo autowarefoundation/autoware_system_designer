@@ -66,6 +66,9 @@ def generate_unique_id(namespace: list[str], *components: str) -> str:
         A sanitized unique identifier string stable across nodes.
     """
     parts: list[str] = []
+    domain = getattr(namespace, "domain", "")
+    if domain:
+        parts.append(f"domain:{domain}")
     if namespace:
         parts.extend(namespace)
     for comp in components:

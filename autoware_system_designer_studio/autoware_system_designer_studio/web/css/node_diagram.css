@@ -53,6 +53,22 @@
   transition: all 0.2s;
 }
 
+/* Domain bridge: cut-corner box in the colour of the links it carries */
+.node-rect.domain-bridge {
+  stroke: var(--state-warning);
+  stroke-dasharray: none;
+}
+
+/* Link between compute units of two communication domains */
+.edge-path.cross-domain {
+  stroke: var(--state-warning);
+}
+
+/* Cross-domain link no domain bridge carries */
+.edge-path.cross-domain.unbridged {
+  stroke: var(--error-color);
+}
+
 /* Node group highlighting - similar to module-highlighted */
 .node-group.highlighted {
   stroke: none !important;

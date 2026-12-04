@@ -532,7 +532,9 @@ reaches the sequence diagram without a page reload; `health` reports the `record
 
 `rviz.start` runs `rviz2` from the launch environment as a job of its own, one per daemon
 (`conflict` while it runs), on the `--rviz-config` file, else on `autoware_launch`'s `autoware.rviz`
-under the environment's ament prefixes, else on no configuration. The workbench offers it as
+under the environment's ament prefixes, else on no configuration. It joins the communication
+domain of the launched units: the domain `id` of the launched unit its system declares first, among
+those having one, else the domain of the launch environment. The workbench offers it as
 "Launch RViz" in the launch bar's drawer.
 
 Launch jobs need the ROS environment the daemon itself does without: start `serve` from a sourced

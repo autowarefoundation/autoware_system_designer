@@ -209,8 +209,9 @@ class SystemExport:
         modes = self.manifest.get("mode_keys")
         return [m for m in modes if isinstance(m, str)] if isinstance(modes, list) else []
 
-    def compute_units(self) -> list[dict[str, str]]:
-        """Declared units (name, kind, description only); without a declaration, the units any mode launches."""
+    def compute_units(self) -> list[dict[str, Any]]:
+        """Declared units (name, kind, description, and the communication domain of a unit in one); without a
+        declaration, the units any mode launches."""
         declared = self._declared_units()
         if declared:
             return declared
@@ -231,7 +232,7 @@ class SystemExport:
             return [name for name in units if isinstance(name, str) and name] if isinstance(units, list) else []
         return [unit["name"] for unit in self._declared_units() if unit["kind"] == KIND_ONBOARD]
 
-    def _declared_units(self) -> list[dict[str, str]]:
+    def _declared_units(self) -> list[dict[str, Any]]:
         declared = self.manifest.get("compute_units")
         if not isinstance(declared, list):
             return []
@@ -240,6 +241,7 @@ class SystemExport:
                 "name": unit["name"],
                 "kind": str(unit.get("kind") or KIND_ONBOARD),
                 "description": str(unit.get("description") or ""),
+                **_unit_domain(unit),
             }
             for unit in declared
             if isinstance(unit, dict) and isinstance(unit.get("name"), str)
@@ -316,6 +318,16 @@ def _named_records(value: Any) -> list[dict]:
 
 def _interface_ports(value: Any) -> list[dict[str, str]]:
     return [{"name": item["name"], "topic": str(item.get("topic") or "")} for item in _named_records(value)]
+
+
+def _unit_domain(unit: dict[str, Any]) -> dict[str, Any]:
+    """The communication domain of a declared unit and its identifier; empty for a unit in none."""
+    name = unit.get("communication_domain")
+    if not isinstance(name, str):
+        return {}
+    domain_id = unit.get("domain_id")
+    valid = isinstance(domain_id, int) and not isinstance(domain_id, bool)
+    return {"communication_domain": name, **({"domain_id": domain_id} if valid else {})}
 
 
 def _unit_status(unit: dict[str, str], served: Optional[set[str]]) -> str:
