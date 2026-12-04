@@ -178,11 +178,36 @@ def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
     domains no bridge joins is reported, as is one a bridge cannot carry. A unit in no domain is no
     participant of any; it is reported once it connects to a unit in one.
     """
+    records, issues = _carried_connections(instance, report=True)
+    for issue in issues:
+        logger.warning(issue)
+    return records
+
+
+def domain_bridge_issues(instance: "Instance") -> List[str]:
+    """Defects that leave a connection or a bridge dead at runtime: a connection crossing domains no bridge
+    joins, and a bridge joining a domain where no node runs."""
+    return _carried_connections(instance, report=False)[1]
+
+
+def _populated_domains(instance: "Instance", unit_domains: Dict[str, Optional[str]], bridges: List[Any]) -> set:
+    """Communication domains holding a node of the tree, the bridge processes aside."""
+    bridge_names = {bridge.name for bridge in bridges}
+    return {
+        unit_domains.get(node.compute_unit)
+        for node in instance.iter_tree()
+        if node.entity_type == "node" and not (node.parent is instance and node.name in bridge_names)
+    }
+
+
+def _carried_connections(instance: "Instance", report: bool) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """Bridge records and the defects of ``domain_bridge_issues``; *report* logs the other findings."""
     system_config = instance.configuration
+    issues: List[str] = []
     bridges = getattr(system_config, "domain_bridges", None) or []
     unit_domains = _unit_domains(system_config) if getattr(system_config, "compute_units", None) else {}
     if not any(unit_domains.values()):
-        return []
+        return [], issues
     ids = _domain_ids(system_config)
     by_domains = {frozenset(bridge.domains): bridge for bridge in bridges}
     topics: Dict[str, Dict[str, Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
@@ -198,7 +223,7 @@ def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
                 if source is None
                 else (subscriber.compute_unit, publisher.compute_unit)
             )
-            if (unit, peer) not in outside:
+            if report and (unit, peer) not in outside:
                 outside.add((unit, peer))
                 logger.warning(
                     f"Compute unit '{unit}' is in no communication domain and connects to '{peer}' in "
@@ -210,7 +235,7 @@ def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
         crossing = f"crosses the communication domains '{source}' -> '{target}'"
         bridge = by_domains.get(frozenset((source, target)))
         if bridge is None:
-            logger.warning(f"Connection {connection} {crossing}, which no domain bridge joins")
+            issues.append(f"Connection {connection} {crossing}, which no domain bridge joins")
             continue
         if {out_port.role, in_port.role} == _SERVICE_ROLES:
             service = out_port.get_topic()
@@ -223,16 +248,19 @@ def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
                 )
             continue
         if out_port.role not in _TOPIC_ROLES or in_port.role not in _TOPIC_ROLES:
-            logger.warning(
-                f"Connection {connection} {crossing}; domain bridge '{bridge.name}' carries topics and services only"
-            )
+            if report:
+                logger.warning(
+                    f"Connection {connection} {crossing}; "
+                    f"domain bridge '{bridge.name}' carries topics and services only"
+                )
             continue
         topic = in_port.get_topic()
         if in_port.is_global or topic != out_port.get_topic():
-            logger.warning(
-                f"Connection {connection} {crossing} on a topic of the subscriber's own; "
-                f"domain bridge '{bridge.name}' carries a topic under the publisher's name"
-            )
+            if report:
+                logger.warning(
+                    f"Connection {connection} {crossing} on a topic of the subscriber's own; "
+                    f"domain bridge '{bridge.name}' carries a topic under the publisher's name"
+                )
             continue
         entry = {"topic": topic, "message_type": out_port.msg_type, "from": source, "to": target}
         known = topics[bridge.name].setdefault(topic, entry)
@@ -242,8 +270,14 @@ def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
                 f"directions; domain bridge '{bridge.name}' would return each message to its origin"
             )
 
+    populated = _populated_domains(instance, unit_domains, bridges)
     records = []
     for bridge in bridges:
+        for domain in bridge.domains:
+            if domain not in populated:
+                issues.append(
+                    f"Domain bridge '{bridge.name}' joins the communication domain '{domain}', where no node runs"
+                )
         record: Dict[str, Any] = {
             "name": bridge.name,
             "type": bridge.type,
@@ -255,4 +289,4 @@ def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
             "services": sorted(services[bridge.name].values(), key=lambda entry: entry["service"]),
         }
         records.append(record)
-    return records
+    return records, issues
