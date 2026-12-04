@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List
 
+from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.path_utils import export_path
 from autoware_system_designer.common.source_location import SourceLocation, format_source
 from autoware_system_designer.common.template_renderer import TemplateRenderer
@@ -80,12 +81,27 @@ def _generate_component_launcher(
     _render_template_to_file("component_launcher.xml.jinja2", launcher_file, template_data)
 
 
+# Domain identifiers of the default DDS port mapping.
+ROS_DOMAIN_ID_MAX = 232
+
+
+def _ros_domain_id(compute_unit: str, domain_id: int | None) -> int | None:
+    """The communication domain identifier of a unit as a ROS domain."""
+    if domain_id is not None and not 0 <= domain_id <= ROS_DOMAIN_ID_MAX:
+        raise ValidationError(
+            f"Compute unit '{compute_unit}': communication domain identifier {domain_id} is no ROS domain "
+            f"(0..{ROS_DOMAIN_ID_MAX})"
+        )
+    return domain_id
+
+
 def _generate_compute_unit_launcher(
     compute_unit: str,
     components: list,
     output_dir: str,
     forward_args: List[str] | None = None,
     component_forward_args: Dict[str, List[str]] | None = None,
+    ros_domain_id: int | None = None,
 ):
     """Generate compute unit launcher from serialized system structure."""
 
@@ -107,6 +123,7 @@ def _generate_compute_unit_launcher(
         "compute_unit": compute_unit,
         "components": components_data,
         "forward_args": forward_args or [],
+        "ros_domain_id": ros_domain_id,
     }
     _render_template_to_file("compute_unit_launcher.xml.jinja2", launcher_file, template_data)
 
@@ -116,13 +133,15 @@ def generate_module_launch_file(
     output_dir: str,
     forward_args: List[str] | None = None,
     compute_units: List[str] | None = None,
+    domain_ids: Dict[str, int] | None = None,
 ):
     """Main entry point for launcher generation.
 
     *compute_units* is the list of launchable units; each gets a compute-unit
     launcher even when no component of this mode runs on it, and components on
     any other unit get none. Without a declaration the units are the ones the
-    components reference.
+    components reference. A unit in *domain_ids* launches its nodes in the ROS
+    domain of that identifier.
     """
 
     logger.debug(f"Generating launcher from system structure data in {output_dir}")
@@ -148,6 +167,7 @@ def generate_module_launch_file(
             output_dir,
             forward_args=forward_args,
             component_forward_args=component_args_map,
+            ros_domain_id=_ros_domain_id(compute_unit, (domain_ids or {}).get(compute_unit)),
         )
 
     for (compute_unit, component_name), components in component_map.items():

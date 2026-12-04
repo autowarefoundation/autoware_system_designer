@@ -12,21 +12,65 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Declared compute units of a resolved system and the component binding rule."""
+"""Declared compute units and communication domains of a resolved system and their binding rules."""
 
 from __future__ import annotations
 
 import re
-from typing import List
+from typing import Any, Dict, List
 
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.source_location import format_source, source_from_config
+from autoware_system_designer.model import serde
 from autoware_system_designer.model.config import COMPUTE_UNIT_NAME_PATTERN, SystemConfig
 
 
 def compute_unit_names(system_config: SystemConfig) -> List[str]:
     """Declared unit names in declaration order; empty when the system declares none."""
     return [unit.name for unit in system_config.compute_units or []]
+
+
+def compute_unit_records(system_config: SystemConfig) -> List[Dict[str, Any]]:
+    """Export records of the declared units; a unit in a domain with an identifier carries it as ``domain_id``."""
+    ids = {domain.name: domain.id for domain in system_config.communication_domains or []}
+    records = []
+    for unit in system_config.compute_units or []:
+        record = serde.dump(unit)
+        if ids.get(unit.communication_domain) is not None:
+            record["domain_id"] = ids[unit.communication_domain]
+        records.append(record)
+    return records
+
+
+def check_communication_domains(system_config: SystemConfig) -> None:
+    """Declared domains are unique in name and identifier, and each unit's domain is a declared one.
+
+    Runs on the resolved config, like the component binding check.
+    """
+    domains = system_config.communication_domains or []
+    names = [domain.name for domain in domains]
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    if duplicates:
+        src = source_from_config(system_config, "/communication_domains")
+        raise ValidationError(f"Duplicate communication domain declaration(s): {duplicates}{format_source(src)}")
+    by_id: Dict[int, str] = {}
+    for idx, domain in enumerate(domains):
+        if domain.id is None:
+            continue
+        if domain.id in by_id:
+            src = source_from_config(system_config, f"/communication_domains/{idx}/id")
+            raise ValidationError(
+                f"Communication domains '{by_id[domain.id]}' and '{domain.name}' share the identifier "
+                f"{domain.id}{format_source(src)}"
+            )
+        by_id[domain.id] = domain.name
+    for idx, unit in enumerate(system_config.compute_units or []):
+        if unit.communication_domain is not None and unit.communication_domain not in names:
+            src = source_from_config(system_config, f"/compute_units/{idx}/communication_domain")
+            raise ValidationError(
+                f"Compute unit '{unit.name}' references undeclared communication domain "
+                f"'{unit.communication_domain}'; declared communication domains: {names}{format_source(src)}"
+            )
 
 
 def check_component_compute_units(system_config: SystemConfig) -> None:

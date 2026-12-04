@@ -99,9 +99,11 @@ def write_run_manifest(
     deploy: Optional[str],
     members: Sequence[str],
     launch: Optional[str] = None,
+    communication_domain: Optional[str] = None,
+    domain_id: Optional[int] = None,
 ) -> Path:
     """Records what a run's log directory holds: the system structure and unit it ran, the launch the
-    run belongs to and the member paths whose directories lie beside it."""
+    run belongs to, the communication domain the design gave it and the member paths whose directories lie beside it."""
     metadata = data.get("metadata")
     if not isinstance(metadata, Mapping):
         metadata = {}
@@ -111,6 +113,8 @@ def write_run_manifest(
         "compute_unit": ecu,
         "deploy": deploy,
         "launch": launch,
+        "communication_domain": communication_domain,
+        "domain_id": domain_id,
         "system_structure": str(Path(json_path).resolve()),
         "started": time.time(),
         "members": list(members),

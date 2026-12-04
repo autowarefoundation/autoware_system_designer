@@ -23,6 +23,7 @@ instance's managers.
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict
 
+from autoware_system_designer.builder.compute_units import compute_unit_records
 from autoware_system_designer.builder.ee_architecture import peripheral_nodes
 from autoware_system_designer.model.export_schema import (
     SCHEMA_VERSION,
@@ -140,7 +141,7 @@ def _collect_parameter_files(instance: "Instance") -> list[ParameterFileData]:
 def _collect_compute_units(instance: "Instance") -> list[Dict[str, Any]]:
     """Compute units declared by the system config in effect for this mode."""
     configuration = getattr(instance, "configuration", None)
-    return dump(getattr(configuration, "compute_units", None) or [])
+    return compute_unit_records(configuration) if getattr(configuration, "compute_units", None) else []
 
 
 def _node_paths(instance: "Instance", paths: set) -> set:

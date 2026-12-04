@@ -53,6 +53,11 @@
   transition: all 0.2s;
 }
 
+/* Link between compute units of two communication domains */
+.edge-path.cross-domain {
+  stroke: var(--state-warning);
+}
+
 /* Node group highlighting - similar to module-highlighted */
 .node-group.highlighted {
   stroke: none !important;

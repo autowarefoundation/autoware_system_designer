@@ -236,6 +236,44 @@ def _system_compute_unit_semantics(config: Dict[str, Any]) -> Iterable[SchemaIss
     return issues
 
 
+def _system_communication_domain_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
+    """Declared communication domains are unique and every compute unit's domain is a declared one.
+
+    A variant file inherits the declarations from its base and is checked on the resolved system at build time.
+    """
+    if "base" in config:
+        return []
+    domains = config.get("communication_domains")
+    domains = domains if isinstance(domains, list) else []
+    issues: List[SchemaIssue] = []
+    names: List[str] = []
+    for idx, domain in enumerate(domains):
+        if not isinstance(domain, dict):
+            continue
+        name = domain.get("name")
+        if name in names:
+            issues.append(
+                SchemaIssue(
+                    message=f"Duplicate communication domain '{name}'", yaml_path=f"/communication_domains/{idx}/name"
+                )
+            )
+        names.append(name)
+    units = config.get("compute_units")
+    for idx, unit in enumerate(units if isinstance(units, list) else []):
+        domain = unit.get("communication_domain") if isinstance(unit, dict) else None
+        if domain is not None and domain not in names:
+            issues.append(
+                SchemaIssue(
+                    message=(
+                        f"Compute unit '{unit.get('name')}' references undeclared communication domain '{domain}'; "
+                        f"declared communication domains: {names}"
+                    ),
+                    yaml_path=f"/compute_units/{idx}/communication_domain",
+                )
+            )
+    return issues
+
+
 def _variant_forbidden_root_fields_semantics(
     *,
     forbidden_fields: Sequence[str],
@@ -312,10 +350,12 @@ def get_semantic_checks(
         return (
             _format_version_semantics,
             _system_compute_unit_semantics,
+            _system_communication_domain_semantics,
             _variant_forbidden_root_fields_semantics(
                 forbidden_fields=(
                     "modes",
                     "parameter_sets",
+                    "communication_domains",
                     "compute_units",
                     "peripherals",
                     "components",

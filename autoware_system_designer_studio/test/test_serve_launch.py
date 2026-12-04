@@ -751,12 +751,34 @@ def test_rviz_start_runs_rviz_once_on_the_configuration(tmp_path, run_dir):
         assert status == 200, body
         job = body["result"]
         assert job["kind"] == launch.RVIZ_JOB_KIND and job["argv"] == [str(rviz), "-d", str(config)]
+        assert job["params"]["domain_id"] is None
         status, body = running.rpc({"id": 2, "method": "rviz.start", "params": {}})
         assert status == 409 and body["error"]["code"] == api.CONFLICT
         running.rpc({"method": "jobs.cancel", "params": {"job": job["id"]}})
         assert _wait_job(running, job["id"])["job"]["state"] == jobs.STATE_CANCELLED
         status, body = running.rpc({"id": 3, "method": "rviz.start", "params": {}})
         assert status == 200, body
+    finally:
+        running.close()
+
+
+def test_rviz_joins_the_communication_domain_of_the_launched_units(tmp_path, run_dir):
+    units = [
+        {"name": "main_ecu", "communication_domain": "mrm", "domain_id": 3},
+        {"name": "sub_ecu", "communication_domain": "sub", "domain_id": 2},
+    ]
+    install = _install_tree(tmp_path, compute_units=units)
+    bin_dir = _fake_launcher(tmp_path)
+    _fake_rviz(bin_dir)
+    running = _Running(install, launch_env=_launch_env(bin_dir), heartbeat_s=60)
+    try:
+        assert running.daemon.launch.launched_domain_id() is None
+        status, body = _start(running)
+        assert status == 200, body
+        assert running.daemon.launch.launched_domain_id() == 3
+        status, body = running.rpc({"id": 2, "method": "rviz.start", "params": {}})
+        assert status == 200, body
+        assert body["result"]["params"]["domain_id"] == 3
     finally:
         running.close()
 

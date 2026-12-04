@@ -484,3 +484,20 @@ def test_config_maps_each_deploy_to_the_e_e_architecture_it_names(tmp_path):
     ]
     text = Site([system]).render(f"{SITE}/config.js")
     assert json.loads(text.partition("deployArchitectures: ")[2].partition(",\n")[0]) == {"bridge": "Bridge"}
+
+
+def test_compute_units_carry_the_communication_domain_of_a_unit(tmp_path):
+    _, system = _system(tmp_path)
+    system.manifest["compute_units"] = [
+        {"name": "main_ecu", "kind": "onboard", "requires": [], "communication_domain": "main", "domain_id": 1},
+        {"name": "sub_ecu"},
+        {"name": "free_ecu", "communication_domain": "free"},
+        {"name": "odd_ecu", "communication_domain": "odd", "domain_id": "2"},
+    ]
+    units = {unit["name"]: unit for unit in system.compute_units()}
+    assert units["main_ecu"]["communication_domain"] == "main" and units["main_ecu"]["domain_id"] == 1
+    assert "communication_domain" not in units["sub_ecu"]
+    assert units["free_ecu"]["communication_domain"] == "free" and "domain_id" not in units["free_ecu"]
+    assert "domain_id" not in units["odd_ecu"]
+    view = {unit["name"]: unit for unit in system.to_view(None, {})["compute_units"]}
+    assert view["main_ecu"]["domain_id"] == 1 and view["main_ecu"]["status"] == "available"
