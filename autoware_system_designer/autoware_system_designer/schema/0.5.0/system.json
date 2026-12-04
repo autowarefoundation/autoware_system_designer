@@ -226,6 +226,38 @@
         ]
       }
     },
+    "domain_bridges": {
+      "type": "array",
+      "description": "Bridges between communication domains. A bridge carries every connection whose ends lie in its two domains, in either direction",
+      "items": {
+        "type": "object",
+        "required": ["name", "type", "compute_unit", "domains"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "Lowercase letters, digits and underscores, starting with a letter; the bridge process takes it as its name"
+          },
+          "type": {
+            "type": "string",
+            "description": "Bridge process, one of the types the designer declares in config/domain_bridge_types.yaml"
+          },
+          "compute_unit": {
+            "type": "string",
+            "description": "Declared compute unit the bridge process runs on"
+          },
+          "domains": {
+            "type": "array",
+            "description": "The two declared communication domains the bridge joins",
+            "items": { "type": "string" },
+            "minItems": 2,
+            "maxItems": 2,
+            "uniqueItems": true
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "node_groups": {
       "type": "array",
       "items": {

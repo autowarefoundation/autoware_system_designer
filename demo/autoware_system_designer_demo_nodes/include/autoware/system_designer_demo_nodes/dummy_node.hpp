@@ -25,9 +25,7 @@
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <string>
-#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -111,9 +109,6 @@ inline rclcpp::QoS port_qos(const std::string & reliability, const std::string &
 
 /// Node of a dummy node design: every port carries generated messages, and each process publishes
 /// its outputs when its trigger conditions fire.
-///
-/// The parameters `input_domain_id` and `output_domain_id` place the subscribers or the publishers in
-/// another communication domain than the node's, which makes the node a bridge between the two.
 class DummyNode : public rclcpp::Node
 {
 public:
@@ -136,39 +131,15 @@ public:
     for (const auto & parameter : get_parameters(list_parameters({}, 0).names)) {
       RCLCPP_INFO(get_logger(), "parameter %s: %s", parameter.get_name().c_str(), parameter.value_to_string().c_str());
     }
-    input_side_ = side("input_domain_id");
-    output_side_ = side("output_domain_id");
-    if (input_side_) {
-      rclcpp::ExecutorOptions executor_options;
-      executor_options.context = input_side_->get_node_base_interface()->get_context();
-      input_executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>(executor_options);
-      input_executor_->add_node(input_side_);
-      input_thread_ = std::thread([this]() { input_executor_->spin(); });
-    }
-  }
-
-  ~DummyNode() override
-  {
-    if (input_executor_) {
-      input_executor_->cancel();
-      input_thread_.join();
-    }
-    for (const auto & node : {input_side_, output_side_}) {
-      if (node) {
-        node->get_node_base_interface()->get_context()->shutdown("dummy node destroyed");
-      }
-    }
   }
 
 protected:
   template <typename MessageT>
   void input(const std::string & name, const rclcpp::QoS & qos)
   {
-    rclcpp::Node & node = input_side_ ? *input_side_ : *this;
     subscriptions_.push_back(
-      node.create_subscription<MessageT>(
-        topic("~/input/" + name), qos, [this, name](const typename MessageT::ConstSharedPtr message) {
-          const std::lock_guard<std::recursive_mutex> lock(mutex_);
+      create_subscription<MessageT>(
+        "~/input/" + name, qos, [this, name](const typename MessageT::ConstSharedPtr message) {
           Port & port = inputs_[name];
           ++port.count;
           if (due(port)) {
@@ -185,8 +156,7 @@ protected:
   template <typename MessageT>
   void output(const std::string & name, const rclcpp::QoS & qos)
   {
-    rclcpp::Node & node = output_side_ ? *output_side_ : *this;
-    auto publisher = node.create_publisher<MessageT>(topic("~/output/" + name), qos);
+    auto publisher = create_publisher<MessageT>("~/output/" + name, qos);
     outputs_[name] = [this, name, publisher]() {
       Port & port = output_ports_[name];
       ++port.count;
@@ -258,30 +228,8 @@ private:
     return true;
   }
 
-  // Node in the communication domain the parameter `name` gives; none when the parameter is not set.
-  rclcpp::Node::SharedPtr side(const std::string & name)
-  {
-    const int64_t domain_id = get_parameter_or<int64_t>(name, -1);
-    if (domain_id < 0) {
-      return nullptr;
-    }
-    rclcpp::InitOptions init_options;
-    init_options.auto_initialize_logging(false);
-    init_options.set_domain_id(static_cast<size_t>(domain_id));
-    const auto context = std::make_shared<rclcpp::Context>();
-    context->init(0, nullptr, init_options);
-    RCLCPP_INFO(get_logger(), "%s: domain %ld", name.c_str(), domain_id);
-    return std::make_shared<rclcpp::Node>(
-      std::string(get_name()) + "_domain_" + std::to_string(domain_id), get_namespace(),
-      rclcpp::NodeOptions().context(context).use_global_arguments(false).start_parameter_services(false));
-  }
-
-  // Name of a port topic as this node resolves and remaps it, for either side.
-  std::string topic(const std::string & name) { return get_node_topics_interface()->resolve_topic_name(name); }
-
   void fire(Rule & rule)
   {
-    const std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (rule.once && rule.fired) {
       return;
     }
@@ -322,12 +270,6 @@ private:
   std::vector<rclcpp::SubscriptionBase::SharedPtr> subscriptions_;
   std::vector<rclcpp::ServiceBase::SharedPtr> services_;
   std::vector<rclcpp::TimerBase::SharedPtr> timers_;
-  // Guards the ports and processes: the inputs of another domain arrive on their own thread.
-  std::recursive_mutex mutex_;
-  rclcpp::Node::SharedPtr input_side_;
-  rclcpp::Node::SharedPtr output_side_;
-  rclcpp::executors::SingleThreadedExecutor::SharedPtr input_executor_;
-  std::thread input_thread_;
 };
 
 }  // namespace autoware::system_designer_demo_nodes

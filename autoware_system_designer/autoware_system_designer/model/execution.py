@@ -59,6 +59,7 @@ class LaunchConfig:
         container_target: str = "",
         launch_state: LaunchState = LaunchState.SINGLE_NODE,
         use_intra_process_comms: bool = False,
+        launch_time_args: bool = False,
     ):
         self.package_name = package_name
         self.ros2_launch_file = ros2_launch_file
@@ -69,6 +70,8 @@ class LaunchConfig:
         self.container_target = container_target
         self.launch_state = launch_state
         self.use_intra_process_comms = use_intra_process_comms
+        # The args hold substitutions of the launch environment and stay as written at build time.
+        self.launch_time_args = launch_time_args
 
     @classmethod
     def from_config(cls, config: Any) -> "LaunchConfig":

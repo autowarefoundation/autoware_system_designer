@@ -91,6 +91,10 @@ the variable `domain_id_variable` of the middleware configuration names (`ROS_DO
 launched by one launcher share one domain; units of different domains are launched one per
 launcher with `--compute-unit`.
 
+A domain bridge of the system design is a member of its compute unit like a node. Its arguments
+name the configuration file the designer generated beside the launch files, and take the
+identifier of a domain declared without one from the launch environment.
+
 ### 4. Interactive control (`--interactive`)
 
 With `--interactive`, the launcher reads commands from stdin while running:

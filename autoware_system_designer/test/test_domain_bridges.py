@@ -1,0 +1,207 @@
+# Copyright 2026 TIER IV, inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Domain bridges: declaration checks, the connections a bridge carries, and its generated process."""
+
+import pytest
+import yaml
+from pipeline_harness import run_pipeline, stage_case
+
+from autoware_system_designer.builder.domain_bridges import check_domain_bridges
+from autoware_system_designer.common.exceptions import ValidationError
+from autoware_system_designer.model.config import DomainBridge
+from autoware_system_designer.parser.data_parser import ConfigParser
+from autoware_system_designer.schema.yaml_schema import get_semantic_checks
+
+BRIDGE_SYSTEM = """\
+autoware_system_design_format: 0.5.0
+
+name: Probe.system
+
+communication_domains:
+  - name: main
+  - name: mrm
+    id: 3
+  - name: free
+
+compute_units:
+  - name: main_ecu
+    communication_domain: main
+  - name: mrm_ecu
+    communication_domain: mrm
+  - name: remote_ecu
+    kind: offboard
+    communication_domain: main
+
+domain_bridges:
+  - name: mrm_bridge
+    type: ros2_domain_bridge
+    compute_unit: main_ecu
+    domains: [main, mrm]
+
+components:
+  - name: a
+    entity: A.node
+    compute_unit: main_ecu
+
+connections: []
+"""
+
+
+def _parse(tmp_path, text=BRIDGE_SYSTEM):
+    path = tmp_path / "Probe.system.yaml"
+    path.write_text(text)
+    return ConfigParser().parse_entity_file(str(path))
+
+
+def _system_issues(text: str):
+    config = yaml.safe_load(text)
+    issues = []
+    for check in get_semantic_checks("system"):
+        issues.extend(check(config))
+    return [issue for issue in issues if issue.yaml_path != "/autoware_system_design_format"]
+
+
+def test_parser_builds_typed_domain_bridges(tmp_path):
+    config = _parse(tmp_path)
+    assert config.domain_bridges == [
+        DomainBridge(name="mrm_bridge", type="ros2_domain_bridge", compute_unit="main_ecu", domains=["main", "mrm"])
+    ]
+    check_domain_bridges(config)
+    assert _system_issues(BRIDGE_SYSTEM) == []
+
+
+@pytest.mark.parametrize(
+    "old, new, path",
+    [
+        ("domains: [main, mrm]", "domains: [main]", "/domain_bridges/0/domains"),
+        ("domains: [main, mrm]", "domains: [main, main]", "/domain_bridges/0/domains"),
+        ("    compute_unit: main_ecu\n    domains", "    domains", "/domain_bridges/0"),
+        ("name: mrm_bridge", "name: MrmBridge", "/domain_bridges/0/name"),
+    ],
+)
+def test_malformed_bridge_is_rejected_by_schema(tmp_path, old, new, path):
+    with pytest.raises(ValidationError) as excinfo:
+        _parse(tmp_path, BRIDGE_SYSTEM.replace(old, new))
+    assert path in str(excinfo.value)
+
+
+def test_undeclared_references_of_a_bridge_are_issues():
+    text = BRIDGE_SYSTEM.replace("domains: [main, mrm]", "domains: [main, ghost]").replace(
+        "    compute_unit: main_ecu\n    domains", "    compute_unit: lost_ecu\n    domains"
+    )
+    issues = _system_issues(text)
+    assert [issue.yaml_path for issue in issues] == ["/domain_bridges/0/domains", "/domain_bridges/0/compute_unit"]
+    assert "ghost" in issues[0].message and "lost_ecu" in issues[1].message
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (lambda bridge: setattr(bridge, "type", "pipe"), "unsupported type 'pipe'"),
+        (lambda bridge: setattr(bridge, "compute_unit", "lost_ecu"), "undeclared compute unit 'lost_ecu'"),
+        (lambda bridge: setattr(bridge, "compute_unit", "remote_ecu"), "offboard compute unit 'remote_ecu'"),
+        (lambda bridge: setattr(bridge, "domains", ["main", "ghost"]), "undeclared communication domain(s) ['ghost']"),
+        (lambda bridge: setattr(bridge, "domains", ["main", "free"]), "both declared without an identifier"),
+        # The environment of a mrm unit does not give the identifier of the main domain.
+        (lambda bridge: setattr(bridge, "compute_unit", "mrm_ecu"), "only from a compute unit of that domain"),
+    ],
+)
+def test_resolved_check_rejects_a_bridge_that_cannot_run(tmp_path, change, message):
+    config = _parse(tmp_path)
+    change(config.domain_bridges[0])
+    with pytest.raises(ValidationError) as excinfo:
+        check_domain_bridges(config)
+    assert "mrm_bridge" in str(excinfo.value) and message in str(excinfo.value)
+
+
+def test_resolved_check_rejects_two_bridges_of_one_domain_pair(tmp_path):
+    config = _parse(tmp_path)
+    config.domain_bridges.append(
+        DomainBridge(name="second", type="ros2_domain_bridge", compute_unit="main_ecu", domains=["mrm", "main"])
+    )
+    with pytest.raises(ValidationError) as excinfo:
+        check_domain_bridges(config)
+    assert "'second'" in str(excinfo.value) and "'mrm_bridge' joins already" in str(excinfo.value)
+
+
+def _stage_multi_with_bridge(tmp_path, bridge=True):
+    """Multi with the talker in ``main``, the listener in ``sub`` and the offboard monitor in ``far``."""
+    workspace = stage_case("compute_units", tmp_path)
+    system = workspace / "units_pkg" / "Multi.system.yaml"
+    text = system.read_text()
+    bridges = (
+        "domain_bridges:\n  - name: sub_bridge\n    type: ros2_domain_bridge\n    compute_unit: main_ecu\n"
+        "    domains: [sub, main]\n\n"
+    )
+    text = text.replace(
+        "compute_units:\n",
+        "communication_domains:\n  - name: main\n  - name: sub\n    id: 2\n  - name: far\n    id: 9\n\n"
+        + (bridges if bridge else "")
+        + "compute_units:\n",
+    )
+    text = text.replace("  - name: main_ecu\n", "  - name: main_ecu\n    communication_domain: main\n")
+    text = text.replace("  - name: sub_ecu\n", "  - name: sub_ecu\n    communication_domain: sub\n")
+    text = text.replace("  - name: remote_ecu\n", "  - name: remote_ecu\n    communication_domain: far\n")
+    system.write_text(text)
+    return workspace
+
+
+def test_bridge_carries_the_connections_between_its_domains(tmp_path, capfd):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
+
+    (record,) = run.structure("default")["metadata"]["domain_bridges"]
+    assert record["name"] == "sub_bridge" and record["compute_unit"] == "main_ecu"
+    assert record["domains"] == [{"name": "sub", "id": 2}, {"name": "main"}]
+    assert record["node"] == "/sub_bridge"
+    (topic,) = record["topics"]
+    assert (topic["from"], topic["to"]) == ("main", "sub")
+    assert topic["message_type"] == "std_msgs/msg/String"
+
+    # The first domain of the bridge is the origin of its file; the talker's topic runs the other way.
+    config_path = run.exports_dir / "domain_bridge" / "default" / "sub_bridge.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    assert config == {
+        "name": "sub_bridge",
+        "from_domain": 2,
+        "to_domain": 0,
+        "topics": {topic["topic"]: {"type": "std_msgs/msg/String", "reversed": True}},
+    }
+
+    # The bridge is a member of its unit; the environment gives the identifier of the domain declared without one.
+    node = next(child for child in run.structure("default")["data"]["children"] if child["name"] == "sub_bridge")
+    assert node["compute_unit"] == "main_ecu" and node["package"] == "domain_bridge"
+    args = "--to $(env ROS_DOMAIN_ID 0) $(find-pkg-share units_pkg)/exports/Multi/domain_bridge/default/sub_bridge.yaml"
+    assert node["launcher"]["args"] == args
+    launcher = (run.launcher_dir("default") / "main_ecu" / "sub_bridge" / "sub_bridge.launch.xml").read_text()
+    assert 'exec="domain_bridge" name="sub_bridge"' in launcher
+    assert f'args="{args}"' in launcher
+
+    # No bridge joins the domain of the offboard monitor.
+    unbridged = [line for line in capfd.readouterr().err.splitlines() if "no domain bridge joins" in line]
+    assert unbridged and all("'main' -> 'far'" in line for line in unbridged)
+
+    # Without the listener the bridge stays and carries nothing.
+    (solo,) = run.structure("solo")["metadata"]["domain_bridges"]
+    assert solo["topics"] == []
+    assert yaml.safe_load((run.exports_dir / "domain_bridge" / "solo" / "sub_bridge.yaml").read_text())["topics"] == {}
+
+
+def test_system_without_bridges_exports_none(tmp_path, capfd):
+    workspace = _stage_multi_with_bridge(tmp_path, bridge=False)
+    run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
+    assert "domain_bridges" not in run.structure("default")["metadata"]
+    assert not list((run.exports_dir / "domain_bridge").rglob("*.yaml"))
+    assert "'main' -> 'sub', which no domain bridge joins" in capfd.readouterr().err

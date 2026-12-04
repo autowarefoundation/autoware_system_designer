@@ -1,0 +1,8 @@
+# Bridge process of each domain bridge type.
+#   package, executable: the bridge executable
+#   domain_id_variable: environment variable holding the identifier of a domain declared without one
+
+ros2_domain_bridge:
+  package: domain_bridge
+  executable: domain_bridge
+  domain_id_variable: ROS_DOMAIN_ID

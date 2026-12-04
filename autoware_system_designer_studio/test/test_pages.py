@@ -62,6 +62,22 @@ def test_data_script_carries_the_structure_with_vis_guides_and_units(tmp_path):
     assert data["mode"] == "Runtime"
     assert [u["name"] for u in data["compute_units"]] == ["main_ecu", "sub_ecu", "infra"]
     assert "vis_guide" in data
+    assert data["domain_bridges"] == []
+
+
+def test_data_script_carries_the_domain_bridges_of_the_mode(tmp_path):
+    _, system = _system(tmp_path)
+    bridge = {
+        "name": "mrm_bridge",
+        "domains": [{"name": "main"}, {"name": "mrm", "id": 3}],
+        "topics": [{"topic": "/a", "message_type": "std_msgs/msg/Bool", "from": "main", "to": "mrm"}],
+    }
+    path = system.structure_path("Runtime")
+    structure = json.loads(path.read_text())
+    structure["metadata"]["domain_bridges"] = [bridge]
+    path.write_text(json.dumps(structure))
+    data = _script_object(Site([system]).render(f"{SITE}/data/Runtime.js"), assets.DATA_GLOBAL)
+    assert data["domain_bridges"] == [bridge]
 
 
 def test_data_script_keeps_declaration_key_order():

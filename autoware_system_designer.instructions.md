@@ -221,7 +221,7 @@ Top-level entry point defining the complete system.
   - `description`: (Optional) Description of the mode.
   - `default`: (Optional) `true`/`false` to mark as default mode.
 - `parameter_sets`: List of parameter set files. Can be an empty list `[]`.
-- `communication_domains`: (Optional) Communication domains of the system. Compute units of one domain exchange topics directly; units of different domains exchange none unless a bridge outside the design relays them. The design connects ports across domains as usual.
+- `communication_domains`: (Optional) Communication domains of the system. Compute units of one domain exchange topics directly; units of different domains exchange only what a domain bridge of the system carries. The design connects ports across domains as usual.
   - `name`: Domain identifier referenced by `compute_units[].communication_domain` (e.g., `main`). Lowercase letters, digits and underscores, starting with a letter.
   - `description`: (Optional) Brief explanation of the domain.
   - `id`: (Optional) Identifier the middleware knows the domain by, a non-negative integer, distinct per domain. The generated launcher of a unit and the runtime hand it to the nodes they start; on ROS 2 it is the `ROS_DOMAIN_ID` (0 to 232). A domain without it is the one of the environment its units are launched in.
@@ -231,6 +231,11 @@ Top-level entry point defining the complete system.
   - `description`: (Optional) Brief explanation of the unit.
   - `requires`: (Optional) Capabilities the unit needs from the execution environment it is launched in (e.g., `[gpu]`, or `gpu` for one). Names are free (`^[a-z][a-z0-9_]*$`); an E/E architecture may bind the unit only to an environment whose `provides` holds every one of them.
   - `communication_domain`: (Optional) Name of the `communication_domains` entry the unit's nodes run in. A unit without it runs in the domain of the environment it is launched in.
+- `domain_bridges`: (Optional) Bridges between communication domains. A bridge carries every connection whose publisher and subscriber run in its two domains, in either direction, under the topic's own name; the designer derives the topics from the connections, generates the configuration of the bridge process and launches it as a member of the bridge's compute unit. A connection crossing two domains no bridge joins is reported at build time. Request/response ports are not carried.
+  - `name`: Bridge identifier (`^[a-z][a-z0-9_]*$`); the name of the bridge process, unique among the system's components.
+  - `type`: Bridge process. `ros2_domain_bridge` (the `domain_bridge` package) is the one type, declared in `config/domain_bridge_types.yaml`.
+  - `compute_unit`: Onboard unit the bridge process runs on.
+  - `domains`: The two `communication_domains` entries the bridge joins; one bridge per pair. At most one of them may be declared without an `id`, and the bridge then runs on a unit of that domain, whose environment gives the identifier.
 - `peripherals`: (Optional) Hardware outside the compute units that components talk to (sensors, actuators, vehicle controllers), by logical name. The system design names no device; an E/E architecture binds each name to one.
   - `name`: Peripheral identifier (`^[a-z][a-z0-9_]*$`); the key an E/E architecture binds by.
   - `node`: (Optional) Gateway node(s) of the peripheral: the nodes that talk to its hardware, one path or a list (e.g., `/sensing/lidar/lidar_top`, or the receiver and sender of a CAN channel). How the hardware's data maps to the nodes' topics is the device's and the driver's, not the system design's. The interfaces and addresses each gateway node's compute unit reaches the device by are derived from it.
@@ -261,7 +266,7 @@ Top-level entry point defining the complete system.
 **Mode-Specific Overrides:**
 Each mode can define overrides using the mode name as a key:
 
-- `override`: Dictionary containing mode-specific overrides. All system configuration fields can be overridden (e.g., `variables`, `variable_files`, `modes`, `parameter_sets`, `communication_domains`, `compute_units`, `components`, `connections`). The variant resolver applies the appropriate merge strategy for each field type (key-based replacement for fields with identifiers, append for lists without keys, dictionary merge for dictionaries).
+- `override`: Dictionary containing mode-specific overrides. All system configuration fields can be overridden (e.g., `variables`, `variable_files`, `modes`, `parameter_sets`, `communication_domains`, `compute_units`, `domain_bridges`, `components`, `connections`). The variant resolver applies the appropriate merge strategy for each field type (key-based replacement for fields with identifiers, append for lists without keys, dictionary merge for dictionaries).
 - `remove`: Dictionary specifying what to remove in this mode. All system configuration fields can be removed (e.g., `modes`, `parameter_sets`, `compute_units`, `components`, `variables`, `connections`). The variant resolver applies the appropriate removal strategy (key-based removal for fields with identifiers, full match for lists without keys). When components are removed, connections involving them are automatically filtered out.
 
 ### 4.4. Parameter Set Configuration (`.parameter_set.yaml`)

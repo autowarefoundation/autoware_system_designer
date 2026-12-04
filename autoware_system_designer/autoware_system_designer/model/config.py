@@ -56,6 +56,30 @@ class CommunicationDomain:
 
 
 @dataclass
+class DomainBridge:
+    """A bridge declared by the system between two of its communication domains.
+
+    The bridge carries every connection whose ends lie in its two domains, in
+    either direction. ``type`` names the bridge process, which runs as a member
+    of ``compute_unit``.
+    """
+
+    name: str
+    type: str
+    compute_unit: str
+    domains: List[str]
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "DomainBridge":
+        return cls(
+            name=d["name"],
+            type=d.get("type", ""),
+            compute_unit=d.get("compute_unit", ""),
+            domains=list(d.get("domains") or []),
+        )
+
+
+@dataclass
 class ComputeUnit:
     """A compute unit declared by the system; components bind to one by name.
 
@@ -260,6 +284,7 @@ class SystemConfig(Config):
     parameter_sets: Optional[List[str]] = None  # System-level parameter sets
     communication_domains: Optional[List[CommunicationDomain]] = None  # Declared domains; None without any
     compute_units: Optional[List[ComputeUnit]] = None  # Declared units; None when the system declares none
+    domain_bridges: Optional[List[DomainBridge]] = None  # Bridges between declared domains; None without any
     peripherals: Optional[List[Dict[str, Any]]] = None  # Hardware a component talks to, by logical name
     components: Optional[List[ComponentDict]] = None
     connections: Optional[List[Any]] = None

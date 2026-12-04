@@ -609,7 +609,7 @@
     // links inside one unit belong to its cluster, links across units stay at
     // the root and are routed across the cluster boundary. A unit in a
     // communication domain shows it over its name, and a link between units
-    // of two domains carries both.
+    // of two domains carries both, with the domain bridge its topic crosses by.
     _groupByComputeUnit(rootNode, root) {
       if (!rootNode?.children?.length) return;
 
@@ -628,6 +628,18 @@
         return Number.isInteger(unit.domain_id)
           ? `${unit.communication_domain} (${unit.domain_id})`
           : unit.communication_domain;
+      };
+
+      // Domain bridge that carries a topic between the domains of two units.
+      const bridgeOf = (fromUnit, toUnit, topic) => {
+        const from = declared.get(fromUnit)?.communication_domain;
+        const to = declared.get(toUnit)?.communication_domain;
+        const bridge = (root.domain_bridges || []).find((entry) =>
+          (entry.topics || []).some(
+            (t) => t.from === from && t.to === to && t.topic === topic,
+          ),
+        );
+        return bridge?.name || "";
       };
 
       const membersByUnit = new Map();
@@ -707,8 +719,11 @@
         else rootEdges.push(edge);
         const domains = [domainOf(fromUnit), domainOf(toUnit)];
         const edgeData = this.elementData.get(edge.id);
-        if (edgeData && !domains.includes("") && domains[0] !== domains[1])
+        if (edgeData && !domains.includes("") && domains[0] !== domains[1]) {
           edgeData.communication_domains = `${domains[0]} \u2192 ${domains[1]}`;
+          const bridge = bridgeOf(fromUnit, toUnit, edgeData.topic);
+          if (bridge) edgeData.domain_bridge = bridge;
+        }
       });
 
       rootNode.children = [...clusters, ...ungrouped];
@@ -1600,7 +1615,10 @@
         path.setAttribute("stroke-dasharray", `${ew} ${ew * 6}`);
         path.setAttribute("stroke-linecap", "round");
       }
-      if (edgeData.communication_domains) path.classList.add("cross-domain");
+      if (edgeData.communication_domains) {
+        path.classList.add("cross-domain");
+        if (!edgeData.domain_bridge) path.classList.add("unbridged");
+      }
 
       path.onclick = (e) => {
         if (this.hasDragged) return;

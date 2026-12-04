@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict
 
 from autoware_system_designer.builder.compute_units import compute_unit_records
+from autoware_system_designer.builder.domain_bridges import domain_bridge_records
 from autoware_system_designer.builder.ee_architecture import peripheral_nodes
 from autoware_system_designer.model.export_schema import (
     SCHEMA_VERSION,
@@ -178,6 +179,9 @@ def collect_system_structure(instance: "Instance", system_name: str, mode: str) 
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "compute_units": _collect_compute_units(instance),
     }
+    domain_bridges = domain_bridge_records(instance)
+    if domain_bridges:
+        metadata["domain_bridges"] = domain_bridges
     peripherals = _collect_peripherals(instance)
     if peripherals:
         metadata["peripherals"] = peripherals

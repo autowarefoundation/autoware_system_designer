@@ -58,6 +58,11 @@
   stroke: var(--state-warning);
 }
 
+/* Cross-domain link no domain bridge carries */
+.edge-path.cross-domain.unbridged {
+  stroke: var(--error-color);
+}
+
 /* Node group highlighting - similar to module-highlighted */
 .node-group.highlighted {
   stroke: none !important;
