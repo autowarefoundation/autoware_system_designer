@@ -37,7 +37,8 @@ DATA_GLOBAL = "systemStructureData"
 # Diagrams of the Explore activity, in rail order: the rail label and icon (SVG path data), the
 # module script loaded when the diagram is first shown, whether the module locates entities
 # (``focusEntity``), which Explore search needs, and whether it draws the design hierarchy cut at
-# a chosen depth (the ``depth`` option). ``kinds`` limits a diagram to those target kinds.
+# a depth chosen per component (the ``componentDepth`` option). ``kinds`` limits a diagram to
+# those target kinds.
 DIAGRAMS = {
     "node_diagram": {
         "label": "Node Diagram",

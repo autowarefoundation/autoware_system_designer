@@ -68,13 +68,13 @@ selector, the mode, which every activity reads, and the launch bar; other select
 live in the activity that uses them, as store keys mirrored in the URL. The system selector lists
 the systems of the site by package, each with its icon.
 
-| Activity | Rail items                                                   | Side panel                                      | Main area                                                     |
-| -------- | ------------------------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------- |
-| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | depth, entity search, image download (PNG, SVG) | diagram canvas; inspector shows the selected element          |
-| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                            | the view of the mode                                          |
-| Replay   | Replay                                                       | scope tree (`?scope=`)                          | boundary, bag match, configuration, run (daemon)              |
-| E/E      | E/E                                                          | architecture, view, load, environments          | wiring or units diagram; inspector shows the selected element |
-| Build    | Build                                                        | target, compute unit, start; job list (daemon)  | log of the selected job (`?job=`)                             |
+| Activity | Rail items                                                   | Side panel                                                                        | Main area                                                     |
+| -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | component list with depth per component, entity search, image download (PNG, SVG) | diagram canvas; inspector shows the selected element          |
+| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                                                              | the view of the mode                                          |
+| Replay   | Replay                                                       | scope tree (`?scope=`)                                                            | boundary, bag match, configuration, run (daemon)              |
+| E/E      | E/E                                                          | architecture, view, load, environments                                            | wiring or units diagram; inspector shows the selected element |
+| Build    | Build                                                        | target, compute unit, start; job list (daemon)                                    | log of the selected job (`?job=`)                             |
 
 The E/E activity draws an E/E architecture the system is declared for (`?architecture=`) from the
 record in the system's `deployment.json`, laid out from the record alone. Devices hosting an

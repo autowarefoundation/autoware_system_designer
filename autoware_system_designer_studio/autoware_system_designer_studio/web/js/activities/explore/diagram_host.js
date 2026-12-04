@@ -5,7 +5,8 @@
 // selected port's topic under `topic`, and
 // `focusKey` locates the store's entity on the diagram; `clearSelection`
 // drops the module's selection and empties the inspector. A module that draws
-// the hierarchy cut at a level is handed the store's `depth`. Live member
+// the hierarchy cut at a level is handed the level of each component from the
+// store's `depth`, and the unlinked direct nodes to leave out. Live member
 // states set on the host reach the module shown, now and after each load,
 // where the module draws them; a measurement reload reaches it the same way.
 // `saveImage` downloads the drawing of a module that exports one, and
@@ -91,9 +92,15 @@
       inspector.reset();
       showLoading(`Loading ${diagram.label.toLowerCase()}...`);
       try {
-        gateways = gatewayIndex(
-          await SD.NamespaceTree.loadStructure(config.dataBase, mode),
+        const structure = await SD.NamespaceTree.loadStructure(
+          config.dataBase,
+          mode,
         );
+        gateways = gatewayIndex(structure);
+        const { parseDepths, levelOf, unlinkedNodes, SHOW } =
+          explore.depthSelector;
+        const depths = parseDepths(store.get("depth"));
+        const hidden = store.get("unlinked") !== SHOW;
         await DiagramBase.loadScript(diagram.script);
         const ModuleClass = SD.diagrams.get(diagram.type);
         if (!ModuleClass)
@@ -106,7 +113,12 @@
           dataBase: config.dataBase,
           latencyModes: config.latencyModes,
           subsystem: config.subsystem,
-          depth: parseInt(store.get("depth"), 10) || null,
+          componentDepth: (component) => levelOf(depths, component),
+          hiddenIds: new Set(
+            (hidden ? unlinkedNodes(structure) : []).map((node) =>
+              String(node.unique_id),
+            ),
+          ),
           onInfoUpdate(data, type, entity) {
             const peripherals =
               (entity?.entity_type === "node" && gateways.get(entity.path)) ||

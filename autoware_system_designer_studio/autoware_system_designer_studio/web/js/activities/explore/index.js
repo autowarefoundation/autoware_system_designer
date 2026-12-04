@@ -1,8 +1,9 @@
-// Explore activity: the diagrams as rail items, entity search, depth switch
-// and image download beside the diagram canvas, with the inspector showing the
-// selected element. Search is offered for diagrams that locate entities, the
-// depth switch for diagrams that draw the hierarchy cut at a level. With a daemon, the live state of the
-// launched members overlays the canvas.
+// Explore activity: the diagrams as rail items, entity search, component
+// list and image download beside the diagram canvas, with the inspector
+// showing the selected element. Search is offered for diagrams that locate
+// entities, the component list with its depth switches for diagrams that draw
+// the hierarchy cut at a level. With a daemon, the live state of the launched
+// members overlays the canvas.
 (function () {
   const SD = window.SD;
   const { element, section } = SD.widgets;
@@ -102,7 +103,8 @@
       })),
     }),
     mount({ side, main, inspector }, { config, store }) {
-      store.define("depth", "", (v) => /^[1-9]\d*$/.test(v));
+      store.define("depth", "");
+      store.define("unlinked", "", (v) => v === depthSelector.SHOW);
       // Shared with the E/E activity: the focused peripheral and the view it opens in.
       store.define("peripheral", "");
       store.define("wiring", "");
@@ -123,7 +125,10 @@
         openPeripheral,
       );
       const search = entitySearch(config, store, (id) => host.focus(id));
-      const depth = depthSelector(config, store);
+      const depth = depthSelector(config, store, (component) => {
+        store.set("entity", SD.NamespaceTree.entityKey(component));
+        host.focus(String(component.unique_id));
+      });
       const live = liveOverlay(config, store, host, () => main.hidden);
       const sideBlocks = SD.widgets.sideSplit(side);
       sideBlocks.top.append(
@@ -172,12 +177,15 @@
         reload();
       });
       store.onChange("mode", reload);
-      store.onChange("depth", () => {
-        if (
-          config.diagrams.find((d) => d.type === store.get("diagram"))?.layered
-        )
-          reload();
-      });
+      ["depth", "unlinked"].forEach((key) =>
+        store.onChange(key, () => {
+          if (
+            config.diagrams.find((d) => d.type === store.get("diagram"))
+              ?.layered
+          )
+            reload();
+        }),
+      );
       store.onChange("entity", (key) => {
         if (main.hidden) return;
         shownKey = key;

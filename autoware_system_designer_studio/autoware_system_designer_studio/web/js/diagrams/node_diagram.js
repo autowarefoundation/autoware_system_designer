@@ -82,11 +82,15 @@
       // The mode's structure, and node path -> live member state drawn over it.
       this.structureRoot = null;
       this.liveStates = null;
-      // Deepest design level drawn: the root is level 0, and an entity at the
-      // limit is drawn as a box with its boundary ports, its inside left out.
-      this.depthLimit = Number.isInteger(options.depth)
-        ? Math.max(1, options.depth)
-        : Infinity;
+      // Deepest design level drawn inside a top-level component: the root is
+      // level 0, and an entity at the limit is drawn as a box with its
+      // boundary ports, its inside left out.
+      this.componentDepth =
+        typeof options.componentDepth === "function"
+          ? (component) => Math.max(1, options.componentDepth(component))
+          : () => Infinity;
+      // Top-level entities left out of the drawing.
+      this.hiddenIds = options.hiddenIds || new Set();
       // Entities whose inside the limit leaves out, and parent id of every
       // entity in the structure, drawn or not.
       this.collapsedIds = new Set();
@@ -108,7 +112,15 @@
 
     async loadAndRender() {
       try {
-        const data = await this.loadModeData(this.options.mode);
+        const loaded = await this.loadModeData(this.options.mode);
+        const data = this.hiddenIds.size
+          ? {
+              ...loaded,
+              children: (loaded.children || []).filter(
+                (child) => !this.hiddenIds.has(String(child.unique_id)),
+              ),
+            }
+          : loaded;
         this.structureRoot = data;
         const elkGraph = this.transformDataToElk(data);
         await this.layoutAndRenderNodeDiagram(elkGraph);
@@ -158,8 +170,9 @@
         });
       };
 
-      const convertNode = (instance, depth = 0) => {
+      const convertNode = (instance, depth = 0, limit = Infinity) => {
         if (!instance?.unique_id) return null;
+        if (depth === 1) limit = this.componentDepth(instance);
 
         const nodeId = String(instance.unique_id);
         const style = this._styleOf(nodeId);
@@ -227,12 +240,12 @@
 
         // The inside of an entity at the limit, children and the links joining
         // their ports, stays out of the graph.
-        const inside = depth < this.depthLimit;
+        const inside = depth < limit;
         if (instance.children?.length > 0) {
           if (!inside) this.collapsedIds.add(nodeId);
           else {
             node.children = instance.children
-              .map((child) => convertNode(child, depth + 1))
+              .map((child) => convertNode(child, depth + 1, limit))
               .filter(Boolean);
             if (node.children.length > 0) {
               delete node.width;
@@ -329,13 +342,16 @@
     // within STEP_DROP_LIMIT of the box holding it.
     _indexSteps(root) {
       this.steps.clear();
-      const drawnChildren = (instance, depth) =>
-        depth < this.depthLimit
+      const limitOf = (instance, depth, limit) =>
+        depth === 1 ? this.componentDepth(instance) : limit;
+      const drawnChildren = (instance, depth, limit) =>
+        depth < limit
           ? (instance.children || []).filter((child) => child?.unique_id)
           : [];
-      const rise = (instance, depth) => {
+      const rise = (instance, depth, limit = Infinity) => {
+        limit = limitOf(instance, depth, limit);
         const id = String(instance.unique_id);
-        const children = drawnChildren(instance, depth);
+        const children = drawnChildren(instance, depth, limit);
         if (!children.length) {
           this.steps.set(id, 0);
           return 1;
@@ -343,7 +359,7 @@
         let leaves = 0;
         let inner = 0;
         children.forEach((child) => {
-          leaves += rise(child, depth + 1);
+          leaves += rise(child, depth + 1, limit);
           inner = Math.max(inner, this.steps.get(String(child.unique_id)));
         });
         this.steps.set(
@@ -355,12 +371,13 @@
         );
         return leaves;
       };
-      const settle = (instance, depth, floor) => {
+      const settle = (instance, depth, floor, limit = Infinity) => {
+        limit = limitOf(instance, depth, limit);
         const id = String(instance.unique_id);
         const step = Math.max(this.steps.get(id), floor);
         this.steps.set(id, step);
-        drawnChildren(instance, depth).forEach((child) =>
-          settle(child, depth + 1, step - STEP_DROP_LIMIT),
+        drawnChildren(instance, depth, limit).forEach((child) =>
+          settle(child, depth + 1, step - STEP_DROP_LIMIT, limit),
         );
       };
       if (root?.unique_id) {
