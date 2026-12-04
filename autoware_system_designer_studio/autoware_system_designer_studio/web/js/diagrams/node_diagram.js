@@ -607,7 +607,9 @@
     // Top-level components are wrapped in one dashed cluster per compute unit,
     // declared units first in declaration order. A cluster carries no ports:
     // links inside one unit belong to its cluster, links across units stay at
-    // the root and are routed across the cluster boundary.
+    // the root and are routed across the cluster boundary. A unit in a
+    // communication domain shows it over its name, and a link between units
+    // of two domains carries both.
     _groupByComputeUnit(rootNode, root) {
       if (!rootNode?.children?.length) return;
 
@@ -618,6 +620,15 @@
       );
       const unitOf = (nodeId) =>
         this.elementData.get(nodeId)?.compute_unit || "";
+      // "main (1)" of a unit in a communication domain with an identifier,
+      // "main" without one, "" of a unit in none.
+      const domainOf = (name) => {
+        const unit = declared.get(name);
+        if (typeof unit?.communication_domain !== "string") return "";
+        return Number.isInteger(unit.domain_id)
+          ? `${unit.communication_domain} (${unit.domain_id})`
+          : unit.communication_domain;
+      };
 
       const membersByUnit = new Map();
       for (const name of declared.keys()) membersByUnit.set(name, []);
@@ -651,10 +662,14 @@
           entity_type: "compute_unit",
           kind,
           description: unit.description || "",
+          ...(domainOf(name) ? { communication_domain: domainOf(name) } : {}),
           members: members.map((m) => this.elementData.get(m.id)?.name || m.id),
         });
         this.steps.set(clusterId, rootStep);
-        this.titles.set(clusterId, { caption: "", tokens: [name] });
+        this.titles.set(clusterId, {
+          caption: domainOf(name) ? `domain ${domainOf(name)}` : "",
+          tokens: [name],
+        });
         const cluster = {
           id: clusterId,
           labels: [{ text: kind }, { text: name }],
@@ -690,6 +705,10 @@
           fromUnit === toUnit ? clusterByUnit.get(fromUnit) : null;
         if (cluster) cluster.edges.push(edge);
         else rootEdges.push(edge);
+        const domains = [domainOf(fromUnit), domainOf(toUnit)];
+        const edgeData = this.elementData.get(edge.id);
+        if (edgeData && !domains.includes("") && domains[0] !== domains[1])
+          edgeData.communication_domains = `${domains[0]} \u2192 ${domains[1]}`;
       });
 
       rootNode.children = [...clusters, ...ungrouped];
@@ -1578,6 +1597,7 @@
         path.setAttribute("stroke-dasharray", `${ew} ${ew * 6}`);
         path.setAttribute("stroke-linecap", "round");
       }
+      if (edgeData.communication_domains) path.classList.add("cross-domain");
 
       path.onclick = (e) => {
         if (this.hasDragged) return;

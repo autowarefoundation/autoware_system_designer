@@ -38,6 +38,24 @@ COMPUTE_UNIT_NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
 
 
 @dataclass
+class CommunicationDomain:
+    """A communication domain declared by the system; compute units join one by name.
+
+    Units of one domain exchange topics directly; units of different domains do not.
+    ``id`` is the identifier the middleware knows the domain by; None leaves it
+    to the environment.
+    """
+
+    name: str
+    description: str = ""
+    id: Optional[int] = field(default=None, metadata={"omit_default": True})
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "CommunicationDomain":
+        return cls(name=d["name"], description=d.get("description", ""), id=d.get("id"))
+
+
+@dataclass
 class ComputeUnit:
     """A compute unit declared by the system; components bind to one by name.
 
@@ -51,12 +69,16 @@ class ComputeUnit:
 
     ``requires`` names the capabilities (e.g. ``gpu``) the unit's execution
     environment has to provide, whatever hardware that turns out to be.
+
+    ``communication_domain`` names the declared communication domain the unit's
+    nodes run in; None leaves it to the environment the unit is launched in.
     """
 
     name: str
     kind: str = "onboard"  # one of COMPUTE_UNIT_KINDS
     description: str = ""
     requires: List[str] = field(default_factory=list)
+    communication_domain: Optional[str] = field(default=None, metadata={"omit_default": True})
 
     @classmethod
     def from_dict(cls, d: dict) -> "ComputeUnit":
@@ -71,6 +93,7 @@ class ComputeUnit:
             kind=d.get("kind", "onboard"),
             description=d.get("description", ""),
             requires=list(requires),
+            communication_domain=d.get("communication_domain"),
         )
 
 
@@ -235,6 +258,7 @@ class SystemConfig(Config):
     modes: Optional[List[ModeDict]] = None
     mode_configs: Optional[Dict[str, Dict[str, Any]]] = None  # Mode-specific overrides/removals
     parameter_sets: Optional[List[str]] = None  # System-level parameter sets
+    communication_domains: Optional[List[CommunicationDomain]] = None  # Declared domains; None without any
     compute_units: Optional[List[ComputeUnit]] = None  # Declared units; None when the system declares none
     peripherals: Optional[List[Dict[str, Any]]] = None  # Hardware a component talks to, by logical name
     components: Optional[List[ComponentDict]] = None

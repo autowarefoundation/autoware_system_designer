@@ -70,6 +70,7 @@
     let stateStatus = unitStatus;
     // Unit -> record of the peer daemon serving it; no entry for a unit of this daemon.
     let unitPeers = new Map();
+    let unitDomains = new Map();
     // Units with a launch request the daemon has not answered yet.
     const starting = new Set();
     const ofMode = launch.scope(config.systemId, () => store.get("mode"));
@@ -383,6 +384,10 @@
           "Drop the sessions the unit's daemon last reported, so the system can run another mode. The unit may still be running.";
         actions.push(forget);
       }
+      if (unitDomains.has(unit))
+        notes.push(
+          element("span", "unit-domain", `domain ${unitDomains.get(unit)}`),
+        );
       const peer = unitPeers.get(unit);
       if (peer) {
         const chip = element(
@@ -454,6 +459,16 @@
         unitStatus = new Map(units.map((u) => [u.name, u.status]));
         unitPeers = new Map(
           units.filter((u) => u.daemon).map((u) => [u.name, u.daemon]),
+        );
+        unitDomains = new Map(
+          units
+            .filter((u) => typeof u.communication_domain === "string")
+            .map((u) => [
+              u.name,
+              Number.isInteger(u.domain_id)
+                ? `${u.communication_domain} (${u.domain_id})`
+                : u.communication_domain,
+            ]),
         );
         stateStatus = unitStatus;
         const running = stateSystem();

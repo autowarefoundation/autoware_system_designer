@@ -32,11 +32,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from autoware_system_designer.builder.compute_units import compute_unit_records
 from autoware_system_designer.builder.config.config_registry import ConfigRegistry, format_duplicate_report
 from autoware_system_designer.builder.deployment_instance import DeploymentInstance
 from autoware_system_designer.builder.ee_architecture import peripheral_arguments, resolve_ee_architecture
 from autoware_system_designer.builder.export.instance_to_json import collect_system_structure
 from autoware_system_designer.builder.export.json_io import (
+    compute_unit_domain_ids,
     extract_system_structure_data,
     iter_mode_data,
     iter_mode_payloads,
@@ -298,7 +300,7 @@ class DeploymentBuilder:
             deployment_package_name=getattr(self.config_registry, "deployment_package_name", None),
             argument_names=self._collect_system_argument_names(system_config),
             deploy_variants=deploy_variants,
-            compute_units=serde.dump(system_config.compute_units or []),
+            compute_units=compute_unit_records(system_config),
             file_package_map=self.config_registry.file_package_map,
             config_registry=self.config_registry,
         )
@@ -869,6 +871,7 @@ def generate_launchers(artifacts: BuildArtifacts) -> None:
             mode_launcher_dir,
             forward_args=deploy_variable_names,
             compute_units=compute_units,
+            domain_ids=compute_unit_domain_ids(metadata),
         )
 
         logger.info(f"Generated launcher for mode: {mode_key}")

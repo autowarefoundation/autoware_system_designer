@@ -9,6 +9,11 @@
 {% endfor %}
 
   <let name="root_dir" value="$(dirname)"/>
+{% if ros_domain_id is not none %}
+
+  <!-- ROS domain of the compute unit -->
+  <set_env name="ROS_DOMAIN_ID" value="{{ ros_domain_id }}"/>
+{% endif %}
 
 {% for component_info in components %}
   <!-- Include component {{ component_info.component }} -->

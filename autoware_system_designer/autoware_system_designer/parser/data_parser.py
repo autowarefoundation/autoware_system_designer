@@ -20,6 +20,7 @@ from autoware_system_designer.common.exceptions import ValidationError, error_co
 from autoware_system_designer.common.parameter_types import coerce_numeric_value, normalize_type_name
 from autoware_system_designer.common.source_location import SourceLocation, format_source, lookup_source
 from autoware_system_designer.model.config import (
+    CommunicationDomain,
     ComputeUnit,
     Config,
     ConfigSubType,
@@ -320,6 +321,7 @@ class ConfigParser:
 
             raw_remaps = config.get("remaps") or []
             raw_compute_units = config.get("compute_units")
+            raw_domains = config.get("communication_domains")
             return SystemConfig(
                 **base_data,
                 base=base_name,
@@ -328,6 +330,9 @@ class ConfigParser:
                 modes=config.get("modes"),
                 mode_configs=mode_configs if mode_configs else None,
                 parameter_sets=config.get("parameter_sets"),
+                communication_domains=(
+                    [CommunicationDomain.from_dict(d) for d in raw_domains] if raw_domains is not None else None
+                ),
                 compute_units=(
                     [ComputeUnit.from_dict(u) for u in raw_compute_units] if raw_compute_units is not None else None
                 ),
