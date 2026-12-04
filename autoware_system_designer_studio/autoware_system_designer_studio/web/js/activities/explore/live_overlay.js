@@ -1,10 +1,10 @@
-// Explore: live state of the launched members over the diagrams. The states
-// come from the launch session store (one entry per launched node of this
-// system, with its container's state for a composable) and reach the canvas
-// through the host, which hands them to the diagram module shown. The side
-// panel, shown with a daemon, carries a switch for the overlay and the mark
-// legend. The mode's
-// latency record reloads after the daemon reported a new one.
+// Explore: live state of the launched members over the diagrams that draw
+// it. The states come from the launch session store (one entry per launched
+// node of this system, with its container's state for a composable) and reach
+// the canvas through the host, which hands them to the diagram module shown.
+// The side panel, shown with a daemon beside such a diagram, carries a switch
+// for the overlay. The mode's latency record reloads after the daemon
+// reported a new one.
 (function () {
   const SD = window.SD;
   const { element, section } = SD.widgets;
@@ -26,13 +26,11 @@
       SD.storage.set(OVERLAY_KEY, String(toggle.checked));
       schedule();
     });
-    toggleRow.append(toggle, element("span", "", "Show on diagrams"));
-    const panel = section(
-      "Live state",
-      toggleRow,
-      SD.RunState.legend("live-legend"),
-    );
-    panel.hidden = !SD.daemon.health;
+    toggleRow.append(toggle, element("span", "", "Show on the diagram"));
+    const panel = section("Live state", toggleRow);
+    const showPanel = () =>
+      (panel.hidden = !SD.daemon.health || !host.drawsLiveStates());
+    showPanel();
 
     // Entities of the shown mode, composables nested under their container.
     let entities = null;
@@ -80,7 +78,8 @@
     SD.on("launch.member", schedule);
     SD.on("launch.sessions", schedule);
     SD.on("daemon.records.changed", onRecord);
-    SD.on("daemon.health", () => (panel.hidden = !SD.daemon.health));
+    SD.on("daemon.health", showPanel);
+    host.onLoad(showPanel);
     store.onChange("mode", schedule);
     schedule();
     function show() {

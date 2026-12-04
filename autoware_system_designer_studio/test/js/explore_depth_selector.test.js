@@ -1,6 +1,7 @@
 // Unit tests for the Explore component list: the levels of a structure, the
-// store value of the component levels, the unlinked direct nodes and the
-// grouping per compute unit, on a stub window.
+// store value of the component levels, the unlinked direct nodes shown per
+// compute unit, the grouping per compute unit and the values that draw a
+// located entity, on a stub window.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -33,6 +34,10 @@ const {
   levelOf,
   unlinkedNodes,
   componentGroups,
+  parseUnits,
+  formatUnits,
+  hiddenNodes,
+  revealed,
 } = global.window.SD.activities.explore.depthSelector;
 
 test("structure depth counts the levels below the root", () => {
@@ -99,4 +104,44 @@ test("top-level entities group per compute unit, declared units first", () => {
   assert.deepEqual(componentGroups({ children: [c] }), [
     { unit: "", members: [c] },
   ]);
+});
+
+test("unlinked direct nodes hide on the units the store leaves out", () => {
+  const a = { name: "a", unique_id: 1, compute_unit: "main" };
+  const b = { name: "b", unique_id: 2, compute_unit: "sub" };
+  const c = { name: "c", unique_id: 3 };
+  const root = { children: [a, b, c] };
+  assert.deepEqual(hiddenNodes(root, parseUnits("")), [a, b, c]);
+  assert.deepEqual(hiddenNodes(root, parseUnits("sub,-")), [a]);
+  assert.equal(formatUnits(parseUnits("sub,-")), "sub,-");
+  assert.deepEqual([...parseUnits("-")], [""]);
+});
+
+test("a located entity opens its component down to it", () => {
+  const node = { name: "n", unique_id: 3 };
+  const inner = { name: "inner", unique_id: 2, children: [node] };
+  const component = { name: "comp", unique_id: 1, children: [inner] };
+  const alone = { name: "alone", unique_id: 4, compute_unit: "main" };
+  const root = { children: [component, alone] };
+  assert.deepEqual(revealed(root, 3, "", ""), {
+    depth: "comp:3",
+    unlinked: "",
+  });
+  assert.deepEqual(revealed(root, 2, "other:2", ""), {
+    depth: "other:2,comp:2",
+    unlinked: "",
+  });
+  assert.deepEqual(revealed(root, 2, "comp:3", ""), {
+    depth: "comp:3",
+    unlinked: "",
+  });
+  assert.deepEqual(revealed(root, 1, "", ""), { depth: "", unlinked: "" });
+  assert.deepEqual(revealed(root, 4, "", "sub"), {
+    depth: "",
+    unlinked: "sub,main",
+  });
+  assert.deepEqual(revealed(root, 9, "comp:2", "sub"), {
+    depth: "comp:2",
+    unlinked: "sub",
+  });
 });

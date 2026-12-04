@@ -22,18 +22,54 @@
 .component-list {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 8px;
   max-height: 45vh;
   overflow-y: auto;
 }
 
+.component-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 6px 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+}
+
 .component-unit {
-  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 -6px 2px;
+  padding: 4px 6px;
+  background: var(--bg-tertiary);
+  border-bottom: 1px solid var(--border-color);
+  border-radius: 3px 3px 0 0;
+}
+
+.component-unit-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.component-unit-toggle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
   font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--text-muted);
+  cursor: pointer;
+}
+
+.component-unit-toggle input {
+  margin: 0;
 }
 
 .component-row {
@@ -43,8 +79,8 @@
   gap: 8px;
 }
 
-.component-row.muted {
-  opacity: 0.5;
+.component-row[hidden] {
+  display: none;
 }
 
 .component-name {
@@ -61,12 +97,8 @@
   cursor: pointer;
 }
 
-.component-name:hover:not(:disabled) {
+.component-name:hover {
   color: var(--border-active);
-}
-
-.component-name:disabled {
-  cursor: default;
 }
 
 /* Depth switch: one segment of fixed width per level of the component */
@@ -87,15 +119,6 @@
 
 .image-save .panel-button {
   flex: 1;
-}
-
-.live-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin-top: 6px;
-  font-size: 11px;
-  color: var(--text-muted);
 }
 
 /* Subsystem interface: one scrolling sheet of the launch-file interface */

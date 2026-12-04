@@ -97,10 +97,10 @@
           mode,
         );
         gateways = gatewayIndex(structure);
-        const { parseDepths, levelOf, unlinkedNodes, SHOW } =
+        const { parseDepths, levelOf, parseUnits, hiddenNodes } =
           explore.depthSelector;
         const depths = parseDepths(store.get("depth"));
-        const hidden = store.get("unlinked") !== SHOW;
+        const shownUnits = parseUnits(store.get("unlinked"));
         await DiagramBase.loadScript(diagram.script);
         const ModuleClass = SD.diagrams.get(diagram.type);
         if (!ModuleClass)
@@ -115,7 +115,7 @@
           subsystem: config.subsystem,
           componentDepth: (component) => levelOf(depths, component),
           hiddenIds: new Set(
-            (hidden ? unlinkedNodes(structure) : []).map((node) =>
+            hiddenNodes(structure, shownUnits).map((node) =>
               String(node.unique_id),
             ),
           ),
@@ -208,6 +208,10 @@
       if (target === module) target.setLiveStates(liveStates);
     }
 
+    function drawsLiveStates() {
+      return typeof module?.setLiveStates === "function";
+    }
+
     function setLiveStates(states) {
       liveStates = states;
       applyLiveStates(module).catch((error) =>
@@ -229,6 +233,7 @@
       focusKey,
       clearSelection,
       updateTheme,
+      drawsLiveStates,
       setLiveStates,
       reloadMeasurement,
       canSaveImage,

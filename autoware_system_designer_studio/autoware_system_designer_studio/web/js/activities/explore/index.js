@@ -104,7 +104,7 @@
     }),
     mount({ side, main, inspector }, { config, store }) {
       store.define("depth", "");
-      store.define("unlinked", "", (v) => v === depthSelector.SHOW);
+      store.define("unlinked", "");
       // Shared with the E/E activity: the focused peripheral and the view it opens in.
       store.define("peripheral", "");
       store.define("wiring", "");
@@ -124,7 +124,35 @@
         store,
         openPeripheral,
       );
-      const search = entitySearch(config, store, (id) => host.focus(id));
+      const layered = () =>
+        config.diagrams.find((d) => d.type === store.get("diagram"))?.layered;
+      // A located entity is drawn first: its component opens down to it, the
+      // unlinked direct nodes of its unit show. The reload this causes
+      // locates the store's entity.
+      async function locate(id) {
+        if (layered()) {
+          const root = await SD.NamespaceTree.loadStructure(
+            config.dataBase,
+            store.get("mode"),
+          );
+          const entity = SD.NamespaceTree.entities(root).find(
+            (e) => String(e.unique_id) === String(id),
+          );
+          const drawn = depthSelector.revealed(
+            root,
+            id,
+            store.get("depth"),
+            store.get("unlinked"),
+          );
+          if (entity) store.set("entity", SD.NamespaceTree.entityKey(entity));
+          store.set("depth", drawn.depth);
+          store.set("unlinked", drawn.unlinked);
+        }
+        host.focus(id);
+      }
+      const search = entitySearch(config, store, (id) =>
+        locate(id).catch((error) => console.warn("explore:", error)),
+      );
       const depth = depthSelector(config, store, (component) => {
         store.set("entity", SD.NamespaceTree.entityKey(component));
         host.focus(String(component.unique_id));
@@ -179,11 +207,7 @@
       store.onChange("mode", reload);
       ["depth", "unlinked"].forEach((key) =>
         store.onChange(key, () => {
-          if (
-            config.diagrams.find((d) => d.type === store.get("diagram"))
-              ?.layered
-          )
-            reload();
+          if (layered()) reload();
         }),
       );
       store.onChange("entity", (key) => {

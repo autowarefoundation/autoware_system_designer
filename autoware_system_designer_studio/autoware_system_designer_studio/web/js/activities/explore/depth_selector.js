@@ -4,15 +4,17 @@
 // box, its deepest level down to the nodes. The store's `depth` holds the
 // levels above 1 as `name:level` pairs; a click on a component's name opens
 // it to its deepest level and selects it. Direct nodes, the top-level
-// entities without an inside, carry no switch; the store's `unlinked` shows
-// those that no link joins, hidden otherwise.
+// entities without an inside, carry no switch; those that no link joins show
+// for the compute units the store's `unlinked` names, by the toggle on the
+// unit's head.
 (function () {
   const SD = window.SD;
   const { element, section, segmented } = SD.widgets;
   const explore = (SD.activities.explore ||= {});
 
   const DEFAULT_LEVEL = 1;
-  const SHOW = "show";
+  // Store token of the entities on no compute unit.
+  const NO_UNIT = "-";
 
   // Number of levels below `instance`.
   function structureDepth(instance, depth = 0) {
@@ -87,20 +89,70 @@
       .map(([unit, members]) => ({ unit, members }));
   }
 
+  // Compute units whose unlinked direct nodes show, from the store's value.
+  function parseUnits(value) {
+    return new Set(
+      String(value || "")
+        .split(",")
+        .filter(Boolean)
+        .map((token) => (token === NO_UNIT ? "" : token)),
+    );
+  }
+
+  function formatUnits(units) {
+    return [...units].map((unit) => unit || NO_UNIT).join(",");
+  }
+
+  // Unlinked direct nodes of `root` on a compute unit outside `shownUnits`.
+  function hiddenNodes(root, shownUnits) {
+    return unlinkedNodes(root).filter(
+      (node) => !shownUnits.has(node.compute_unit || ""),
+    );
+  }
+
+  // Entities from the top-level one down to the entity with `id`; empty when
+  // `root` holds none.
+  function pathTo(root, id) {
+    const walk = (instance, trail) => {
+      for (const child of instance?.children || []) {
+        const next = [...trail, child];
+        if (String(child.unique_id) === String(id)) return next;
+        const found = walk(child, next);
+        if (found.length) return found;
+      }
+      return [];
+    };
+    return walk(root, []);
+  }
+
+  // Store values { depth, unlinked } under which the entity with `id` is
+  // drawn: its component opened down to it, or the unlinked direct nodes of
+  // its compute unit shown. Values that already draw it are returned as given.
+  function revealed(root, id, depth, unlinked) {
+    const path = pathTo(root, id);
+    if (!path.length) return { depth, unlinked };
+    const [component] = path;
+    if (path.length === 1) {
+      const units = parseUnits(unlinked);
+      if (!hiddenNodes(root, units).includes(component))
+        return { depth, unlinked };
+      units.add(component.compute_unit || "");
+      return { depth, unlinked: formatUnits(units) };
+    }
+    const depths = parseDepths(depth);
+    if (levelOf(depths, component) >= path.length) return { depth, unlinked };
+    depths.set(component.name, path.length);
+    return { depth: formatDepths(depths), unlinked };
+  }
+
   // `onSelect(component)` runs on a click on a name, ahead of the depth change.
   function depthSelector(config, store, onSelect) {
-    const toggle = element("input");
-    toggle.type = "checkbox";
-    const toggleRow = element("label", "panel-check");
-    toggleRow.append(toggle, "Unlinked direct nodes");
-    toggle.addEventListener("change", () =>
-      store.set("unlinked", toggle.checked ? SHOW : ""),
-    );
     const list = element("div", "component-list");
-    const group = section("Components", toggleRow, list);
-    // Component -> its switch, and the rows of the unlinked direct nodes.
+    const group = section("Components", list);
+    // Component -> its switch; compute unit -> its toggle and the rows of its
+    // unlinked direct nodes.
     let switches = new Map();
-    let unlinkedRows = [];
+    let unitRows = new Map();
 
     function setLevel(component, level) {
       const depths = parseDepths(store.get("depth"));
@@ -108,20 +160,26 @@
       store.set("depth", formatDepths(depths));
     }
 
+    function setShown(unit, shown) {
+      const units = parseUnits(store.get("unlinked"));
+      if (shown) units.add(unit);
+      else units.delete(unit);
+      store.set("unlinked", formatUnits(units));
+    }
+
     function mark() {
       const depths = parseDepths(store.get("depth"));
       switches.forEach(({ switcher, levels }, component) =>
         switcher.mark(String(Math.min(levelOf(depths, component), levels))),
       );
-      const hidden = store.get("unlinked") !== SHOW;
-      toggle.checked = !hidden;
-      unlinkedRows.forEach((row) => {
-        row.classList.toggle("muted", hidden);
-        row.querySelector("button").disabled = hidden;
+      const units = parseUnits(store.get("unlinked"));
+      unitRows.forEach(({ toggle, rows }, unit) => {
+        toggle.checked = units.has(unit);
+        rows.forEach((row) => (row.hidden = !toggle.checked));
       });
     }
 
-    function memberRow(member, unlinked) {
+    function memberRow(member) {
       const row = element("div", "component-row");
       const name = element("button", "component-name", member.name);
       name.type = "button";
@@ -129,7 +187,6 @@
       row.appendChild(name);
       if (isDirectNode(member)) {
         name.addEventListener("click", () => onSelect(member));
-        if (unlinked.has(member)) unlinkedRows.push(row);
         return row;
       }
       const levels = structureDepth(member) + 1;
@@ -150,16 +207,41 @@
       return row;
     }
 
+    // Unit head with the toggle of its unlinked direct nodes, then its members.
+    function unitGroup(unit, members, unlinked) {
+      const head = element("div", "component-unit");
+      const title = element("span", "component-unit-name", unit || "No unit");
+      title.title = unit || "On no compute unit";
+      head.appendChild(title);
+      const rows = [];
+      const body = members.map((member) => {
+        const row = memberRow(member);
+        if (unlinked.has(member)) rows.push(row);
+        return row;
+      });
+      if (rows.length) {
+        const toggle = element("input");
+        toggle.type = "checkbox";
+        toggle.addEventListener("change", () => setShown(unit, toggle.checked));
+        const label = element("label", "component-unit-toggle");
+        label.title = "Show the direct nodes of this unit that no link joins";
+        label.append(toggle, `${rows.length} unlinked`);
+        head.appendChild(label);
+        unitRows.set(unit, { toggle, rows });
+      }
+      const box = element("div", "component-group");
+      box.append(head, ...body);
+      return box;
+    }
+
     function render(root) {
       switches = new Map();
-      unlinkedRows = [];
+      unitRows = new Map();
       const unlinked = new Set(unlinkedNodes(root));
-      toggleRow.hidden = !unlinked.size;
       list.replaceChildren(
-        ...componentGroups(root).flatMap(({ unit, members }) => [
-          ...(unit ? [element("div", "component-unit", unit)] : []),
-          ...members.map((member) => memberRow(member, unlinked)),
-        ]),
+        ...componentGroups(root).map(({ unit, members }) =>
+          unitGroup(unit, members, unlinked),
+        ),
       );
       mark();
     }
@@ -175,7 +257,10 @@
     return group;
   }
 
-  depthSelector.SHOW = SHOW;
+  depthSelector.parseUnits = parseUnits;
+  depthSelector.formatUnits = formatUnits;
+  depthSelector.hiddenNodes = hiddenNodes;
+  depthSelector.revealed = revealed;
   depthSelector.structureDepth = structureDepth;
   depthSelector.parseDepths = parseDepths;
   depthSelector.formatDepths = formatDepths;

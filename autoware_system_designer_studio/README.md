@@ -515,14 +515,11 @@ the foot of the tree gives each mark's shape and colour.
 
 ### Live monitoring
 
-The Explore activity overlays the live state of the launched members on its diagrams while a
-daemon serves the page. The node diagram marks each launched node in its corner with the monitor's
-run-state marks, a module or compute unit with the severest state among the nodes within; the mark
-is the only change to the drawing, and its tooltip names the state and the restarts. The sequence
-diagram treats the process gates of a member that is down as dead, so the
-fold rules carry the outage along the chains: an or gate keeps to its live branches, an and gate
-waiting on a dead one is dead itself. States come from the same `member` events as the Launch
-monitor, with a composable node following its container; a node never launched carries no mark.
+The Explore activity overlays the live state of the launched members on the sequence diagram
+while a daemon serves the page. The diagram treats the process gates of a member that is down as
+dead, so the fold rules carry the outage along the chains: an or gate keeps to its live branches,
+an and gate waiting on a dead one is dead itself. States come from the same `member` events as the
+Launch monitor, with a composable node following its container.
 
 The daemon polls the record root while an event stream is open (one directory listing per
 `<package>/<system>/latency/<mode>`, every 2 s) and publishes `records.changed` once a new record
