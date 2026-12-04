@@ -1,0 +1,41 @@
+autoware_system_design_format: 0.4.1
+
+name: MrmDummy.node
+
+description: Dummy minimal risk maneuver node that turns the emergency request into a control command of its own, reading queued kinematics.
+
+package:
+  name: autoware_system_designer_demo_nodes
+  provider: dummy
+
+launch:
+  plugin: autoware::system_designer_demo_nodes::Mrm
+  executable: mrm_node
+
+subscribers:
+  - name: kinematics
+    message_type: std_msgs/msg/Float64MultiArray
+  - name: emergency_control_cmd
+    message_type: std_msgs/msg/Bool
+
+publishers:
+  - name: control_cmd
+    message_type: std_msgs/msg/Float32
+
+param_files: []
+param_values: []
+
+# processes
+processes:
+  - name: queue_kinematics
+    trigger_conditions:
+      - on_input: kinematics
+    outcomes:
+      - to_queue: kinematics
+  - name: maneuver
+    trigger_conditions:
+      - on_input: emergency_control_cmd
+    reads:
+      - from_queue: kinematics
+    outcomes:
+      - to_output: control_cmd

@@ -4,7 +4,7 @@ One studio daemon per execution environment of the compute units, each in its ow
 standing in for a multi-ECU bench.
 The containers build the system designer packages of this checkout and run the demo system
 `autoware_system_designer_demo_systems:TypeAlpha`: the nodes of
-[`autoware_system_designer_demo_nodes`](../autoware_system_designer_demo_nodes/README.md) on four onboard
+[`autoware_system_designer_demo_nodes`](../autoware_system_designer_demo_nodes/README.md) on five onboard
 units, exchanging `std_msgs` messages, every unit subscribing topics published on the others.
 
 | Unit                 | Components                                 | Daemon port |
@@ -12,7 +12,11 @@ units, exchanging `std_msgs` messages, every unit subscribing topics published o
 | `sensing_perception` | sensing, perception, robot state publisher | 8781        |
 | `map_localization`   | map, localization                          | 8782        |
 | `planning_control`   | planning, control                          | 8783        |
-| `vehicle_system`     | vehicle, system monitor                    | 8784        |
+| `vehicle_system`     | vehicle, system monitor, mrm bridges       | 8784        |
+| `mrm`                | minimal risk maneuver                      | 8784        |
+
+`mrm` runs in a communication domain of its own, in the environment of `vehicle_system`; the two
+bridge nodes on `vehicle_system` relay its inputs and its control command between the domains.
 
 In `TypeAlphaSharedEnvironment` one daemon on port 8782 serves `map_localization` and `planning_control`.
 

@@ -879,7 +879,10 @@
         fontSize,
         captionSize,
         lines,
-        width: Math.max(0, ...lines.map((entry) => entry.width)),
+        width: Math.max(
+          title.caption ? this.measureTextWidth(title.caption, captionSize) : 0,
+          ...lines.map((entry) => entry.width),
+        ),
         height: fontSize * 0.5 + captionSize * TITLE_LINE_HEIGHT + top,
       };
     }

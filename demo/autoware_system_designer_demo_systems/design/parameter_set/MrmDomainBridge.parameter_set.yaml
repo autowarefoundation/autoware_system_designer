@@ -1,0 +1,19 @@
+autoware_system_design_format: 0.4.0
+
+name: MrmDomainBridge.parameter_set
+
+description: Parameter set of the bridges of the minimal risk maneuver - gives each the identifier of the mrm communication domain as its far side.
+
+parameters:
+  - node: /mrm_input_bridge
+    param_files: []
+    param_values:
+      - name: output_domain_id
+        type: int
+        value: 3
+  - node: /mrm_output_bridge
+    param_files: []
+    param_values:
+      - name: input_domain_id
+        type: int
+        value: 3
