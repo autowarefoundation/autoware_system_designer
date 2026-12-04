@@ -102,7 +102,11 @@ class ParameterManager:
         2. ${output topic_name}
         3. ${parameter param_name}
         4. $(var ...), $(env ...), $(find-pkg-share ...) if resolver is available
+
+        The elements of a list value are resolved one by one.
         """
+        if isinstance(input_string, list):
+            return [self.resolve_substitutions(element, source) for element in input_string]
         if not input_string or not isinstance(input_string, str):
             return input_string
 
@@ -293,7 +297,7 @@ class ParameterManager:
         """Resolve any remaining substitutions in all parameters and parameter files."""
         # Resolve all parameter values
         for param in self.parameters.list:
-            if param.value is not None and isinstance(param.value, str) and param.allow_substs:
+            if isinstance(param.value, (str, list)) and param.allow_substs:
                 resolved_value = self.resolve_substitutions(param.value, source=getattr(param, "source", None))
                 if resolved_value != param.value:
                     param.assign(resolved_value, param.data_type)
