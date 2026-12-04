@@ -219,3 +219,56 @@ def test_unit_in_no_domain_is_reported_once_it_connects_to_a_unit_in_one(tmp_pat
     assert len(reported) == 1
     assert "'sub_ecu'" in reported[0] and "'main_ecu' in 'main'" in reported[0]
     assert run.structure("default")["metadata"]["domain_bridges"][0]["topics"] == []
+
+
+_SERVICE_NODE = """\
+autoware_system_design_format: 0.4.0
+name: {name}.node
+package:
+  name: units_pkg
+  provider: dummy
+launch:
+  plugin: units::{name}
+  executable: {executable}
+subscribers: []
+publishers: []
+{kind}:
+  - name: reset
+    message_type: std_srvs/srv/Trigger
+param_files: []
+param_values: []
+processes: []
+"""
+
+
+def test_bridge_carries_a_service_from_the_domain_of_its_server(tmp_path, capfd):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    package = workspace / "units_pkg"
+    (package / "Resetter.node.yaml").write_text(
+        _SERVICE_NODE.format(name="Resetter", executable="resetter_node", kind="servers")
+    )
+    (package / "Operator.node.yaml").write_text(
+        _SERVICE_NODE.format(name="Operator", executable="operator_node", kind="clients")
+    )
+    system = package / "Multi.system.yaml"
+    text = system.read_text().replace(
+        "connections:\n",
+        "  - name: resetter\n    entity: Resetter.node\n    compute_unit: sub_ecu\n"
+        "  - name: operator\n    entity: Operator.node\n    compute_unit: main_ecu\n\n"
+        "connections:\n  - - resetter.server.reset\n    - operator.client.reset\n",
+    )
+    system.write_text(text)
+    run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
+
+    (record,) = run.structure("default")["metadata"]["domain_bridges"]
+    (service,) = record["services"]
+    assert (service["from"], service["to"]) == ("sub", "main")
+    assert service["message_type"] == "std_srvs/srv/Trigger"
+
+    # A service names both domains itself, whichever is the origin of the file.
+    config = yaml.safe_load((run.exports_dir / "domain_bridge" / "default" / "sub_bridge.yaml").read_text())
+    assert config["services"] == {
+        service["service"]: {"type": "std_srvs/srv/Trigger", "from_domain": 2, "to_domain": 1}
+    }
+    assert len(config["topics"]) == 1
+    assert "carries topics and services only" not in capfd.readouterr().err

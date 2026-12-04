@@ -17,6 +17,16 @@
   // A box sits at most this many steps below the box holding it.
   const STEP_DROP_LIMIT = 3;
 
+  // Topics and services a domain bridge carries, a service under its name as
+  // the topic, from the domain of its server to the domain of its client.
+  const carriedBy = (bridge) => [
+    ...(bridge?.topics || []),
+    ...(bridge?.services || []).map((entry) => ({
+      ...entry,
+      topic: entry.service,
+    })),
+  ];
+
   // Direction priority of one link per pair of linked boxes. Cycle breaking
   // weighs links by it, so the boxes are ordered by the peers they feed and
   // are fed by; parallel links between one pair count once.
@@ -303,9 +313,9 @@
     // an input and an output per topic, and a link between the two domains is
     // one link into the box and one out of it.
     _routeDomainBridges(root) {
-      const bridges = (root?.domain_bridges || []).filter(
-        (bridge) => bridge?.topics?.length,
-      );
+      const bridges = (root?.domain_bridges || [])
+        .map((bridge) => ({ ...bridge, topics: carriedBy(bridge) }))
+        .filter((bridge) => bridge.topics.length);
       if (!bridges.length || !root.children?.length) return root;
 
       const unitDomain = new Map(
@@ -737,7 +747,7 @@
         const from = declared.get(fromUnit)?.communication_domain;
         const to = declared.get(toUnit)?.communication_domain;
         const bridge = (root.domain_bridges || []).find((entry) =>
-          (entry.topics || []).some(
+          carriedBy(entry).some(
             (t) => t.from === from && t.to === to && t.topic === topic,
           ),
         );
