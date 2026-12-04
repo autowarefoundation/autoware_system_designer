@@ -25,20 +25,35 @@ _HEADER = "# This file is auto-generated domain bridge configuration by the Auto
 
 
 def domain_bridge_config(record: Dict[str, Any]) -> Dict[str, Any]:
-    """Configuration of one bridge: its first domain is the default origin, topics of the other way are reversed."""
+    """Configuration of one bridge: its first domain is the default origin, topics of the other way are reversed.
+
+    A service names the domain of its server and of its client; the key is absent when the bridge carries none.
+    """
     origin, destination = record["domains"]
+    ids = {domain["name"]: domain["id"] for domain in record["domains"]}
     topics: Dict[str, Dict[str, Any]] = {}
     for entry in record.get("topics", []):
         topic: Dict[str, Any] = {"type": entry["message_type"]}
         if entry["from"] != origin["name"]:
             topic["reversed"] = True
         topics[entry["topic"]] = topic
-    return {
+    config: Dict[str, Any] = {
         "name": record["name"],
         "from_domain": origin["id"],
         "to_domain": destination["id"],
         "topics": topics,
     }
+    services = {
+        entry["service"]: {
+            "type": entry["message_type"],
+            "from_domain": ids[entry["from"]],
+            "to_domain": ids[entry["to"]],
+        }
+        for entry in record.get("services", [])
+    }
+    if services:
+        config["services"] = services
+    return config
 
 
 def write_domain_bridge_configs(records: List[Dict[str, Any]], output_dir: str) -> List[str]:

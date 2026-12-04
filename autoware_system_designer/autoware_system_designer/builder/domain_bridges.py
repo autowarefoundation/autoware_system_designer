@@ -34,8 +34,9 @@ logger = logging.getLogger(__name__)
 
 DOMAIN_BRIDGE_TYPES_FILE = Path(__file__).resolve().parents[1] / "config" / "domain_bridge_types.yaml"
 
-# Port roles a bridge carries; the remaining roles are request/response.
+# Port roles of a topic connection; a connection of a server and a client is a service.
 _TOPIC_ROLES = (None, "publisher", "subscriber")
+_SERVICE_ROLES = {"server", "client"}
 
 
 @lru_cache(maxsize=None)
@@ -170,11 +171,12 @@ def _cross_domain_connections(instance: "Instance") -> Iterator[Tuple[Any, "Inst
 
 
 def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
-    """Export records of the declared bridges, each with the topics it carries and their direction.
+    """Export records of the declared bridges, each with the topics and services it carries and their direction.
 
-    A bridge carries a connection whose publisher and subscriber run in its two domains. A connection
-    crossing domains no bridge joins is reported, as is one a bridge cannot carry. A unit in no domain
-    is no participant of any; it is reported once it connects to a unit in one.
+    A bridge carries a connection whose two ends run in its two domains: a topic from the publisher's
+    domain to the subscriber's, a service from the server's domain to the client's. A connection crossing
+    domains no bridge joins is reported, as is one a bridge cannot carry. A unit in no domain is no
+    participant of any; it is reported once it connects to a unit in one.
     """
     system_config = instance.configuration
     bridges = getattr(system_config, "domain_bridges", None) or []
@@ -184,6 +186,7 @@ def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
     ids = _domain_ids(system_config)
     by_domains = {frozenset(bridge.domains): bridge for bridge in bridges}
     topics: Dict[str, Dict[str, Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
+    services: Dict[str, Dict[str, Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
     outside: set = set()
 
     for out_port, publisher, in_port, subscriber in _cross_domain_connections(instance):
@@ -209,8 +212,20 @@ def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
         if bridge is None:
             logger.warning(f"Connection {connection} {crossing}, which no domain bridge joins")
             continue
+        if {out_port.role, in_port.role} == _SERVICE_ROLES:
+            service = out_port.get_topic()
+            entry = {"service": service, "message_type": out_port.msg_type, "from": source, "to": target}
+            known = services[bridge.name].setdefault(service, entry)
+            if known["from"] != source:
+                raise ValidationError(
+                    f"Service '{service}' has servers in the communication domains '{source}' and "
+                    f"'{known['from']}'; domain bridge '{bridge.name}' carries a service from one domain"
+                )
+            continue
         if out_port.role not in _TOPIC_ROLES or in_port.role not in _TOPIC_ROLES:
-            logger.warning(f"Connection {connection} {crossing}; domain bridge '{bridge.name}' carries topics only")
+            logger.warning(
+                f"Connection {connection} {crossing}; domain bridge '{bridge.name}' carries topics and services only"
+            )
             continue
         topic = in_port.get_topic()
         if in_port.is_global or topic != out_port.get_topic():
@@ -237,6 +252,7 @@ def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
             "node": instance.children[bridge.name].path,
             "config_file": domain_bridge_config_file(bridge.name),
             "topics": sorted(topics[bridge.name].values(), key=lambda entry: entry["topic"]),
+            "services": sorted(services[bridge.name].values(), key=lambda entry: entry["service"]),
         }
         records.append(record)
     return records
