@@ -1,0 +1,37 @@
+autoware_system_design_format: 0.4.1
+
+name: MrmOutputBridgeDummy.node
+
+description: Dummy bridge that relays the control command of the minimal risk maneuver from another communication domain into its own.
+
+package:
+  name: autoware_system_designer_demo_nodes
+  provider: dummy
+
+launch:
+  plugin: autoware::system_designer_demo_nodes::MrmOutputBridge
+  executable: mrm_output_bridge_node
+
+subscribers:
+  - name: control_cmd
+    message_type: std_msgs/msg/Float32
+
+publishers:
+  - name: control_cmd
+    message_type: std_msgs/msg/Float32
+
+param_files: []
+
+param_values:
+  - name: input_domain_id
+    type: int
+    default: -1
+    description: Identifier of the communication domain the inputs are subscribed in; the node's own domain when negative.
+
+# processes
+processes:
+  - name: relay_control_cmd
+    trigger_conditions:
+      - on_input: control_cmd
+    outcomes:
+      - to_output: control_cmd

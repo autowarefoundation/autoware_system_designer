@@ -23,3 +23,9 @@ The message types are `std_msgs` (text, numbers, arrays, `Header`, `ColorRGBA`),
 and registers it as the component and executable named in the design's `launch`. In an `and`
 condition the periodic conditions fire, or the input conditions when there is none, once every
 other condition has received a message.
+
+A node given the parameter `input_domain_id` or `output_domain_id` holds its subscribers or its
+publishers in the communication domain of that identifier, and the rest in its own. A design whose
+processes publish each input again is then a bridge between the two domains, as
+`MrmInputBridgeDummy.node` and `MrmOutputBridgeDummy.node` are for the minimal risk maneuver of the
+demo system. The messages it publishes are generated, like those of every dummy node.

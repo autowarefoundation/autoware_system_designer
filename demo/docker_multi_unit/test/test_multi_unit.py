@@ -36,6 +36,7 @@ LISTENERS = {
     "map_localization": ("/localization", "/sensing/lidar/concatenated/pointcloud"),
     "planning_control": ("/planning", "/perception/object_recognition/objects"),
     "vehicle_system": ("/system", "/localization/kinematic_state"),
+    "mrm": ("/mrm", "/mrm_input_bridge/kinematics"),
 }
 MIN_RATE_HZ = 5.0  # the inputs arrive at 10 Hz or more
 # Processes a launch of the units leaves behind when it does not end cleanly.

@@ -2,7 +2,7 @@ autoware_system_design_format: 0.5.0
 
 name: TypeAlpha.system
 
-description: Demo system Type Alpha - dummy sensing, map, localization, perception, planning, control, vehicle and system components spread over four onboard ECUs, with a simulation mode that swaps the perception module.
+description: Demo system Type Alpha - dummy sensing, map, localization, perception, planning, control, vehicle and system components spread over four onboard ECUs, a minimal risk maneuver unit in a communication domain of its own bridged to the main one, and a simulation mode that swaps the perception module.
 
 arguments:
   - name: vehicle_id
@@ -24,15 +24,29 @@ modes:
   - name: simulation
     description: Simulation mode
 
+communication_domains:
+  - name: main
+    description: Driving stack, in the domain of the environment its units are launched in.
+  - name: mrm
+    description: Minimal risk maneuver, reached from the main domain through the bridges.
+    id: 3
+
 compute_units:
   - name: sensing_perception
     description: Sensing and perception.
+    communication_domain: main
   - name: map_localization
     description: Map and localization.
+    communication_domain: main
   - name: planning_control
     description: Planning and control.
+    communication_domain: main
   - name: vehicle_system
-    description: Vehicle interface and system monitoring.
+    description: Vehicle interface, system monitoring and the bridges of the minimal risk maneuver.
+    communication_domain: main
+  - name: mrm
+    description: Minimal risk maneuver.
+    communication_domain: mrm
 
 peripherals:
   - name: lidar_top
@@ -120,6 +134,19 @@ components:
   - name: robot_state_publisher
     entity: RobotStatePublisherDummy.node
     compute_unit: sensing_perception
+  - name: mrm
+    entity: MrmDummy.node
+    compute_unit: mrm
+  - name: mrm_input_bridge
+    entity: MrmInputBridgeDummy.node
+    description: Relays the inputs of the minimal risk maneuver from the main domain into the mrm domain.
+    compute_unit: vehicle_system
+    parameter_set: [MrmDomainBridge.parameter_set]
+  - name: mrm_output_bridge
+    entity: MrmOutputBridgeDummy.node
+    description: Relays the control command of the minimal risk maneuver from the mrm domain into the main domain.
+    compute_unit: vehicle_system
+    parameter_set: [MrmDomainBridge.parameter_set]
 
 node_groups:
   - name: pointcloud_container
@@ -173,6 +200,19 @@ connections:
     - system.subscriber.control_cmd
   - - system.publisher.emergency_control_cmd
     - control.subscriber.emergency_control_cmd
+  # the minimal risk maneuver hears the main domain and answers into it through the bridges
+  - - localization.publisher.kinematic_state
+    - mrm_input_bridge.subscriber.kinematics
+  - - system.publisher.emergency_control_cmd
+    - mrm_input_bridge.subscriber.emergency_control_cmd
+  - - mrm_input_bridge.publisher.kinematics
+    - mrm.subscriber.kinematics
+  - - mrm_input_bridge.publisher.emergency_control_cmd
+    - mrm.subscriber.emergency_control_cmd
+  - - mrm.publisher.control_cmd
+    - mrm_output_bridge.subscriber.control_cmd
+  - - mrm_output_bridge.publisher.control_cmd
+    - control.subscriber.mrm_control_cmd
 
 # mode configuration
 simulation:
