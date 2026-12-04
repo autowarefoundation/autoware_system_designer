@@ -31,6 +31,7 @@ name: Probe.system
 
 communication_domains:
   - name: main
+    id: 1
   - name: mrm
     id: 3
   - name: free
@@ -113,9 +114,7 @@ def test_undeclared_references_of_a_bridge_are_issues():
         (lambda bridge: setattr(bridge, "compute_unit", "lost_ecu"), "undeclared compute unit 'lost_ecu'"),
         (lambda bridge: setattr(bridge, "compute_unit", "remote_ecu"), "offboard compute unit 'remote_ecu'"),
         (lambda bridge: setattr(bridge, "domains", ["main", "ghost"]), "undeclared communication domain(s) ['ghost']"),
-        (lambda bridge: setattr(bridge, "domains", ["main", "free"]), "both declared without an identifier"),
-        # The environment of a mrm unit does not give the identifier of the main domain.
-        (lambda bridge: setattr(bridge, "compute_unit", "mrm_ecu"), "only from a compute unit of that domain"),
+        (lambda bridge: setattr(bridge, "domains", ["main", "free"]), "['free'], declared without an identifier"),
     ],
 )
 def test_resolved_check_rejects_a_bridge_that_cannot_run(tmp_path, change, message):
@@ -147,7 +146,7 @@ def _stage_multi_with_bridge(tmp_path, bridge=True):
     )
     text = text.replace(
         "compute_units:\n",
-        "communication_domains:\n  - name: main\n  - name: sub\n    id: 2\n  - name: far\n    id: 9\n\n"
+        "communication_domains:\n  - name: main\n    id: 1\n  - name: sub\n    id: 2\n  - name: far\n    id: 9\n\n"
         + (bridges if bridge else "")
         + "compute_units:\n",
     )
@@ -164,7 +163,7 @@ def test_bridge_carries_the_connections_between_its_domains(tmp_path, capfd):
 
     (record,) = run.structure("default")["metadata"]["domain_bridges"]
     assert record["name"] == "sub_bridge" and record["compute_unit"] == "main_ecu"
-    assert record["domains"] == [{"name": "sub", "id": 2}, {"name": "main"}]
+    assert record["domains"] == [{"name": "sub", "id": 2}, {"name": "main", "id": 1}]
     assert record["node"] == "/sub_bridge"
     (topic,) = record["topics"]
     assert (topic["from"], topic["to"]) == ("main", "sub")
@@ -176,14 +175,14 @@ def test_bridge_carries_the_connections_between_its_domains(tmp_path, capfd):
     assert config == {
         "name": "sub_bridge",
         "from_domain": 2,
-        "to_domain": 0,
+        "to_domain": 1,
         "topics": {topic["topic"]: {"type": "std_msgs/msg/String", "reversed": True}},
     }
 
-    # The bridge is a member of its unit; the environment gives the identifier of the domain declared without one.
+    # The bridge is a member of its unit, started on its configuration in the installed deployment package.
     node = next(child for child in run.structure("default")["data"]["children"] if child["name"] == "sub_bridge")
     assert node["compute_unit"] == "main_ecu" and node["package"] == "domain_bridge"
-    args = "--to $(env ROS_DOMAIN_ID 0) $(find-pkg-share units_pkg)/exports/Multi/domain_bridge/default/sub_bridge.yaml"
+    args = "$(find-pkg-share units_pkg)/exports/Multi/domain_bridge/default/sub_bridge.yaml"
     assert node["launcher"]["args"] == args
     launcher = (run.launcher_dir("default") / "main_ecu" / "sub_bridge" / "sub_bridge.launch.xml").read_text()
     assert 'exec="domain_bridge" name="sub_bridge"' in launcher
@@ -205,3 +204,18 @@ def test_system_without_bridges_exports_none(tmp_path, capfd):
     assert "domain_bridges" not in run.structure("default")["metadata"]
     assert not list((run.exports_dir / "domain_bridge").rglob("*.yaml"))
     assert "'main' -> 'sub', which no domain bridge joins" in capfd.readouterr().err
+
+
+def test_unit_in_no_domain_is_reported_once_it_connects_to_a_unit_in_one(tmp_path, capfd):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    system = workspace / "units_pkg" / "Multi.system.yaml"
+    system.write_text(
+        system.read_text().replace("  - name: sub_ecu\n    communication_domain: sub\n", "  - name: sub_ecu\n")
+    )
+    run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
+
+    reported = [line for line in capfd.readouterr().err.splitlines() if "is in no communication domain" in line]
+    # Once per mode that holds the connection; the solo mode has no listener.
+    assert len(reported) == 1
+    assert "'sub_ecu'" in reported[0] and "'main_ecu' in 'main'" in reported[0]
+    assert run.structure("default")["metadata"]["domain_bridges"][0]["topics"] == []

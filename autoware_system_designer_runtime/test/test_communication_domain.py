@@ -96,16 +96,14 @@ def test_apply_sets_the_variable_and_reports_a_replaced_value():
     assert apply_domain_id(LaunchDomain("mrm", 3), unnamed, "") is None and unnamed == {}
 
 
-def test_node_arguments_take_the_domain_identifier_of_the_launch_environment(monkeypatch):
+def test_node_arguments_resolve_launch_time_substitutions(monkeypatch):
     from autoware_system_designer_runtime._impl.ros2.launchers import single_node
 
     monkeypatch.setattr(single_node, "build_cmd", lambda launcher: ["bridge"])
+    monkeypatch.setenv("ASD_TEST_CONFIG_DIR", "/cfg")
     spec = {
         "name": "mrm_bridge",
         "namespace": "/",
-        "launcher": {"args": "--from $(env ASD_TEST_DOMAIN_ID 0) /cfg/mrm_bridge.yaml", "ports": []},
+        "launcher": {"args": "$(env ASD_TEST_CONFIG_DIR)/mrm_bridge.yaml", "ports": []},
     }
-    monkeypatch.delenv("ASD_TEST_DOMAIN_ID", raising=False)
-    assert single_node.node_cmdline(spec)[:4] == ["bridge", "--from", "0", "/cfg/mrm_bridge.yaml"]
-    monkeypatch.setenv("ASD_TEST_DOMAIN_ID", "87")
-    assert single_node.node_cmdline(spec)[:4] == ["bridge", "--from", "87", "/cfg/mrm_bridge.yaml"]
+    assert single_node.node_cmdline(spec)[:2] == ["bridge", "/cfg/mrm_bridge.yaml"]

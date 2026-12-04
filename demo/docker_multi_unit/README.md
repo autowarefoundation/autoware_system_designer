@@ -15,7 +15,8 @@ units, exchanging `std_msgs` messages, every unit subscribing topics published o
 | `vehicle_system`     | vehicle, system monitor, mrm bridge        | 8784        |
 | `mrm`                | minimal risk maneuver                      | 8784        |
 
-`mrm` runs in a communication domain of its own, in the environment of `vehicle_system`; the
+The units run in the communication domains of the system design, `main` (87) and `mrm` (3), whatever
+`ASD_ROS_DOMAIN_ID` is. `mrm` runs in the environment of `vehicle_system`; the
 domain bridge `mrm_bridge` on `vehicle_system` carries its inputs and its control command between the
 domains.
 
@@ -119,7 +120,7 @@ curl -s http://127.0.0.1:8781/api/rpc -H 'Content-Type: application/json' -H 'X-
 | Variable                 | Default                             | Role                                            |
 | ------------------------ | ----------------------------------- | ----------------------------------------------- |
 | `ASD_ROS_DISTRO`         | `humble`                            | ROS distribution of the image                   |
-| `ASD_ROS_DOMAIN_ID`      | `87`                                | DDS domain of the units                         |
+| `ASD_ROS_DOMAIN_ID`      | `87`                                | DDS domain of the containers' own tools         |
 | `ASD_RMW_IMPLEMENTATION` | the distribution's                  | RMW implementation, e.g. `rmw_cyclonedds_cpp`   |
 | `ASD_UID`, `ASD_GID`     | the calling user's                  | ids of the container user                       |
 | `ASD_STATE_DIR`          | `$XDG_RUNTIME_DIR/asd-multi-unit`   | keys, known hosts, exports, derived projects    |

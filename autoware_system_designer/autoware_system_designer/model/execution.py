@@ -70,7 +70,7 @@ class LaunchConfig:
         self.container_target = container_target
         self.launch_state = launch_state
         self.use_intra_process_comms = use_intra_process_comms
-        # The args hold substitutions of the launch environment and stay as written at build time.
+        # The args hold launch-time substitutions and stay as written at build time.
         self.launch_time_args = launch_time_args
 
     @classmethod
