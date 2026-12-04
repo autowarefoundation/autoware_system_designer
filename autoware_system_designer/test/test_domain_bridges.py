@@ -272,3 +272,20 @@ def test_bridge_carries_a_service_from_the_domain_of_its_server(tmp_path, capfd)
     }
     assert len(config["topics"]) == 1
     assert "carries topics and services only" not in capfd.readouterr().err
+
+
+def test_strict_build_rejects_a_connection_no_bridge_joins(tmp_path):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    with pytest.raises(Exception, match=r"\[default\] Connection .* 'main' -> 'far', which no domain bridge joins"):
+        run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path, strict=True)
+
+
+def test_bridge_of_a_domain_emptied_by_a_mode_is_a_defect(tmp_path, capfd):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
+    # The solo mode drops the listener, the only node of the bridged ``sub`` domain.
+    empty = [line for line in capfd.readouterr().err.splitlines() if "where no node runs" in line]
+    assert len(empty) == 1 and "'sub_bridge'" in empty[0] and "'sub'" in empty[0]
+
+    with pytest.raises(Exception, match=r"\[solo\] Domain bridge 'sub_bridge' joins the communication domain 'sub'"):
+        run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "strict", strict=True)

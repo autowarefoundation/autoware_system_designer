@@ -36,6 +36,7 @@ from autoware_system_designer.builder.compute_units import compute_unit_records
 from autoware_system_designer.builder.config.config_registry import ConfigRegistry, format_duplicate_report
 from autoware_system_designer.builder.deployment_instance import DeploymentInstance
 from autoware_system_designer.builder.ee_architecture import peripheral_arguments, resolve_ee_architecture
+from autoware_system_designer.builder.domain_bridges import domain_bridge_issues
 from autoware_system_designer.builder.export.instance_to_json import collect_system_structure
 from autoware_system_designer.builder.export.json_io import (
     compute_unit_domain_ids,
@@ -194,6 +195,7 @@ class DeploymentBuilder:
         self._package_source_paths: Dict[str, str] = {}
         # Undefined $(var ...) references per mode: name -> source locations.
         self._undefined_variables: Dict[str, Dict[str, List[str]]] = {}
+        self._domain_bridge_issues: Dict[str, List[str]] = {}
         # Values holding $(command ...), by source location, over every mode.
         self._command_uses: Dict[str, str] = {}
         # Built system structure of each mode.
@@ -209,6 +211,7 @@ class DeploymentBuilder:
             self._resolve_ee_architectures(system_config, artifacts)
             self._check_used_duplicates()
             self._check_undefined_variables(artifacts)
+            self._check_domain_bridge_issues()
             self._report_command_substitutions()
             self._collect_package_resolution(artifacts)
             save_artifacts_manifest(artifacts)
@@ -647,6 +650,9 @@ class DeploymentBuilder:
                 )
                 structure_payload = self._export_mode_structure(mode_key, deploy_instance, artifacts)
                 self._structures[mode_key] = structure_payload["data"]
+                bridge_issues = domain_bridge_issues(deploy_instance)
+                if bridge_issues:
+                    self._domain_bridge_issues[mode_key] = bridge_issues
                 resolver = deploy_instance.parameter_resolver
                 for location, value in (resolver.command_uses if resolver else {}).items():
                     self._command_uses.setdefault(location, value)
@@ -691,6 +697,13 @@ class DeploymentBuilder:
             f"{len(duplicates)} duplicated entity name(s) are used by this deployment; "
             f"'->' marks the definition in use:\n" + format_duplicate_report(duplicates)
         )
+
+    def _check_domain_bridge_issues(self) -> None:
+        """Strict gate on cross-domain connections no bridge carries and bridges joining a domain without nodes."""
+        if not self._domain_bridge_issues or not self.config_registry.strict:
+            return
+        lines = [f"  [{mode_key}] {issue}" for mode_key, issues in self._domain_bridge_issues.items() for issue in issues]
+        raise ValidationError(f"{len(lines)} domain bridge defect(s):\n" + "\n".join(lines))
 
     def _check_undefined_variables(self, artifacts: BuildArtifacts) -> None:
         """Strict gate on $(var ...) references that name no variable, system argument or deployment argument."""
