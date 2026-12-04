@@ -383,7 +383,10 @@
             const port = (side, peer) => ({
               unique_id: `__bridge_${side}__${box.id}__${entry.topic}`,
               bridge_peer: `__bridge_${peer}__${box.id}__${entry.topic}`,
-              name: side === "in" ? entry.topic : `\u2192 ${entry.to}`,
+              name:
+                side === "in"
+                  ? entry.topic
+                  : `\u2192 ${entry.to}${entry.far_name ? ` ${entry.far_name}` : ""}`,
               msg_type: entry.message_type,
               topic: entry.topic.split("/").filter(Boolean),
               communication_domain: side === "in" ? entry.from : entry.to,
@@ -402,7 +405,10 @@
           const from = portDomain.get(String(link.from_port?.unique_id));
           const to = portDomain.get(String(link.to_port?.unique_id));
           const entry = bridge.topics.find(
-            (t) => t.topic === link.topic && t.from === from && t.to === to,
+            (t) =>
+              (t.topic === link.topic || t.far_name === link.topic) &&
+              t.from === from &&
+              t.to === to,
           );
           if (!entry) {
             routed.push(link);

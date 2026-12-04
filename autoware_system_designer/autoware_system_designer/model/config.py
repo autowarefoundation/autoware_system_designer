@@ -43,16 +43,18 @@ class CommunicationDomain:
 
     Units of one domain exchange topics directly; units of different domains do not.
     ``id`` is the identifier the middleware knows the domain by; None leaves it
-    to the environment.
+    to the environment. ``prefix`` is the name prefix the domain's topics and
+    services take in another domain, across a domain bridge.
     """
 
     name: str
     description: str = ""
     id: Optional[int] = field(default=None, metadata={"omit_default": True})
+    prefix: Optional[str] = field(default=None, metadata={"omit_default": True})
 
     @classmethod
     def from_dict(cls, d: dict) -> "CommunicationDomain":
-        return cls(name=d["name"], description=d.get("description", ""), id=d.get("id"))
+        return cls(name=d["name"], description=d.get("description", ""), id=d.get("id"), prefix=d.get("prefix"))
 
 
 @dataclass
@@ -61,13 +63,15 @@ class DomainBridge:
 
     The bridge carries every connection whose ends lie in its two domains, in
     either direction. ``type`` names the bridge process, which runs as a member
-    of ``compute_unit``.
+    of ``compute_unit``. A topic or service of ``shared_names`` keeps its name in
+    both domains; every other one takes the prefix of its domain on the far side.
     """
 
     name: str
     type: str
     compute_unit: str
     domains: List[str]
+    shared_names: List[str] = field(default_factory=list, metadata={"omit_default": True})
 
     @classmethod
     def from_dict(cls, d: dict) -> "DomainBridge":
@@ -76,6 +80,7 @@ class DomainBridge:
             type=d.get("type", ""),
             compute_unit=d.get("compute_unit", ""),
             domains=list(d.get("domains") or []),
+            shared_names=list(d.get("shared_names") or []),
         )
 
 

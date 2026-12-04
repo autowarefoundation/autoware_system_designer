@@ -65,6 +65,51 @@ def _domain_ids(system_config: SystemConfig) -> Dict[str, Optional[int]]:
     return {domain.name: domain.id for domain in system_config.communication_domains or []}
 
 
+def _domain_prefixes(system_config: SystemConfig) -> Dict[str, Optional[str]]:
+    return {domain.name: domain.prefix for domain in system_config.communication_domains or []}
+
+
+def far_side_name(name: str, origin_prefix: str, is_service: bool) -> str:
+    """Name a topic or service of one domain takes in another: under the prefix of its domain.
+
+    A service is reached as a request sent to its domain.
+    """
+    return f"/to_{origin_prefix.lstrip('/')}{name}" if is_service else f"{origin_prefix}{name}"
+
+
+def scope_instances_by_domain(instance: "Instance") -> None:
+    """Mark the path of every instance with the communication domain of its compute unit."""
+    system_config = instance.configuration
+    unit_domains = _unit_domains(system_config) if getattr(system_config, "compute_units", None) else {}
+    for inst in instance.iter_tree():
+        inst.resolved_path.domain = unit_domains.get(inst.compute_unit) or ""
+
+
+def apply_bridge_names(instance: "Instance") -> None:
+    """Give each subscriber and client fed across a bridge the name its bridge exposes in its domain.
+
+    A name the bridge shares keeps the publisher's; a global port keeps its own.
+    """
+    system_config = instance.configuration
+    bridges = getattr(system_config, "domain_bridges", None) or []
+    if not bridges:
+        return
+    unit_domains = _unit_domains(system_config)
+    prefixes = _domain_prefixes(system_config)
+    by_domains = {frozenset(bridge.domains): bridge for bridge in bridges}
+    for out_port, publisher, in_port, subscriber in _cross_domain_connections(instance):
+        source = unit_domains.get(publisher.compute_unit)
+        target = unit_domains.get(subscriber.compute_unit)
+        if source is None or target is None or source == target or in_port.is_global:
+            continue
+        bridge = by_domains.get(frozenset((source, target)))
+        name = out_port.get_topic()
+        if bridge is None or name in bridge.shared_names:
+            continue
+        is_service = {out_port.role, in_port.role} == _SERVICE_ROLES
+        in_port.bridged_topic = far_side_name(name, prefixes[source], is_service).lstrip("/").split("/")
+
+
 def check_domain_bridges(system_config: SystemConfig) -> None:
     """Each declared bridge is of a known type, runs on an onboard unit and joins two declared domains alone.
 
@@ -76,6 +121,7 @@ def check_domain_bridges(system_config: SystemConfig) -> None:
         return
     types = domain_bridge_types()
     ids = _domain_ids(system_config)
+    prefixes = _domain_prefixes(system_config)
     units = {unit.name: unit for unit in system_config.compute_units or []}
     names = [bridge.name for bridge in bridges]
     duplicates = sorted({name for name in names if names.count(name) > 1})
@@ -116,6 +162,13 @@ def check_domain_bridges(system_config: SystemConfig) -> None:
         if without_id:
             raise error(
                 f"joins {without_id}, declared without an identifier; a bridged communication domain needs an 'id'",
+                "domains",
+            )
+        without_prefix = [domain for domain in bridge.domains if not prefixes[domain]]
+        if without_prefix:
+            raise error(
+                f"joins {without_prefix}, declared without a prefix; "
+                "a bridged communication domain needs a 'prefix' for its names in the other domain",
                 "domains",
             )
 
@@ -210,7 +263,7 @@ def _carried_connections(instance: "Instance", report: bool) -> Tuple[List[Dict[
         return [], issues
     ids = _domain_ids(system_config)
     by_domains = {frozenset(bridge.domains): bridge for bridge in bridges}
-    topics: Dict[str, Dict[str, Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
+    topics: Dict[str, Dict[Tuple[str, str], Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
     services: Dict[str, Dict[str, Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
     outside: set = set()
 
@@ -240,6 +293,8 @@ def _carried_connections(instance: "Instance", report: bool) -> Tuple[List[Dict[
         if {out_port.role, in_port.role} == _SERVICE_ROLES:
             service = out_port.get_topic()
             entry = {"service": service, "message_type": out_port.msg_type, "from": source, "to": target}
+            if in_port.get_topic() != service:
+                entry["far_name"] = in_port.get_topic()
             known = services[bridge.name].setdefault(service, entry)
             if known["from"] != source:
                 raise ValidationError(
@@ -254,19 +309,23 @@ def _carried_connections(instance: "Instance", report: bool) -> Tuple[List[Dict[
                     f"domain bridge '{bridge.name}' carries topics and services only"
                 )
             continue
-        topic = in_port.get_topic()
-        if in_port.is_global or topic != out_port.get_topic():
+        topic = out_port.get_topic()
+        shared = topic in bridge.shared_names
+        if in_port.is_global and not (shared and in_port.get_topic() == topic):
             if report:
                 logger.warning(
-                    f"Connection {connection} {crossing} on a topic of the subscriber's own; "
-                    f"domain bridge '{bridge.name}' carries a topic under the publisher's name"
+                    f"Connection {connection} {crossing} on a topic of the subscriber's own; domain bridge "
+                    f"'{bridge.name}' carries it only as a shared name equal to the publisher's"
                 )
             continue
         entry = {"topic": topic, "message_type": out_port.msg_type, "from": source, "to": target}
-        known = topics[bridge.name].setdefault(topic, entry)
-        if known["from"] != source:
+        if not shared:
+            entry["far_name"] = in_port.get_topic()
+        key = (topic, source)
+        known = topics[bridge.name].setdefault(key, entry)
+        if shared and (topic, target) in topics[bridge.name]:
             raise ValidationError(
-                f"Topic '{topic}' crosses the communication domains '{source}' and '{known['from']}' in both "
+                f"Shared topic '{topic}' crosses the communication domains '{source}' and '{target}' in both "
                 f"directions; domain bridge '{bridge.name}' would return each message to its origin"
             )
 
@@ -285,7 +344,7 @@ def _carried_connections(instance: "Instance", report: bool) -> Tuple[List[Dict[
             "domains": [{"name": domain, "id": ids[domain]} for domain in bridge.domains],
             "node": instance.children[bridge.name].path,
             "config_file": domain_bridge_config_file(bridge.name),
-            "topics": sorted(topics[bridge.name].values(), key=lambda entry: entry["topic"]),
+            "topics": sorted(topics[bridge.name].values(), key=lambda entry: (entry["topic"], entry["from"])),
             "services": sorted(services[bridge.name].values(), key=lambda entry: entry["service"]),
         }
         records.append(record)

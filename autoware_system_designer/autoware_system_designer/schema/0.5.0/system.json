@@ -126,6 +126,11 @@
             "type": "integer",
             "minimum": 0,
             "description": "Identifier the middleware knows the domain by; the launcher and the runtime hand it to the nodes of the domain's units. Without it the domain is the one of the environment its units are launched in"
+          },
+          "prefix": {
+            "type": "string",
+            "pattern": "^(/[a-z][a-z0-9_]*)+$",
+            "description": "Name prefix the topics and services of this domain take in another domain, across a domain bridge; required on a bridged domain"
           }
         },
         "additionalProperties": false
@@ -252,6 +257,12 @@
             "items": { "type": "string" },
             "minItems": 2,
             "maxItems": 2,
+            "uniqueItems": true
+          },
+          "shared_names": {
+            "type": "array",
+            "description": "Topics and services the bridge carries under one name in both domains; every other one takes the prefix of its domain on the far side",
+            "items": { "type": "string", "pattern": "^/" },
             "uniqueItems": true
           }
         },

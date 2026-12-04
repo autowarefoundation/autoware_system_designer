@@ -9,6 +9,9 @@ class Namespace(list[str]):
     namespace/path transformations.
     """
 
+    # Communication domain of the instance on this path; names are unique within one domain.
+    domain: str = ""
+
     def __init__(self, segments: Sequence[str] | None = None):
         super().__init__(segments or [])
 

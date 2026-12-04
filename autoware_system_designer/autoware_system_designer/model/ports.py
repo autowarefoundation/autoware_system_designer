@@ -168,6 +168,8 @@ class InPort(Port):
         super().__init__(name, msg_type, namespace, remap_target, role)
         self.servers = []
         self._server_ids: Set[int] = set()
+        # Name of the topic in this port's communication domain when a domain bridge renames it.
+        self.bridged_topic: List[str] = []
         self.event = PortEvent("input_" + name, self.namespace, "input", name)
         self.event.set_type("on_input")
 
@@ -189,7 +191,12 @@ class InPort(Port):
 
     @property
     def topic(self) -> List[str]:
-        """The publisher's topic; a global node subscriber keeps its own, an unconnected interface port has none."""
+        """The publisher's topic; a global node subscriber keeps its own, an unconnected interface port has none.
+
+        A port fed across a domain bridge holds the name the bridge gives the topic in its domain.
+        """
+        if self.bridged_topic:
+            return self.bridged_topic
         if self.servers and not (self.is_global and self.own_topic):
             return self.servers[0].topic
         return self.own_topic
