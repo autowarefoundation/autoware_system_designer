@@ -28,7 +28,7 @@ communication_domains:
   - name: main
     description: Driving stack, in the domain of the environment its units are launched in.
   - name: mrm
-    description: Minimal risk maneuver, reached from the main domain through the bridges.
+    description: Minimal risk maneuver, joined to the main domain by the mrm bridge.
     id: 3
 
 compute_units:
@@ -42,11 +42,17 @@ compute_units:
     description: Planning and control.
     communication_domain: main
   - name: vehicle_system
-    description: Vehicle interface, system monitoring and the bridges of the minimal risk maneuver.
+    description: Vehicle interface, system monitoring and the bridge to the minimal risk maneuver.
     communication_domain: main
   - name: mrm
     description: Minimal risk maneuver.
     communication_domain: mrm
+
+domain_bridges:
+  - name: mrm_bridge
+    type: ros2_domain_bridge
+    compute_unit: vehicle_system
+    domains: [main, mrm]
 
 peripherals:
   - name: lidar_top
@@ -137,16 +143,6 @@ components:
   - name: mrm
     entity: MrmDummy.node
     compute_unit: mrm
-  - name: mrm_input_bridge
-    entity: MrmInputBridgeDummy.node
-    description: Relays the inputs of the minimal risk maneuver from the main domain into the mrm domain.
-    compute_unit: vehicle_system
-    parameter_set: [MrmDomainBridge.parameter_set]
-  - name: mrm_output_bridge
-    entity: MrmOutputBridgeDummy.node
-    description: Relays the control command of the minimal risk maneuver from the mrm domain into the main domain.
-    compute_unit: vehicle_system
-    parameter_set: [MrmDomainBridge.parameter_set]
 
 node_groups:
   - name: pointcloud_container
@@ -200,18 +196,12 @@ connections:
     - system.subscriber.control_cmd
   - - system.publisher.emergency_control_cmd
     - control.subscriber.emergency_control_cmd
-  # the minimal risk maneuver hears the main domain and answers into it through the bridges
+  # the minimal risk maneuver hears the main domain and answers into it; the mrm bridge carries these
   - - localization.publisher.kinematic_state
-    - mrm_input_bridge.subscriber.kinematics
-  - - system.publisher.emergency_control_cmd
-    - mrm_input_bridge.subscriber.emergency_control_cmd
-  - - mrm_input_bridge.publisher.kinematics
     - mrm.subscriber.kinematics
-  - - mrm_input_bridge.publisher.emergency_control_cmd
+  - - system.publisher.emergency_control_cmd
     - mrm.subscriber.emergency_control_cmd
   - - mrm.publisher.control_cmd
-    - mrm_output_bridge.subscriber.control_cmd
-  - - mrm_output_bridge.publisher.control_cmd
     - control.subscriber.mrm_control_cmd
 
 # mode configuration

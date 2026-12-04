@@ -16,6 +16,7 @@ import logging
 from typing import Callable, Dict
 
 from autoware_system_designer.builder.compute_units import check_communication_domains, check_component_compute_units
+from autoware_system_designer.builder.domain_bridges import apply_domain_bridges, check_domain_bridges
 from autoware_system_designer.builder.instances.instance_tree import set_instances
 from autoware_system_designer.builder.instances.instances import Instance
 from autoware_system_designer.builder.parameters.parameter_resolver import ParameterResolver
@@ -45,8 +46,12 @@ class DeploymentInstance(Instance):
         config_registry,
         package_paths: Dict[str, str],
         snapshot_callback: Callable[[str, Exception | None], None] | None = None,
+        domain_bridge_config_dir: str = "",
     ) -> None:
-        """Set system for this deployment instance."""
+        """Set system for this deployment instance.
+
+        *domain_bridge_config_dir* is where a launched domain bridge finds its generated configuration.
+        """
 
         def _snapshot(step: str, error: Exception | None = None) -> None:
             if snapshot_callback:
@@ -84,8 +89,10 @@ class DeploymentInstance(Instance):
             # 1. set component instances
             check_component_compute_units(system_config)
             check_communication_domains(system_config)
+            check_domain_bridges(system_config)
             logger.info(f"Instance '{self.name}': setting component instances")
             set_instances(self, system_config.full_name, config_registry)
+            apply_domain_bridges(self, domain_bridge_config_dir)
             self.check_duplicate_node_path()
             _snapshot("1_parse")
 

@@ -12,11 +12,12 @@ units, exchanging `std_msgs` messages, every unit subscribing topics published o
 | `sensing_perception` | sensing, perception, robot state publisher | 8781        |
 | `map_localization`   | map, localization                          | 8782        |
 | `planning_control`   | planning, control                          | 8783        |
-| `vehicle_system`     | vehicle, system monitor, mrm bridges       | 8784        |
+| `vehicle_system`     | vehicle, system monitor, mrm bridge        | 8784        |
 | `mrm`                | minimal risk maneuver                      | 8784        |
 
-`mrm` runs in a communication domain of its own, in the environment of `vehicle_system`; the two
-bridge nodes on `vehicle_system` relay its inputs and its control command between the domains.
+`mrm` runs in a communication domain of its own, in the environment of `vehicle_system`; the
+domain bridge `mrm_bridge` on `vehicle_system` carries its inputs and its control command between the
+domains.
 
 In `TypeAlphaSharedEnvironment` one daemon on port 8782 serves `map_localization` and `planning_control`.
 

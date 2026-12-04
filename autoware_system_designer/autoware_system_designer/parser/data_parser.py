@@ -26,6 +26,7 @@ from autoware_system_designer.model.config import (
     ConfigSubType,
     ConfigType,
     DeviceConfig,
+    DomainBridge,
     EeArchitectureConfig,
     ModuleConfig,
     NodeConfig,
@@ -322,6 +323,7 @@ class ConfigParser:
             raw_remaps = config.get("remaps") or []
             raw_compute_units = config.get("compute_units")
             raw_domains = config.get("communication_domains")
+            raw_bridges = config.get("domain_bridges")
             return SystemConfig(
                 **base_data,
                 base=base_name,
@@ -336,6 +338,7 @@ class ConfigParser:
                 compute_units=(
                     [ComputeUnit.from_dict(u) for u in raw_compute_units] if raw_compute_units is not None else None
                 ),
+                domain_bridges=([DomainBridge.from_dict(b) for b in raw_bridges] if raw_bridges is not None else None),
                 peripherals=config.get("peripherals"),
                 components=config.get("components"),
                 connections=config.get("connections"),

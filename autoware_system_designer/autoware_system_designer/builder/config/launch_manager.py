@@ -56,7 +56,7 @@ class LaunchManager:
         """Build full launcher dict for this node instance (for generation/serialization)."""
 
         cfg = self.launch_config
-        resolved_args = instance.parameter_manager.resolve_substitutions(cfg.args)
+        resolved_args = cfg.args if cfg.launch_time_args else instance.parameter_manager.resolve_substitutions(cfg.args)
 
         launcher_data: Dict[str, Any] = {
             "package": cfg.package_name,

@@ -19,11 +19,13 @@ from __future__ import annotations
 from typing import Mapping, Sequence
 
 from ..common.params import _ros_args, build_cmd, remap_pairs
+from ..common.substitutions import resolve_substitutions
 
 
 def node_cmdline(spec: Mapping, parameter_files: Sequence[str] = ()) -> list[str]:
     launcher = spec["launcher"]
-    extra_args = launcher.get("args", "")
+    # Arguments may hold substitutions of the launch environment.
+    extra_args = resolve_substitutions(launcher.get("args", ""), {})
     cmd = build_cmd(launcher)
     if extra_args:
         cmd += extra_args.split()

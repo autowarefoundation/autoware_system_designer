@@ -71,6 +71,7 @@ from autoware_system_designer.common.template_renderer import TemplateRenderer
 from autoware_system_designer.generator import build_script_generator
 from autoware_system_designer.generator.deploy_launchers import generate_deploy_launchers
 from autoware_system_designer.generator.parameter_template_generator import ParameterTemplateGenerator
+from autoware_system_designer.generator.ros2_launcher.domain_bridge_config import write_domain_bridge_configs
 from autoware_system_designer.generator.ros2_launcher.generate_module_launcher import generate_module_launch_file
 from autoware_system_designer.generator.subsystem_launcher import generate_subsystem_launcher
 from autoware_system_designer.generator.subsystem_parameters import PackagePaths
@@ -606,9 +607,18 @@ class DeploymentBuilder:
             self.config_registry,
             package_paths=self._package_paths,
             snapshot_callback=snapshot_callback,
+            domain_bridge_config_dir=self._domain_bridge_config_dir(artifacts, mode_key),
         )
 
         return mode_key, deploy_instance, snapshot_store
+
+    @staticmethod
+    def _domain_bridge_config_dir(artifacts: BuildArtifacts, mode_key: str) -> str:
+        """Launch-time location of a mode's domain bridge configurations: in the installed deployment package."""
+        if artifacts.deployment_package_name:
+            share = f"$(find-pkg-share {artifacts.deployment_package_name})"
+            return f"{share}/{artifacts.layout.domain_bridge_dir_in_package}/{mode_key}"
+        return str(Path(artifacts.layout.domain_bridge_dir).resolve() / mode_key)
 
     def _export_mode_structure(
         self, mode_key: str, deploy_instance: DeploymentInstance, artifacts: BuildArtifacts
@@ -886,6 +896,17 @@ def generate_launchers(artifacts: BuildArtifacts) -> None:
             deploy_variants=artifacts.deploy_variants,
             workspace_root=artifacts.workspace_root,
         )
+
+
+def generate_domain_bridge_configs(artifacts: BuildArtifacts) -> List[str]:
+    """Generate the configuration file of each domain bridge from the exported JSON."""
+    # The tree is wholly generated; configurations of bridges or modes gone from the design go with it.
+    shutil.rmtree(artifacts.layout.domain_bridge_dir, ignore_errors=True)
+    output_paths = []
+    for mode_key, _data, metadata in _iter_mode_payloads(artifacts):
+        mode_dir = export_path(artifacts.layout.domain_bridge_dir, mode_key)
+        output_paths.extend(write_domain_bridge_configs(metadata.get("domain_bridges", []), mode_dir))
+    return output_paths
 
 
 def export_parameter_set_templates(artifacts: BuildArtifacts) -> Dict[str, List[str]]:
