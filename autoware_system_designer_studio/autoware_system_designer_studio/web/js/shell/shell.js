@@ -259,8 +259,10 @@
       return;
     }
     SD.layout.setSidePanelCollapsed(false);
-    if (views) SD.store.set(views.key, value);
-    SD.store.set("activity", def.id);
+    SD.store.navigate({
+      ...(views ? { [views.key]: value } : {}),
+      activity: def.id,
+    });
   }
 
   function showActivity(id) {
@@ -505,6 +507,11 @@
     });
     SD.on("daemon.connection", ({ connected }) => renderConnection(connected));
     SD.on("daemon.jobs", SD.statusbar.jobs);
+    // The page holds the system as exported when it loaded; a build of its
+    // package reloads it on the new export, the URL keeping the selection.
+    SD.on("daemon.systems.changed", (change) => {
+      if (change.package === config.packageName) window.location.reload();
+    });
 
     buildRail();
     refreshRail();

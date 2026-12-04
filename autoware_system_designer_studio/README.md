@@ -68,13 +68,13 @@ selector, the mode, which every activity reads, and the launch bar; other select
 live in the activity that uses them, as store keys mirrored in the URL. The system selector lists
 the systems of the site by package, each with its icon.
 
-| Activity | Rail items                                                   | Side panel                                      | Main area                                                     |
-| -------- | ------------------------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------- |
-| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | depth, entity search, image download (PNG, SVG) | diagram canvas; inspector shows the selected element          |
-| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                            | the view of the mode                                          |
-| Replay   | Replay                                                       | scope tree (`?scope=`)                          | boundary, bag match, configuration, run (daemon)              |
-| E/E      | E/E                                                          | architecture, view, load, environments          | wiring or units diagram; inspector shows the selected element |
-| Build    | Build                                                        | target, compute unit, start; job list (daemon)  | log of the selected job (`?job=`)                             |
+| Activity | Rail items                                                   | Side panel                                                                        | Main area                                                     |
+| -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | component list with depth per component, entity search, image download (PNG, SVG) | diagram canvas; inspector shows the selected element          |
+| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                                                              | the view of the mode                                          |
+| Replay   | Replay                                                       | scope tree (`?scope=`)                                                            | boundary, bag match, configuration, run (daemon)              |
+| E/E      | E/E                                                          | architecture, view, load, environments                                            | wiring or units diagram; inspector shows the selected element |
+| Build    | Build                                                        | target, compute unit, start; job list (daemon)                                    | log of the selected job (`?job=`)                             |
 
 The E/E activity draws an E/E architecture the system is declared for (`?architecture=`) from the
 record in the system's `deployment.json`, laid out from the record alone. Devices hosting an
@@ -515,14 +515,11 @@ the foot of the tree gives each mark's shape and colour.
 
 ### Live monitoring
 
-The Explore activity overlays the live state of the launched members on its diagrams while a
-daemon serves the page. The node diagram marks each launched node in its corner with the monitor's
-run-state marks, a module or compute unit with the severest state among the nodes within; the mark
-is the only change to the drawing, and its tooltip names the state and the restarts. The sequence
-diagram treats the process gates of a member that is down as dead, so the
-fold rules carry the outage along the chains: an or gate keeps to its live branches, an and gate
-waiting on a dead one is dead itself. States come from the same `member` events as the Launch
-monitor, with a composable node following its container; a node never launched carries no mark.
+The Explore activity overlays the live state of the launched members on the sequence diagram
+while a daemon serves the page. The diagram treats the process gates of a member that is down as
+dead, so the fold rules carry the outage along the chains: an or gate keeps to its live branches,
+an and gate waiting on a dead one is dead itself. States come from the same `member` events as the
+Launch monitor, with a composable node following its container.
 
 The daemon polls the record root while an event stream is open (one directory listing per
 `<package>/<system>/latency/<mode>`, every 2 s) and publishes `records.changed` once a new record

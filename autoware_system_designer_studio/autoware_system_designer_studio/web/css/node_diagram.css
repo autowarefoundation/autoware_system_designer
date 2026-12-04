@@ -95,11 +95,6 @@
   fill: var(--highlight-bg);
 }
 
-/* Live state of a launched member: a mark in the box's corner */
-.live-mark {
-  pointer-events: none;
-}
-
 /* Gateway node: talks to a peripheral's hardware; opens the peripheral in E/E. */
 .gateway-icon {
   cursor: pointer;

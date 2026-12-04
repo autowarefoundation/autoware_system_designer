@@ -18,9 +18,98 @@
   position: relative;
 }
 
-/* Depth switch: one segment per design level, across the side panel */
-.depth-levels .segmented button {
-  flex: 1;
+/* Component list: the top-level entities under their compute unit */
+.component-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.component-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 6px 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+}
+
+.component-unit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 -6px 2px;
+  padding: 4px 6px;
+  background: var(--bg-tertiary);
+  border-bottom: 1px solid var(--border-color);
+  border-radius: 3px 3px 0 0;
+}
+
+.component-unit-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.component-unit-toggle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.component-unit-toggle input {
+  margin: 0;
+}
+
+.component-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.component-row[hidden] {
+  display: none;
+}
+
+.component-name {
+  min-width: 0;
+  padding: 2px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.component-name:hover {
+  color: var(--border-active);
+}
+
+/* Depth switch: one segment of fixed width per level of the component */
+.depth-levels {
+  flex: none;
+}
+
+.depth-levels button {
+  width: 20px;
+  padding: 2px 0;
+  font-size: 11px;
 }
 
 .image-save {
@@ -30,15 +119,6 @@
 
 .image-save .panel-button {
   flex: 1;
-}
-
-.live-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin-top: 6px;
-  font-size: 11px;
-  color: var(--text-muted);
 }
 
 /* Subsystem interface: one scrolling sheet of the launch-file interface */

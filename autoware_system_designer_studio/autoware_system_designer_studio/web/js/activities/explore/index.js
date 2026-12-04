@@ -1,8 +1,9 @@
-// Explore activity: the diagrams as rail items, entity search, depth switch
-// and image download beside the diagram canvas, with the inspector showing the
-// selected element. Search is offered for diagrams that locate entities, the
-// depth switch for diagrams that draw the hierarchy cut at a level. With a daemon, the live state of the
-// launched members overlays the canvas.
+// Explore activity: the diagrams as rail items, entity search, component
+// list and image download beside the diagram canvas, with the inspector
+// showing the selected element. Search is offered for diagrams that locate
+// entities, the component list with its depth switches for diagrams that draw
+// the hierarchy cut at a level. With a daemon, the live state of the launched
+// members overlays the canvas.
 (function () {
   const SD = window.SD;
   const { element, section } = SD.widgets;
@@ -102,16 +103,19 @@
       })),
     }),
     mount({ side, main, inspector }, { config, store }) {
-      store.define("depth", "", (v) => /^[1-9]\d*$/.test(v));
+      store.define("depth", "");
+      store.define("unlinked", "");
       // Shared with the E/E activity: the focused peripheral and the view it opens in.
       store.define("peripheral", "");
       store.define("wiring", "");
       store.syncUrl();
 
       function openPeripheral(name) {
-        store.set("peripheral", name);
-        store.set("wiring", "units");
-        store.set("activity", "architecture");
+        store.navigate({
+          peripheral: name,
+          wiring: "units",
+          activity: "architecture",
+        });
       }
       const host = diagramHost(
         main,
@@ -120,8 +124,49 @@
         store,
         openPeripheral,
       );
-      const search = entitySearch(config, store, (id) => host.focus(id));
-      const depth = depthSelector(config, store);
+      const layered = () =>
+        config.diagrams.find((d) => d.type === store.get("diagram"))?.layered;
+      // Selects the entity drawn with `id`, on the diagram shown and on the
+      // one a reload started within the same task draws. The id tells apart
+      // entities that share a key.
+      let selectedId = null;
+      function select(entity) {
+        selectedId = String(entity.unique_id);
+        queueMicrotask(() => (selectedId = null));
+        store.set("entity", SD.NamespaceTree.entityKey(entity));
+        host.focus(selectedId);
+      }
+      // A located entity is drawn first: its component opens down to it, the
+      // unlinked direct nodes of its unit show.
+      async function locate(id) {
+        if (layered()) {
+          const root = await SD.NamespaceTree.loadStructure(
+            config.dataBase,
+            store.get("mode"),
+          );
+          const entity = SD.NamespaceTree.entities(root).find(
+            (e) => String(e.unique_id) === String(id),
+          );
+          const drawn = depthSelector.revealed(
+            root,
+            id,
+            store.get("depth"),
+            store.get("unlinked"),
+            depthSelector.defaultLevel(config),
+          );
+          if (entity) {
+            select(entity);
+            store.set("depth", drawn.depth);
+            store.set("unlinked", drawn.unlinked);
+            return;
+          }
+        }
+        host.focus(id);
+      }
+      const search = entitySearch(config, store, (id) =>
+        locate(id).catch((error) => console.warn("explore:", error)),
+      );
+      const depth = depthSelector(config, store, select);
       const live = liveOverlay(config, store, host, () => main.hidden);
       const sideBlocks = SD.widgets.sideSplit(side);
       sideBlocks.top.append(
@@ -155,8 +200,13 @@
         host.focusKey(key).catch((error) => console.warn("explore:", error));
       }
       function load() {
+        const id = selectedId;
         shownKey = "";
-        host.load().then(followEntity);
+        host.load().then(() => {
+          if (!id) return followEntity();
+          shownKey = store.get("entity");
+          return host.focus(id);
+        });
       }
 
       // The canvas lays out only while visible; a change made while hidden reloads on the next show.
@@ -170,12 +220,11 @@
         reload();
       });
       store.onChange("mode", reload);
-      store.onChange("depth", () => {
-        if (
-          config.diagrams.find((d) => d.type === store.get("diagram"))?.layered
-        )
-          reload();
-      });
+      ["depth", "unlinked"].forEach((key) =>
+        store.onChange(key, () => {
+          if (layered()) reload();
+        }),
+      );
       store.onChange("entity", (key) => {
         if (main.hidden) return;
         shownKey = key;

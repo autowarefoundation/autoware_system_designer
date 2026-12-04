@@ -79,14 +79,17 @@
       this.portAbsPos = new Map();
       this.globalOverlay = null;
       this.activeGlobalTopic = null;
-      // The mode's structure, and node path -> live member state drawn over it.
+      // The mode's structure.
       this.structureRoot = null;
-      this.liveStates = null;
-      // Deepest design level drawn: the root is level 0, and an entity at the
-      // limit is drawn as a box with its boundary ports, its inside left out.
-      this.depthLimit = Number.isInteger(options.depth)
-        ? Math.max(1, options.depth)
-        : Infinity;
+      // Deepest design level drawn inside a top-level component: the root is
+      // level 0, and an entity at the limit is drawn as a box with its
+      // boundary ports, its inside left out.
+      this.componentDepth =
+        typeof options.componentDepth === "function"
+          ? (component) => Math.max(1, options.componentDepth(component))
+          : () => Infinity;
+      // Top-level entities left out of the drawing.
+      this.hiddenIds = options.hiddenIds || new Set();
       // Entities whose inside the limit leaves out, and parent id of every
       // entity in the structure, drawn or not.
       this.collapsedIds = new Set();
@@ -108,7 +111,15 @@
 
     async loadAndRender() {
       try {
-        const data = await this.loadModeData(this.options.mode);
+        const loaded = await this.loadModeData(this.options.mode);
+        const data = this.hiddenIds.size
+          ? {
+              ...loaded,
+              children: (loaded.children || []).filter(
+                (child) => !this.hiddenIds.has(String(child.unique_id)),
+              ),
+            }
+          : loaded;
         this.structureRoot = data;
         const elkGraph = this.transformDataToElk(data);
         await this.layoutAndRenderNodeDiagram(elkGraph);
@@ -158,8 +169,9 @@
         });
       };
 
-      const convertNode = (instance, depth = 0) => {
+      const convertNode = (instance, depth = 0, limit = Infinity) => {
         if (!instance?.unique_id) return null;
+        if (depth === 1) limit = this.componentDepth(instance);
 
         const nodeId = String(instance.unique_id);
         const style = this._styleOf(nodeId);
@@ -227,12 +239,12 @@
 
         // The inside of an entity at the limit, children and the links joining
         // their ports, stays out of the graph.
-        const inside = depth < this.depthLimit;
+        const inside = depth < limit;
         if (instance.children?.length > 0) {
           if (!inside) this.collapsedIds.add(nodeId);
           else {
             node.children = instance.children
-              .map((child) => convertNode(child, depth + 1))
+              .map((child) => convertNode(child, depth + 1, limit))
               .filter(Boolean);
             if (node.children.length > 0) {
               delete node.width;
@@ -329,13 +341,16 @@
     // within STEP_DROP_LIMIT of the box holding it.
     _indexSteps(root) {
       this.steps.clear();
-      const drawnChildren = (instance, depth) =>
-        depth < this.depthLimit
+      const limitOf = (instance, depth, limit) =>
+        depth === 1 ? this.componentDepth(instance) : limit;
+      const drawnChildren = (instance, depth, limit) =>
+        depth < limit
           ? (instance.children || []).filter((child) => child?.unique_id)
           : [];
-      const rise = (instance, depth) => {
+      const rise = (instance, depth, limit = Infinity) => {
+        limit = limitOf(instance, depth, limit);
         const id = String(instance.unique_id);
-        const children = drawnChildren(instance, depth);
+        const children = drawnChildren(instance, depth, limit);
         if (!children.length) {
           this.steps.set(id, 0);
           return 1;
@@ -343,7 +358,7 @@
         let leaves = 0;
         let inner = 0;
         children.forEach((child) => {
-          leaves += rise(child, depth + 1);
+          leaves += rise(child, depth + 1, limit);
           inner = Math.max(inner, this.steps.get(String(child.unique_id)));
         });
         this.steps.set(
@@ -355,12 +370,13 @@
         );
         return leaves;
       };
-      const settle = (instance, depth, floor) => {
+      const settle = (instance, depth, floor, limit = Infinity) => {
+        limit = limitOf(instance, depth, limit);
         const id = String(instance.unique_id);
         const step = Math.max(this.steps.get(id), floor);
         this.steps.set(id, step);
-        drawnChildren(instance, depth).forEach((child) =>
-          settle(child, depth + 1, step - STEP_DROP_LIMIT),
+        drawnChildren(instance, depth, limit).forEach((child) =>
+          settle(child, depth + 1, step - STEP_DROP_LIMIT, limit),
         );
       };
       if (root?.unique_id) {
@@ -1106,7 +1122,6 @@
       svg.appendChild(this.globalOverlay);
 
       this.currentGraph = graph;
-      this.applyLiveStates();
     }
 
     renderNode(node, parentGroup, depth = 0, originX = 0, originY = 0) {
@@ -1569,67 +1584,6 @@
       };
 
       return path;
-    }
-
-    // ── Live state ────────────────────────────────────────────────────────────────
-
-    // Node path -> live member state (token, label, dead, restarts); drawn now
-    // and again after every render.
-    setLiveStates(states) {
-      this.liveStates = states;
-      this.applyLiveStates();
-    }
-
-    // Live state per drawn element: a node's own, a module's the roll-up of
-    // the nodes within, a compute unit's the roll-up of its members. An
-    // element with no launched member within carries no mark.
-    _liveStateById() {
-      const { rollup, summarize } = window.SD.RunState;
-      const byId = rollup(this.structureRoot, this.liveStates || new Map());
-      // Clusters are not design instances; their members are their direct child groups.
-      this.currentSvgRoot?.querySelectorAll("g.node-group").forEach((group) => {
-        if (this.elementData.get(group.id)?.entity_type !== "compute_unit")
-          return;
-        const parts = Array.from(
-          group.querySelectorAll(":scope > g.node-group"),
-          (child) => byId.get(child.id),
-        ).filter(Boolean);
-        if (parts.length) byId.set(group.id, summarize(parts));
-      });
-      return byId;
-    }
-
-    applyLiveStates() {
-      const svg = this.currentSvgRoot;
-      if (!svg || !this.structureRoot) return;
-      const byId = this._liveStateById();
-      svg.querySelectorAll("g.node-group").forEach((group) => {
-        group.querySelector(":scope > .live-mark")?.remove();
-        const info = byId.get(group.id);
-        if (!info) return;
-        const step = stepAttr(group);
-        const style = this.getLayerStyle(step);
-        const size = Math.max(4, Math.round(style.fontSize * 0.9));
-        const pad = style.badgePad + size / 2;
-        const mark = document.createElementNS(SVG_NS, "g");
-        mark.classList.add("live-mark");
-        const restarts = info.restarts ? info.restarts.restarts : 0;
-        const title = document.createElementNS(SVG_NS, "title");
-        title.textContent = [
-          info.dead ? `${info.label} · down` : info.label,
-          restarts ? `restarted ×${restarts}` : "",
-        ]
-          .filter(Boolean)
-          .join(" · ");
-        mark.appendChild(title);
-        mark.appendChild(
-          window.SD.RunState.svgMark(info.token, pad, pad, size),
-        );
-        group.insertBefore(
-          mark,
-          group.querySelector(":scope > .node-rect")?.nextSibling || null,
-        );
-      });
     }
 
     // ── Viewport / navigation ─────────────────────────────────────────────────────

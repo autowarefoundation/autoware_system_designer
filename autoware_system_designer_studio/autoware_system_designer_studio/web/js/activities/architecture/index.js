@@ -485,9 +485,11 @@
           (e) => e.entity_type === "node" && e.path === path,
         );
         if (!entity) return;
-        store.set("diagram", "node_diagram");
-        store.set("entity", SD.NamespaceTree.entityKey(entity));
-        store.set("activity", "explore");
+        store.navigate({
+          diagram: "node_diagram",
+          entity: SD.NamespaceTree.entityKey(entity),
+          activity: "explore",
+        });
       }
 
       function select(target) {
@@ -528,7 +530,9 @@
         empty.hidden = !!cards.length;
       }
 
-      const views = segmented(VIEWS, (value) => store.set("wiring", value));
+      const views = segmented(VIEWS, (value) =>
+        store.navigate({ wiring: value }),
+      );
       views.element.classList.add("ee-views");
       const capacity = document.createElement("input");
       capacity.type = "checkbox";
