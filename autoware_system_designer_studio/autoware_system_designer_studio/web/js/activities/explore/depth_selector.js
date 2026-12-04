@@ -1,8 +1,9 @@
 // Explore: the top-level entities of the mode's structure listed per compute
 // unit, each component with its own depth switch, for the diagrams that draw
 // the design hierarchy cut at a level. Level 1 draws a component as a closed
-// box, its deepest level down to the nodes. The store's `depth` holds the
-// levels above 1 as `name:level` pairs; a click on a component's name opens
+// box, its deepest level down to the nodes. A system starts with every
+// component at level 1, a subsystem with every component at its deepest. The
+// store's `depth` holds the levels off that default as `name:level` pairs; a click on a component's name opens
 // it to its deepest level and selects it. Direct nodes, the top-level
 // entities without an inside, carry no switch; those that no link joins show
 // for the compute units the store's `unlinked` names, by the toggle on the
@@ -13,6 +14,11 @@
   const explore = (SD.activities.explore ||= {});
 
   const DEFAULT_LEVEL = 1;
+
+  // Level of a component the store names no level for.
+  function defaultLevel(config) {
+    return config?.subsystem ? Infinity : DEFAULT_LEVEL;
+  }
   // Store token of the entities on no compute unit.
   const NO_UNIT = "-";
 
@@ -37,17 +43,17 @@
     return depths;
   }
 
-  // Store value of `depths`; the default level is left out.
-  function formatDepths(depths) {
+  // Store value of `depths`; the default level `fallback` is left out.
+  function formatDepths(depths, fallback = DEFAULT_LEVEL) {
     return [...depths]
-      .filter(([, level]) => level > DEFAULT_LEVEL)
+      .filter(([, level]) => level !== fallback)
       .map(([name, level]) => `${name}:${level}`)
       .join(",");
   }
 
-  // Level `depths` gives `instance`, the default without an entry.
-  function levelOf(depths, instance) {
-    return depths.get(instance?.name) ?? DEFAULT_LEVEL;
+  // Level `depths` gives `instance`, `fallback` without an entry.
+  function levelOf(depths, instance, fallback = DEFAULT_LEVEL) {
+    return depths.get(instance?.name) ?? fallback;
   }
 
   const isDirectNode = (instance) => !instance?.children?.length;
@@ -128,7 +134,7 @@
   // Store values { depth, unlinked } under which the entity with `id` is
   // drawn: its component opened down to it, or the unlinked direct nodes of
   // its compute unit shown. Values that already draw it are returned as given.
-  function revealed(root, id, depth, unlinked) {
+  function revealed(root, id, depth, unlinked, fallback = DEFAULT_LEVEL) {
     const path = pathTo(root, id);
     if (!path.length) return { depth, unlinked };
     const [component] = path;
@@ -140,9 +146,10 @@
       return { depth, unlinked: formatUnits(units) };
     }
     const depths = parseDepths(depth);
-    if (levelOf(depths, component) >= path.length) return { depth, unlinked };
+    if (levelOf(depths, component, fallback) >= path.length)
+      return { depth, unlinked };
     depths.set(component.name, path.length);
-    return { depth: formatDepths(depths), unlinked };
+    return { depth: formatDepths(depths, fallback), unlinked };
   }
 
   // `onSelect(component)` runs on a click on a name, ahead of the depth change.
@@ -153,11 +160,12 @@
     // unlinked direct nodes.
     let switches = new Map();
     let unitRows = new Map();
+    const fallback = defaultLevel(config);
 
     function setLevel(component, level) {
       const depths = parseDepths(store.get("depth"));
       depths.set(component.name, level);
-      store.set("depth", formatDepths(depths));
+      store.set("depth", formatDepths(depths, fallback));
     }
 
     function setShown(unit, shown) {
@@ -170,7 +178,9 @@
     function mark() {
       const depths = parseDepths(store.get("depth"));
       switches.forEach(({ switcher, levels }, component) =>
-        switcher.mark(String(Math.min(levelOf(depths, component), levels))),
+        switcher.mark(
+          String(Math.min(levelOf(depths, component, fallback), levels)),
+        ),
       );
       const units = parseUnits(store.get("unlinked"));
       unitRows.forEach(({ toggle, rows }, unit) => {
@@ -265,6 +275,7 @@
   depthSelector.parseDepths = parseDepths;
   depthSelector.formatDepths = formatDepths;
   depthSelector.levelOf = levelOf;
+  depthSelector.defaultLevel = defaultLevel;
   depthSelector.unlinkedNodes = unlinkedNodes;
   depthSelector.componentGroups = componentGroups;
   explore.depthSelector = depthSelector;

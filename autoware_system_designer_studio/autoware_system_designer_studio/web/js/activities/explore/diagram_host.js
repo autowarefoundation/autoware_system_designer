@@ -97,7 +97,7 @@
           mode,
         );
         gateways = gatewayIndex(structure);
-        const { parseDepths, levelOf, parseUnits, hiddenNodes } =
+        const { parseDepths, levelOf, defaultLevel, parseUnits, hiddenNodes } =
           explore.depthSelector;
         const depths = parseDepths(store.get("depth"));
         const shownUnits = parseUnits(store.get("unlinked"));
@@ -113,7 +113,8 @@
           dataBase: config.dataBase,
           latencyModes: config.latencyModes,
           subsystem: config.subsystem,
-          componentDepth: (component) => levelOf(depths, component),
+          componentDepth: (component) =>
+            levelOf(depths, component, defaultLevel(config)),
           hiddenIds: new Set(
             hiddenNodes(structure, shownUnits).map((node) =>
               String(node.unique_id),

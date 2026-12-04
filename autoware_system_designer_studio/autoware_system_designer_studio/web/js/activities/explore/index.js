@@ -143,6 +143,7 @@
             id,
             store.get("depth"),
             store.get("unlinked"),
+            depthSelector.defaultLevel(config),
           );
           if (entity) store.set("entity", SD.NamespaceTree.entityKey(entity));
           store.set("depth", drawn.depth);

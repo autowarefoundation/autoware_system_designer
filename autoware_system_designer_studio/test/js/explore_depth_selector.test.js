@@ -32,6 +32,7 @@ const {
   parseDepths,
   formatDepths,
   levelOf,
+  defaultLevel,
   unlinkedNodes,
   componentGroups,
   parseUnits,
@@ -143,5 +144,23 @@ test("a located entity opens its component down to it", () => {
   assert.deepEqual(revealed(root, 9, "comp:2", "sub"), {
     depth: "comp:2",
     unlinked: "sub",
+  });
+});
+
+test("a subsystem starts with every component at its deepest level", () => {
+  const fallback = defaultLevel({ subsystem: {} });
+  assert.equal(fallback, Infinity);
+  assert.equal(defaultLevel({ subsystem: null }), 1);
+  const depths = parseDepths("comp:1");
+  assert.equal(levelOf(depths, { name: "comp" }, fallback), 1);
+  assert.equal(levelOf(depths, { name: "other" }, fallback), Infinity);
+  assert.equal(formatDepths(depths, fallback), "comp:1");
+  const node = { name: "n", unique_id: 2 };
+  const root = {
+    children: [{ name: "other", unique_id: 1, children: [node] }],
+  };
+  assert.deepEqual(revealed(root, 2, "comp:1", "", fallback), {
+    depth: "comp:1",
+    unlinked: "",
   });
 });
