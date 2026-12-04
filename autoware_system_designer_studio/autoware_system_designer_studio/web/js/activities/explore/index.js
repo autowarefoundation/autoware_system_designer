@@ -126,9 +126,18 @@
       );
       const layered = () =>
         config.diagrams.find((d) => d.type === store.get("diagram"))?.layered;
+      // Selects the entity drawn with `id`, on the diagram shown and on the
+      // one a reload started within the same task draws. The id tells apart
+      // entities that share a key.
+      let selectedId = null;
+      function select(entity) {
+        selectedId = String(entity.unique_id);
+        queueMicrotask(() => (selectedId = null));
+        store.set("entity", SD.NamespaceTree.entityKey(entity));
+        host.focus(selectedId);
+      }
       // A located entity is drawn first: its component opens down to it, the
-      // unlinked direct nodes of its unit show. The reload this causes
-      // locates the store's entity.
+      // unlinked direct nodes of its unit show.
       async function locate(id) {
         if (layered()) {
           const root = await SD.NamespaceTree.loadStructure(
@@ -145,19 +154,19 @@
             store.get("unlinked"),
             depthSelector.defaultLevel(config),
           );
-          if (entity) store.set("entity", SD.NamespaceTree.entityKey(entity));
-          store.set("depth", drawn.depth);
-          store.set("unlinked", drawn.unlinked);
+          if (entity) {
+            select(entity);
+            store.set("depth", drawn.depth);
+            store.set("unlinked", drawn.unlinked);
+            return;
+          }
         }
         host.focus(id);
       }
       const search = entitySearch(config, store, (id) =>
         locate(id).catch((error) => console.warn("explore:", error)),
       );
-      const depth = depthSelector(config, store, (component) => {
-        store.set("entity", SD.NamespaceTree.entityKey(component));
-        host.focus(String(component.unique_id));
-      });
+      const depth = depthSelector(config, store, select);
       const live = liveOverlay(config, store, host, () => main.hidden);
       const sideBlocks = SD.widgets.sideSplit(side);
       sideBlocks.top.append(
@@ -191,8 +200,13 @@
         host.focusKey(key).catch((error) => console.warn("explore:", error));
       }
       function load() {
+        const id = selectedId;
         shownKey = "";
-        host.load().then(followEntity);
+        host.load().then(() => {
+          if (!id) return followEntity();
+          shownKey = store.get("entity");
+          return host.focus(id);
+        });
       }
 
       // The canvas lays out only while visible; a change made while hidden reloads on the next show.

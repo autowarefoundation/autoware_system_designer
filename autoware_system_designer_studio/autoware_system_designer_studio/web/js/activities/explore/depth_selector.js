@@ -3,11 +3,13 @@
 // the design hierarchy cut at a level. Level 1 draws a component as a closed
 // box, its deepest level down to the nodes. A system starts with every
 // component at level 1, a subsystem with every component at its deepest. The
-// store's `depth` holds the levels off that default as `name:level` pairs; a click on a component's name opens
-// it to its deepest level and selects it. Direct nodes, the top-level
-// entities without an inside, carry no switch; those that no link joins show
-// for the compute units the store's `unlinked` names, by the toggle on the
-// unit's head.
+// store's `depth` holds the levels off that default as `name:level` pairs.
+// A click on a level selects the component, and a click on its name also
+// opens it to its deepest level; the toggle above the list opens every
+// component to its deepest level or closes them all. Direct nodes, the
+// top-level entities without an inside, carry no switch; those that no link
+// joins show for the compute units the store's `unlinked` names, by the
+// toggle on the unit's head.
 (function () {
   const SD = window.SD;
   const { element, section, segmented } = SD.widgets;
@@ -152,10 +154,25 @@
     return { depth: formatDepths(depths, fallback), unlinked };
   }
 
-  // `onSelect(component)` runs on a click on a name, ahead of the depth change.
+  // `onSelect(component)` runs on a click on a name or a level, ahead of the
+  // depth change.
   function depthSelector(config, store, onSelect) {
+    const expandAll = element("input");
+    expandAll.type = "checkbox";
+    const expandRow = element("label", "panel-check");
+    expandRow.append(expandAll, "Expand all");
+    expandAll.addEventListener("change", () => {
+      const depths = new Map();
+      switches.forEach(({ levels }, component) =>
+        depths.set(
+          component.name,
+          expandAll.checked ? Math.max(levels, fallback) : DEFAULT_LEVEL,
+        ),
+      );
+      store.set("depth", formatDepths(depths, fallback));
+    });
     const list = element("div", "component-list");
-    const group = section("Components", list);
+    const group = section("Components", expandRow, list);
     // Component -> its switch; compute unit -> its toggle and the rows of its
     // unlinked direct nodes.
     let switches = new Map();
@@ -177,11 +194,14 @@
 
     function mark() {
       const depths = parseDepths(store.get("depth"));
-      switches.forEach(({ switcher, levels }, component) =>
-        switcher.mark(
-          String(Math.min(levelOf(depths, component, fallback), levels)),
-        ),
-      );
+      let expanded = true;
+      switches.forEach(({ switcher, levels }, component) => {
+        const level = Math.min(levelOf(depths, component, fallback), levels);
+        switcher.mark(String(level));
+        expanded &&= level === levels;
+      });
+      expandAll.checked = expanded;
+      expandRow.hidden = !switches.size;
       const units = parseUnits(store.get("unlinked"));
       unitRows.forEach(({ toggle, rows }, unit) => {
         toggle.checked = units.has(unit);
@@ -205,7 +225,10 @@
           String(i + 1),
           String(i + 1),
         ]),
-        (value) => setLevel(member, parseInt(value, 10)),
+        (value) => {
+          onSelect(member);
+          setLevel(member, parseInt(value, 10));
+        },
       );
       switcher.element.classList.add("depth-levels");
       name.addEventListener("click", () => {
