@@ -109,9 +109,11 @@
       store.syncUrl();
 
       function openPeripheral(name) {
-        store.set("peripheral", name);
-        store.set("wiring", "units");
-        store.set("activity", "architecture");
+        store.navigate({
+          peripheral: name,
+          wiring: "units",
+          activity: "architecture",
+        });
       }
       const host = diagramHost(
         main,

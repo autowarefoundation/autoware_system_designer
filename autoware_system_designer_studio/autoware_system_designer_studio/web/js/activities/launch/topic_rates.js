@@ -18,7 +18,8 @@
 // rates records the runtime leaves in the log directories of its units' runs,
 // over the whole launch or the span between two samples, brushed over the
 // launch's event density. A topic row click selects the topic and
-// its publishing node as the store's `entity`, a node row click the node; the
+// its publishing node as the store's `entity`, a node row click the node, each
+// as a step of the browser history; the
 // topic rows of the interfaces of the topic's publishers (else subscribers),
 // or of the entity's node, are marked by direction, the selected topic in the
 // stronger shade of its own.
@@ -635,8 +636,7 @@
     function selectTopic(topic, origin) {
       selectedTopic = topic;
       topicEntity = origin ? keyOfNode(origin) : "";
-      store.set("topic", topic);
-      store.set("entity", topicEntity);
+      store.navigate({ topic, entity: topicEntity });
       followEntity(topicEntity);
     }
 
@@ -649,7 +649,7 @@
     function selectNode(path) {
       selectedNode = path;
       nodeEntity = path ? keyOfNode(path) : "";
-      store.set("entity", nodeEntity);
+      store.navigate({ entity: nodeEntity });
     }
 
     // Opens a topic of the node diagram in the topic list.
@@ -1289,8 +1289,9 @@
       if (list === "node") {
         selectNode(row.dataset.node === selectedNode ? null : row.dataset.node);
       } else if (row.dataset.topic === selectedTopic) {
-        dropTopic();
-        store.set("entity", "");
+        selectedTopic = null;
+        topicEntity = null;
+        store.navigate({ topic: "", entity: "" });
       } else {
         selectTopic(row.dataset.topic, row.dataset.node);
       }
