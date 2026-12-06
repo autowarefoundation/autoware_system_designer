@@ -22,12 +22,12 @@ global.window = {
     widgets: {
       element: () => ({}),
       section: () => ({}),
-      segmented: () => ({}),
     },
   },
 };
 require(path.join(JS_DIR, "activities", "explore", "depth_selector.js"));
 const {
+  levelLabel,
   structureDepth,
   parseDepths,
   formatDepths,
@@ -40,6 +40,13 @@ const {
   hiddenNodes,
   revealed,
 } = global.window.SD.activities.explore.depthSelector;
+
+test("a level is labelled by what its component shows", () => {
+  assert.equal(levelLabel(1, 4), "Closed");
+  assert.equal(levelLabel(2, 4), "Open 1 of 3 levels");
+  assert.equal(levelLabel(4, 4), "Open to the nodes");
+  assert.equal(levelLabel(2, 2), "Open to the nodes");
+});
 
 test("structure depth counts the levels below the root", () => {
   const root = {

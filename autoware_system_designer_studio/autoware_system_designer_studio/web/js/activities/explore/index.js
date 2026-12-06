@@ -1,7 +1,7 @@
 // Explore activity: the diagrams as rail items, entity search, component
 // list and image download beside the diagram canvas, with the inspector
 // showing the selected element. Search is offered for diagrams that locate
-// entities, the component list with its depth switches for diagrams that draw
+// entities, the component list with its depth meters for diagrams that draw
 // the hierarchy cut at a level. With a daemon, the live state of the launched
 // members overlays the canvas.
 (function () {

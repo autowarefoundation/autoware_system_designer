@@ -101,15 +101,69 @@
   color: var(--border-active);
 }
 
-/* Depth switch: one segment of fixed width per level of the component */
-.depth-levels {
-  flex: none;
+/* Depth column: as wide as the deepest component, level 1 on its left edge */
+.component-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 7px;
 }
 
-.depth-levels button {
-  width: 20px;
-  padding: 2px 0;
+.component-list-head[hidden] {
+  display: none;
+}
+
+.depth-head {
+  flex: none;
+  width: calc(var(--depth-steps, 3) * var(--depth-step));
   font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Depth meter: one step per level of the component, filled up to the drawn
+   level; a hovered step previews its level */
+.component-list-head,
+.component-list {
+  --depth-step: 14px;
+}
+
+.depth-meter {
+  display: flex;
+  flex: none;
+  margin-right: calc(
+    (var(--depth-steps, 3) - var(--steps)) * var(--depth-step)
+  );
+}
+
+.depth-step {
+  width: var(--depth-step);
+  height: 18px;
+  padding: 0 1px;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.depth-step::before {
+  content: "";
+  display: block;
+  box-sizing: border-box;
+  height: 8px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: 2px;
+}
+
+.depth-step.filled::before,
+.depth-meter:hover .depth-step::before {
+  background: var(--border-active);
+  border-color: var(--border-active);
+}
+
+.depth-meter:hover .depth-step:hover ~ .depth-step::before {
+  background: var(--bg-tertiary);
+  border-color: var(--border-color);
 }
 
 .image-save {

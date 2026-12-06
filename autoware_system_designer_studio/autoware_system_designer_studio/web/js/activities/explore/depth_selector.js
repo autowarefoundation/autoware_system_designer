@@ -1,10 +1,13 @@
 // Explore: the top-level entities of the mode's structure listed per compute
-// unit, each component with its own depth switch, for the diagrams that draw
+// unit, each component with its own depth meter, for the diagrams that draw
 // the design hierarchy cut at a level. Level 1 draws a component as a closed
 // box, its deepest level down to the nodes. A system starts with every
 // component at level 1, a subsystem with every component at its deepest. The
 // store's `depth` holds the levels off that default as `name:level` pairs.
-// A click on a level selects the component, and a click on its name also
+// A meter has one step per level of its component and is filled up to the
+// drawn level; the meters share a column that starts at level 1 and is as
+// wide as the deepest component. A click on a step selects the component and
+// draws it at that level, and a click on its name also
 // opens it to its deepest level; the toggle above the list opens every
 // component to its deepest level or closes them all. Direct nodes, the
 // top-level entities without an inside, carry no switch; those that no link
@@ -12,10 +15,12 @@
 // toggle on the unit's head.
 (function () {
   const SD = window.SD;
-  const { element, section, segmented } = SD.widgets;
+  const { element, section } = SD.widgets;
   const explore = (SD.activities.explore ||= {});
 
   const DEFAULT_LEVEL = 1;
+  // Narrowest depth column, in steps.
+  const MIN_COLUMN_STEPS = 3;
 
   // Level of a component the store names no level for.
   function defaultLevel(config) {
@@ -154,6 +159,38 @@
     return { depth: formatDepths(depths, fallback), unlinked };
   }
 
+  // What a component drawn at `level` of its `levels` shows.
+  function levelLabel(level, levels) {
+    if (level <= 1) return "Closed";
+    if (level >= levels) return "Open to the nodes";
+    return `Open ${level - 1} of ${levels - 1} levels`;
+  }
+
+  // Meter of `levels` steps filled up to the marked level; `onSelect(level)`
+  // runs on a click on a step.
+  function depthMeter(levels, onSelect) {
+    const meter = element("div", "depth-meter");
+    meter.style.setProperty("--steps", levels);
+    const steps = Array.from({ length: levels }, (_, index) => {
+      const step = element("button", "depth-step");
+      step.type = "button";
+      step.title = levelLabel(index + 1, levels);
+      step.setAttribute("aria-label", step.title);
+      step.addEventListener("click", () => onSelect(index + 1));
+      meter.appendChild(step);
+      return step;
+    });
+    return {
+      element: meter,
+      mark(level) {
+        steps.forEach((step, index) => {
+          step.classList.toggle("filled", index < level);
+          step.setAttribute("aria-pressed", String(index + 1 === level));
+        });
+      },
+    };
+  }
+
   // `onSelect(component)` runs on a click on a name or a level, ahead of the
   // depth change.
   function depthSelector(config, store, onSelect) {
@@ -171,9 +208,11 @@
       );
       store.set("depth", formatDepths(depths, fallback));
     });
+    const head = element("div", "component-list-head");
+    head.append(expandRow, element("span", "depth-head", "Depth"));
     const list = element("div", "component-list");
-    const group = section("Components", expandRow, list);
-    // Component -> its switch; compute unit -> its toggle and the rows of its
+    const group = section("Components", head, list);
+    // Component -> its meter; compute unit -> its toggle and the rows of its
     // unlinked direct nodes.
     let switches = new Map();
     let unitRows = new Map();
@@ -195,13 +234,13 @@
     function mark() {
       const depths = parseDepths(store.get("depth"));
       let expanded = true;
-      switches.forEach(({ switcher, levels }, component) => {
+      switches.forEach(({ meter, levels }, component) => {
         const level = Math.min(levelOf(depths, component, fallback), levels);
-        switcher.mark(String(level));
+        meter.mark(level);
         expanded &&= level === levels;
       });
       expandAll.checked = expanded;
-      expandRow.hidden = !switches.size;
+      head.hidden = !switches.size;
       const units = parseUnits(store.get("unlinked"));
       unitRows.forEach(({ toggle, rows }, unit) => {
         toggle.checked = units.has(unit);
@@ -220,23 +259,16 @@
         return row;
       }
       const levels = structureDepth(member) + 1;
-      const switcher = segmented(
-        Array.from({ length: levels }, (_, i) => [
-          String(i + 1),
-          String(i + 1),
-        ]),
-        (value) => {
-          onSelect(member);
-          setLevel(member, parseInt(value, 10));
-        },
-      );
-      switcher.element.classList.add("depth-levels");
+      const meter = depthMeter(levels, (level) => {
+        onSelect(member);
+        setLevel(member, level);
+      });
       name.addEventListener("click", () => {
         onSelect(member);
         setLevel(member, levels);
       });
-      switches.set(member, { switcher, levels });
-      row.appendChild(switcher.element);
+      switches.set(member, { meter, levels });
+      row.appendChild(meter.element);
       return row;
     }
 
@@ -276,6 +308,11 @@
           unitGroup(unit, members, unlinked),
         ),
       );
+      const deepest = Math.max(
+        MIN_COLUMN_STEPS,
+        ...[...switches.values()].map(({ levels }) => levels),
+      );
+      group.style.setProperty("--depth-steps", deepest);
       mark();
     }
 
@@ -294,6 +331,7 @@
   depthSelector.formatUnits = formatUnits;
   depthSelector.hiddenNodes = hiddenNodes;
   depthSelector.revealed = revealed;
+  depthSelector.levelLabel = levelLabel;
   depthSelector.structureDepth = structureDepth;
   depthSelector.parseDepths = parseDepths;
   depthSelector.formatDepths = formatDepths;
