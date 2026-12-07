@@ -158,9 +158,7 @@
           if (hit) matchCount += 1;
           const hasChildren =
             listsEntities(node) ||
-            Array.from(node.children.values()).some((c) =>
-              visible.has(c.path),
-            );
+            Array.from(node.children.values()).some((c) => visible.has(c.path));
           const open = !!query || expanded.has(node.path);
 
           const row = document.createElement("div");
@@ -235,9 +233,7 @@
       tag.className = "ns-unit";
       tag.textContent = unit || "no unit";
       row.append(twisty, label, tag);
-      row.addEventListener("click", () =>
-        options.onSelectEntity(entity, node),
-      );
+      row.addEventListener("click", () => options.onSelectEntity(entity, node));
       return row;
     };
 
