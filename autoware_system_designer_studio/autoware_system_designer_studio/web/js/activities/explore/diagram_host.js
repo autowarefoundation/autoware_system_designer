@@ -3,16 +3,17 @@
 // `inspector.show`, and a reload clears it through `inspector.reset`. A
 // selected node or module is also recorded in the store under `entity`, a
 // selected port's topic under `topic`, and
-// `focusKey` locates the store's entity on the diagram; `clearSelection`
+// `focus` selects the entity drawn with an id; `clearSelection`
 // drops the module's selection and empties the inspector. A module that draws
-// the hierarchy cut at a level is handed the store's `depth`. Live member
+// the hierarchy cut at a level is handed the level of each component from the
+// store's `depth`, and the unlinked direct nodes to leave out. Live member
 // states set on the host reach the module shown, now and after each load,
 // where the module draws them; a measurement reload reaches it the same way.
 // `saveImage` downloads the drawing of a module that exports one, and
 // `onLoad` reports each finished load.
 (function () {
   const SD = window.SD;
-  const { element } = SD.widgets;
+  const { element, loadingOverlay } = SD.widgets;
   const explore = (SD.activities.explore ||= {});
 
   // Highlight state a module may leave on nodes outside its own container.
@@ -58,11 +59,7 @@
   // `openPeripheral(name)` shows a peripheral in the E/E view.
   function diagramHost(main, inspector, config, store, openPeripheral) {
     const container = element("div", "diagram-container");
-    const loading = element("div", "diagram-loading");
-    loading.append(
-      element("div", "spinner"),
-      element("div", "diagram-loading-text", "Loading..."),
-    );
+    const loading = loadingOverlay("Loading...");
     main.classList.add("canvas-view");
     main.append(container, loading);
     let module = null;
@@ -76,7 +73,19 @@
       loading.querySelector(".diagram-loading-text").textContent = text || "";
     }
 
+    // Settles once the overlay is painted, so a layout that holds the main
+    // thread starts behind it; a hidden page settles by the timeout.
+    const painted = () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => setTimeout(resolve, 0));
+        setTimeout(resolve, 100);
+      });
+
+    // Latest load; an earlier one leaves the overlay to it.
+    let loadCount = 0;
+
     async function load() {
+      const loadId = ++loadCount;
       const diagram = config.diagrams.find(
         (d) => d.type === store.get("diagram"),
       );
@@ -91,9 +100,16 @@
       inspector.reset();
       showLoading(`Loading ${diagram.label.toLowerCase()}...`);
       try {
-        gateways = gatewayIndex(
-          await SD.NamespaceTree.loadStructure(config.dataBase, mode),
+        await painted();
+        const structure = await SD.NamespaceTree.loadStructure(
+          config.dataBase,
+          mode,
         );
+        gateways = gatewayIndex(structure);
+        const { parseDepths, levelOf, defaultLevel, parseUnits, hiddenNodes } =
+          explore.depthSelector;
+        const depths = parseDepths(store.get("depth"));
+        const shownUnits = parseUnits(store.get("unlinked"));
         await DiagramBase.loadScript(diagram.script);
         const ModuleClass = SD.diagrams.get(diagram.type);
         if (!ModuleClass)
@@ -106,7 +122,13 @@
           dataBase: config.dataBase,
           latencyModes: config.latencyModes,
           subsystem: config.subsystem,
-          depth: parseInt(store.get("depth"), 10) || null,
+          componentDepth: (component) =>
+            levelOf(depths, component, defaultLevel(config)),
+          hiddenIds: new Set(
+            hiddenNodes(structure, shownUnits).map((node) =>
+              String(node.unique_id),
+            ),
+          ),
           onInfoUpdate(data, type, entity) {
             const peripherals =
               (entity?.entity_type === "node" && gateways.get(entity.path)) ||
@@ -120,7 +142,10 @@
           },
           onOpenPeripheral: openPeripheral,
         });
-        applyLiveStates(module);
+        const current = module;
+        applyLiveStates(current);
+        // The overlay stays until the first layout is drawn.
+        await current.ready;
       } catch (error) {
         console.error("Error loading diagram:", error);
         container.replaceChildren(
@@ -131,7 +156,7 @@
           ),
         );
       } finally {
-        showLoading("");
+        if (loadId === loadCount) showLoading("");
       }
       loadListeners.forEach((listener) => listener());
     }
@@ -166,20 +191,6 @@
       if (current === module) current.focusEntity(id);
     }
 
-    // Locates the entity with `key` in the mode's structure; false when it has none.
-    async function focusKey(key) {
-      const data = await SD.NamespaceTree.loadStructure(
-        config.dataBase,
-        store.get("mode"),
-      );
-      const entity = SD.NamespaceTree.entities(data).find(
-        (e) => SD.NamespaceTree.entityKey(e) === key,
-      );
-      if (!entity) return false;
-      await focus(String(entity.unique_id));
-      return true;
-    }
-
     function clearSelection() {
       if (typeof module?.clearSelection === "function") module.clearSelection();
       inspector.reset();
@@ -194,6 +205,10 @@
       if (!liveStates || typeof target?.setLiveStates !== "function") return;
       await target.ready;
       if (target === module) target.setLiveStates(liveStates);
+    }
+
+    function drawsLiveStates() {
+      return typeof module?.setLiveStates === "function";
     }
 
     function setLiveStates(states) {
@@ -214,9 +229,9 @@
     return {
       load,
       focus,
-      focusKey,
       clearSelection,
       updateTheme,
+      drawsLiveStates,
       setLiveStates,
       reloadMeasurement,
       canSaveImage,

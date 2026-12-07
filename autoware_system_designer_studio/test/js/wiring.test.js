@@ -92,7 +92,7 @@ test("an empty record lays out to nothing", () => {
   assert.equal(Number.isFinite(layout.width + layout.height), true);
 });
 
-test("hosting devices form the core row, shared switches rails, the rest hangs or sits above", () => {
+test("hosting devices form the core column, shared switches rails, the rest hangs beside it or sits before the rails", () => {
   const layout = wiring.layout(wiring.model(RECORD));
   const rows = Object.fromEntries(layout.devices.map((d) => [d.id, d.row]));
   ["ecu_1", "ecu_2", "ecu_3", "ecu_4", "ecu_5", "ecu_6"].forEach((id) =>
@@ -103,11 +103,13 @@ test("hosting devices form the core row, shared switches rails, the rest hangs o
     ["hub_10g", "hub_1g"],
   );
   assert.equal(rows.gnss, "above");
-  // A switch wired to one core device hangs below it with the devices behind it.
+  // A switch wired to one core device hangs beside it with the devices behind it under the switch.
   assert.equal(rows.radar_gateway, "below");
   assert.equal(rows.radar_front_center, "below");
-  assert.equal(box(layout, "gnss").y < layout.rails[0].y, true);
-  assert.equal(layout.rails[1].y < box(layout, "ecu_1").y, true);
+  assert.equal(box(layout, "gnss").x < layout.rails[0].x, true);
+  assert.equal(layout.rails[1].x < box(layout, "ecu_1").x, true);
+  assert.equal(box(layout, "ecu_2").y > box(layout, "ecu_1").y, true);
+  assert.equal(box(layout, "radar_gateway").x > box(layout, "ecu_1").x, true);
   assert.equal(
     box(layout, "radar_front_center").y > box(layout, "radar_gateway").y,
     true,
@@ -153,10 +155,10 @@ test("every connection between devices is a wire of axis-aligned runs ending on 
     );
     assert.equal(wire.ends.length, wire.connection.endpoints.length, wire.id);
   });
-  // A device hung by a link sits straight under its port.
+  // A device hung by a link sits straight beside its port.
   const hung = layout.wires.find((w) => w.id === "c19");
   assert.equal(hung.segments.length, 1);
-  assert.equal(hung.segments[0].x1, hung.segments[0].x2);
+  assert.equal(hung.segments[0].y1, hung.segments[0].y2);
   // The wiring inside a composite device is drawn in its box.
   assert.deepEqual(layout.innerStubs.map((s) => s.connection).sort(), [
     "c0",
@@ -178,15 +180,15 @@ test("each wire keeps a capacity label, filled where the bit rate is known", () 
 
 test("a run passing over a rail or another wire's run is a crossing", () => {
   const layout = wiring.layout(wiring.model(RECORD));
-  const [upper, lower] = layout.rails;
+  const [outer, inner] = layout.rails;
   const stub = layout.wires.find((w) => w.id === "c5").segments[0];
-  assert.equal(lower.y > upper.y, true);
+  assert.equal(inner.x > outer.x, true);
   assert.equal(
-    layout.crossings.some((c) => c.x === stub.x1 && c.y === lower.y),
+    layout.crossings.some((c) => c.y === stub.y1 && c.x === inner.x),
     true,
   );
   assert.equal(
-    layout.crossings.some((c) => c.x === stub.x1 && c.y === upper.y),
+    layout.crossings.some((c) => c.y === stub.y1 && c.x === outer.x),
     false,
   );
 });
@@ -218,7 +220,9 @@ test("a time sync domain lights its paths and points at its members", () => {
   assert.equal(
     one.arrows.some(
       (a) =>
-        a.device === "lidar_front_upper" && a.y === lidar.y && a.dir === "down",
+        a.device === "lidar_front_upper" &&
+        a.x === lidar.x &&
+        a.dir === "right",
     ),
     true,
   );
@@ -512,9 +516,92 @@ test("a bus with a rail among its ends ends on the rail", () => {
   assert.deepEqual(wire.ends.map((e) => e.owner).sort(), ["a", "sw"]);
   const rail = layout.rails.find((r) => r.id === "sw");
   const onRail = wire.ends.find((e) => e.owner === "sw");
-  assert.equal(onRail.y, rail.y);
-  assert.ok(rail.x1 <= onRail.x && onRail.x <= rail.x2);
+  assert.equal(onRail.x, rail.x);
+  assert.ok(rail.y1 <= onRail.y && onRail.y <= rail.y2);
+  // The run from the rail to the bus passes under the core device, not through it.
+  const core = box(layout, "a");
+  assert.ok(onRail.y > core.y + core.h);
   wire.segments.forEach((s) => assert.ok(s.x1 === s.x2 || s.y1 === s.y2));
+});
+
+test("a link between two rails runs under the rails' runs to a bus", () => {
+  const end = (id) => ({ device: id });
+  const link = (id, a, b) => ({
+    id,
+    kind: "link",
+    endpoints: [end(a), end(b)],
+  });
+  const model = wiring.model({
+    wiring: {
+      devices: [
+        device("a", "ecu"),
+        device("b", "ecu"),
+        device("sw1", "switch"),
+        device("sw2", "switch"),
+      ],
+      connections: [
+        link("l0", "a", "sw1"),
+        link("l1", "b", "sw1"),
+        link("l2", "a", "sw2"),
+        link("l3", "b", "sw2"),
+        link("trunk", "sw1", "sw2"),
+        {
+          id: "can",
+          kind: "bus",
+          endpoints: [end("b"), end("sw1"), end("sw2")],
+        },
+      ],
+    },
+  });
+  const layout = wiring.layout(model);
+  const bus = layout.wires.find((w) => w.id === "can");
+  const trunk = layout.wires.find((w) => w.id === "trunk");
+  const onRails = bus.ends.filter((e) => e.owner.startsWith("sw"));
+  const core = box(layout, "b");
+  onRails.forEach((e) => assert.ok(e.y > core.y + core.h));
+  const lowest = Math.max(...onRails.map((e) => e.y));
+  trunk.ends.forEach((e) => assert.ok(e.y > lowest));
+  assert.ok(layout.height > Math.max(...trunk.ends.map((e) => e.y)));
+});
+
+test("the runs of two rails to their buses keep a step apart", () => {
+  const end = (id) => ({ device: id });
+  const link = (id, a, b) => ({
+    id,
+    kind: "link",
+    endpoints: [end(a), end(b)],
+  });
+  const model = wiring.model({
+    wiring: {
+      devices: [
+        device("a", "ecu"),
+        device("b", "ecu"),
+        device("sw1", "switch"),
+        device("sw2", "switch"),
+      ],
+      connections: [
+        link("l0", "a", "sw1"),
+        link("l1", "b", "sw1"),
+        link("l2", "a", "sw2"),
+        link("l3", "b", "sw2"),
+        { id: "can1", kind: "bus", endpoints: [end("b"), end("sw1")] },
+        { id: "can2", kind: "bus", endpoints: [end("b"), end("sw2")] },
+      ],
+    },
+  });
+  const layout = wiring.layout(model);
+  const [y1, y2] = ["can1", "can2"].map(
+    (id) =>
+      layout.wires
+        .find((w) => w.id === id)
+        .ends.find((e) => e.owner.startsWith("sw")).y,
+  );
+  assert.ok(Math.abs(y1 - y2) >= 14);
+  [y1, y2].forEach((y) =>
+    layout.devices
+      .filter((d) => d.id === "a" || d.id === "b")
+      .forEach((d) => assert.ok(y < d.y || y > d.y + d.h)),
+  );
 });
 
 test("devices hung by a bus with two ends on one device are placed once", () => {

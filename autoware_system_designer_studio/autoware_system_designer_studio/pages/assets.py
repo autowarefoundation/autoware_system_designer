@@ -30,6 +30,12 @@ BUNDLE_SUBDIRS = ("css", "js", "img")
 FAVICONS = {"light": "img/favicon_light.svg", "dark": "img/favicon_dark.svg"}
 # Studio mark beside the studio title on the systems index and the workbench top bar, per studio theme.
 BRAND_ICONS = {"light": "img/awsd_icon_light.svg", "dark": "img/awsd_icon_dark.svg"}
+# Studio mark of a canvas while its drawing loads: per studio theme, one frame per box in the order they
+# light, each lit as the node diagram highlights a selected node.
+LOADING_FRAMES = ("a", "w", "s", "d")
+LOADING_ICONS = {
+    theme: {box: f"img/awsd_loading_{theme}_{box}.svg" for box in LOADING_FRAMES} for theme in ("light", "dark")
+}
 
 # Window variable a mode's data script fills: the exported system structure, keyed by mode.
 DATA_GLOBAL = "systemStructureData"
@@ -37,7 +43,8 @@ DATA_GLOBAL = "systemStructureData"
 # Diagrams of the Explore activity, in rail order: the rail label and icon (SVG path data), the
 # module script loaded when the diagram is first shown, whether the module locates entities
 # (``focusEntity``), which Explore search needs, and whether it draws the design hierarchy cut at
-# a chosen depth (the ``depth`` option). ``kinds`` limits a diagram to those target kinds.
+# a depth chosen per component (the ``componentDepth`` option). ``kinds`` limits a diagram to
+# those target kinds.
 DIAGRAMS = {
     "node_diagram": {
         "label": "Node Diagram",

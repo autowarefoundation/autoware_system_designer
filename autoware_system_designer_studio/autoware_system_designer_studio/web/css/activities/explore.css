@@ -18,9 +18,212 @@
   position: relative;
 }
 
-/* Depth switch: one segment per design level, across the side panel */
-.depth-levels .segmented button {
+/* Side panel: the component and search panes over a fixed foot */
+.side-panel-section.explore-side {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.explore-side-stack {
+  flex: 1 1 0;
+}
+
+.explore-side-foot {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 10px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--border-color);
+}
+
+.explore-side-stack[hidden] + .explore-side-foot {
   flex: 1;
+  border-top: none;
+}
+
+/* Panes run to the panel's edges, their scrollbars on the right edge */
+.component-pane {
+  padding: 8px 0 10px;
+}
+
+.component-pane .panel-section-title,
+.search-pane > .panel-group,
+.search-pane > .search-results,
+.component-body {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.component-pane > .panel-group {
+  flex: 1;
+  min-height: 0;
+}
+
+.search-pane {
+  gap: 8px;
+  padding: 8px 0 0;
+}
+
+.search-pane > .search-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 10px;
+}
+
+/* Component body: the toggles and the list, scrolling under the title */
+.component-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Component list: the top-level entities under their compute unit */
+.component-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.component-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 6px 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+}
+
+.component-unit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 -6px 2px;
+  padding: 4px 6px;
+  background: var(--bg-tertiary);
+  border-bottom: 1px solid var(--border-color);
+  border-radius: 3px 3px 0 0;
+}
+
+.component-unit-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.component-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.component-row[hidden] {
+  display: none;
+}
+
+.component-name {
+  min-width: 0;
+  padding: 2px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.component-name:hover {
+  color: var(--border-active);
+}
+
+/* Toggles over the whole component list */
+.component-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 7px;
+}
+
+.component-list-head [hidden] {
+  display: none;
+}
+
+.component-list-head .panel-check {
+  flex: none;
+}
+
+.component-list-head .panel-check + .panel-check {
+  margin-left: auto;
+}
+
+/* Depth column: as wide as the deepest component, level 1 on its left edge */
+.depth-head {
+  flex: none;
+  width: calc(var(--depth-steps, 3) * var(--depth-step));
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Depth meter: one step per level of the component, filled up to the drawn
+   level; a hovered step previews its level */
+.component-list-head,
+.component-list {
+  --depth-step: 14px;
+}
+
+.depth-meter {
+  display: flex;
+  flex: none;
+  margin-right: calc(
+    (var(--depth-steps, 3) - var(--steps)) * var(--depth-step)
+  );
+}
+
+.depth-step {
+  width: var(--depth-step);
+  height: 18px;
+  padding: 0 1px;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.depth-step::before {
+  content: "";
+  display: block;
+  box-sizing: border-box;
+  height: 8px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: 2px;
+}
+
+.depth-step.filled::before,
+.depth-meter:hover .depth-step::before {
+  background: var(--border-active);
+  border-color: var(--border-active);
+}
+
+.depth-meter:hover .depth-step:hover ~ .depth-step::before {
+  background: var(--bg-tertiary);
+  border-color: var(--border-color);
 }
 
 .image-save {
@@ -30,15 +233,6 @@
 
 .image-save .panel-button {
   flex: 1;
-}
-
-.live-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin-top: 6px;
-  font-size: 11px;
-  color: var(--text-muted);
 }
 
 /* Subsystem interface: one scrolling sheet of the launch-file interface */

@@ -363,7 +363,13 @@ def building(tmp_path, monkeypatch):
     install = _workspace(
         tmp_path,
         monkeypatch,
-        output=["Starting >>> demo_nodes", "Starting >>> autoware_system_designer_runtime", f"Starting >>> {PKG}"],
+        output=[
+            "Starting >>> demo_nodes",
+            "Finished <<< demo_nodes [0.1s]",
+            "Starting >>> autoware_system_designer_runtime",
+            f"Starting >>> {PKG}",
+            f"Finished <<< {PKG} [0.2s]",
+        ],
     )
     running = _Running(install, served_units=["main_ecu"], workspace=tmp_path, heartbeat_s=60)
     running.daemon.serves_own_install = True
@@ -388,6 +394,7 @@ def test_build_runs_in_the_workspace_and_flags_a_rebuilt_daemon(building):
     result = _wait_job(building, job["id"])
     assert result["job"]["state"] == jobs.STATE_SUCCEEDED
     assert result["job"]["detail"]["built_packages"] == ["demo_nodes", "autoware_system_designer_runtime", PKG]
+    assert result["job"]["detail"]["finished_packages"] == ["demo_nodes", PKG]
     assert result["log"]["first_seq"] == 1
     assert result["log"]["lines"][0].startswith("args: build --install-base")
 

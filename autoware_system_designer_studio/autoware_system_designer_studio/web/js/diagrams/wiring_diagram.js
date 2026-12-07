@@ -167,7 +167,7 @@
       layout.innerStubs.forEach((stub) => {
         const line = svg(
           "line",
-          { x1: stub.x, y1: stub.y1, x2: stub.x, y2: stub.y2 },
+          { x1: stub.x1, y1: stub.y, x2: stub.x2, y2: stub.y },
           "wiring-wire type-ethernet",
         );
         line.dataset.connection = stub.connection;
@@ -176,7 +176,7 @@
       layout.rails.forEach((rail) => {
         const line = svg(
           "line",
-          { x1: rail.x1, y1: rail.y, x2: rail.x2, y2: rail.y },
+          { x1: rail.x, y1: rail.y1, x2: rail.x, y2: rail.y2 },
           "wiring-rail",
         );
         line.dataset.device = rail.id;
@@ -184,7 +184,7 @@
         layers.runs.appendChild(line);
         const label = svg(
           "text",
-          { x: rail.x1 + 4, y: rail.y - 7 },
+          { x: rail.x - 3, y: rail.y1 - 7 },
           "wiring-text name",
         );
         label.textContent = rail.label;
@@ -198,15 +198,11 @@
           .map((e) => (e.interface ? `${e.device}.${e.interface}` : e.device))
           .join(" — ")}`;
         wire.segments.forEach((s) => {
-          const horizontal = s.y1 === s.y2;
+          const vertical = s.x1 === s.x2;
           const attributes = { x1: s.x1, y1: s.y1, x2: s.x2, y2: s.y2 };
-          const line = svg(
-            "line",
-            attributes,
-            `${cls}${horizontal && wire.run ? " run" : ""}`,
-          );
+          const line = svg("line", attributes, `${cls}${s.run ? " run" : ""}`);
           line.dataset.connection = wire.id;
-          (horizontal ? layers.runs : layers.stubs).appendChild(line);
+          (vertical ? layers.runs : layers.stubs).appendChild(line);
           const hit = svg("line", attributes, "wiring-hit");
           hit.addEventListener("click", (e) => pick("connection", wire.id, e));
           const tip = svg("title");
@@ -235,7 +231,7 @@
         layers.halos.appendChild(
           svg(
             "line",
-            { x1: point.x - 5, y1: point.y, x2: point.x + 5, y2: point.y },
+            { x1: point.x, y1: point.y - 5, x2: point.x, y2: point.y + 5 },
             "wiring-halo",
           ),
         ),
@@ -298,10 +294,10 @@
       });
       if (!overlay) return;
       overlay.arrows.forEach((arrow) => {
-        const sign = arrow.dir === "down" ? -1 : 1;
+        const sign = arrow.dir === "down" || arrow.dir === "right" ? -1 : 1;
         const back =
-          arrow.dir === "right"
-            ? `l${-ARROW * 1.8} ${-ARROW} v${ARROW * 2}`
+          arrow.dir === "left" || arrow.dir === "right"
+            ? `l${sign * ARROW * 1.8} ${-ARROW} v${ARROW * 2}`
             : `l${-ARROW} ${sign * ARROW * 1.8} h${ARROW * 2}`;
         const tip = svg(
           "path",
@@ -338,6 +334,20 @@
       root.querySelectorAll(`[${attribute}]`).forEach((node) => {
         if (node.getAttribute(attribute) === selection.id)
           node.classList.add("selected");
+      });
+      // A rail is selected together with the connections it joins.
+      if (
+        selection.type !== "device" ||
+        !layout.rails.some((rail) => rail.id === selection.id)
+      )
+        return;
+      const joined = new Set(
+        layout.wires
+          .filter((wire) => wire.ends.some((e) => e.owner === selection.id))
+          .map((wire) => wire.id),
+      );
+      root.querySelectorAll(".wiring-wire[data-connection]").forEach((node) => {
+        if (joined.has(node.dataset.connection)) node.classList.add("selected");
       });
     }
 

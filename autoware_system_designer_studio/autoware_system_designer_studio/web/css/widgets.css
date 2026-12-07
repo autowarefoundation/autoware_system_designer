@@ -52,6 +52,45 @@
   display: none;
 }
 
+/* Two stacked panes sharing the height by a draggable divider */
+.stack-split {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.stack-split-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.stack-split-divider {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  height: 7px;
+  margin: -3px 0;
+  cursor: row-resize;
+  background: linear-gradient(var(--border-color), var(--border-color)) center /
+    100% 1px no-repeat;
+  transition: background 0.2s;
+}
+
+.stack-split-divider:hover,
+.stack-split-divider:focus-visible,
+.stack-split-divider.resizing {
+  background: var(--border-active);
+  opacity: 0.5;
+  outline: none;
+}
+
+.stack-split:has(> .stack-split-pane[hidden]) > .stack-split-divider {
+  display: none;
+}
+
 /* Side-panel controls */
 .topbar-field select,
 .side-panel-section select {
@@ -459,6 +498,15 @@
 
 .ns-label.match {
   color: var(--highlight);
+}
+
+/* Compute unit of an entity listed under the path it shares */
+.ns-unit {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding-right: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
 }
 
 /* Run-state marks: one shape and colour per token; idle is a hollow circle */

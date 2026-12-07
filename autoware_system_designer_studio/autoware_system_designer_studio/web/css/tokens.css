@@ -22,8 +22,6 @@
   --shadow: rgba(0, 0, 0, 0.05);
   --highlight: #0d6efd;
   --highlight-bg: #cfe2ff;
-  --spinner-border: #f3f3f3;
-  --spinner-active: #0d6efd;
   --error-color: #dc3545;
   --link-color: #1e88e5;
   --mono-font: "Consolas", monospace;
@@ -76,8 +74,6 @@
   --shadow: rgba(0, 0, 0, 0.3);
   --highlight: #0d6efd;
   --highlight-bg: #1a3a5c;
-  --spinner-border: #495057;
-  --spinner-active: #0d6efd;
   --error-color: #dc3545;
   --link-color: #4da3ff;
   --state-running: #4da3ff;

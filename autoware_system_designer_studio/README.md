@@ -68,13 +68,13 @@ selector, the mode, which every activity reads, and the launch bar; other select
 live in the activity that uses them, as store keys mirrored in the URL. The system selector lists
 the systems of the site by package, each with its icon.
 
-| Activity | Rail items                                                   | Side panel                                      | Main area                                                     |
-| -------- | ------------------------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------- |
-| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | depth, entity search, image download (PNG, SVG) | diagram canvas; inspector shows the selected element          |
-| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                            | the view of the mode                                          |
-| Replay   | Replay                                                       | scope tree (`?scope=`)                          | boundary, bag match, configuration, run (daemon)              |
-| E/E      | E/E                                                          | architecture, view, load, environments          | wiring or units diagram; inspector shows the selected element |
-| Build    | Build                                                        | target, compute unit, start; job list (daemon)  | log of the selected job (`?job=`)                             |
+| Activity | Rail items                                                   | Side panel                                                                        | Main area                                                     |
+| -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | component list with depth per component, entity search, image download (PNG, SVG) | diagram canvas; inspector shows the selected element          |
+| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                                                              | the view of the mode                                          |
+| Replay   | Replay                                                       | scope tree (`?scope=`)                                                            | boundary, bag match, configuration, run (daemon)              |
+| E/E      | E/E                                                          | architecture, view, load, environments                                            | wiring or units diagram; inspector shows the selected element |
+| Build    | Build                                                        | target, compute unit, start; job list (daemon)                                    | log of the selected job (`?job=`)                             |
 
 The E/E activity draws an E/E architecture the system is declared for (`?architecture=`) from the
 record in the system's `deployment.json`, laid out from the record alone. Devices hosting an
@@ -236,21 +236,21 @@ starts, follows and cancels builds. Nothing else of the install tree is served.
 | `resources.sample`                                | `compute_unit`, `interval` (seconds, default 1, at most 20)                                                 | resource use over the interval                          |
 | `rviz.start`                                      | -                                                                                                           | job                                                     |
 
-| Event topic       | Data                                                                                                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------ |
-| `hello`           | Sent first on each stream; no replay, so clients resynchronise by request                              |
-| `heartbeat`       | `{"time"}`                                                                                             |
-| `job`             | Job record on every state change                                                                       |
-| `job.log`         | `{"job", "first_seq", "lines"}`, contiguous log lines                                                  |
-| `systems.changed` | A build rebuilt an export package, or a peer changed; re-read `systems.list`                           |
-| `daemon`          | `{"restart_required": true}`, or `{"peer": peer}` on a change of a peer                                |
-| `launch`          | Session view (without members) on every change of a launch                                             |
-| `member`          | `{"compute_unit", "system", "mode", "path", "state", "detail", "time", "restarts", "respawns"}`        |
-| `member.log`      | `{"compute_unit", "path", "stream", "lines"}`, new lines of a followed member                          |
-| `member.activity` | `{"compute_unit", "system", "mode", "window", "rates": {path: bytes/s}}`, output growth per window     |
-| `monitor`         | `{"compute_unit", "system", "mode", "interval_s", "nodes": [{"node", "inputs", "outputs", "timers"}]}` |
-| `resources`       | `{"compute_unit", "system", "mode", "interval_s", "host", "gpu", "members": {path: use}}`              |
-| `records.changed` | `{"system", "mode", "record"}`: a new latency record of the mode is complete                           |
+| Event topic       | Data                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `hello`           | Sent first on each stream; no replay, so clients resynchronise by request                                         |
+| `heartbeat`       | `{"time"}`                                                                                                        |
+| `job`             | Job record on every state change                                                                                  |
+| `job.log`         | `{"job", "first_seq", "lines"}`, contiguous log lines                                                             |
+| `systems.changed` | A build rebuilt an export package (`finished` once its build finished), or a peer changed; re-read `systems.list` |
+| `daemon`          | `{"restart_required": true}`, or `{"peer": peer}` on a change of a peer                                           |
+| `launch`          | Session view (without members) on every change of a launch                                                        |
+| `member`          | `{"compute_unit", "system", "mode", "path", "state", "detail", "time", "restarts", "respawns"}`                   |
+| `member.log`      | `{"compute_unit", "path", "stream", "lines"}`, new lines of a followed member                                     |
+| `member.activity` | `{"compute_unit", "system", "mode", "window", "rates": {path: bytes/s}}`, output growth per window                |
+| `monitor`         | `{"compute_unit", "system", "mode", "interval_s", "nodes": [{"node", "inputs", "outputs", "timers"}]}`            |
+| `resources`       | `{"compute_unit", "system", "mode", "interval_s", "host", "gpu", "members": {path: use}}`                         |
+| `records.changed` | `{"system", "mode", "record"}`: a new latency record of the mode is complete                                      |
 
 Responses use one envelope: `{"ok": true, "result": ...}` or
 `{"ok": false, "error": {"code", "message"}}`, with `id` echoed on `/api/rpc`. Error codes are
@@ -285,8 +285,8 @@ of one workspace cannot overlap.
 | `workspace`  | `--packages-up-to` the packages of `build_scripts/<mode>/build_<compute_unit>.sh` (default mode: the system's) |
 
 The generated script is parsed, not executed; package names are checked. `compute_unit` must be
-available on this daemon. Job `detail` holds `packages` (selection) and `built_packages` (from
-colcon's `Starting >>>` lines). When a build rebuilds `autoware_system_designer_studio` or
+available on this daemon. Job `detail` holds `packages` (selection), `built_packages` (from
+colcon's `Starting >>>` lines) and `finished_packages` (from its `Finished <<<` lines). When a build rebuilds `autoware_system_designer_studio` or
 `autoware_system_designer_runtime` inside the install tree this daemon runs from, the daemon keeps
 running its loaded code and reports `restart_required`.
 
@@ -515,14 +515,11 @@ the foot of the tree gives each mark's shape and colour.
 
 ### Live monitoring
 
-The Explore activity overlays the live state of the launched members on its diagrams while a
-daemon serves the page. The node diagram marks each launched node in its corner with the monitor's
-run-state marks, a module or compute unit with the severest state among the nodes within; the mark
-is the only change to the drawing, and its tooltip names the state and the restarts. The sequence
-diagram treats the process gates of a member that is down as dead, so the
-fold rules carry the outage along the chains: an or gate keeps to its live branches, an and gate
-waiting on a dead one is dead itself. States come from the same `member` events as the Launch
-monitor, with a composable node following its container; a node never launched carries no mark.
+The Explore activity overlays the live state of the launched members on the sequence diagram
+while a daemon serves the page. The diagram treats the process gates of a member that is down as
+dead, so the fold rules carry the outage along the chains: an or gate keeps to its live branches,
+an and gate waiting on a dead one is dead itself. States come from the same `member` events as the
+Launch monitor, with a composable node following its container.
 
 The daemon polls the record root while an event stream is open (one directory listing per
 `<package>/<system>/latency/<mode>`, every 2 s) and publishes `records.changed` once a new record

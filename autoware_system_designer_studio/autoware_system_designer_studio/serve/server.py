@@ -484,6 +484,9 @@ class ServeDaemon:
             package = build.started_package(line)
             if package is not None:
                 job.detail["built_packages"].append(package)
+            package = build.finished_package(line)
+            if package is not None:
+                job.detail["finished_packages"].append(package)
 
         def on_exit(job: jobs.Job) -> None:
             built = job.detail["built_packages"]
@@ -492,7 +495,14 @@ class ServeDaemon:
                 self.restart_required = True
                 self.hub.publish(TOPIC_DAEMON, {"restart_required": True})
             if system.package in built:
-                self.hub.publish(TOPIC_SYSTEMS_CHANGED, {"job": job.id, "package": system.package})
+                self.hub.publish(
+                    TOPIC_SYSTEMS_CHANGED,
+                    {
+                        "job": job.id,
+                        "package": system.package,
+                        "finished": system.package in job.detail["finished_packages"],
+                    },
+                )
 
         spec = jobs.JobSpec(
             key=build.BUILD_JOB_KIND,
@@ -501,7 +511,7 @@ class ServeDaemon:
             argv=list(plan.argv),
             cwd=self.workspace,
             params=plan.params,
-            detail={"packages": list(plan.packages), "built_packages": []},
+            detail={"packages": list(plan.packages), "built_packages": [], "finished_packages": []},
             on_line=on_line,
             on_exit=on_exit,
         )

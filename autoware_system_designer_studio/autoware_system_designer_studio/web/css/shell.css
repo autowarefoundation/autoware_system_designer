@@ -9,6 +9,11 @@ body.resizing-panel {
   user-select: none;
 }
 
+body.resizing-rows {
+  cursor: row-resize;
+  user-select: none;
+}
+
 /* Top bar */
 #topbar {
   display: flex;

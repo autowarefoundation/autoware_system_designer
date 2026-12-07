@@ -4,12 +4,16 @@
 (function () {
   const SD = window.SD;
 
-  // Mode's system structure, shared with the diagram modules through the page data global.
+  // Mode's system structure, shared with the diagram modules through the page
+  // data global; its entity keys are indexed on first load.
   async function loadStructure(dataBase, mode) {
-    const data = window[DiagramBase.DATA_GLOBAL]?.[mode];
-    if (data) return data;
-    await DiagramBase.loadScript(`${dataBase}${mode}.js`);
-    return window[DiagramBase.DATA_GLOBAL]?.[mode] || null;
+    let data = window[DiagramBase.DATA_GLOBAL]?.[mode];
+    if (!data) {
+      await DiagramBase.loadScript(`${dataBase}${mode}.js`);
+      data = window[DiagramBase.DATA_GLOBAL]?.[mode] || null;
+    }
+    if (data) indexKeys(mode, data);
+    return data;
   }
 
   // Entities with a path, in design order; the system root is left out.
@@ -25,12 +29,70 @@
     return list;
   }
 
-  // Key naming an entity across activities: its path, with a node's name
-  // appended when the path ends elsewhere (a node placed at a module's own path).
-  function entityKey(entity) {
+  // Runtime path of an entity: its path, with a node's name appended when the
+  // path ends elsewhere (a node placed at a module's own path).
+  function entityPath(entity) {
     if (entity.entity_type !== "node") return entity.path;
     const last = entity.path.split("/").filter(Boolean).pop();
     return last === entity.name ? entity.path : `${entity.path}/${entity.name}`;
+  }
+
+  // Mode -> its structure's index: unique id -> key of the entities whose
+  // path others share, and -> compute unit of every entity; diagrams hand
+  // back copies, so the id names the entity.
+  const indexes = new Map();
+  // Mode of the structure loaded last.
+  let loadedMode = null;
+
+  // Indexes the keys of the entities of `mode`'s structure `root` whose path
+  // another entity shares: the path, then `@` and the compute unit of the
+  // top-level entity holding it.
+  function indexKeys(mode, root) {
+    loadedMode = mode;
+    if (indexes.get(mode)?.root === root) return;
+    const keys = new Map();
+    const units = new Map();
+    const byPath = new Map();
+    const walk = (instance, unit) => {
+      (instance.children || []).forEach((child) => {
+        const childUnit = unit ?? child.compute_unit ?? "";
+        if (child.unique_id) units.set(String(child.unique_id), childUnit);
+        if (child.path && child.unique_id) {
+          const path = entityPath(child);
+          if (!byPath.has(path)) byPath.set(path, []);
+          byPath.get(path).push([child, childUnit]);
+        }
+        walk(child, childUnit);
+      });
+    };
+    walk(root, null);
+    byPath.forEach((shared, path) => {
+      if (shared.length < 2) return;
+      shared.forEach(([entity, unit]) =>
+        keys.set(String(entity.unique_id), `${path}@${unit || "-"}`),
+      );
+    });
+    indexes.set(mode, { root, keys, units });
+  }
+
+  // Index of `mode`, by default the store's mode, else the mode loaded last.
+  function indexOf(mode) {
+    return indexes.get(mode ?? SD.store?.get("mode") ?? loadedMode);
+  }
+
+  // Compute unit of the top-level entity holding `entity` in `mode`'s
+  // structure; empty on none.
+  function entityUnit(entity, mode) {
+    return indexOf(mode)?.units.get(String(entity.unique_id)) || "";
+  }
+
+  // Key naming an entity across activities: its runtime path, made unique by
+  // the compute unit where several entities of `mode`'s structure share the
+  // path.
+  function entityKey(entity, mode) {
+    return (
+      indexOf(mode)?.keys.get(String(entity.unique_id)) ?? entityPath(entity)
+    );
   }
 
   // { segment, path, entities[], children: Map } rooted at "/".
@@ -80,15 +142,22 @@
    * Renders the tree into `container`.
    * options: query, expanded (Set of open paths), selectedPath, onSelect(node),
    * onToggle(node) after a fold or unfold, selectable(node) whether a click on
-   * the row selects it (default: it carries an entity), decorate(node, rowElement)
+   * the row selects it (default: it carries an entity), decorate(node, rowElement),
+   * onSelectEntity(entity, node): with it, an entry several entities share
+   * lists each under it by name and compute unit, a click on one runs it, and
+   * the row of the entity keyed `selectedKey` is marked
    * Returns the number of rendered entries that match the query.
    */
   function render(container, root, options = {}) {
     const query = (options.query || "").trim().toLowerCase();
     const visible = visiblePaths(root, query);
     const expanded = options.expanded || new Set();
-    const selectable =
-      options.selectable || ((node) => node.entities.length > 0);
+    // Entries that list their entities each on a row of its own.
+    const listsEntities = (node) =>
+      !!options.onSelectEntity && node.entities.length > 1;
+    const selectable = (node) =>
+      !listsEntities(node) &&
+      (options.selectable || ((n) => n.entities.length > 0))(node);
     let matchCount = 0;
     container.replaceChildren();
 
@@ -99,15 +168,18 @@
           if (!visible.has(node.path)) return;
           const hit = !!query && matches(node, query);
           if (hit) matchCount += 1;
-          const hasChildren = Array.from(node.children.values()).some((c) =>
-            visible.has(c.path),
-          );
+          const hasChildren =
+            listsEntities(node) ||
+            Array.from(node.children.values()).some((c) => visible.has(c.path));
           const open = !!query || expanded.has(node.path);
 
           const row = document.createElement("div");
           row.className = "ns-row";
           row.style.paddingLeft = `${depth * 14 + 4}px`;
-          row.classList.toggle("selected", node.path === options.selectedPath);
+          row.classList.toggle(
+            "selected",
+            !listsEntities(node) && node.path === options.selectedPath,
+          );
           row.classList.toggle("has-entity", node.entities.length > 0);
           row.title = node.path;
 
@@ -142,12 +214,41 @@
               toggle();
               options.onToggle?.(node);
             }
-            options.onSelect?.(node);
+            if (!listsEntities(node)) options.onSelect?.(node);
           });
           list.appendChild(row);
-          if (hasChildren && open) renderLevel(node, list, depth + 1);
+          if (!open) return;
+          if (listsEntities(node))
+            node.entities.forEach((entity) =>
+              list.appendChild(entityRow(node, entity, depth + 1)),
+            );
+          if (hasChildren) renderLevel(node, list, depth + 1);
         });
     };
+    // Row of one of the entities an entry lists.
+    const entityRow = (node, entity, depth) => {
+      const row = document.createElement("div");
+      row.className = "ns-row ns-entity-row";
+      row.style.paddingLeft = `${depth * 14 + 4}px`;
+      row.classList.toggle(
+        "selected",
+        !!options.selectedKey && entityKey(entity) === options.selectedKey,
+      );
+      const unit = entityUnit(entity);
+      row.title = `${entity.name} · ${unit || "no compute unit"}`;
+      const twisty = document.createElement("span");
+      twisty.className = "ns-twisty";
+      const label = document.createElement("span");
+      label.className = `ns-label ns-${entity.entity_type || "namespace"}`;
+      label.textContent = entity.name;
+      const tag = document.createElement("span");
+      tag.className = "ns-unit";
+      tag.textContent = unit || "no unit";
+      row.append(twisty, label, tag);
+      row.addEventListener("click", () => options.onSelectEntity(entity, node));
+      return row;
+    };
+
     renderLevel(root, container, 0);
     return matchCount;
   }
@@ -186,6 +287,8 @@
   SD.NamespaceTree = {
     loadStructure,
     entities,
+    entityPath,
+    entityUnit,
     entityKey,
     build,
     render,
