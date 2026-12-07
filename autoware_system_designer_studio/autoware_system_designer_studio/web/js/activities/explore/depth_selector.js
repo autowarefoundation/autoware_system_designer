@@ -10,9 +10,9 @@
 // draws it at that level, and a click on its name also
 // opens it to its deepest level; the toggle above the list opens every
 // component to its deepest level or closes them all. Direct nodes, the
-// top-level entities without an inside, carry no switch; those that no link
-// joins show for the compute units the store's `unlinked` names, by the
-// toggle on the unit's head.
+// top-level entities without an inside, carry no meter; those that no link
+// joins show for the compute units the store's `unlinked` names, all units
+// at once by the toggle above the list.
 (function () {
   const SD = window.SD;
   const { element, section } = SD.widgets;
@@ -208,12 +208,24 @@
       );
       store.set("depth", formatDepths(depths, fallback));
     });
+    const unlinkedToggle = element("input");
+    unlinkedToggle.type = "checkbox";
+    const unlinkedCount = element("span");
+    const unlinkedRow = element("label", "panel-check");
+    unlinkedRow.title = "Show the direct nodes that no link joins";
+    unlinkedRow.append(unlinkedToggle, unlinkedCount);
+    unlinkedToggle.addEventListener("change", () =>
+      store.set(
+        "unlinked",
+        formatUnits(unlinkedToggle.checked ? [...unitRows.keys()] : []),
+      ),
+    );
     const head = element("div", "component-list-head");
-    head.append(expandRow, element("span", "depth-head", "Depth"));
+    head.append(unlinkedRow, expandRow);
     const list = element("div", "component-list");
     const group = section("Components", head, list);
-    // Component -> its meter; compute unit -> its toggle and the rows of its
-    // unlinked direct nodes.
+    // Component -> its meter; compute unit -> the rows of its unlinked direct
+    // nodes.
     let switches = new Map();
     let unitRows = new Map();
     const fallback = defaultLevel(config);
@@ -222,13 +234,6 @@
       const depths = parseDepths(store.get("depth"));
       depths.set(component.name, level);
       store.set("depth", formatDepths(depths, fallback));
-    }
-
-    function setShown(unit, shown) {
-      const units = parseUnits(store.get("unlinked"));
-      if (shown) units.add(unit);
-      else units.delete(unit);
-      store.set("unlinked", formatUnits(units));
     }
 
     function mark() {
@@ -240,12 +245,19 @@
         expanded &&= level === levels;
       });
       expandAll.checked = expanded;
-      head.hidden = !switches.size;
+      expandRow.hidden = !switches.size;
       const units = parseUnits(store.get("unlinked"));
-      unitRows.forEach(({ toggle, rows }, unit) => {
-        toggle.checked = units.has(unit);
-        rows.forEach((row) => (row.hidden = !toggle.checked));
+      let shown = 0;
+      let count = 0;
+      unitRows.forEach((rows, unit) => {
+        rows.forEach((row) => (row.hidden = !units.has(unit)));
+        shown += units.has(unit);
+        count += rows.length;
       });
+      unlinkedToggle.checked = shown > 0 && shown === unitRows.size;
+      unlinkedToggle.indeterminate = shown > 0 && shown < unitRows.size;
+      unlinkedCount.textContent = `${count} unlinked`;
+      unlinkedRow.hidden = !unitRows.size;
     }
 
     function memberRow(member) {
@@ -272,7 +284,8 @@
       return row;
     }
 
-    // Unit head with the toggle of its unlinked direct nodes, then its members.
+    // Unit head, titling the depth column over a unit with a component, then
+    // its members.
     function unitGroup(unit, members, unlinked) {
       const head = element("div", "component-unit");
       const title = element("span", "component-unit-name", unit || "No unit");
@@ -284,16 +297,9 @@
         if (unlinked.has(member)) rows.push(row);
         return row;
       });
-      if (rows.length) {
-        const toggle = element("input");
-        toggle.type = "checkbox";
-        toggle.addEventListener("change", () => setShown(unit, toggle.checked));
-        const label = element("label", "component-unit-toggle");
-        label.title = "Show the direct nodes of this unit that no link joins";
-        label.append(toggle, `${rows.length} unlinked`);
-        head.appendChild(label);
-        unitRows.set(unit, { toggle, rows });
-      }
+      if (members.some((member) => !isDirectNode(member)))
+        head.appendChild(element("span", "depth-head", "Depth"));
+      if (rows.length) unitRows.set(unit, rows);
       const box = element("div", "component-group");
       box.append(head, ...body);
       return box;
