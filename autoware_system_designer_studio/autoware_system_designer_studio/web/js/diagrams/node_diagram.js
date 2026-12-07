@@ -102,7 +102,7 @@
       this.portDomain = new Map();
       this.portAbsPos = new Map();
       this.globalOverlay = null;
-      this.activeGlobalTopic = null;
+      this.activeGlobalTopics = [];
       // The mode's structure.
       this.structureRoot = null;
       // Deepest design level drawn inside a top-level component: the root is
@@ -200,6 +200,10 @@
       const convertNode = (instance, depth = 0, limit = Infinity) => {
         if (!instance?.unique_id) return null;
         if (depth === 1) limit = this.componentDepth(instance);
+        // An entity drawn without its inside shows the global topics its
+        // nodes publish and subscribe.
+        if (instance.children?.length > 0 && depth >= limit)
+          instance = this._withInnerGlobalPorts(instance);
 
         const nodeId = String(instance.unique_id);
         const style = this._styleOf(nodeId);
@@ -467,6 +471,14 @@
           });
         });
         links = routed;
+        // A carried topic on no link, a global topic or a declared rename,
+        // joins the global topic of each domain on its ports.
+        bridge.topics.forEach((entry) => {
+          if (boxOf(entry).pairs.has(entry.topic)) return;
+          const pair = pairOf(entry);
+          pair.in.is_global = true;
+          pair.out.is_global = true;
+        });
         const drawn = [...boxes.values()].map((box) => {
           const ports = [...box.pairs.values()];
           return {
@@ -644,6 +656,56 @@
         if (direction === "downstream") entry.publishers.push(id);
         else if (direction === "upstream") entry.subscribers.push(id);
       }
+    }
+
+    // Copy of an entity with one global port per domain, topic and side its
+    // nodes use; each port stands for the node ports it gathers.
+    _withInnerGlobalPorts(instance) {
+      const gathered = { in_ports: new Map(), out_ports: new Map() };
+      const walk = (inst) => {
+        if (inst?.entity_type === "node")
+          Object.entries(gathered).forEach(([side, ports]) =>
+            (inst[side] || []).forEach((port) => {
+              if (!this._isGlobalPort(port)) return;
+              const domain = this.portDomain.get(String(port.unique_id)) || "";
+              const key = `${domain}\u0000/${port.topic.join("/")}`;
+              if (!ports.has(key)) ports.set(key, { domain, port, inner: [] });
+              ports.get(key).inner.push({
+                name: port.name || "Port",
+                path: port.port_path || "",
+              });
+            }),
+          );
+        (inst?.children || []).forEach(walk);
+      };
+      (instance.children || []).forEach(walk);
+      const ownerId = String(instance.unique_id);
+      const portsOf = (side) =>
+        [...gathered[side].entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([, { domain, port, inner }]) => {
+            const id = `__global_${side}__${ownerId}__${domain}__${port.topic.join("/")}`;
+            if (domain) this.portDomain.set(id, domain);
+            return {
+              unique_id: id,
+              name: `/${port.topic.join("/")}`,
+              msg_type: port.msg_type,
+              role: port.role,
+              topic: port.topic,
+              is_global: true,
+              communication_domain: port.communication_domain,
+              port_path: instance.path || "",
+              inner_ports: inner,
+            };
+          });
+      const inPorts = portsOf("in_ports");
+      const outPorts = portsOf("out_ports");
+      if (!inPorts.length && !outPorts.length) return instance;
+      return {
+        ...instance,
+        in_ports: [...(instance.in_ports || []), ...inPorts],
+        out_ports: [...(instance.out_ports || []), ...outPorts],
+      };
     }
 
     // A remap owns the topic of the port it rewrites, so it takes the global key's
@@ -1373,7 +1435,7 @@
 
     renderNodeDiagram(graph) {
       this.globalOverlay = null;
-      this.activeGlobalTopic = null;
+      this.activeGlobalTopics = [];
 
       const { layer: svg } = this.createCanvas();
 
@@ -1919,9 +1981,8 @@
     }
 
     onTransform() {
-      if (this.activeGlobalTopic) {
-        this._drawGlobalTopicStar(this.activeGlobalTopic);
-      }
+      if (this.activeGlobalTopics.length)
+        this._drawGlobalTopicStars(this.activeGlobalTopics);
     }
 
     updateTheme() {
@@ -1939,7 +2000,7 @@
 
     clearHighlights() {
       this.nodeConnectionDirections.clear();
-      this.activeGlobalTopic = null;
+      this.activeGlobalTopics = [];
       if (this.globalOverlay) this.globalOverlay.replaceChildren();
 
       const scope = this.currentSvgRoot || this.container;
@@ -2119,16 +2180,21 @@
     // ── Global topics ─────────────────────────────────────────────────────────────
 
     _describeGlobalTopic(entry) {
+      // A port of an entity drawn without its inside stands for its nodes' ports.
       const describe = (id) => {
         const port = this.elementData.get(id) || {};
-        return { name: port.name || "Port", path: port.port_path || "" };
+        return (
+          port.inner_ports || [
+            { name: port.name || "Port", path: port.port_path || "" },
+          ]
+        );
       };
       return {
         topic: entry.communication_domain
           ? `${entry.topic} in ${entry.communication_domain}`
           : entry.topic,
-        publishers: entry.publishers.map(describe),
-        subscribers: entry.subscribers.map(describe),
+        publishers: entry.publishers.flatMap(describe),
+        subscribers: entry.subscribers.flatMap(describe),
       };
     }
 
@@ -2140,25 +2206,53 @@
       return "teal";
     }
 
+    // A global topic and those it continues as across domain bridges: a member
+    // port on a bridge leads to the global topic of its paired port.
+    _bridgedGlobalTopics(entry) {
+      const entries = [entry];
+      for (let i = 0; i < entries.length; i++)
+        entries[i].members.forEach((id) => {
+          const peer = this.elementData.get(id)?.bridge_peer;
+          const next = peer && this._globalTopicOf(this.elementData.get(peer));
+          if (next && !entries.includes(next)) entries.push(next);
+        });
+      return entries;
+    }
+
     highlightGlobalTopic(entry) {
-      entry.members.forEach((id) =>
-        this._applyPortHighlight(
-          id,
-          this._globalSideColor(this._getPortDirection(id)),
+      const entries = this._bridgedGlobalTopics(entry);
+      entries.forEach((topic) =>
+        topic.members.forEach((id) =>
+          this._applyPortHighlight(
+            id,
+            this._globalSideColor(this._getPortDirection(id)),
+          ),
         ),
       );
-      this.activeGlobalTopic = entry;
-      this._drawGlobalTopicStar(entry);
+      this.activeGlobalTopics = entries;
+      this._drawGlobalTopicStars(entries);
     }
 
     // Members of a global topic share no link, so the star is drawn on demand
     // between the member ports and one representative point. Redrawn on every
     // viewport change, which is what keeps its stroke and label screen-sized.
-    _drawGlobalTopicStar(entry) {
+    // Stars of one topic in several domains name their domain.
+    _drawGlobalTopicStars(entries) {
       const overlay = this.globalOverlay;
       if (!overlay) return;
       overlay.replaceChildren();
+      entries.forEach((entry) =>
+        this._drawGlobalTopicStar(
+          overlay,
+          entry,
+          entries.length > 1 && entry.communication_domain
+            ? `${entry.topic} in ${entry.communication_domain}`
+            : entry.topic,
+        ),
+      );
+    }
 
+    _drawGlobalTopicStar(overlay, entry, caption) {
       const positions = (ids) =>
         ids.map((id) => this.portAbsPos.get(id)).filter(Boolean);
       const publishers = positions(entry.publishers);
@@ -2193,7 +2287,7 @@
 
       // One-sided topics reach a producer or consumer outside the system.
       const oneSided = publishers.length === 0 || subscribers.length === 0;
-      this._appendGlobalHub(overlay, entry.topic, hub, metrics, oneSided);
+      this._appendGlobalHub(overlay, caption, hub, metrics, oneSided);
     }
 
     _globalStarMetrics() {
