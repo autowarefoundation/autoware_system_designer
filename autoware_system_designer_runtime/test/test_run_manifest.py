@@ -34,7 +34,7 @@ def test_run_manifest_names_what_the_log_directory_holds(tmp_path):
         deploy=None,
         members=["/sensing/lidar/driver", "/perception/detector"],
         launch="20260521_153012-a1b2",
-        communication_domain="main_mrm",
+        communication_domain="mrm",
         domain_id=3,
     )
     assert path == tmp_path / RUN_MANIFEST
@@ -44,7 +44,7 @@ def test_run_manifest_names_what_the_log_directory_holds(tmp_path):
     assert manifest["compute_unit"] == "main_ecu"
     assert manifest["deploy"] is None
     assert manifest["launch"] == "20260521_153012-a1b2"
-    assert manifest["communication_domain"] == "main_mrm" and manifest["domain_id"] == 3
+    assert manifest["communication_domain"] == "mrm" and manifest["domain_id"] == 3
     assert manifest["system_structure"] == str(structure.resolve())
     assert manifest["started"] > 0
     assert manifest["members"] == ["/sensing/lidar/driver", "/perception/detector"]

@@ -24,7 +24,7 @@ from ..common.substitutions import resolve_substitutions
 
 def node_cmdline(spec: Mapping, parameter_files: Sequence[str] = ()) -> list[str]:
     launcher = spec["launcher"]
-    # Arguments may hold launch-time substitutions.
+    # Launch-time substitutions in the arguments resolve as in the generated launcher.
     extra_args = resolve_substitutions(launcher.get("args", ""), {})
     cmd = build_cmd(launcher)
     if extra_args:

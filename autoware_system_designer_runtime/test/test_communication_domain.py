@@ -39,7 +39,7 @@ def _structure(units, nodes):
 
 UNITS = [
     {"name": "main", "communication_domain": "main", "domain_id": 1},
-    {"name": "main_mrm", "communication_domain": "mrm", "domain_id": 3},
+    {"name": "mrm_ecu", "communication_domain": "mrm", "domain_id": 3},
     {"name": "perception", "communication_domain": "main", "domain_id": 1},
     {"name": "logging"},
     {"name": "tools", "communication_domain": "free"},
@@ -50,7 +50,7 @@ def test_unit_domains_skip_units_in_none_and_identifiers_that_are_no_integer():
     structure = _structure([*UNITS, {"name": "odd", "communication_domain": "odd", "domain_id": True}], [])
     assert unit_domains(structure) == {
         "main": LaunchDomain("main", 1),
-        "main_mrm": LaunchDomain("mrm", 3),
+        "mrm_ecu": LaunchDomain("mrm", 3),
         "perception": LaunchDomain("main", 1),
         "tools": LaunchDomain("free"),
         "odd": LaunchDomain("odd"),
@@ -59,8 +59,8 @@ def test_unit_domains_skip_units_in_none_and_identifiers_that_are_no_integer():
 
 
 def test_selected_unit_gives_its_domain():
-    structure = _structure(UNITS, [_node("a", "main"), _node("b", "main_mrm")])
-    assert launch_domain(structure, "main_mrm") == LaunchDomain("mrm", 3)
+    structure = _structure(UNITS, [_node("a", "main"), _node("b", "mrm_ecu")])
+    assert launch_domain(structure, "mrm_ecu") == LaunchDomain("mrm", 3)
     assert launch_domain(structure, "logging") == LaunchDomain()
 
 
@@ -69,7 +69,7 @@ def test_units_launched_together_share_one_domain():
     assert launch_domain(structure, None) == LaunchDomain("main", 1)
 
 
-@pytest.mark.parametrize("other", ["main_mrm", "logging", "tools"])
+@pytest.mark.parametrize("other", ["mrm_ecu", "logging", "tools"])
 def test_units_of_different_domains_are_not_launched_together(other):
     structure = _structure(UNITS, [_node("a", "main"), _node("b", other)])
     with pytest.raises(RuntimeError) as excinfo:
