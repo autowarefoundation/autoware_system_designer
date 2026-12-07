@@ -524,9 +524,10 @@
     // Communication domain of every instance, port and link, from the nearest
     // instance declaring one. A name is unique within its domain, so a topic is
     // identified by its domain and its name; each element shows its domain as
-    // "name (id)".
+    // "name (id)". Nodes publishing each global topic are indexed by its key.
     _indexDomains(root) {
       this.portDomain.clear();
+      this.globalSources = new Map();
       const ids = new Map(
         (root?.compute_units || [])
           .filter((unit) => typeof unit.communication_domain === "string")
@@ -553,6 +554,14 @@
             port.communication_domain = label(own);
           },
         );
+        if (instance?.entity_type === "node")
+          (instance.out_ports || []).forEach((port) => {
+            if (!this._isGlobalPort(port)) return;
+            const key = this._globalTopicKey(port.unique_id, port);
+            if (!this.globalSources.has(key))
+              this.globalSources.set(key, new Set());
+            this.globalSources.get(key).add(String(instance.unique_id));
+          });
         (instance?.children || []).forEach((child) => walk(child, domain));
         (instance?.links || []).forEach((link) => {
           const from = this.portDomain.get(String(link.from_port?.unique_id));
@@ -659,11 +668,14 @@
     }
 
     // Copy of an entity with one global port per domain, topic and side its
-    // nodes use; each port stands for the node ports it gathers.
+    // nodes use; each port stands for the node ports it gathers. An input
+    // shows only for a topic a node outside the entity publishes in its domain.
     _withInnerGlobalPorts(instance) {
       const gathered = { in_ports: new Map(), out_ports: new Map() };
+      const innerNodes = new Set();
       const walk = (inst) => {
-        if (inst?.entity_type === "node")
+        if (inst?.entity_type === "node") {
+          innerNodes.add(String(inst.unique_id));
           Object.entries(gathered).forEach(([side, ports]) =>
             (inst[side] || []).forEach((port) => {
               if (!this._isGlobalPort(port)) return;
@@ -676,9 +688,15 @@
               });
             }),
           );
+        }
         (inst?.children || []).forEach(walk);
       };
       (instance.children || []).forEach(walk);
+      gathered.in_ports.forEach((_, key) => {
+        const sources = this.globalSources?.get(key) || new Set();
+        if (![...sources].some((id) => !innerNodes.has(id)))
+          gathered.in_ports.delete(key);
+      });
       const ownerId = String(instance.unique_id);
       const portsOf = (side) =>
         [...gathered[side].entries()]
