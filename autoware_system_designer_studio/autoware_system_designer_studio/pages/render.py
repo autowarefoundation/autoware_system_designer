@@ -188,6 +188,9 @@ class Site:
             deployment_name=export.name,
             icons=_scheme_links(SYSTEM_PAGE_ROOT, assets.FAVICONS),
             brand_icons=_scheme_links(SYSTEM_PAGE_ROOT, assets.BRAND_ICONS),
+            loading_icons={
+                theme: _scheme_links(SYSTEM_PAGE_ROOT, frames) for theme, frames in assets.LOADING_ICONS.items()
+            },
             stylesheets=_bundle_links(SYSTEM_PAGE_ROOT, assets.WORKBENCH_STYLESHEETS),
             scripts=_bundle_links(SYSTEM_PAGE_ROOT, assets.WORKBENCH_SCRIPTS),
             entry_script=f"{SYSTEM_PAGE_ROOT}{assets.BUNDLE_DIR}/{assets.WORKBENCH_ENTRY}",

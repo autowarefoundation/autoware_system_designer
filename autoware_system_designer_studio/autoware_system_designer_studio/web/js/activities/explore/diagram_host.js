@@ -13,7 +13,7 @@
 // `onLoad` reports each finished load.
 (function () {
   const SD = window.SD;
-  const { element } = SD.widgets;
+  const { element, loadingOverlay } = SD.widgets;
   const explore = (SD.activities.explore ||= {});
 
   // Highlight state a module may leave on nodes outside its own container.
@@ -59,11 +59,7 @@
   // `openPeripheral(name)` shows a peripheral in the E/E view.
   function diagramHost(main, inspector, config, store, openPeripheral) {
     const container = element("div", "diagram-container");
-    const loading = element("div", "diagram-loading");
-    loading.append(
-      element("div", "spinner"),
-      element("div", "diagram-loading-text", "Loading..."),
-    );
+    const loading = loadingOverlay("Loading...");
     main.classList.add("canvas-view");
     main.append(container, loading);
     let module = null;

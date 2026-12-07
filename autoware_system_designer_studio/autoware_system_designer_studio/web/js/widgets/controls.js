@@ -63,7 +63,11 @@
         upper.getBoundingClientRect().height +
         lower.getBoundingClientRect().height;
       if (total <= 0) return;
-      start = { y: e.clientY, height: upper.getBoundingClientRect().height, total };
+      start = {
+        y: e.clientY,
+        height: upper.getBoundingClientRect().height,
+        total,
+      };
       divider.classList.add("resizing");
       document.body.classList.add("resizing-rows");
       e.preventDefault();
@@ -179,8 +183,25 @@
     return button;
   }
 
+  // Overlay of a canvas while its drawing loads: the studio mark with its
+  // boxes lit in turn, and `text`, set again through `.diagram-loading-text`.
+  // The mark's frames, one per lit box, take turns by an opacity animation,
+  // which the compositor runs while a layout holds the main thread.
+  function loadingOverlay(text) {
+    const overlay = element("div", "diagram-loading");
+    const template = document.getElementById("loading-mark");
+    if (template) {
+      const mark = element("div", "loading-mark");
+      mark.appendChild(template.content.cloneNode(true));
+      overlay.appendChild(mark);
+    }
+    overlay.appendChild(element("div", "diagram-loading-text", text));
+    return overlay;
+  }
+
   SD.widgets = {
     element,
+    loadingOverlay,
     section,
     sideSplit,
     stackSplit,

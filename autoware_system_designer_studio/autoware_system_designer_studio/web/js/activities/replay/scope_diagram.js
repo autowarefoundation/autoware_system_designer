@@ -8,7 +8,7 @@
 // a node toggles the recording of its topic.
 (function () {
   const SD = window.SD;
-  const { element } = SD.widgets;
+  const { element, loadingOverlay } = SD.widgets;
   const replay = (SD.activities.replay ||= {});
   const SVG_NS = ElkCanvas.SVG_NS;
 
@@ -675,11 +675,7 @@
     fit.title = "Fit the scope in the view";
     const menu = element("div", "replay-menu");
     menu.hidden = true;
-    const loading = element("div", "diagram-loading");
-    loading.append(
-      element("div", "spinner"),
-      element("div", "diagram-loading-text", "Laying out the scope..."),
-    );
+    const loading = loadingOverlay("Laying out the scope...");
     loading.hidden = true;
     pane.append(canvas, empty, summary, fit, menu, loading);
 

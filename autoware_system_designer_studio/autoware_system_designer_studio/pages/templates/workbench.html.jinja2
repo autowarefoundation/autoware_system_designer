@@ -189,6 +189,14 @@
       </div>
     </div>
 
+    <template id="loading-mark">
+      {% for theme, frames in loading_icons.items() %}
+      {% for box, href in frames.items() %}
+      <img class="loading-mark-frame box-{{ box }} theme-{{ theme }}-only" src="{{ href }}" alt="" />
+      {% endfor %}
+      {% endfor %}
+    </template>
+
     <script src="{{ entry_script }}"></script>
   </body>
 </html>
