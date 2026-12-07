@@ -77,7 +77,19 @@
       loading.querySelector(".diagram-loading-text").textContent = text || "";
     }
 
+    // Settles once the overlay is painted, so a layout that holds the main
+    // thread starts behind it; a hidden page settles by the timeout.
+    const painted = () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => setTimeout(resolve, 0));
+        setTimeout(resolve, 100);
+      });
+
+    // Latest load; an earlier one leaves the overlay to it.
+    let loadCount = 0;
+
     async function load() {
+      const loadId = ++loadCount;
       const diagram = config.diagrams.find(
         (d) => d.type === store.get("diagram"),
       );
@@ -92,6 +104,7 @@
       inspector.reset();
       showLoading(`Loading ${diagram.label.toLowerCase()}...`);
       try {
+        await painted();
         const structure = await SD.NamespaceTree.loadStructure(
           config.dataBase,
           mode,
@@ -133,7 +146,10 @@
           },
           onOpenPeripheral: openPeripheral,
         });
-        applyLiveStates(module);
+        const current = module;
+        applyLiveStates(current);
+        // The overlay stays until the first layout is drawn.
+        await current.ready;
       } catch (error) {
         console.error("Error loading diagram:", error);
         container.replaceChildren(
@@ -144,7 +160,7 @@
           ),
         );
       } finally {
-        showLoading("");
+        if (loadId === loadCount) showLoading("");
       }
       loadListeners.forEach((listener) => listener());
     }
