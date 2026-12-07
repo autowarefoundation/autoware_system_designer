@@ -45,10 +45,10 @@ compute_units:
     description: Planning and control.
     communication_domain: main
   - name: vehicle_system
-    description: Vehicle interface, system monitoring and the bridge to the minimal risk maneuver.
+    description: Vehicle interface and system monitoring.
     communication_domain: main
   - name: mrm
-    description: Minimal risk maneuver.
+    description: Minimal risk maneuver and the bridge to the main domain.
     communication_domain: mrm
 
 domain_bridges:
