@@ -69,11 +69,12 @@
 
   // ── Cards ───────────────────────────────────────────────────────────────────
 
-  function topicCard(topic) {
+  // A topic name is unique within its communication domain.
+  function topicCard(topic, domain) {
     const row = element("div", "info-row");
     const value = Array.isArray(topic) ? "/" + topic.join("/") : topic;
     row.appendChild(element("span", "info-value info-value-full", value));
-    return card("Topic", row);
+    return card(domain ? `Topic in ${domain}` : "Topic", row);
   }
 
   function infoCard(data) {
@@ -525,7 +526,7 @@
     panel.innerHTML = "";
 
     const cards = [
-      data.topic ? topicCard(data.topic) : null,
+      data.topic ? topicCard(data.topic, data.communication_domain) : null,
       data.global_topic ? globalTopicCard(data.global_topic) : null,
       data.event ? eventCard(data.event) : null,
       data.latency ? latencyCard(data.latency) : null,

@@ -98,6 +98,8 @@
       this.portToNode = new Map();
       this.nodeConnectionDirections = new Map();
       this.globalTopics = new Map();
+      // Port id -> name of its communication domain.
+      this.portDomain = new Map();
       this.portAbsPos = new Map();
       this.globalOverlay = null;
       this.activeGlobalTopic = null;
@@ -163,6 +165,7 @@
       this.titles.clear();
       this.titleLayouts.clear();
       this._indexParents(root);
+      this._indexDomains(root);
       this._indexSteps(root);
       // A root with boundary ports is a subsystem: its interface ports sit on
       // its box, labelled outside with the topic each one is bound to.
@@ -261,7 +264,8 @@
           node.properties["org.eclipse.elk.portConstraints"] = "FIXED_ORDER";
           const count = node.ports.length;
           node.ports.forEach((port, index) => {
-            const east = port.properties["org.eclipse.elk.port.side"] === "EAST";
+            const east =
+              port.properties["org.eclipse.elk.port.side"] === "EAST";
             const row = east ? index - (count >> 1) : index;
             port.properties["org.eclipse.elk.port.index"] = String(
               east ? row : count - 1 - row,
@@ -406,7 +410,13 @@
               // The row's input label names the topic for both ports.
               unlabeled: side === "out",
               msg_type: entry.message_type,
-              topic: entry.topic.split("/").filter(Boolean),
+              // Each port names the topic in its own domain.
+              topic: (side === "out" && entry.far_name
+                ? entry.far_name
+                : entry.topic
+              )
+                .split("/")
+                .filter(Boolean),
               communication_domain: side === "in" ? entry.from : entry.to,
               domain_bridge: bridge.name,
             });
@@ -452,6 +462,7 @@
             ...link,
             ...mark,
             unique_id: `${link.unique_id}__out_of_bridge`,
+            topic: entry.far_name || entry.topic,
             from_port: pair.out,
           });
         });
@@ -462,6 +473,7 @@
             ...instance,
             unique_id: box.id,
             domain_bridge: { type: bridge.type, direction: box.direction },
+            communication_domain: box.direction,
             in_ports: ports.map((pair) => pair.in),
             out_ports: ports.map((pair) => pair.out),
           };
@@ -495,6 +507,49 @@
         });
       };
       walk(root);
+    }
+
+    // Communication domain of every instance, port and link, from the nearest
+    // instance declaring one. A name is unique within its domain, so a topic is
+    // identified by its domain and its name; each element shows its domain as
+    // "name (id)".
+    _indexDomains(root) {
+      this.portDomain.clear();
+      const ids = new Map(
+        (root?.compute_units || [])
+          .filter((unit) => typeof unit.communication_domain === "string")
+          .map((unit) => [unit.communication_domain, unit.domain_id]),
+      );
+      (root?.domain_bridges || []).forEach((bridge) =>
+        (bridge.domains || []).forEach((domain) => {
+          if (!ids.has(domain.name)) ids.set(domain.name, domain.id);
+        }),
+      );
+      const label = (domain) =>
+        Number.isInteger(ids.get(domain))
+          ? `${domain} (${ids.get(domain)})`
+          : domain;
+      const walk = (instance, inherited) => {
+        const domain = instance?.communication_domain || inherited;
+        if (domain && instance !== root)
+          instance.communication_domain = label(domain);
+        [...(instance?.in_ports || []), ...(instance?.out_ports || [])].forEach(
+          (port) => {
+            const own = port.communication_domain || domain;
+            if (!own || !port.unique_id) return;
+            this.portDomain.set(String(port.unique_id), own);
+            port.communication_domain = label(own);
+          },
+        );
+        (instance?.children || []).forEach((child) => walk(child, domain));
+        (instance?.links || []).forEach((link) => {
+          const from = this.portDomain.get(String(link.from_port?.unique_id));
+          const to = this.portDomain.get(String(link.to_port?.unique_id));
+          if (from && from === to) link.communication_domain = label(from);
+        });
+      };
+      walk(root, "");
+      this.domainLabel = label;
     }
 
     // Scale step of every drawn box. A childless box sits at step 0; a box
@@ -567,11 +622,12 @@
         if (!this._isGlobalPort(data)) continue;
         if (!this.portToNode.has(id)) continue;
 
-        const topicKey = "/" + data.topic.join("/");
+        const topicKey = this._globalTopicKey(id, data);
         let entry = this.globalTopics.get(topicKey);
         if (!entry) {
           entry = {
-            topic: topicKey,
+            topic: "/" + data.topic.join("/"),
+            communication_domain: data.communication_domain || "",
             members: [],
             publishers: [],
             subscribers: [],
@@ -602,7 +658,14 @@
 
     _globalTopicOf(portData) {
       if (!this._isGlobalPort(portData)) return null;
-      return this.globalTopics.get("/" + portData.topic.join("/")) || null;
+      const key = this._globalTopicKey(portData.unique_id, portData);
+      return this.globalTopics.get(key) || null;
+    }
+
+    // A global topic is one per communication domain and name.
+    _globalTopicKey(portId, portData) {
+      const domain = this.portDomain.get(String(portId)) || "";
+      return `${domain}\u0000/${portData.topic.join("/")}`;
     }
 
     getContainerTarget(data) {
@@ -2061,7 +2124,9 @@
         return { name: port.name || "Port", path: port.port_path || "" };
       };
       return {
-        topic: entry.topic,
+        topic: entry.communication_domain
+          ? `${entry.topic} in ${entry.communication_domain}`
+          : entry.topic,
         publishers: entry.publishers.map(describe),
         subscribers: entry.subscribers.map(describe),
       };
