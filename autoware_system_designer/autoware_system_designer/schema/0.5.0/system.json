@@ -130,7 +130,7 @@
           "prefix": {
             "type": "string",
             "pattern": "^(/[a-z][a-z0-9_]*)+$",
-            "description": "Name prefix the topics and services of this domain take in another domain, across a domain bridge; required on a bridged domain"
+            "description": "Name prefix the topics and services of this domain take in another domain, across a domain bridge; distinct per domain, required on a bridged domain"
           }
         },
         "additionalProperties": false
@@ -160,7 +160,7 @@
           },
           "communication_domain": {
             "type": "string",
-            "description": "Name of the declared communication domain the unit's nodes run in; without it the unit runs in the domain of the environment it is launched in"
+            "description": "Name of the declared communication domain the unit's nodes run in; without it the unit runs in the default domain, the declared one of the lowest id"
           }
         },
         "additionalProperties": false

@@ -15,7 +15,11 @@
 import logging
 from typing import Callable, Dict
 
-from autoware_system_designer.builder.compute_units import check_communication_domains, check_component_compute_units
+from autoware_system_designer.builder.compute_units import (
+    apply_default_communication_domain,
+    check_communication_domains,
+    check_component_compute_units,
+)
 from autoware_system_designer.builder.domain_bridges import (
     apply_bridge_names,
     apply_domain_bridges,
@@ -94,6 +98,7 @@ class DeploymentInstance(Instance):
             # 1. set component instances
             check_component_compute_units(system_config)
             check_communication_domains(system_config)
+            apply_default_communication_domain(system_config)
             check_domain_bridges(system_config)
             logger.info(f"Instance '{self.name}': setting component instances")
             set_instances(self, system_config.full_name, config_registry)

@@ -120,7 +120,8 @@ class ComputeUnit:
     environment has to provide, whatever hardware that turns out to be.
 
     ``communication_domain`` names the declared communication domain the unit's
-    nodes run in; None leaves it to the environment the unit is launched in.
+    nodes run in; None takes the default domain, the declared one of the lowest
+    identifier, and without declared domains leaves it to the environment.
     """
 
     name: str

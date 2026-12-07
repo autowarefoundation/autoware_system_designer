@@ -90,6 +90,7 @@ def apply_bridge_names(instance: "Instance") -> None:
 
     A name the bridge shares keeps the publisher's; a renamed one takes its declared name; a global port
     keeps its own. A module input then names what its node inputs receive, in the module's domain.
+    Every publisher of a port reaches it under one name, whichever domain it runs in.
     """
     system_config = instance.configuration
     bridges = getattr(system_config, "domain_bridges", None) or []
@@ -98,18 +99,29 @@ def apply_bridge_names(instance: "Instance") -> None:
     unit_domains = _unit_domains(system_config)
     prefixes = _domain_prefixes(system_config)
     by_domains = {frozenset(bridge.domains): bridge for bridge in bridges}
+    arrivals: Dict[int, Tuple[Any, Dict[str, Tuple[Any, Optional[str]]]]] = {}
     for out_port, publisher, in_port, subscriber in _cross_domain_connections(instance):
         source = unit_domains.get(publisher.compute_unit)
         target = unit_domains.get(subscriber.compute_unit)
-        if source is None or target is None or source == target or in_port.is_global:
+        if in_port.is_global:
             continue
-        bridge = by_domains.get(frozenset((source, target)))
         name = out_port.get_topic()
-        if bridge is None or name in bridge.shared_names:
-            continue
-        is_service = {out_port.role, in_port.role} == _SERVICE_ROLES
-        far = bridge.far_names().get((source, name)) or far_side_name(name, prefixes[source], is_service)
-        in_port.bridged_topic = far.lstrip("/").split("/")
+        bridge = by_domains.get(frozenset((source, target))) if source != target else None
+        if bridge is not None and name not in bridge.shared_names:
+            is_service = {out_port.role, in_port.role} == _SERVICE_ROLES
+            name = bridge.far_names().get((source, name)) or far_side_name(name, prefixes[source], is_service)
+            in_port.bridged_topic = name.lstrip("/").split("/")
+        arrivals.setdefault(id(in_port), (in_port, {}))[1].setdefault(name, (out_port, source))
+    for in_port, names in arrivals.values():
+        if len(names) > 1 and len({domain for _, domain in names.values()}) > 1:
+            listed = "".join(
+                f"\n  {port.port_path} in '{domain}' as '{name}'" for name, (port, domain) in sorted(names.items())
+            )
+            raise ValidationError(
+                f"[E_TOPIC_CONFLICT] {in_port.role or 'input'} '{in_port.port_path}' is reached under "
+                f"{len(names)} names across communication domains, and a port takes one topic:{listed}\n"
+                "Share the name on the bridge, or connect publishers of one domain."
+            )
     _bridge_interface_inputs(instance)
 
 
@@ -257,8 +269,8 @@ def domain_bridge_records(instance: "Instance") -> List[Dict[str, Any]]:
 
     A bridge carries a connection whose two ends run in its two domains: a topic from the publisher's
     domain to the subscriber's, a service from the server's domain to the client's. A connection crossing
-    domains no bridge joins is reported, as is one a bridge cannot carry. A unit in no domain is no
-    participant of any; it is reported once it connects to a unit in one.
+    domains no bridge joins is reported, as is one a bridge cannot carry. A name a bridge writes into
+    a domain is never one it carries out of that domain.
     """
     records, issues = _carried_connections(instance, report=True)
     for issue in issues:
@@ -294,23 +306,10 @@ def _carried_connections(instance: "Instance", report: bool) -> Tuple[List[Dict[
     by_domains = {frozenset(bridge.domains): bridge for bridge in bridges}
     topics: Dict[str, Dict[Tuple[str, str], Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
     services: Dict[str, Dict[str, Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
-    outside: set = set()
 
     for out_port, publisher, in_port, subscriber in _cross_domain_connections(instance):
         source = unit_domains.get(publisher.compute_unit)
         target = unit_domains.get(subscriber.compute_unit)
-        if (source is None) != (target is None):
-            unit, peer = (
-                (publisher.compute_unit, subscriber.compute_unit)
-                if source is None
-                else (subscriber.compute_unit, publisher.compute_unit)
-            )
-            if report and (unit, peer) not in outside:
-                outside.add((unit, peer))
-                logger.warning(
-                    f"Compute unit '{unit}' is in no communication domain and connects to '{peer}' in "
-                    f"'{source or target}', e.g. '{out_port.port_path}' -> '{in_port.port_path}'"
-                )
         if source is None or target is None or source == target:
             continue
         connection = f"'{out_port.port_path}' -> '{in_port.port_path}'"
@@ -351,15 +350,11 @@ def _carried_connections(instance: "Instance", report: bool) -> Tuple[List[Dict[
         entry = {"topic": topic, "message_type": out_port.msg_type, "from": source, "to": target}
         if not shared:
             entry["far_name"] = in_port.get_topic()
-        key = (topic, source)
-        known = topics[bridge.name].setdefault(key, entry)
-        if shared and (topic, target) in topics[bridge.name]:
-            raise ValidationError(
-                f"Shared topic '{topic}' crosses the communication domains '{source}' and '{target}' in both "
-                f"directions; domain bridge '{bridge.name}' would return each message to its origin"
-            )
+        topics[bridge.name].setdefault((topic, source), entry)
 
     _carry_declared_renames(instance, bridges, unit_domains, topics, services, issues)
+    for bridge in bridges:
+        _check_one_way(bridge, list(topics[bridge.name].values()))
 
     populated = _populated_domains(instance, unit_domains, bridges)
     records = []
@@ -381,6 +376,27 @@ def _carried_connections(instance: "Instance", report: bool) -> Tuple[List[Dict[
         }
         records.append(record)
     return records, issues
+
+
+def _check_one_way(bridge: DomainBridge, entries: List[Dict[str, Any]]) -> None:
+    """A bridge carries a topic in one direction, and never out of a domain what it writes into it."""
+    origins: Dict[str, str] = {}
+    written: Dict[Tuple[str, str], str] = {}
+    for entry in entries:
+        origin = origins.setdefault(entry["topic"], entry["from"])
+        if origin != entry["from"]:
+            raise ValidationError(
+                f"Topic '{entry['topic']}' crosses domain bridge '{bridge.name}' from both '{origin}' and "
+                f"'{entry['from']}'; a bridge carries a topic one way"
+            )
+        written[(entry["to"], entry.get("far_name") or entry["topic"])] = entry["topic"]
+    for entry in entries:
+        echoed = written.get((entry["from"], entry["topic"]))
+        if echoed is not None:
+            raise ValidationError(
+                f"Domain bridge '{bridge.name}' writes '{echoed}' into '{entry['from']}' as '{entry['topic']}' "
+                f"and carries '{entry['topic']}' out of '{entry['from']}' again; a bridge never echoes a topic"
+            )
 
 
 def _carry_declared_renames(

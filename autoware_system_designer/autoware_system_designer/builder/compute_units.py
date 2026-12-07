@@ -16,13 +16,17 @@
 
 from __future__ import annotations
 
+import dataclasses
+import logging
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.source_location import format_source, source_from_config
 from autoware_system_designer.model import serde
 from autoware_system_designer.model.config import COMPUTE_UNIT_NAME_PATTERN, SystemConfig
+
+logger = logging.getLogger(__name__)
 
 
 def compute_unit_names(system_config: SystemConfig) -> List[str]:
@@ -31,19 +35,22 @@ def compute_unit_names(system_config: SystemConfig) -> List[str]:
 
 
 def compute_unit_records(system_config: SystemConfig) -> List[Dict[str, Any]]:
-    """Export records of the declared units; a unit in a domain with an identifier carries it as ``domain_id``."""
+    """Export records of the declared units, each in its domain or the default one; a unit in a domain with an
+    identifier carries it as ``domain_id``."""
     ids = {domain.name: domain.id for domain in system_config.communication_domains or []}
+    default = default_communication_domain(system_config)
     records = []
     for unit in system_config.compute_units or []:
-        record = serde.dump(unit)
-        if ids.get(unit.communication_domain) is not None:
-            record["domain_id"] = ids[unit.communication_domain]
+        domain = unit.communication_domain or default
+        record = serde.dump(dataclasses.replace(unit, communication_domain=domain))
+        if ids.get(domain) is not None:
+            record["domain_id"] = ids[domain]
         records.append(record)
     return records
 
 
 def check_communication_domains(system_config: SystemConfig) -> None:
-    """Declared domains are unique in name and identifier, and each unit's domain is a declared one.
+    """Declared domains are unique in name, identifier and prefix, and each unit's domain is a declared one.
 
     Runs on the resolved config, like the component binding check.
     """
@@ -64,6 +71,17 @@ def check_communication_domains(system_config: SystemConfig) -> None:
                 f"{domain.id}{format_source(src)}"
             )
         by_id[domain.id] = domain.name
+    by_prefix: Dict[str, str] = {}
+    for idx, domain in enumerate(domains):
+        if not domain.prefix:
+            continue
+        other = by_prefix.setdefault(domain.prefix, domain.name)
+        if other != domain.name:
+            src = source_from_config(system_config, f"/communication_domains/{idx}/prefix")
+            raise ValidationError(
+                f"Communication domains '{other}' and '{domain.name}' share the prefix "
+                f"'{domain.prefix}'{format_source(src)}"
+            )
     for idx, unit in enumerate(system_config.compute_units or []):
         if unit.communication_domain is not None and unit.communication_domain not in names:
             src = source_from_config(system_config, f"/compute_units/{idx}/communication_domain")
@@ -71,6 +89,32 @@ def check_communication_domains(system_config: SystemConfig) -> None:
                 f"Compute unit '{unit.name}' references undeclared communication domain "
                 f"'{unit.communication_domain}'; declared communication domains: {names}{format_source(src)}"
             )
+
+
+def default_communication_domain(system_config: SystemConfig) -> Optional[str]:
+    """Domain of a unit declaring none: the declared domain of the lowest identifier, else the first declared."""
+    domains = system_config.communication_domains or []
+    with_id = [domain for domain in domains if domain.id is not None]
+    if with_id:
+        return min(with_id, key=lambda domain: domain.id).name
+    return domains[0].name if domains else None
+
+
+def apply_default_communication_domain(system_config: SystemConfig) -> None:
+    """Place each unit declaring no communication domain in the default one, once the system declares any."""
+    default = default_communication_domain(system_config)
+    if default is None or not system_config.compute_units:
+        return
+    units = []
+    for unit in system_config.compute_units:
+        if unit.communication_domain is None:
+            logger.warning(
+                f"Compute unit '{unit.name}' declares no communication domain; "
+                f"it runs in the default communication domain '{default}'"
+            )
+            unit = dataclasses.replace(unit, communication_domain=default)
+        units.append(unit)
+    system_config.compute_units = units
 
 
 def check_component_compute_units(system_config: SystemConfig) -> None:

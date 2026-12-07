@@ -18,6 +18,7 @@ import pytest
 import yaml
 from pipeline_harness import run_pipeline, stage_case
 
+from autoware_system_designer.builder.compute_units import check_communication_domains, default_communication_domain
 from autoware_system_designer.builder.domain_bridges import check_domain_bridges
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.model.config import DomainBridge
@@ -211,7 +212,7 @@ def test_system_without_bridges_exports_none(tmp_path, capfd):
     assert "'main' -> 'sub', which no domain bridge joins" in capfd.readouterr().err
 
 
-def test_unit_in_no_domain_is_reported_once_it_connects_to_a_unit_in_one(tmp_path, capfd):
+def test_unit_without_a_domain_runs_in_the_default_domain(tmp_path, capfd):
     workspace = _stage_multi_with_bridge(tmp_path)
     system = workspace / "units_pkg" / "Multi.system.yaml"
     system.write_text(
@@ -219,11 +220,76 @@ def test_unit_in_no_domain_is_reported_once_it_connects_to_a_unit_in_one(tmp_pat
     )
     run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
 
-    reported = [line for line in capfd.readouterr().err.splitlines() if "is in no communication domain" in line]
-    # Once per mode that holds the connection; the solo mode has no listener.
-    assert len(reported) == 1
-    assert "'sub_ecu'" in reported[0] and "'main_ecu' in 'main'" in reported[0]
+    defaulted = [line for line in capfd.readouterr().err.splitlines() if "declares no communication domain" in line]
+    assert defaulted and all("'sub_ecu'" in line and "'main'" in line for line in defaulted)
+    units = {unit["name"]: unit for unit in run.structure("default")["metadata"]["compute_units"]}
+    assert (units["sub_ecu"]["communication_domain"], units["sub_ecu"]["domain_id"]) == ("main", 1)
+    # Talker and listener share the default domain; the bridge carries nothing.
     assert run.structure("default")["metadata"]["domain_bridges"][0]["topics"] == []
+
+
+def test_default_domain_is_the_one_of_the_lowest_identifier(tmp_path):
+    assert default_communication_domain(_parse(tmp_path)) == "main"
+    assert default_communication_domain(_parse(tmp_path, BRIDGE_SYSTEM.replace("    id: 1\n", "    id: 5\n"))) == "mrm"
+
+
+def test_domains_of_one_prefix_are_rejected(tmp_path):
+    config = _parse(tmp_path, BRIDGE_SYSTEM.replace("    prefix: /mrm\n", "    prefix: /main\n"))
+    with pytest.raises(ValidationError, match=r"'main' and 'mrm' share the prefix '/main'"):
+        check_communication_domains(config)
+
+
+def _add_components(workspace, components: str, connections: str) -> None:
+    system = workspace / "units_pkg" / "Multi.system.yaml"
+    system.write_text(system.read_text().replace("connections:\n", f"{components}\nconnections:\n{connections}"))
+
+
+def test_topic_crossing_a_bridge_both_ways_is_rejected(tmp_path):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    _add_components(
+        workspace,
+        "  - name: talker_back\n    entity: Talker.node\n    path: /talker\n    compute_unit: sub_ecu\n"
+        "  - name: listener_back\n    entity: Listener.node\n    compute_unit: main_ecu\n",
+        "  - - talker_back.publisher.chatter\n    - listener_back.subscriber.chatter\n",
+    )
+    with pytest.raises(Exception, match=r"crosses domain bridge 'sub_bridge' from both .* carries a topic one way"):
+        run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
+
+
+def test_bridge_echoing_a_topic_back_is_rejected(tmp_path):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    plain = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "plain")
+    (topic,) = plain.structure("default")["metadata"]["domain_bridges"][0]["topics"]
+
+    # A node of ``sub`` publishes, back to ``main``, the name the bridge writes into ``sub``.
+    path = topic["far_name"].rsplit("/", 1)[0]
+    _add_components(
+        workspace,
+        f"  - name: echo\n    entity: Talker.node\n    path: {path}\n    compute_unit: sub_ecu\n"
+        "  - name: listener_back\n    entity: Listener.node\n    compute_unit: main_ecu\n",
+        "  - - echo.publisher.chatter\n    - listener_back.subscriber.chatter\n",
+    )
+    with pytest.raises(Exception, match=r"carries '/main.*' out of 'sub' again; a bridge never echoes a topic"):
+        run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "echo")
+
+
+def test_subscriber_fed_from_two_domains_is_rejected(tmp_path):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    _add_components(
+        workspace,
+        "  - name: talker_twin\n    entity: Talker.node\n    path: /talker\n    compute_unit: sub_ecu\n",
+        "  - - talker_twin.publisher.chatter\n    - listener.subscriber.chatter\n",
+    )
+    with pytest.raises(Exception, match=r"E_TOPIC_CONFLICT.* reached under 2 names across communication domains"):
+        run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "renamed")
+
+    # A shared name reaches the subscriber from both domains under the publishers' name.
+    plain = run_pipeline(_stage_multi_with_bridge(tmp_path / "plain"), "units_pkg/Multi.system.yaml", tmp_path / "p")
+    (topic,) = plain.structure("default")["metadata"]["domain_bridges"][0]["topics"]
+    _declare_bridge_field(workspace, f"    shared_names: [{topic['topic']}]\n")
+    run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "shared")
+    listener = next(child for child in run.structure("default")["data"]["children"] if child["name"] == "listener")
+    assert "/" + "/".join(listener["in_ports"][0]["topic"]) == topic["topic"]
 
 
 _SERVICE_NODE = """\

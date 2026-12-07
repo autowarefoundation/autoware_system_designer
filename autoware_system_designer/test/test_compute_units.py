@@ -391,24 +391,22 @@ def test_unit_launcher_sets_the_identifier_of_the_unit_domain(tmp_path):
     run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
 
     artifacts = load_build_artifacts(str(run.out_root), run.system_name)
-    assert [unit.get("communication_domain") for unit in artifacts.compute_units] == [None, "sub", "free"]
-    assert [unit.get("domain_id") for unit in artifacts.compute_units] == [None, 2, None]
-    # A unit declaring no domain exports no entry for it, a domain without an identifier none for that.
-    assert "communication_domain" not in artifacts.compute_units[0]
+    # A unit declaring no domain takes the default one; a domain without an identifier exports none.
+    assert [unit.get("communication_domain") for unit in artifacts.compute_units] == ["sub", "sub", "free"]
+    assert [unit.get("domain_id") for unit in artifacts.compute_units] == [2, 2, None]
     assert "domain_id" not in artifacts.compute_units[2]
 
     for mode in ("default", "solo"):
         units = {unit["name"]: unit for unit in run.structure(mode)["metadata"]["compute_units"]}
         assert units["sub_ecu"]["communication_domain"] == "sub" and units["sub_ecu"]["domain_id"] == 2
-        assert "communication_domain" not in units["main_ecu"]
-        sub = (run.launcher_dir(mode) / "sub_ecu" / "sub_ecu.launch.xml").read_text()
-        assert '<set_env name="ROS_DOMAIN_ID" value="2"/>' in sub
-        main = (run.launcher_dir(mode) / "main_ecu" / "main_ecu.launch.xml").read_text()
-        assert "ROS_DOMAIN_ID" not in main
+        assert units["main_ecu"]["communication_domain"] == "sub"
+        for unit in ("sub_ecu", "main_ecu"):
+            launcher = (run.launcher_dir(mode) / unit / f"{unit}.launch.xml").read_text()
+            assert '<set_env name="ROS_DOMAIN_ID" value="2"/>' in launcher
 
 
 def test_launcher_rejects_an_identifier_that_is_no_ros_domain(tmp_path):
     workspace = _stage_multi_with_domains(tmp_path, sub_id=233)
     with pytest.raises(Exception) as excinfo:
         run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
-    assert "233" in str(excinfo.value) and "sub_ecu" in str(excinfo.value)
+    assert "identifier 233 is no ROS domain" in str(excinfo.value)
