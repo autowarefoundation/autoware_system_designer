@@ -218,10 +218,13 @@
   stroke-width: 2.5;
 }
 
-.wiring-rail.selected,
 .wiring-wire.selected {
   stroke: var(--border-active);
   stroke-width: 3.5;
+}
+
+.wiring-rail.selected {
+  stroke: var(--border-active);
 }
 
 /* Load of a mode's flows on the connections */

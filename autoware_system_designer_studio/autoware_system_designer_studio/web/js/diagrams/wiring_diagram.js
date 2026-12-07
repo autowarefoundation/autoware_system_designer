@@ -335,6 +335,20 @@
         if (node.getAttribute(attribute) === selection.id)
           node.classList.add("selected");
       });
+      // A rail is selected together with the connections it joins.
+      if (
+        selection.type !== "device" ||
+        !layout.rails.some((rail) => rail.id === selection.id)
+      )
+        return;
+      const joined = new Set(
+        layout.wires
+          .filter((wire) => wire.ends.some((e) => e.owner === selection.id))
+          .map((wire) => wire.id),
+      );
+      root.querySelectorAll(".wiring-wire[data-connection]").forEach((node) => {
+        if (joined.has(node.dataset.connection)) node.classList.add("selected");
+      });
     }
 
     return {
