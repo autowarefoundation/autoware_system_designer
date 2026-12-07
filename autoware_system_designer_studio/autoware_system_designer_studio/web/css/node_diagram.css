@@ -53,7 +53,7 @@
   transition: all 0.2s;
 }
 
-/* Domain bridge: cut-corner box in the colour of the links it carries */
+/* Domain bridge: box with a pier on each port side, in the colour of the links it carries */
 .node-rect.domain-bridge {
   stroke: var(--state-warning);
   stroke-dasharray: none;

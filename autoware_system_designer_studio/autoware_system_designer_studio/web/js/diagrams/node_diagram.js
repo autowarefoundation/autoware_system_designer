@@ -31,6 +31,18 @@
   // weighs links by it, so the boxes are ordered by the peers they feed and
   // are fed by; parallel links between one pair count once.
   const PEER_LINK_PRIORITY = 1000;
+  // Pier of a domain bridge box from its port side, the shift of its port
+  // labels past the pier, and the gap of the labels to the split between the
+  // two domains, in port label offsets.
+  const BRIDGE_PIER_INSET = 1.5;
+  const BRIDGE_LABEL_SHIFT = 2;
+  const BRIDGE_SPLIT_GAP = 1.5;
+  // Grey tone of each half of a domain bridge box, by the index of the half's
+  // domain in the bridge's domains.
+  const BRIDGE_TONES = {
+    light: ["#e4e4e4", "#b4b4b4"],
+    dark: ["#4a4a4a", "#2a2a2a"],
+  };
 
   // Title of a box that holds other boxes: font size as a power of its
   // laid-out width, TITLE_BASE_SIZE at TITLE_BASE_WIDTH, snapped to the
@@ -187,15 +199,13 @@
             width: style.portSize,
             height: style.portSize,
             properties: { "org.eclipse.elk.port.side": side },
-            labels: port.unlabeled
-              ? []
-              : [
-                  {
-                    text,
-                    width: this.measureTextWidth(text, style.portLabelFontSz),
-                    height: style.portSize,
-                  },
-                ],
+            labels: [
+              {
+                text,
+                width: this.measureTextWidth(text, style.portLabelFontSz),
+                height: style.portSize,
+              },
+            ],
           });
         });
       };
@@ -404,6 +414,9 @@
                 ? `${instance.unique_id}__${direction}`
                 : String(instance.unique_id),
               direction: `${label(entry.from)} \u2192 ${label(entry.to)}`,
+              tones: [entry.from, entry.to].map((domain) =>
+                (bridge.domains || []).findIndex((d) => d.name === domain),
+              ),
               pairs: new Map(),
             });
           return boxes.get(direction);
@@ -411,18 +424,13 @@
         const pairOf = (entry) => {
           const box = boxOf(entry);
           if (!box.pairs.has(entry.topic)) {
-            // The input names the topic, the output the domain it leaves into.
+            // Each port names the topic in its own domain.
             const port = (side, peer) => ({
               unique_id: `__bridge_${side}__${box.id}__${entry.topic}`,
               bridge_peer: `__bridge_${peer}__${box.id}__${entry.topic}`,
               name:
-                side === "in"
-                  ? `${entry.topic}${entry.far_name ? ` \u2192 ${entry.far_name}` : ""}`
-                  : `\u2192 ${entry.to}${entry.far_name ? ` ${entry.far_name}` : ""}`,
-              // The row's input label names the topic for both ports.
-              unlabeled: side === "out",
+                side === "out" && entry.far_name ? entry.far_name : entry.topic,
               msg_type: entry.message_type,
-              // Each port names the topic in its own domain.
               topic: (side === "out" && entry.far_name
                 ? entry.far_name
                 : entry.topic
@@ -487,7 +495,11 @@
           const drawnBox = {
             ...instance,
             unique_id: box.id,
-            domain_bridge: { type: bridge.type, direction: box.direction },
+            domain_bridge: {
+              type: bridge.type,
+              direction: box.direction,
+              tones: box.tones,
+            },
             communication_domains: box.direction,
             in_ports: ports.map((pair) => pair.in),
             out_ports: ports.map((pair) => pair.out),
@@ -1420,9 +1432,7 @@
         (max, p) =>
           Math.max(
             max,
-            p.unlabeled
-              ? 0
-              : this.measureTextWidth(p.name || "Port", style.portLabelFontSz),
+            this.measureTextWidth(p.name || "Port", style.portLabelFontSz),
           ),
         0,
       );
@@ -1433,9 +1443,12 @@
         ),
       );
       const innerPad = style.portSize * 3;
+      const pierPad = instance.domain_bridge
+        ? style.portLabelOffset * (BRIDGE_LABEL_SHIFT + BRIDGE_SPLIT_GAP) * 2
+        : 0;
       return Math.max(
         style.nodeWidth,
-        maxWestLabelW + maxEastLabelW + innerPad,
+        maxWestLabelW + maxEastLabelW + innerPad + pierPad,
         titleW + innerPad,
       );
     }
@@ -1511,6 +1524,8 @@
       g.setAttribute("data-step", step);
       g.classList.add("node-group");
 
+      if (userData.domain_bridge)
+        g.appendChild(this._buildBridgeTone(node, userData, style));
       g.appendChild(this._buildNodeRect(node, depth, userData, style));
 
       const containerTarget = this.getContainerTarget(userData);
@@ -1539,7 +1554,7 @@
             r: port.width / 2,
             side: cx > (node.width || 0) / 2 ? "EAST" : "WEST",
           });
-          g.appendChild(this._buildPortGroup(port, userData, style));
+          g.appendChild(this._buildPortGroup(port, userData, style, node));
         });
       }
 
@@ -1606,33 +1621,20 @@
           : defaults.light.stroke;
       }
 
-      // A domain bridge is a box with cut corners; its ports stay on the
-      // straight sides.
+      // A domain bridge is a box with a pier inside each port side, between
+      // the ports and their labels.
       const isBridge = !!userData.domain_bridge;
-      const rect = document.createElementNS(
-        SVG_NS,
-        isBridge ? "polygon" : "rect",
-      );
+      const rect = document.createElementNS(SVG_NS, isBridge ? "path" : "rect");
       if (isBridge) {
         const w = node.width;
         const h = node.height;
-        const cut = Math.min(w, h) * 0.22;
+        const pier = style.portLabelOffset * BRIDGE_PIER_INSET;
         rect.setAttribute(
-          "points",
-          [
-            [cut, 0],
-            [w - cut, 0],
-            [w, cut],
-            [w, h - cut],
-            [w - cut, h],
-            [cut, h],
-            [0, h - cut],
-            [0, cut],
-          ]
-            .map((point) => point.join(","))
-            .join(" "),
+          "d",
+          `M0,0H${w}V${h}H0Z M${pier},0V${h} M${w - pier},0V${h}`,
         );
         rect.classList.add("domain-bridge");
+        fillColor = `url(#${this._bridgeToneId(node.id)})`;
       } else {
         rect.setAttribute("width", node.width);
         rect.setAttribute("height", node.height);
@@ -1712,6 +1714,50 @@
       };
 
       return rect;
+    }
+
+    _bridgeToneId(nodeId) {
+      return `bridge-tone-${nodeId}`;
+    }
+
+    // x of the split between the two domains of a domain bridge box: its
+    // input labels end before it, its output labels start after it.
+    _bridgeSplit(userData, width, style) {
+      const widest = (ports) =>
+        Math.max(
+          0,
+          ...(ports || []).map((p) =>
+            this.measureTextWidth(p.name || "Port", style.portLabelFontSz),
+          ),
+        );
+      return (
+        width / 2 + (widest(userData.in_ports) - widest(userData.out_ports)) / 2
+      );
+    }
+
+    // Fill of a domain bridge box: the grey tone of the source domain before
+    // the split, of the destination domain after it.
+    _buildBridgeTone(node, userData, style) {
+      const tones = BRIDGE_TONES[this.isDarkMode() ? "dark" : "light"];
+      const [from, to] = (userData.domain_bridge.tones || []).map(
+        (index) => tones[index] || tones[0],
+      );
+      const split = this._bridgeSplit(userData, node.width, style);
+      const offset = String(node.width ? split / node.width : 0.5);
+      const gradient = document.createElementNS(SVG_NS, "linearGradient");
+      gradient.setAttribute("id", this._bridgeToneId(node.id));
+      [
+        [0, from],
+        [offset, from],
+        [offset, to],
+        [1, to],
+      ].forEach(([at, color]) => {
+        const stop = document.createElementNS(SVG_NS, "stop");
+        stop.setAttribute("offset", String(at));
+        stop.setAttribute("stop-color", color || tones[0]);
+        gradient.appendChild(stop);
+      });
+      return gradient;
     }
 
     // Hardware mark on the input side of a gateway node, above its inputs, so
@@ -1858,7 +1904,7 @@
       g.appendChild(text);
     }
 
-    _buildPortGroup(port, userData, style) {
+    _buildPortGroup(port, userData, style, node) {
       const portData = this.elementData.get(port.id) || {};
       const isRemapHub = portData.is_remap_hub_port === true;
       const isRemapped = portData.is_remapped === true;
@@ -1935,7 +1981,19 @@
           const text = document.createElementNS(SVG_NS, "text");
           const lx = (label.x || 0) + (label.width || 0) / 2;
           const offsetDir = lx >= 0 ? 1 : -1;
-          text.setAttribute("x", lx + offsetDir * style.portLabelOffset);
+          // A domain bridge lines its inputs up before the split, its outputs
+          // after it.
+          const split = userData.domain_bridge
+            ? this._bridgeSplit(userData, node.width, style)
+            : null;
+          if (split === null)
+            text.setAttribute("x", lx + offsetDir * style.portLabelOffset);
+          else {
+            const gap = style.portLabelOffset * BRIDGE_SPLIT_GAP;
+            const west = offsetDir > 0;
+            text.setAttribute("x", split - (port.x || 0) + (west ? -gap : gap));
+            text.style.textAnchor = west ? "end" : "start";
+          }
           text.setAttribute("y", (label.y || 0) + (label.height || 0) / 2);
           text.textContent = label.text;
           text.classList.add("port-label");
