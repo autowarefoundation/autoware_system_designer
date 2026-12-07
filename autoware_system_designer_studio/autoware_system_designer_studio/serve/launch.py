@@ -64,6 +64,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
+from autoware_system_designer_runtime.communication_domain import domain_id_variable
 from autoware_system_designer_runtime.control_protocol import DEFAULT_POLICY
 from autoware_system_designer_runtime.records import RECORD_DIR_ENV
 from autoware_system_designer_runtime.run_log import member_dir_name, new_run_dir
@@ -91,7 +92,6 @@ LAUNCHER = "autoware-system-designer-launch"
 RUNTIME_PACKAGE = "autoware_system_designer_runtime"
 RVIZ_JOB_KIND = "rviz"
 RVIZ = "rviz2"
-ROS_DOMAIN_ID_ENV = "ROS_DOMAIN_ID"
 # Default RViz configuration, looked up under the launch environment's ament prefixes.
 RVIZ_CONFIG_SHARE = Path("share/autoware_launch/rviz/autoware.rviz")
 
@@ -539,13 +539,14 @@ class LaunchManager:
         if self.rviz_config is not None:
             argv += ["-d", str(self.rviz_config)]
         domain_id = self.launched_domain_id()
+        variable = domain_id_variable()
         spec = jobs.JobSpec(
             key=RVIZ_JOB_KIND,
             kind=RVIZ_JOB_KIND,
             title="rviz",
             argv=argv,
             cwd=self._cwd,
-            env=self.env if domain_id is None else {**self.env, ROS_DOMAIN_ID_ENV: str(domain_id)},
+            env=self.env if domain_id is None or not variable else {**self.env, variable: str(domain_id)},
             params={
                 "config": None if self.rviz_config is None else str(self.rviz_config),
                 "domain_id": domain_id,

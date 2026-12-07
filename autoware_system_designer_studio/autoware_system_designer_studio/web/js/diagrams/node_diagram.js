@@ -100,6 +100,8 @@
       this.globalTopics = new Map();
       // Port id -> name of its communication domain.
       this.portDomain = new Map();
+      // Communication domain name -> its identifier, for domains having one.
+      this.domainIds = new Map();
       this.portAbsPos = new Map();
       this.globalOverlay = null;
       this.activeGlobalTopics = [];
@@ -156,6 +158,7 @@
     // ── Data transformation ─────────────────────────────────────────────────────
 
     transformDataToElk(root) {
+      this._indexDomainIds(root);
       root = this._routeDomainBridges(root);
       this._indexGateways(root);
       this.elementData.clear();
@@ -382,10 +385,15 @@
         const index = children.findIndex((c) => c.path === bridge.node);
         if (index < 0) return;
         const instance = children[index];
-        const label = (name) => {
-          const id = (bridge.domains || []).find((d) => d.name === name)?.id;
-          return Number.isInteger(id) ? `${name} (${id})` : name;
-        };
+        const label = (name) => this._domainLabel(name);
+        // Carried entry by direction and by its name in either domain.
+        const carried = new Map();
+        bridge.topics.forEach((entry) =>
+          [entry.topic, entry.far_name].filter(Boolean).forEach((name) => {
+            const key = `${entry.from}\u0000${entry.to}\u0000${name}`;
+            if (!carried.has(key)) carried.set(key, entry);
+          }),
+        );
         // Box of one direction: its id and the port pair of each topic.
         const boxes = new Map();
         const boxOf = (entry) => {
@@ -436,12 +444,7 @@
         links.forEach((link) => {
           const from = portDomain.get(String(link.from_port?.unique_id));
           const to = portDomain.get(String(link.to_port?.unique_id));
-          const entry = bridge.topics.find(
-            (t) =>
-              (t.topic === link.topic || t.far_name === link.topic) &&
-              t.from === from &&
-              t.to === to,
-          );
+          const entry = carried.get(`${from}\u0000${to}\u0000${link.topic}`);
           if (!entry) {
             routed.push(link);
             return;
@@ -449,7 +452,7 @@
           const pair = pairOf(entry);
           const mark = {
             domain_bridge: bridge.name,
-            communication_domains: `${entry.from} \u2192 ${entry.to}`,
+            communication_domains: `${label(entry.from)} \u2192 ${label(entry.to)}`,
           };
           // Several subscribers of one publisher share the link into the bridge.
           const feed = `${link.from_port.unique_id}>${entry.topic}`;
@@ -481,14 +484,17 @@
         });
         const drawn = [...boxes.values()].map((box) => {
           const ports = [...box.pairs.values()];
-          return {
+          const drawnBox = {
             ...instance,
             unique_id: box.id,
             domain_bridge: { type: bridge.type, direction: box.direction },
-            communication_domain: box.direction,
+            communication_domains: box.direction,
             in_ports: ports.map((pair) => pair.in),
             out_ports: ports.map((pair) => pair.out),
           };
+          // A bridge joins two domains: its ports carry theirs.
+          delete drawnBox.communication_domain;
+          return drawnBox;
         });
         if (drawn.length) children.splice(index, 1, ...drawn);
       });
@@ -521,37 +527,47 @@
       walk(root);
     }
 
+    // Identifier of each communication domain the units and bridges declare.
+    _indexDomainIds(root) {
+      this.domainIds.clear();
+      (root?.compute_units || []).forEach((unit) => {
+        if (Number.isInteger(unit.domain_id))
+          this.domainIds.set(unit.communication_domain, unit.domain_id);
+      });
+      (root?.domain_bridges || []).forEach((bridge) =>
+        (bridge.domains || []).forEach((domain) => {
+          if (Number.isInteger(domain.id) && !this.domainIds.has(domain.name))
+            this.domainIds.set(domain.name, domain.id);
+        }),
+      );
+    }
+
+    // "name (id)" of a domain with an identifier, its name without one.
+    _domainLabel(domain) {
+      return SD.domainLabel(domain, this.domainIds.get(domain));
+    }
+
     // Communication domain of every instance, port and link, from the nearest
-    // instance declaring one. A name is unique within its domain, so a topic is
-    // identified by its domain and its name; each element shows its domain as
-    // "name (id)". Nodes publishing each global topic are indexed by its key.
+    // instance declaring one, with its identifier when it has one. A name is
+    // unique within its domain, so a topic is identified by its domain and its
+    // name. Nodes publishing each global topic are indexed by its key.
     _indexDomains(root) {
       this.portDomain.clear();
       this.globalSources = new Map();
-      const ids = new Map(
-        (root?.compute_units || [])
-          .filter((unit) => typeof unit.communication_domain === "string")
-          .map((unit) => [unit.communication_domain, unit.domain_id]),
-      );
-      (root?.domain_bridges || []).forEach((bridge) =>
-        (bridge.domains || []).forEach((domain) => {
-          if (!ids.has(domain.name)) ids.set(domain.name, domain.id);
-        }),
-      );
-      const label = (domain) =>
-        Number.isInteger(ids.get(domain))
-          ? `${domain} (${ids.get(domain)})`
-          : domain;
+      const place = (element, domain) => {
+        element.communication_domain = domain;
+        if (this.domainIds.has(domain))
+          element.domain_id = this.domainIds.get(domain);
+      };
       const walk = (instance, inherited) => {
         const domain = instance?.communication_domain || inherited;
-        if (domain && instance !== root)
-          instance.communication_domain = label(domain);
+        if (domain && instance !== root) place(instance, domain);
         [...(instance?.in_ports || []), ...(instance?.out_ports || [])].forEach(
           (port) => {
             const own = port.communication_domain || domain;
             if (!own || !port.unique_id) return;
             this.portDomain.set(String(port.unique_id), own);
-            port.communication_domain = label(own);
+            place(port, own);
           },
         );
         if (instance?.entity_type === "node")
@@ -566,11 +582,10 @@
         (instance?.links || []).forEach((link) => {
           const from = this.portDomain.get(String(link.from_port?.unique_id));
           const to = this.portDomain.get(String(link.to_port?.unique_id));
-          if (from && from === to) link.communication_domain = label(from);
+          if (from && from === to) place(link, from);
         });
       };
       walk(root, "");
-      this.domainLabel = label;
     }
 
     // Scale step of every drawn box. A childless box sits at step 0; a box
@@ -712,6 +727,7 @@
               topic: port.topic,
               is_global: true,
               communication_domain: port.communication_domain,
+              domain_id: port.domain_id,
               port_path: instance.path || "",
               inner_ports: inner,
             };
@@ -920,23 +936,26 @@
       );
       const unitOf = (nodeId) =>
         this.elementData.get(nodeId)?.compute_unit || "";
+      // Communication domain of a unit, "" of a unit in none.
+      const domainNameOf = (name) => {
+        const domain = declared.get(name)?.communication_domain;
+        return typeof domain === "string" ? domain : "";
+      };
       // "main (1)" of a unit in a communication domain with an identifier,
       // "main" without one, "" of a unit in none.
-      const domainOf = (name) => {
-        const unit = declared.get(name);
-        if (typeof unit?.communication_domain !== "string") return "";
-        return Number.isInteger(unit.domain_id)
-          ? `${unit.communication_domain} (${unit.domain_id})`
-          : unit.communication_domain;
-      };
+      const domainOf = (name) => this._domainLabel(domainNameOf(name));
 
-      // Domain bridge that carries a topic between the domains of two units.
+      // Domain bridge that carries a topic between the domains of two units,
+      // under its name in either domain.
       const bridgeOf = (fromUnit, toUnit, topic) => {
-        const from = declared.get(fromUnit)?.communication_domain;
-        const to = declared.get(toUnit)?.communication_domain;
+        const from = domainNameOf(fromUnit);
+        const to = domainNameOf(toUnit);
         const bridge = (root.domain_bridges || []).find((entry) =>
           carriedBy(entry).some(
-            (t) => t.from === from && t.to === to && t.topic === topic,
+            (t) =>
+              t.from === from &&
+              t.to === to &&
+              (t.topic === topic || t.far_name === topic),
           ),
         );
         return bridge?.name || "";
@@ -974,7 +993,14 @@
           entity_type: "compute_unit",
           kind,
           description: unit.description || "",
-          ...(domainOf(name) ? { communication_domain: domainOf(name) } : {}),
+          ...(domainNameOf(name)
+            ? {
+                communication_domain: domainNameOf(name),
+                ...(this.domainIds.has(domainNameOf(name))
+                  ? { domain_id: this.domainIds.get(domainNameOf(name)) }
+                  : {}),
+              }
+            : {}),
           members: members.map((m) => this.elementData.get(m.id)?.name || m.id),
         });
         this.steps.set(clusterId, rootStep);
@@ -2209,7 +2235,7 @@
       };
       return {
         topic: entry.communication_domain
-          ? `${entry.topic} in ${entry.communication_domain}`
+          ? `${entry.topic} in ${this._domainLabel(entry.communication_domain)}`
           : entry.topic,
         publishers: entry.publishers.flatMap(describe),
         subscribers: entry.subscribers.flatMap(describe),
@@ -2264,7 +2290,7 @@
           overlay,
           entry,
           entries.length > 1 && entry.communication_domain
-            ? `${entry.topic} in ${entry.communication_domain}`
+            ? `${entry.topic} in ${this._domainLabel(entry.communication_domain)}`
             : entry.topic,
         ),
       );

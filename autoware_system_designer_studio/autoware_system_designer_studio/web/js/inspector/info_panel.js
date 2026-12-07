@@ -28,6 +28,8 @@
     "latency",
     "chains",
     "measurement",
+    // Shown with communication_domain.
+    "domain_id",
   ]);
 
   // Parameter source -> badge label; the matching colors live in css/inspector.css.
@@ -83,7 +85,11 @@
       .map(([key, value]) => {
         const row = element("div", "info-row");
         row.appendChild(element("span", "info-label", `${key}:`));
-        row.appendChild(element("span", "info-value", scalarText(value)));
+        const text =
+          key === "communication_domain"
+            ? SD.domainLabel(value, data.domain_id)
+            : scalarText(value);
+        row.appendChild(element("span", "info-value", text));
         return row;
       });
     return rows.length ? card("Info", ...rows) : null;
@@ -526,7 +532,13 @@
     panel.innerHTML = "";
 
     const cards = [
-      data.topic ? topicCard(data.topic, data.communication_domain) : null,
+      data.topic
+        ? topicCard(
+            data.topic,
+            data.communication_domain &&
+              SD.domainLabel(data.communication_domain, data.domain_id),
+          )
+        : null,
       data.global_topic ? globalTopicCard(data.global_topic) : null,
       data.event ? eventCard(data.event) : null,
       data.latency ? latencyCard(data.latency) : null,

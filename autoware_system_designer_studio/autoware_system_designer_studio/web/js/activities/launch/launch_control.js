@@ -465,9 +465,7 @@
             .filter((u) => typeof u.communication_domain === "string")
             .map((u) => [
               u.name,
-              Number.isInteger(u.domain_id)
-                ? `${u.communication_domain} (${u.domain_id})`
-                : u.communication_domain,
+              SD.domainLabel(u.communication_domain, u.domain_id),
             ]),
         );
         stateStatus = unitStatus;
