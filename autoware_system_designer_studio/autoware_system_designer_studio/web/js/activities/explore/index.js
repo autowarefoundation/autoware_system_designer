@@ -2,7 +2,8 @@
 // list and image download beside the diagram canvas, with the inspector
 // showing the selected element. Search is offered for diagrams that locate
 // entities, the component list with its depth meters for diagrams that draw
-// the hierarchy cut at a level. With a daemon, the live state of the launched
+// the hierarchy cut at a level; the two share the side panel's height by a
+// draggable divider. With a daemon, the live state of the launched
 // members overlays the canvas.
 (function () {
   const SD = window.SD;
@@ -168,21 +169,23 @@
       );
       const depth = depthSelector(config, store, select);
       const live = liveOverlay(config, store, host, () => main.hidden);
-      const sideBlocks = SD.widgets.sideSplit(side);
-      sideBlocks.top.append(
-        depth,
-        search.element,
-        live.element,
-        imageSaver(host),
-      );
-      sideBlocks.scroll.appendChild(search.results);
+      side.classList.add("explore-side");
+      const stack = element("div", "explore-side-stack");
+      const foot = element("div", "explore-side-foot");
+      side.append(stack, foot);
+      const panes = SD.widgets.stackSplit(stack, "explore.componentShare");
+      panes.upper.classList.add("component-pane");
+      panes.lower.classList.add("search-pane");
+      panes.upper.appendChild(depth);
+      panes.lower.append(search.element, search.results);
+      foot.append(live.element, imageSaver(host));
 
       function showDiagramOptions() {
         const current = store.get("diagram");
         const diagram = config.diagrams.find((d) => d.type === current);
-        search.element.hidden = !diagram?.searchable;
-        sideBlocks.scroll.hidden = !diagram?.searchable;
-        depth.hidden = !diagram?.layered;
+        panes.lower.hidden = !diagram?.searchable;
+        panes.upper.hidden = !diagram?.layered;
+        stack.hidden = panes.lower.hidden && panes.upper.hidden;
       }
 
       // The diagram locates the store's entity when it loads and on show, and

@@ -223,7 +223,10 @@
     const head = element("div", "component-list-head");
     head.append(unlinkedRow, expandRow);
     const list = element("div", "component-list");
-    const group = section("Components", head, list);
+    // Toggles and list scroll together under the fixed title.
+    const body = element("div", "component-body");
+    body.append(head, list);
+    const group = section("Components", body);
     // Component -> its meter; compute unit -> the rows of its unlinked direct
     // nodes.
     let switches = new Map();

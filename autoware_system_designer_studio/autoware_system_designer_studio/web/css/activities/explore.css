@@ -18,13 +18,78 @@
   position: relative;
 }
 
+/* Side panel: the component and search panes over a fixed foot */
+.side-panel-section.explore-side {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.explore-side-stack {
+  flex: 1 1 0;
+}
+
+.explore-side-foot {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 10px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--border-color);
+}
+
+.explore-side-stack[hidden] + .explore-side-foot {
+  flex: 1;
+  border-top: none;
+}
+
+/* Panes run to the panel's edges, their scrollbars on the right edge */
+.component-pane {
+  padding: 8px 0 10px;
+}
+
+.component-pane .panel-section-title,
+.search-pane > .panel-group,
+.search-pane > .search-results,
+.component-body {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.component-pane > .panel-group {
+  flex: 1;
+  min-height: 0;
+}
+
+.search-pane {
+  gap: 8px;
+  padding: 8px 0 0;
+}
+
+.search-pane > .search-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 10px;
+}
+
+/* Component body: the toggles and the list, scrolling under the title */
+.component-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 /* Component list: the top-level entities under their compute unit */
 .component-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 45vh;
-  overflow-y: auto;
 }
 
 .component-group {
