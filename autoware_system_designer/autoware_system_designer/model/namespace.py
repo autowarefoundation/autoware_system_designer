@@ -9,11 +9,11 @@ class Namespace(list[str]):
     namespace/path transformations.
     """
 
-    # Communication domain of the instance on this path; names are unique within one domain.
-    domain: str = ""
-
-    def __init__(self, segments: Sequence[str] | None = None):
+    def __init__(self, segments: Sequence[str] | None = None, domain: str | None = None):
         super().__init__(segments or [])
+        # Communication domain of the instance on this path; names are unique within one domain.
+        # A copy of a namespace stays in its domain.
+        self.domain: str = domain if domain is not None else getattr(segments, "domain", "")
 
     @classmethod
     def from_path(cls, path: str | Sequence[str] | "Namespace" | None) -> "Namespace":

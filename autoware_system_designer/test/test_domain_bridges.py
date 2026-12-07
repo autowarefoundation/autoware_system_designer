@@ -14,14 +14,19 @@
 
 """Domain bridges: declaration checks, the connections a bridge carries, and its generated process."""
 
+import itertools
+
 import pytest
 import yaml
 from pipeline_harness import run_pipeline, stage_case
 
 from autoware_system_designer.builder.compute_units import check_communication_domains, default_communication_domain
-from autoware_system_designer.builder.domain_bridges import check_domain_bridges
+from autoware_system_designer.builder.domain_bridges import check_domain_bridges, far_side_name
+from autoware_system_designer.builder.instances.instances import Instance
 from autoware_system_designer.common.exceptions import ValidationError
+from autoware_system_designer.common.naming import generate_unique_id
 from autoware_system_designer.model.config import DomainBridge
+from autoware_system_designer.model.namespace import Namespace
 from autoware_system_designer.parser.data_parser import ConfigParser
 from autoware_system_designer.schema.yaml_schema import get_semantic_checks
 
@@ -63,8 +68,13 @@ connections: []
 """
 
 
+_parse_count = itertools.count()
+
+
 def _parse(tmp_path, text=BRIDGE_SYSTEM):
-    path = tmp_path / "Probe.system.yaml"
+    # One file per parse: the YAML cache keys a file on its size and modification time.
+    path = tmp_path / f"parse{next(_parse_count)}" / "Probe.system.yaml"
+    path.parent.mkdir()
     path.write_text(text)
     return ConfigParser().parse_entity_file(str(path))
 
@@ -221,7 +231,8 @@ def test_unit_without_a_domain_runs_in_the_default_domain(tmp_path, capfd):
     run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
 
     defaulted = [line for line in capfd.readouterr().err.splitlines() if "declares no communication domain" in line]
-    assert defaulted and all("'sub_ecu'" in line and "'main'" in line for line in defaulted)
+    # One warning for the build, whatever the count of modes.
+    assert len(defaulted) == 1 and "'sub_ecu'" in defaulted[0] and "'main'" in defaulted[0]
     units = {unit["name"]: unit for unit in run.structure("default")["metadata"]["compute_units"]}
     assert (units["sub_ecu"]["communication_domain"], units["sub_ecu"]["domain_id"]) == ("main", 1)
     # Talker and listener share the default domain; the bridge carries nothing.
@@ -496,3 +507,23 @@ def test_module_input_names_the_topic_in_its_domain(tmp_path):
     assert "/" + "/".join(box["in_ports"][0]["topic"]) == topic["far_name"] == "/main" + topic["topic"]
     node = box["children"][0]
     assert "/" + "/".join(node["in_ports"][0]["topic"]) == topic["far_name"]
+
+
+def test_copy_of_a_path_stays_in_its_domain():
+    path = Namespace(["sensing", "lidar"], domain="mrm")
+    assert Namespace(path).domain == "mrm" and Namespace.from_path(path).domain == "mrm"
+    assert Namespace(["sensing", "lidar"]).domain == ""
+    # Equal paths of two domains get distinct ids.
+    other = Namespace(["sensing", "lidar"], domain="main")
+    assert generate_unique_id(path, "port", "input") != generate_unique_id(other, "port", "input")
+
+    instance = Instance("lidar", namespace=["sensing"])
+    instance.set_communication_domain("mrm")
+    instance.set_resolved_path(["sensing", "lidar_top"])
+    assert instance.communication_domain == "mrm"
+
+
+def test_far_side_name_follows_the_rule_of_the_bridge_type():
+    bridge = DomainBridge(name="b", type="ros2_domain_bridge", compute_unit="u", domains=["main", "sub"])
+    assert far_side_name(bridge, "/vehicle/status", "/sub", is_service=False) == "/sub/vehicle/status"
+    assert far_side_name(bridge, "/control/reset", "/sub", is_service=True) == "/to_sub/control/reset"

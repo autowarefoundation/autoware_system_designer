@@ -53,6 +53,8 @@ class Instance:
 
         # instance topology
         self.entity_type: str = None
+        # Name of the domain bridge this node is the process of.
+        self.domain_bridge: Optional[str] = None
         self.parent: Instance = None
         self.children: Dict[str, Instance] = {}
         self.parent_module_list: List[str] = []
@@ -71,7 +73,17 @@ class Instance:
 
     def set_resolved_path(self, resolved_path: list[str] | Namespace) -> None:
         """Set resolved path and synchronize exported port namespace."""
-        self.resolved_path = Namespace(resolved_path)
+        self.resolved_path = Namespace(resolved_path, domain=self.resolved_path.domain)
+
+    @property
+    def communication_domain(self) -> str:
+        """Communication domain the instance runs in; empty without declared domains."""
+        return self.resolved_path.domain
+
+    def set_communication_domain(self, domain: str) -> None:
+        """Place the instance in a communication domain. Its path carries the domain, so the ids of the
+        ports, links and events on the path are unique per domain."""
+        self.resolved_path.domain = domain
 
     @property
     def path_list(self) -> List:

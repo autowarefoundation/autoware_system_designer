@@ -24,7 +24,6 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict
 
 from autoware_system_designer.builder.compute_units import compute_unit_records
-from autoware_system_designer.builder.domain_bridges import domain_bridge_records
 from autoware_system_designer.builder.ee_architecture import peripheral_nodes
 from autoware_system_designer.model.export_schema import (
     SCHEMA_VERSION,
@@ -84,9 +83,8 @@ def collect_instance_data(instance: "Instance") -> InstanceData:
         "parameters": _collect_parameters(instance),
     }
     # Names of the instance and of its ports are unique within this communication domain.
-    domain = getattr(instance.resolved_path, "domain", "")
-    if domain:
-        data["communication_domain"] = domain
+    if instance.communication_domain:
+        data["communication_domain"] = instance.communication_domain
 
     if instance.entity_type == "node":
         data["package"] = instance.launch_manager.package_name
@@ -183,9 +181,10 @@ def collect_system_structure(instance: "Instance", system_name: str, mode: str) 
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "compute_units": _collect_compute_units(instance),
     }
-    domain_bridges = domain_bridge_records(instance)
-    if domain_bridges:
-        metadata["domain_bridges"] = domain_bridges
+    # A deployment instance holds what its bridges carry once its connections are set.
+    carriage = getattr(instance, "domain_bridges", None)
+    if carriage is not None and carriage.records:
+        metadata["domain_bridges"] = carriage.records
     peripherals = _collect_peripherals(instance)
     if peripherals:
         metadata["peripherals"] = peripherals

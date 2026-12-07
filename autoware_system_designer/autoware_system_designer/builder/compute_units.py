@@ -100,21 +100,29 @@ def default_communication_domain(system_config: SystemConfig) -> Optional[str]:
     return domains[0].name if domains else None
 
 
-def apply_default_communication_domain(system_config: SystemConfig) -> None:
-    """Place each unit declaring no communication domain in the default one, once the system declares any."""
+def apply_default_communication_domain(system_config: SystemConfig) -> Dict[str, str]:
+    """Place each unit declaring no communication domain in the default one, once the system declares any.
+
+    Returns the units placed there, with the default domain.
+    """
     default = default_communication_domain(system_config)
     if default is None or not system_config.compute_units:
-        return
-    units = []
-    for unit in system_config.compute_units:
-        if unit.communication_domain is None:
-            logger.warning(
-                f"Compute unit '{unit.name}' declares no communication domain; "
-                f"it runs in the default communication domain '{default}'"
-            )
-            unit = dataclasses.replace(unit, communication_domain=default)
-        units.append(unit)
-    system_config.compute_units = units
+        return {}
+    defaulted = {unit.name: default for unit in system_config.compute_units if unit.communication_domain is None}
+    system_config.compute_units = [
+        dataclasses.replace(unit, communication_domain=default) if unit.name in defaulted else unit
+        for unit in system_config.compute_units
+    ]
+    return defaulted
+
+
+def warn_default_communication_domains(defaulted: Dict[str, str]) -> None:
+    """Warn of each unit running in the default communication domain without declaring it."""
+    for unit, domain in defaulted.items():
+        logger.warning(
+            f"Compute unit '{unit}' declares no communication domain; it runs in the default communication domain "
+            f"'{domain}'"
+        )
 
 
 def check_component_compute_units(system_config: SystemConfig) -> None:

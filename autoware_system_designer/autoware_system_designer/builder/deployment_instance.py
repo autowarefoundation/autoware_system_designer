@@ -21,8 +21,10 @@ from autoware_system_designer.builder.compute_units import (
     check_component_compute_units,
 )
 from autoware_system_designer.builder.domain_bridges import (
+    DomainBridgeCarriage,
     apply_bridge_names,
     apply_domain_bridges,
+    carry_domain_bridges,
     check_domain_bridges,
     scope_instances_by_domain,
 )
@@ -48,6 +50,10 @@ class DeploymentInstance(Instance):
 
     def __init__(self, name: str):
         super().__init__(name)
+        # Compute units placed in the default communication domain, with that domain.
+        self.defaulted_compute_units: Dict[str, str] = {}
+        # What the domain bridges carry; empty until the connections are set.
+        self.domain_bridges = DomainBridgeCarriage()
 
     def set_system(
         self,
@@ -98,7 +104,7 @@ class DeploymentInstance(Instance):
             # 1. set component instances
             check_component_compute_units(system_config)
             check_communication_domains(system_config)
-            apply_default_communication_domain(system_config)
+            self.defaulted_compute_units = apply_default_communication_domain(system_config)
             check_domain_bridges(system_config)
             logger.info(f"Instance '{self.name}': setting component instances")
             set_instances(self, system_config.full_name, config_registry)
@@ -117,6 +123,7 @@ class DeploymentInstance(Instance):
             apply_bridge_names(self)
             self.check_duplicate_port_path()
             self.check_ports()
+            self.domain_bridges = carry_domain_bridges(self)
             _snapshot("2_connections")
 
             # 3. finalize parameters (resolve substitutions); the topology reads the effective values
@@ -144,7 +151,7 @@ class DeploymentInstance(Instance):
                 continue
             node_path = Namespace(list(Namespace.from_path(inst.namespace)) + ([inst.name] if inst.name else []))
             normalized_path = node_path.to_string()
-            other = node_path_map.setdefault((inst.resolved_path.domain, normalized_path), inst)
+            other = node_path_map.setdefault((inst.communication_domain, normalized_path), inst)
             if other is not inst:
                 raise ValidationError(
                     f"Duplicate node path found: '{normalized_path}'. "
@@ -161,7 +168,7 @@ class DeploymentInstance(Instance):
         for inst in self.iter_tree():
             manager = inst.link_manager
             for port in (*manager.in_ports.values(), *manager.out_ports.values()):
-                key = (inst.resolved_path.domain, isinstance(port, InPort), tuple(port.namespace), port.name)
+                key = (inst.communication_domain, isinstance(port, InPort), tuple(port.namespace), port.name)
                 other = owners.setdefault(key, inst)
                 if other is not inst:
                     raise ValidationError(

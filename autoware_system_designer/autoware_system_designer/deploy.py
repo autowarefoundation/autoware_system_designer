@@ -32,11 +32,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from autoware_system_designer.builder.compute_units import compute_unit_records
+from autoware_system_designer.builder.compute_units import compute_unit_records, warn_default_communication_domains
 from autoware_system_designer.builder.config.config_registry import ConfigRegistry, format_duplicate_report
 from autoware_system_designer.builder.deployment_instance import DeploymentInstance
 from autoware_system_designer.builder.ee_architecture import peripheral_arguments, resolve_ee_architecture
-from autoware_system_designer.builder.domain_bridges import domain_bridge_issues
 from autoware_system_designer.builder.export.instance_to_json import collect_system_structure
 from autoware_system_designer.builder.export.json_io import (
     compute_unit_domain_ids,
@@ -196,6 +195,8 @@ class DeploymentBuilder:
         # Undefined $(var ...) references per mode: name -> source locations.
         self._undefined_variables: Dict[str, Dict[str, List[str]]] = {}
         self._domain_bridge_issues: Dict[str, List[str]] = {}
+        # Compute units placed in the default communication domain, over every mode.
+        self._defaulted_compute_units: Dict[str, str] = {}
         # Values holding $(command ...), by source location, over every mode.
         self._command_uses: Dict[str, str] = {}
         # Built system structure of each mode.
@@ -211,6 +212,7 @@ class DeploymentBuilder:
             self._resolve_ee_architectures(system_config, artifacts)
             self._check_used_duplicates()
             self._check_undefined_variables(artifacts)
+            warn_default_communication_domains(self._defaulted_compute_units)
             self._check_domain_bridge_issues()
             self._report_command_substitutions()
             self._collect_package_resolution(artifacts)
@@ -650,9 +652,10 @@ class DeploymentBuilder:
                 )
                 structure_payload = self._export_mode_structure(mode_key, deploy_instance, artifacts)
                 self._structures[mode_key] = structure_payload["data"]
-                bridge_issues = domain_bridge_issues(deploy_instance)
-                if bridge_issues:
-                    self._domain_bridge_issues[mode_key] = bridge_issues
+                if deploy_instance.domain_bridges.issues:
+                    self._domain_bridge_issues[mode_key] = deploy_instance.domain_bridges.issues
+                for unit, domain in deploy_instance.defaulted_compute_units.items():
+                    self._defaulted_compute_units.setdefault(unit, domain)
                 resolver = deploy_instance.parameter_resolver
                 for location, value in (resolver.command_uses if resolver else {}).items():
                     self._command_uses.setdefault(location, value)
@@ -702,7 +705,9 @@ class DeploymentBuilder:
         """Strict gate on cross-domain connections no bridge carries and bridges joining a domain without nodes."""
         if not self._domain_bridge_issues or not self.config_registry.strict:
             return
-        lines = [f"  [{mode_key}] {issue}" for mode_key, issues in self._domain_bridge_issues.items() for issue in issues]
+        lines = [
+            f"  [{mode_key}] {issue}" for mode_key, issues in self._domain_bridge_issues.items() for issue in issues
+        ]
         raise ValidationError(f"{len(lines)} domain bridge defect(s):\n" + "\n".join(lines))
 
     def _check_undefined_variables(self, artifacts: BuildArtifacts) -> None:
@@ -914,7 +919,8 @@ def generate_launchers(artifacts: BuildArtifacts) -> None:
 def generate_domain_bridge_configs(artifacts: BuildArtifacts) -> List[str]:
     """Generate the configuration file of each domain bridge from the exported JSON."""
     # The tree is wholly generated; configurations of bridges or modes gone from the design go with it.
-    shutil.rmtree(artifacts.layout.domain_bridge_dir, ignore_errors=True)
+    if os.path.isdir(artifacts.layout.domain_bridge_dir):
+        shutil.rmtree(artifacts.layout.domain_bridge_dir)
     output_paths = []
     for mode_key, _data, metadata in _iter_mode_payloads(artifacts):
         mode_dir = export_path(artifacts.layout.domain_bridge_dir, mode_key)
