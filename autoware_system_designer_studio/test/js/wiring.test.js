@@ -524,6 +524,46 @@ test("a bus with a rail among its ends ends on the rail", () => {
   wire.segments.forEach((s) => assert.ok(s.x1 === s.x2 || s.y1 === s.y2));
 });
 
+test("a link between two rails runs under the rails' runs to a bus", () => {
+  const end = (id) => ({ device: id });
+  const link = (id, a, b) => ({
+    id,
+    kind: "link",
+    endpoints: [end(a), end(b)],
+  });
+  const model = wiring.model({
+    wiring: {
+      devices: [
+        device("a", "ecu"),
+        device("b", "ecu"),
+        device("sw1", "switch"),
+        device("sw2", "switch"),
+      ],
+      connections: [
+        link("l0", "a", "sw1"),
+        link("l1", "b", "sw1"),
+        link("l2", "a", "sw2"),
+        link("l3", "b", "sw2"),
+        link("trunk", "sw1", "sw2"),
+        {
+          id: "can",
+          kind: "bus",
+          endpoints: [end("b"), end("sw1"), end("sw2")],
+        },
+      ],
+    },
+  });
+  const layout = wiring.layout(model);
+  const bus = layout.wires.find((w) => w.id === "can");
+  const trunk = layout.wires.find((w) => w.id === "trunk");
+  const onRails = bus.ends.filter((e) => e.owner.startsWith("sw"));
+  const core = box(layout, "b");
+  onRails.forEach((e) => assert.ok(e.y > core.y + core.h));
+  const lowest = Math.max(...onRails.map((e) => e.y));
+  trunk.ends.forEach((e) => assert.ok(e.y > lowest));
+  assert.ok(layout.height > Math.max(...trunk.ends.map((e) => e.y)));
+});
+
 test("devices hung by a bus with two ends on one device are placed once", () => {
   const model = wiring.model({
     wiring: {

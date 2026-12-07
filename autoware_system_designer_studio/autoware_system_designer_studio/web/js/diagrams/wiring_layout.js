@@ -584,11 +584,17 @@
 
     const wires = [];
     let connectors = 0;
-    const bottomEdge = Math.max(
+    // Lowest run so far; the connectors joining two rails run under it.
+    let bottomEdge = Math.max(
       top,
       ...[...boxes.values()].map((box) => box.y + box.h),
     );
-    external.forEach((c) => {
+    const railToRail = (c) =>
+      toRail(c) && ownersOf(c).every((id) => rowOf(id) === ROW_RAIL);
+    [
+      ...external.filter((c) => !railToRail(c)),
+      ...external.filter(railToRail),
+    ].forEach((c) => {
       const wire = {
         id: c.id,
         connection: c,
@@ -695,6 +701,7 @@
               .find((box) => box.y <= y2 && y2 <= box.y + box.h);
             if (over) y2 = over.y + over.h + G.colGap / 2;
             a.rail.ys.push(y2);
+            bottomEdge = Math.max(bottomEdge, y2);
             line(a.rail.x, y2, laneAt, y2);
             end(a, a.rail.x, y2, laneAt > a.rail.x ? "left" : "right");
           });

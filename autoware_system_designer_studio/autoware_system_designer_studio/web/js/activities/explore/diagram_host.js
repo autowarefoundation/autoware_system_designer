@@ -3,7 +3,7 @@
 // `inspector.show`, and a reload clears it through `inspector.reset`. A
 // selected node or module is also recorded in the store under `entity`, a
 // selected port's topic under `topic`, and
-// `focusKey` locates the store's entity on the diagram; `clearSelection`
+// `focus` selects the entity drawn with an id; `clearSelection`
 // drops the module's selection and empties the inspector. A module that draws
 // the hierarchy cut at a level is handed the level of each component from the
 // store's `depth`, and the unlinked direct nodes to leave out. Live member
@@ -191,20 +191,6 @@
       if (current === module) current.focusEntity(id);
     }
 
-    // Locates the entity with `key` in the mode's structure; false when it has none.
-    async function focusKey(key) {
-      const data = await SD.NamespaceTree.loadStructure(
-        config.dataBase,
-        store.get("mode"),
-      );
-      const entity = SD.NamespaceTree.entities(data).find(
-        (e) => SD.NamespaceTree.entityKey(e) === key,
-      );
-      if (!entity) return false;
-      await focus(String(entity.unique_id));
-      return true;
-    }
-
     function clearSelection() {
       if (typeof module?.clearSelection === "function") module.clearSelection();
       inspector.reset();
@@ -243,7 +229,6 @@
     return {
       load,
       focus,
-      focusKey,
       clearSelection,
       updateTheme,
       drawsLiveStates,

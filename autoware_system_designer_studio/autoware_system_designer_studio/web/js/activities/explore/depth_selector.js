@@ -233,9 +233,12 @@
     let unitRows = new Map();
     const fallback = defaultLevel(config);
 
-    function setLevel(component, level) {
+    // A level that draws the component as the default does is left out of
+    // the store.
+    function setLevel(component, level, levels) {
       const depths = parseDepths(store.get("depth"));
-      depths.set(component.name, level);
+      if (level === Math.min(fallback, levels)) depths.delete(component.name);
+      else depths.set(component.name, level);
       store.set("depth", formatDepths(depths, fallback));
     }
 
@@ -276,11 +279,11 @@
       const levels = structureDepth(member) + 1;
       const meter = depthMeter(levels, (level) => {
         onSelect(member);
-        setLevel(member, level);
+        setLevel(member, level, levels);
       });
       name.addEventListener("click", () => {
         onSelect(member);
-        setLevel(member, levels);
+        setLevel(member, levels, levels);
       });
       switches.set(member, { meter, levels });
       row.appendChild(meter.element);

@@ -106,16 +106,17 @@
     mount({ side, main, inspector }, { config, store }) {
       store.define("depth", "");
       store.define("unlinked", "");
-      // Shared with the E/E activity: the focused peripheral and the view it opens in.
+      // Shared with the E/E activity: the focused peripheral.
       store.define("peripheral", "");
-      store.define("wiring", "");
       store.syncUrl();
 
+      // The E/E activity declares its view on mount, so the view is set
+      // once the activity is shown.
       function openPeripheral(name) {
         store.navigate({
           peripheral: name,
-          wiring: "units",
           activity: "architecture",
+          wiring: "units",
         });
       }
       const host = diagramHost(
@@ -164,6 +165,17 @@
         }
         host.focus(id);
       }
+      // Locates the entity keyed `key` as `locate` does.
+      async function locateKey(key) {
+        const root = await SD.NamespaceTree.loadStructure(
+          config.dataBase,
+          store.get("mode"),
+        );
+        const entity = SD.NamespaceTree.entities(root).find(
+          (e) => SD.NamespaceTree.entityKey(e) === key,
+        );
+        if (entity) await locate(entity.unique_id);
+      }
       const search = entitySearch(config, store, (id) =>
         locate(id).catch((error) => console.warn("explore:", error)),
       );
@@ -188,9 +200,9 @@
         stack.hidden = panes.lower.hidden && panes.upper.hidden;
       }
 
-      // The diagram locates the store's entity when it loads and on show, and
-      // drops its selection once the entity is cleared; a change while shown
-      // comes from this canvas and is already in place.
+      // The diagram locates the store's entity as a search hit when it loads
+      // and on show, and drops its selection once the entity is cleared; a
+      // change while shown comes from this canvas and is already in place.
       let shownKey = "";
       function followEntity() {
         const key = store.get("entity");
@@ -200,7 +212,7 @@
           host.clearSelection();
           return;
         }
-        host.focusKey(key).catch((error) => console.warn("explore:", error));
+        locateKey(key).catch((error) => console.warn("explore:", error));
       }
       function load() {
         const id = selectedId;

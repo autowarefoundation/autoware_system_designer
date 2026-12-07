@@ -52,7 +52,9 @@
     SD.emit("selection", { key, value, previous });
   }
 
-  // Sets the keys of `changes` in order as one step of the browser history.
+  // Sets the keys of `changes` in order as one step of the browser history,
+  // for a user action; selection handlers, which also run within a
+  // navigation or a history step, use `set`.
   function navigate(changes) {
     const from = window.location.href;
     Object.entries(changes).forEach(([key, value]) => set(key, value));

@@ -12,7 +12,7 @@
       await DiagramBase.loadScript(`${dataBase}${mode}.js`);
       data = window[DiagramBase.DATA_GLOBAL]?.[mode] || null;
     }
-    if (data) indexKeys(data);
+    if (data) indexKeys(mode, data);
     return data;
   }
 
@@ -37,19 +37,21 @@
     return last === entity.name ? entity.path : `${entity.path}/${entity.name}`;
   }
 
-  // Unique id -> key of the entities whose path others share, and -> compute
-  // unit of every entity, over the structures loaded; diagrams hand back
-  // copies, so the id names the entity.
-  const sharedKeys = new Map();
-  const units = new Map();
-  const indexed = new WeakSet();
+  // Mode -> its structure's index: unique id -> key of the entities whose
+  // path others share, and -> compute unit of every entity; diagrams hand
+  // back copies, so the id names the entity.
+  const indexes = new Map();
+  // Mode of the structure loaded last.
+  let loadedMode = null;
 
-  // Indexes the keys of the entities of `root` whose path another entity
-  // shares: the path, then `@` and the compute unit of the top-level entity
-  // holding it.
-  function indexKeys(root) {
-    if (indexed.has(root)) return;
-    indexed.add(root);
+  // Indexes the keys of the entities of `mode`'s structure `root` whose path
+  // another entity shares: the path, then `@` and the compute unit of the
+  // top-level entity holding it.
+  function indexKeys(mode, root) {
+    loadedMode = mode;
+    if (indexes.get(mode)?.root === root) return;
+    const keys = new Map();
+    const units = new Map();
     const byPath = new Map();
     const walk = (instance, unit) => {
       (instance.children || []).forEach((child) => {
@@ -67,20 +69,30 @@
     byPath.forEach((shared, path) => {
       if (shared.length < 2) return;
       shared.forEach(([entity, unit]) =>
-        sharedKeys.set(String(entity.unique_id), `${path}@${unit || "-"}`),
+        keys.set(String(entity.unique_id), `${path}@${unit || "-"}`),
       );
     });
+    indexes.set(mode, { root, keys, units });
   }
 
-  // Compute unit of the top-level entity holding `entity`; empty on none.
-  function entityUnit(entity) {
-    return units.get(String(entity.unique_id)) || "";
+  // Index of `mode`, by default the store's mode, else the mode loaded last.
+  function indexOf(mode) {
+    return indexes.get(mode ?? SD.store?.get("mode") ?? loadedMode);
+  }
+
+  // Compute unit of the top-level entity holding `entity` in `mode`'s
+  // structure; empty on none.
+  function entityUnit(entity, mode) {
+    return indexOf(mode)?.units.get(String(entity.unique_id)) || "";
   }
 
   // Key naming an entity across activities: its runtime path, made unique by
-  // the compute unit where several entities of the structure share the path.
-  function entityKey(entity) {
-    return sharedKeys.get(String(entity.unique_id)) ?? entityPath(entity);
+  // the compute unit where several entities of `mode`'s structure share the
+  // path.
+  function entityKey(entity, mode) {
+    return (
+      indexOf(mode)?.keys.get(String(entity.unique_id)) ?? entityPath(entity)
+    );
   }
 
   // { segment, path, entities[], children: Map } rooted at "/".

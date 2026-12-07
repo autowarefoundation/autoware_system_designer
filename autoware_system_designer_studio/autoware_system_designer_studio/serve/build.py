@@ -46,6 +46,7 @@ INSTALL_LAYOUT_FILE = ".colcon_install_layout"
 DEFAULT_BUILD_ARGS = ("--symlink-install", "--cmake-args", "-DCMAKE_BUILD_TYPE=Release")
 _PACKAGE_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.\-]*$")
 _STARTED = re.compile(r"^Starting >>> (\S+)")
+_FINISHED = re.compile(r"^Finished <<< (\S+)")
 
 
 def resolve_workspace(install_root: Path, explicit: Optional[str]) -> Optional[Path]:
@@ -153,4 +154,10 @@ def plan_build(
 def started_package(line: str) -> Optional[str]:
     """Package named by a colcon ``Starting >>>`` line."""
     match = _STARTED.match(line)
+    return match.group(1) if match else None
+
+
+def finished_package(line: str) -> Optional[str]:
+    """Package named by a colcon ``Finished <<<`` line."""
+    match = _FINISHED.match(line)
     return match.group(1) if match else None

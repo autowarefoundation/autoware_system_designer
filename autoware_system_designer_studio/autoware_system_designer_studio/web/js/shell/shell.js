@@ -507,10 +507,12 @@
     });
     SD.on("daemon.connection", ({ connected }) => renderConnection(connected));
     SD.on("daemon.jobs", SD.statusbar.jobs);
-    // The page holds the system as exported when it loaded; a build of its
-    // package reloads it on the new export, the URL keeping the selection.
+    // The page holds the system as exported when it loaded; a finished build
+    // of its package reloads it on the new export, the URL keeping the
+    // selection.
     SD.on("daemon.systems.changed", (change) => {
-      if (change.package === config.packageName) window.location.reload();
+      if (change.package === config.packageName && change.finished)
+        window.location.reload();
     });
 
     buildRail();

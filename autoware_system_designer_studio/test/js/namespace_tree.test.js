@@ -152,6 +152,16 @@ test("entityKey adds the compute unit to a path several entities share", async (
   assert.equal(NamespaceTree.entityPath(main), "/perception");
   assert.equal(NamespaceTree.entityUnit(ecu1.children[0]), "perception_ecu_1");
   assert.equal(NamespaceTree.entityUnit(planning), "main_ecu");
+
+  // A mode where the path is no longer shared keys the same entity by path.
+  global.window.structureData.Single = {
+    name: "system",
+    children: [shared.children[0], shared.children[2]],
+  };
+  await NamespaceTree.loadStructure("", "Single");
+  assert.equal(NamespaceTree.entityKey(main), "/perception");
+  assert.equal(NamespaceTree.entityKey(main, "Single"), "/perception");
+  assert.equal(NamespaceTree.entityKey(main, "Shared"), "/perception@main_ecu");
 });
 
 function tree(paths) {
