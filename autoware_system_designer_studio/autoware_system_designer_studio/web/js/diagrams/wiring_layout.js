@@ -589,6 +589,8 @@
       top,
       ...[...boxes.values()].map((box) => box.y + box.h),
     );
+    // Heights of the rails' runs to the lanes, each crossing the core column.
+    const railRuns = [];
     const railToRail = (c) =>
       toRail(c) && ownersOf(c).every((id) => rowOf(id) === ROW_RAIL);
     [
@@ -692,14 +694,21 @@
             y2 = Math.max(y2, Math.max(...ys) + G.busTail);
           }
           // A rail on the lane joins it by a run of its own past the other
-          // ends, under the core device it would pass through.
+          // ends, under the core device it would pass through and a step
+          // apart from the other rails' runs.
           anchors.forEach((a) => {
             if (!a.rail) return;
             y2 += G.portStep;
-            const over = core
-              .map((d) => boxes.get(d.id))
-              .find((box) => box.y <= y2 && y2 <= box.y + box.h);
-            if (over) y2 = over.y + over.h + G.colGap / 2;
+            for (;;) {
+              const over = core
+                .map((d) => boxes.get(d.id))
+                .find((box) => box.y <= y2 && y2 <= box.y + box.h);
+              if (over) y2 = over.y + over.h + G.colGap / 2;
+              else if (railRuns.some((y) => Math.abs(y - y2) < G.portStep))
+                y2 += G.portStep;
+              else break;
+            }
+            railRuns.push(y2);
             a.rail.ys.push(y2);
             bottomEdge = Math.max(bottomEdge, y2);
             line(a.rail.x, y2, laneAt, y2);

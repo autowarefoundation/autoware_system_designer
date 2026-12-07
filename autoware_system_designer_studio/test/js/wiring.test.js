@@ -564,6 +564,46 @@ test("a link between two rails runs under the rails' runs to a bus", () => {
   assert.ok(layout.height > Math.max(...trunk.ends.map((e) => e.y)));
 });
 
+test("the runs of two rails to their buses keep a step apart", () => {
+  const end = (id) => ({ device: id });
+  const link = (id, a, b) => ({
+    id,
+    kind: "link",
+    endpoints: [end(a), end(b)],
+  });
+  const model = wiring.model({
+    wiring: {
+      devices: [
+        device("a", "ecu"),
+        device("b", "ecu"),
+        device("sw1", "switch"),
+        device("sw2", "switch"),
+      ],
+      connections: [
+        link("l0", "a", "sw1"),
+        link("l1", "b", "sw1"),
+        link("l2", "a", "sw2"),
+        link("l3", "b", "sw2"),
+        { id: "can1", kind: "bus", endpoints: [end("b"), end("sw1")] },
+        { id: "can2", kind: "bus", endpoints: [end("b"), end("sw2")] },
+      ],
+    },
+  });
+  const layout = wiring.layout(model);
+  const [y1, y2] = ["can1", "can2"].map(
+    (id) =>
+      layout.wires
+        .find((w) => w.id === id)
+        .ends.find((e) => e.owner.startsWith("sw")).y,
+  );
+  assert.ok(Math.abs(y1 - y2) >= 14);
+  [y1, y2].forEach((y) =>
+    layout.devices
+      .filter((d) => d.id === "a" || d.id === "b")
+      .forEach((d) => assert.ok(y < d.y || y > d.y + d.h)),
+  );
+});
+
 test("devices hung by a bus with two ends on one device are placed once", () => {
   const model = wiring.model({
     wiring: {
