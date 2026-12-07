@@ -94,6 +94,20 @@ test("a direct node is unlinked when no link joins its ports", () => {
   assert.deepEqual(unlinkedNodes({}), []);
 });
 
+test("a domain bridge carrying a topic or service is linked", () => {
+  const carrying = { name: "bridge", path: "/bridge" };
+  const empty = { name: "idle_bridge", path: "/idle_bridge" };
+  const root = {
+    children: [carrying, empty],
+    links: [],
+    domain_bridges: [
+      { node: "/bridge", topics: [], services: [{ service: "/s" }] },
+      { node: "/idle_bridge", topics: [], services: [] },
+    ],
+  };
+  assert.deepEqual(unlinkedNodes(root), [empty]);
+});
+
 test("top-level entities group per compute unit, declared units first", () => {
   const a = { name: "a", compute_unit: "sub" };
   const b = { name: "b", compute_unit: "main" };

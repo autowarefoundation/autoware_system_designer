@@ -181,13 +181,15 @@
             width: style.portSize,
             height: style.portSize,
             properties: { "org.eclipse.elk.port.side": side },
-            labels: [
-              {
-                text,
-                width: this.measureTextWidth(text, style.portLabelFontSz),
-                height: style.portSize,
-              },
-            ],
+            labels: port.unlabeled
+              ? []
+              : [
+                  {
+                    text,
+                    width: this.measureTextWidth(text, style.portLabelFontSz),
+                    height: style.portSize,
+                  },
+                ],
           });
         });
       };
@@ -252,6 +254,20 @@
         const labelOf = interfaceBox ? topicName : (port) => port.name;
         addPorts(node, instance.in_ports, "WEST", style, labelOf);
         addPorts(node, instance.out_ports, "EAST", style, labelOf);
+        // A domain bridge keeps the input and output of each topic on one row.
+        // ELK indexes ports clockwise: east ports top to bottom, then west
+        // ports bottom to top.
+        if (instance.domain_bridge) {
+          node.properties["org.eclipse.elk.portConstraints"] = "FIXED_ORDER";
+          const count = node.ports.length;
+          node.ports.forEach((port, index) => {
+            const east = port.properties["org.eclipse.elk.port.side"] === "EAST";
+            const row = east ? index - (count >> 1) : index;
+            port.properties["org.eclipse.elk.port.index"] = String(
+              east ? row : count - 1 - row,
+            );
+          });
+        }
 
         // The inside of an entity at the limit, children and the links joining
         // their ports, stays out of the graph.
@@ -385,8 +401,10 @@
               bridge_peer: `__bridge_${peer}__${box.id}__${entry.topic}`,
               name:
                 side === "in"
-                  ? entry.topic
+                  ? `${entry.topic}${entry.far_name ? ` \u2192 ${entry.far_name}` : ""}`
                   : `\u2192 ${entry.to}${entry.far_name ? ` ${entry.far_name}` : ""}`,
+              // The row's input label names the topic for both ports.
+              unlabeled: side === "out",
               msg_type: entry.message_type,
               topic: entry.topic.split("/").filter(Boolean),
               communication_domain: side === "in" ? entry.from : entry.to,
@@ -1233,7 +1251,9 @@
         (max, p) =>
           Math.max(
             max,
-            this.measureTextWidth(p.name || "Port", style.portLabelFontSz),
+            p.unlabeled
+              ? 0
+              : this.measureTextWidth(p.name || "Port", style.portLabelFontSz),
           ),
         0,
       );
