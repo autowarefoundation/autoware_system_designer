@@ -4,12 +4,16 @@
 (function () {
   const SD = window.SD;
 
-  // Mode's system structure, shared with the diagram modules through the page data global.
+  // Mode's system structure, shared with the diagram modules through the page
+  // data global; its entity keys are indexed on first load.
   async function loadStructure(dataBase, mode) {
-    const data = window[DiagramBase.DATA_GLOBAL]?.[mode];
-    if (data) return data;
-    await DiagramBase.loadScript(`${dataBase}${mode}.js`);
-    return window[DiagramBase.DATA_GLOBAL]?.[mode] || null;
+    let data = window[DiagramBase.DATA_GLOBAL]?.[mode];
+    if (!data) {
+      await DiagramBase.loadScript(`${dataBase}${mode}.js`);
+      data = window[DiagramBase.DATA_GLOBAL]?.[mode] || null;
+    }
+    if (data) indexKeys(data);
+    return data;
   }
 
   // Entities with a path, in design order; the system root is left out.
@@ -25,12 +29,50 @@
     return list;
   }
 
-  // Key naming an entity across activities: its path, with a node's name
-  // appended when the path ends elsewhere (a node placed at a module's own path).
-  function entityKey(entity) {
+  // Runtime path of an entity: its path, with a node's name appended when the
+  // path ends elsewhere (a node placed at a module's own path).
+  function entityPath(entity) {
     if (entity.entity_type !== "node") return entity.path;
     const last = entity.path.split("/").filter(Boolean).pop();
     return last === entity.name ? entity.path : `${entity.path}/${entity.name}`;
+  }
+
+  // Unique id -> key of the entities whose path others share, over the
+  // structures loaded; diagrams hand back copies, so the id names the entity.
+  const sharedKeys = new Map();
+  const indexed = new WeakSet();
+
+  // Indexes the keys of the entities of `root` whose path another entity
+  // shares: the path, then `@` and the compute unit of the top-level entity
+  // holding it.
+  function indexKeys(root) {
+    if (indexed.has(root)) return;
+    indexed.add(root);
+    const byPath = new Map();
+    const walk = (instance, unit) => {
+      (instance.children || []).forEach((child) => {
+        const childUnit = unit ?? child.compute_unit ?? "";
+        if (child.path && child.unique_id) {
+          const path = entityPath(child);
+          if (!byPath.has(path)) byPath.set(path, []);
+          byPath.get(path).push([child, childUnit]);
+        }
+        walk(child, childUnit);
+      });
+    };
+    walk(root, null);
+    byPath.forEach((shared, path) => {
+      if (shared.length < 2) return;
+      shared.forEach(([entity, unit]) =>
+        sharedKeys.set(String(entity.unique_id), `${path}@${unit || "-"}`),
+      );
+    });
+  }
+
+  // Key naming an entity across activities: its runtime path, made unique by
+  // the compute unit where several entities of the structure share the path.
+  function entityKey(entity) {
+    return sharedKeys.get(String(entity.unique_id)) ?? entityPath(entity);
   }
 
   // { segment, path, entities[], children: Map } rooted at "/".
@@ -186,6 +228,7 @@
   SD.NamespaceTree = {
     loadStructure,
     entities,
+    entityPath,
     entityKey,
     build,
     render,

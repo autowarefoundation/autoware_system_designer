@@ -90,6 +90,68 @@ test("entityKey is the path, plus a node's name when the path ends elsewhere", (
   assert.equal(NamespaceTree.entityKey(placed), "/detection/replay");
 });
 
+test("entityKey adds the compute unit to a path several entities share", async () => {
+  const shared = {
+    name: "system",
+    children: [
+      {
+        name: "perception_main",
+        path: "/perception",
+        unique_id: "a",
+        entity_type: "module",
+        compute_unit: "main_ecu",
+        children: [
+          {
+            name: "detection",
+            path: "/perception/detection",
+            unique_id: "a1",
+            entity_type: "module",
+          },
+        ],
+      },
+      {
+        name: "perception_1",
+        path: "/perception",
+        unique_id: "b",
+        entity_type: "module",
+        compute_unit: "perception_ecu_1",
+        children: [
+          {
+            name: "detection",
+            path: "/perception/detection",
+            unique_id: "b1",
+            entity_type: "module",
+          },
+        ],
+      },
+      {
+        name: "planning",
+        path: "/planning",
+        unique_id: "c",
+        entity_type: "module",
+        compute_unit: "main_ecu",
+      },
+    ],
+  };
+  global.DiagramBase = { DATA_GLOBAL: "structureData" };
+  global.window.structureData = { Shared: shared };
+  const root = await NamespaceTree.loadStructure("", "Shared");
+  const [main, ecu1, planning] = root.children;
+  assert.equal(NamespaceTree.entityKey(main), "/perception@main_ecu");
+  assert.equal(NamespaceTree.entityKey(ecu1), "/perception@perception_ecu_1");
+  assert.equal(
+    NamespaceTree.entityKey(ecu1.children[0]),
+    "/perception/detection@perception_ecu_1",
+  );
+  assert.equal(NamespaceTree.entityKey(planning), "/planning");
+  // A copy of the entity, as a diagram hands back, keeps the key.
+  assert.equal(
+    NamespaceTree.entityKey({ ...main.children[0] }),
+    "/perception/detection@main_ecu",
+  );
+  assert.equal(NamespaceTree.entityPath(main), "/perception");
+});
+
 function tree(paths) {
   return NamespaceTree.build(paths.map((path) => ({ path, name: path })));
 }

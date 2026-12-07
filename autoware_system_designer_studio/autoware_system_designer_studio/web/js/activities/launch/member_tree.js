@@ -57,7 +57,7 @@
   // and keeps the container in container_path. A node placed at a module's own
   // path gets its own leaf under it.
   function nestComposables(entityList) {
-    const { entityKey } = SD.NamespaceTree;
+    const { entityKey, entityPath } = SD.NamespaceTree;
     const containers = new Map();
     entityList.forEach((entity) => {
       if (entity.launcher?.launch_state !== "node_container") return;
@@ -72,11 +72,16 @@
         launcher.launch_state === "composable_node" &&
         containers.get(launcher.container_target);
       if (!container)
-        return { ...entity, key, path: key, member_path: entity.path };
+        return {
+          ...entity,
+          key,
+          path: entityPath(entity),
+          member_path: entity.path,
+        };
       return {
         ...entity,
         key,
-        path: `${entityKey(container)}/${entity.name}`,
+        path: `${entityPath(container)}/${entity.name}`,
         member_path: entity.path,
         container_path: container.path,
       };

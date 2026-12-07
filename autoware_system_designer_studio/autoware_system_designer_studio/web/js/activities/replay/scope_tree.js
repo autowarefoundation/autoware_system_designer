@@ -69,12 +69,12 @@
     // Entities of the structure draw the tree; a system launch, which a
     // replay does not run, is no scope.
     function setStructure(data) {
-      const { entities, entityKey, systemLaunch } = SD.NamespaceTree;
+      const { entities, entityPath, systemLaunch } = SD.NamespaceTree;
       root = data
         ? SD.NamespaceTree.build(
             entities(data)
               .filter((entity) => !systemLaunch(entity))
-              .map((entity) => ({ ...entity, path: entityKey(entity) })),
+              .map((entity) => ({ ...entity, path: entityPath(entity) })),
           )
         : null;
       expanded.clear();
