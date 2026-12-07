@@ -29,6 +29,8 @@
     railLabel: 18,
     railStep: 36,
     laneGap: 22,
+    busHead: 22,
+    busTail: 12,
     rowGap: 44,
     partBar: 10,
     partBox: 24,
@@ -671,11 +673,17 @@
           end(a);
         });
         if (ys.length) {
+          const bus = !isLink(c);
           let y1 = Math.min(...ys);
           let y2 = Math.max(...ys);
           if (y1 === y2) {
             y1 -= 24;
             y2 += 24;
+          }
+          // A bus runs past its first and last ends, its name on the head above the first end.
+          if (bus) {
+            y1 = Math.min(y1, Math.min(...ys) - G.busHead);
+            y2 = Math.max(y2, Math.max(...ys) + G.busTail);
           }
           // A rail on the lane joins it by a run of its own past the other
           // ends, under the core device it would pass through.
@@ -692,14 +700,9 @@
           });
           line(laneAt, y1, laneAt, y2, true);
           wire.run = { x: laneAt, y1, y2 };
-          wire.label = isLink(c)
-            ? { x: laneAt + 4, y: (y1 + y2) / 2 + 3, text: capacity }
-            : {
-                x: laneAt + 6,
-                y: Math.min(...ys) - 4,
-                text: laneName(c),
-                name: true,
-              };
+          wire.label = bus
+            ? { x: laneAt - 3, y: y1 - 7, text: laneName(c), name: true }
+            : { x: laneAt + 4, y: (y1 + y2) / 2 + 3, text: capacity };
         }
       }
       wires.push(wire);
