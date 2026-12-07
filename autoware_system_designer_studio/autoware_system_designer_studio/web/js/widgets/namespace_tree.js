@@ -37,9 +37,11 @@
     return last === entity.name ? entity.path : `${entity.path}/${entity.name}`;
   }
 
-  // Unique id -> key of the entities whose path others share, over the
-  // structures loaded; diagrams hand back copies, so the id names the entity.
+  // Unique id -> key of the entities whose path others share, and -> compute
+  // unit of every entity, over the structures loaded; diagrams hand back
+  // copies, so the id names the entity.
   const sharedKeys = new Map();
+  const units = new Map();
   const indexed = new WeakSet();
 
   // Indexes the keys of the entities of `root` whose path another entity
@@ -52,6 +54,7 @@
     const walk = (instance, unit) => {
       (instance.children || []).forEach((child) => {
         const childUnit = unit ?? child.compute_unit ?? "";
+        if (child.unique_id) units.set(String(child.unique_id), childUnit);
         if (child.path && child.unique_id) {
           const path = entityPath(child);
           if (!byPath.has(path)) byPath.set(path, []);
@@ -67,6 +70,11 @@
         sharedKeys.set(String(entity.unique_id), `${path}@${unit || "-"}`),
       );
     });
+  }
+
+  // Compute unit of the top-level entity holding `entity`; empty on none.
+  function entityUnit(entity) {
+    return units.get(String(entity.unique_id)) || "";
   }
 
   // Key naming an entity across activities: its runtime path, made unique by
@@ -122,15 +130,22 @@
    * Renders the tree into `container`.
    * options: query, expanded (Set of open paths), selectedPath, onSelect(node),
    * onToggle(node) after a fold or unfold, selectable(node) whether a click on
-   * the row selects it (default: it carries an entity), decorate(node, rowElement)
+   * the row selects it (default: it carries an entity), decorate(node, rowElement),
+   * onSelectEntity(entity, node): with it, an entry several entities share
+   * lists each under it by name and compute unit, a click on one runs it, and
+   * the row of the entity keyed `selectedKey` is marked
    * Returns the number of rendered entries that match the query.
    */
   function render(container, root, options = {}) {
     const query = (options.query || "").trim().toLowerCase();
     const visible = visiblePaths(root, query);
     const expanded = options.expanded || new Set();
-    const selectable =
-      options.selectable || ((node) => node.entities.length > 0);
+    // Entries that list their entities each on a row of its own.
+    const listsEntities = (node) =>
+      !!options.onSelectEntity && node.entities.length > 1;
+    const selectable = (node) =>
+      !listsEntities(node) &&
+      (options.selectable || ((n) => n.entities.length > 0))(node);
     let matchCount = 0;
     container.replaceChildren();
 
@@ -141,15 +156,20 @@
           if (!visible.has(node.path)) return;
           const hit = !!query && matches(node, query);
           if (hit) matchCount += 1;
-          const hasChildren = Array.from(node.children.values()).some((c) =>
-            visible.has(c.path),
-          );
+          const hasChildren =
+            listsEntities(node) ||
+            Array.from(node.children.values()).some((c) =>
+              visible.has(c.path),
+            );
           const open = !!query || expanded.has(node.path);
 
           const row = document.createElement("div");
           row.className = "ns-row";
           row.style.paddingLeft = `${depth * 14 + 4}px`;
-          row.classList.toggle("selected", node.path === options.selectedPath);
+          row.classList.toggle(
+            "selected",
+            !listsEntities(node) && node.path === options.selectedPath,
+          );
           row.classList.toggle("has-entity", node.entities.length > 0);
           row.title = node.path;
 
@@ -184,12 +204,43 @@
               toggle();
               options.onToggle?.(node);
             }
-            options.onSelect?.(node);
+            if (!listsEntities(node)) options.onSelect?.(node);
           });
           list.appendChild(row);
-          if (hasChildren && open) renderLevel(node, list, depth + 1);
+          if (!open) return;
+          if (listsEntities(node))
+            node.entities.forEach((entity) =>
+              list.appendChild(entityRow(node, entity, depth + 1)),
+            );
+          if (hasChildren) renderLevel(node, list, depth + 1);
         });
     };
+    // Row of one of the entities an entry lists.
+    const entityRow = (node, entity, depth) => {
+      const row = document.createElement("div");
+      row.className = "ns-row ns-entity-row";
+      row.style.paddingLeft = `${depth * 14 + 4}px`;
+      row.classList.toggle(
+        "selected",
+        !!options.selectedKey && entityKey(entity) === options.selectedKey,
+      );
+      const unit = entityUnit(entity);
+      row.title = `${entity.name} · ${unit || "no compute unit"}`;
+      const twisty = document.createElement("span");
+      twisty.className = "ns-twisty";
+      const label = document.createElement("span");
+      label.className = `ns-label ns-${entity.entity_type || "namespace"}`;
+      label.textContent = entity.name;
+      const tag = document.createElement("span");
+      tag.className = "ns-unit";
+      tag.textContent = unit || "no unit";
+      row.append(twisty, label, tag);
+      row.addEventListener("click", () =>
+        options.onSelectEntity(entity, node),
+      );
+      return row;
+    };
+
     renderLevel(root, container, 0);
     return matchCount;
   }
@@ -229,6 +280,7 @@
     loadStructure,
     entities,
     entityPath,
+    entityUnit,
     entityKey,
     build,
     render,

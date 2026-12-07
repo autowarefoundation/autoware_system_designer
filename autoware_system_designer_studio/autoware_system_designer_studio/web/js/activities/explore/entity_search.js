@@ -1,5 +1,6 @@
-// Explore: entity search over the mode's namespace tree; a hit is located on
-// the diagram through `onLocate(uniqueId)`.
+// Explore: entity search over the mode's namespace tree, a path several
+// entities share listing each of them; a hit is located on the diagram
+// through `onLocate(uniqueId)`.
 (function () {
   const SD = window.SD;
   const { element, section } = SD.widgets;
@@ -19,6 +20,7 @@
 
     let root = null;
     let selectedPath = "";
+    let selectedKey = "";
 
     function render() {
       const query = input.value.trim();
@@ -32,12 +34,20 @@
       const count = SD.NamespaceTree.render(tree, root, {
         query,
         selectedPath,
+        selectedKey,
         onToggle: render,
         onSelect(node) {
           selectedPath = node.path;
+          selectedKey = "";
           render();
           const entity = node.entities[0];
           if (entity) onLocate(String(entity.unique_id));
+        },
+        onSelectEntity(entity, node) {
+          selectedPath = node.path;
+          selectedKey = SD.NamespaceTree.entityKey(entity);
+          render();
+          onLocate(String(entity.unique_id));
         },
       });
       summary.textContent = count

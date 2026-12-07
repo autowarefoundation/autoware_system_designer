@@ -500,6 +500,15 @@
   color: var(--highlight);
 }
 
+/* Compute unit of an entity listed under the path it shares */
+.ns-unit {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding-right: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
 /* Run-state marks: one shape and colour per token; idle is a hollow circle */
 .state-dot {
   width: 9px;

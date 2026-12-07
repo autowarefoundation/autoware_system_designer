@@ -150,6 +150,8 @@ test("entityKey adds the compute unit to a path several entities share", async (
     "/perception/detection@main_ecu",
   );
   assert.equal(NamespaceTree.entityPath(main), "/perception");
+  assert.equal(NamespaceTree.entityUnit(ecu1.children[0]), "perception_ecu_1");
+  assert.equal(NamespaceTree.entityUnit(planning), "main_ecu");
 });
 
 function tree(paths) {
