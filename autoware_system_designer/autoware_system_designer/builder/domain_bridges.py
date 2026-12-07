@@ -88,7 +88,8 @@ def scope_instances_by_domain(instance: "Instance") -> None:
 def apply_bridge_names(instance: "Instance") -> None:
     """Give each subscriber and client fed across a bridge the name its bridge exposes in its domain.
 
-    A name the bridge shares keeps the publisher's; a global port keeps its own.
+    A name the bridge shares keeps the publisher's; a renamed one takes its declared name; a global port
+    keeps its own. A module input then names what its node inputs receive, in the module's domain.
     """
     system_config = instance.configuration
     bridges = getattr(system_config, "domain_bridges", None) or []
@@ -107,7 +108,25 @@ def apply_bridge_names(instance: "Instance") -> None:
         if bridge is None or name in bridge.shared_names:
             continue
         is_service = {out_port.role, in_port.role} == _SERVICE_ROLES
-        in_port.bridged_topic = far_side_name(name, prefixes[source], is_service).lstrip("/").split("/")
+        far = bridge.far_names().get((source, name)) or far_side_name(name, prefixes[source], is_service)
+        in_port.bridged_topic = far.lstrip("/").split("/")
+    _bridge_interface_inputs(instance)
+
+
+def _bridge_interface_inputs(instance: "Instance") -> None:
+    """Give a module input the topic its node inputs receive when a bridge renames it for all of them."""
+    for inst in instance.iter_tree():
+        if inst is instance or inst.entity_type == "node":
+            continue
+        for in_port in inst.link_manager.get_all_in_ports():
+            if not in_port.is_interface or not in_port.servers:
+                continue
+            leaves = in_port.get_reference_list()
+            if not any(leaf.bridged_topic for leaf in leaves):
+                continue
+            topics = {tuple(leaf.topic) for leaf in leaves}
+            if len(topics) == 1:
+                in_port.bridged_topic = list(topics.pop())
 
 
 def check_domain_bridges(system_config: SystemConfig) -> None:
@@ -164,6 +183,16 @@ def check_domain_bridges(system_config: SystemConfig) -> None:
                 f"joins {without_id}, declared without an identifier; a bridged communication domain needs an 'id'",
                 "domains",
             )
+        seen = set()
+        for rename_idx, rename in enumerate(bridge.renames):
+            field = f"renames/{rename_idx}"
+            if rename.origin not in bridge.domains:
+                raise error(f"renames '{rename.name}' from '{rename.origin}', which it does not join", field)
+            if (rename.origin, rename.name) in seen:
+                raise error(f"renames '{rename.name}' from '{rename.origin}' twice", field)
+            seen.add((rename.origin, rename.name))
+            if rename.name in bridge.shared_names:
+                raise error(f"renames '{rename.name}', which it also shares under one name", field)
         without_prefix = [domain for domain in bridge.domains if not prefixes[domain]]
         if without_prefix:
             raise error(
@@ -311,11 +340,12 @@ def _carried_connections(instance: "Instance", report: bool) -> Tuple[List[Dict[
             continue
         topic = out_port.get_topic()
         shared = topic in bridge.shared_names
-        if in_port.is_global and not (shared and in_port.get_topic() == topic):
+        declared = bridge.far_names().get((source, topic))
+        if in_port.is_global and in_port.get_topic() != (topic if shared else declared):
             if report:
                 logger.warning(
                     f"Connection {connection} {crossing} on a topic of the subscriber's own; domain bridge "
-                    f"'{bridge.name}' carries it only as a shared name equal to the publisher's"
+                    f"'{bridge.name}' carries it only as a shared name or a rename to the subscriber's topic"
                 )
             continue
         entry = {"topic": topic, "message_type": out_port.msg_type, "from": source, "to": target}
@@ -328,6 +358,8 @@ def _carried_connections(instance: "Instance", report: bool) -> Tuple[List[Dict[
                 f"Shared topic '{topic}' crosses the communication domains '{source}' and '{target}' in both "
                 f"directions; domain bridge '{bridge.name}' would return each message to its origin"
             )
+
+    _carry_declared_renames(instance, bridges, unit_domains, topics, services, issues)
 
     populated = _populated_domains(instance, unit_domains, bridges)
     records = []
@@ -349,3 +381,39 @@ def _carried_connections(instance: "Instance", report: bool) -> Tuple[List[Dict[
         }
         records.append(record)
     return records, issues
+
+
+def _carry_declared_renames(
+    instance: "Instance",
+    bridges: List[DomainBridge],
+    unit_domains: Dict[str, Optional[str]],
+    topics: Dict[str, Dict[Tuple[str, str], Dict[str, Any]]],
+    services: Dict[str, Dict[str, Dict[str, Any]]],
+    issues: List[str],
+) -> None:
+    """Carry each declared rename no connection carries: the topic of a publisher, or the service of a
+    server, in its origin domain goes to the other domain under the declared name."""
+    sources: Dict[Tuple[str, str], Any] = {}
+    for node in instance.iter_tree():
+        if node.entity_type != "node":
+            continue
+        domain = unit_domains.get(node.compute_unit)
+        for port in node.link_manager.get_all_out_ports():
+            sources.setdefault((domain, port.get_topic()), port)
+    for bridge in bridges:
+        for rename in bridge.renames:
+            target = next(domain for domain in bridge.domains if domain != rename.origin)
+            if (rename.name, rename.origin) in topics[bridge.name] or rename.name in services[bridge.name]:
+                continue
+            port = sources.get((rename.origin, rename.name))
+            if port is None:
+                issues.append(
+                    f"Domain bridge '{bridge.name}' renames '{rename.name}' from '{rename.origin}', "
+                    "where no node publishes or serves it"
+                )
+                continue
+            entry = {"message_type": port.msg_type, "from": rename.origin, "to": target, "far_name": rename.far_name}
+            if port.role == "server":
+                services[bridge.name][rename.name] = {"service": rename.name, **entry}
+            else:
+                topics[bridge.name][(rename.name, rename.origin)] = {"topic": rename.name, **entry}

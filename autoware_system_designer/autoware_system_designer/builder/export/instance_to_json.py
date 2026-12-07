@@ -83,6 +83,10 @@ def collect_instance_data(instance: "Instance") -> InstanceData:
         "events": _collect_events(instance),
         "parameters": _collect_parameters(instance),
     }
+    # Names of the instance and of its ports are unique within this communication domain.
+    domain = getattr(instance.resolved_path, "domain", "")
+    if domain:
+        data["communication_domain"] = domain
 
     if instance.entity_type == "node":
         data["package"] = instance.launch_manager.package_name

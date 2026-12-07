@@ -149,9 +149,7 @@ def _stage_multi_with_bridge(tmp_path, bridge=True):
     text = text.replace(
         "compute_units:\n",
         "communication_domains:\n  - name: main\n    id: 1\n    prefix: /main\n  - name: sub\n    id: 2\n    prefix: /sub\n"
-        "  - name: far\n    id: 9\n\n"
-        + (bridges if bridge else "")
-        + "compute_units:\n",
+        "  - name: far\n    id: 9\n\n" + (bridges if bridge else "") + "compute_units:\n",
     )
     text = text.replace("  - name: main_ecu\n", "  - name: main_ecu\n    communication_domain: main\n")
     text = text.replace("  - name: sub_ecu\n", "  - name: sub_ecu\n    communication_domain: sub\n")
@@ -343,3 +341,92 @@ def test_two_domains_hold_a_node_of_one_path(tmp_path):
     assert sorted(child["compute_unit"] for child in twins) == ["main_ecu", "sub_ecu"]
     ports = [port["unique_id"] for child in twins for port in child["out_ports"]]
     assert len(ports) == len(set(ports))
+
+
+def _declare_bridge_field(workspace, text: str) -> None:
+    system = workspace / "units_pkg" / "Multi.system.yaml"
+    system.write_text(system.read_text().replace("    domains: [sub, main]\n", f"    domains: [sub, main]\n{text}"))
+
+
+def test_renamed_topic_takes_its_declared_name(tmp_path):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    plain = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "plain")
+    (topic,) = plain.structure("default")["metadata"]["domain_bridges"][0]["topics"]
+
+    _declare_bridge_field(
+        workspace, f"    renames:\n      - {{from: main, name: {topic['topic']}, as: /custom/talk}}\n"
+    )
+    run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "renamed")
+    (renamed,) = run.structure("default")["metadata"]["domain_bridges"][0]["topics"]
+    assert renamed["far_name"] == "/custom/talk"
+    config = yaml.safe_load((run.exports_dir / "domain_bridge" / "default" / "sub_bridge.yaml").read_text())
+    assert config["topics"][topic["topic"]]["remap"] == "/custom/talk"
+    listener = (run.launcher_dir("default") / "sub_ecu").rglob("*.launch.xml")
+    assert any('to="/custom/talk"' in path.read_text() for path in listener)
+
+
+def test_rename_without_a_connection_carries_the_publisher_topic(tmp_path, capfd):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    plain = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "plain")
+    (topic,) = plain.structure("default")["metadata"]["domain_bridges"][0]["topics"]
+
+    # In solo the talker has no subscriber; the declared rename still crosses the bridge.
+    _declare_bridge_field(
+        workspace,
+        f"    renames:\n      - {{from: main, name: {topic['topic']}, as: /custom/talk}}\n"
+        "      - {from: sub, name: /nobody, as: /custom/nobody}\n",
+    )
+    run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "renamed")
+    (solo,) = run.structure("solo")["metadata"]["domain_bridges"][0]["topics"]
+    assert solo == {
+        "topic": topic["topic"],
+        "message_type": "std_msgs/msg/String",
+        "from": "main",
+        "to": "sub",
+        "far_name": "/custom/talk",
+    }
+    dead = [line for line in capfd.readouterr().err.splitlines() if "where no node publishes or serves it" in line]
+    assert dead and all("'/nobody' from 'sub'" in line for line in dead)
+
+
+@pytest.mark.parametrize(
+    "renames, message",
+    [
+        ([{"from": "free", "name": "/a", "as": "/b"}], "renames '/a' from 'free', which it does not join"),
+        ([{"from": "main", "name": "/a", "as": "/b"}] * 2, "renames '/a' from 'main' twice"),
+        ([{"from": "main", "name": "/shared", "as": "/b"}], "renames '/shared', which it also shares"),
+    ],
+)
+def test_resolved_check_rejects_a_contradicting_rename(tmp_path, renames, message):
+    text = BRIDGE_SYSTEM.replace(
+        "    domains: [main, mrm]\n",
+        "    domains: [main, mrm]\n    shared_names: [/shared]\n    renames: "
+        + yaml.safe_dump(renames, default_flow_style=True),
+    )
+    config = _parse(tmp_path, text)
+    with pytest.raises(ValidationError, match=message):
+        check_domain_bridges(config)
+
+
+def test_module_input_names_the_topic_in_its_domain(tmp_path):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    (workspace / "units_pkg" / "ListenerBox.module.yaml").write_text(
+        "autoware_system_design_format: 0.5.0\n\nname: ListenerBox.module\n\n"
+        "instances:\n  - name: listener\n    entity: Listener.node\n\n"
+        "subscribers:\n  - name: chatter\n\npublishers: []\n\n"
+        "connections:\n  - - subscriber.chatter\n    - listener.subscriber.chatter\n"
+    )
+    system = workspace / "units_pkg" / "Multi.system.yaml"
+    system.write_text(
+        system.read_text().replace(
+            "  - name: listener\n    entity: Listener.node\n", "  - name: listener\n    entity: ListenerBox.module\n"
+        )
+    )
+    run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
+    children = run.structure("default")["data"]["children"]
+    (topic,) = run.structure("default")["metadata"]["domain_bridges"][0]["topics"]
+    box = next(child for child in children if child["name"] == "listener")
+    assert box["communication_domain"] == "sub"
+    assert "/" + "/".join(box["in_ports"][0]["topic"]) == topic["far_name"] == "/main" + topic["topic"]
+    node = box["children"][0]
+    assert "/" + "/".join(node["in_ports"][0]["topic"]) == topic["far_name"]

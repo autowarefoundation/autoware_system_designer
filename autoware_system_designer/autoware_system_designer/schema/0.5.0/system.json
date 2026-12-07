@@ -264,6 +264,31 @@
             "description": "Topics and services the bridge carries under one name in both domains; every other one takes the prefix of its domain on the far side",
             "items": { "type": "string", "pattern": "^/" },
             "uniqueItems": true
+          },
+          "renames": {
+            "type": "array",
+            "description": "Topics and services the bridge carries under a declared name in the other domain, out of the prefix rule",
+            "items": {
+              "type": "object",
+              "required": ["from", "name", "as"],
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "description": "Communication domain the topic or service starts in: the publisher's or the server's"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^/",
+                  "description": "Name in the domain it starts in"
+                },
+                "as": {
+                  "type": "string",
+                  "pattern": "^/",
+                  "description": "Name in the other domain of the bridge"
+                }
+              },
+              "additionalProperties": false
+            }
           }
         },
         "additionalProperties": false

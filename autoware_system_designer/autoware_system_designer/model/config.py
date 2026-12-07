@@ -14,7 +14,7 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, TypedDict, Union
+from typing import Any, Dict, List, Optional, Tuple, TypedDict, Union
 
 from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
 
@@ -64,7 +64,8 @@ class DomainBridge:
     The bridge carries every connection whose ends lie in its two domains, in
     either direction. ``type`` names the bridge process, which runs as a member
     of ``compute_unit``. A topic or service of ``shared_names`` keeps its name in
-    both domains; every other one takes the prefix of its domain on the far side.
+    both domains; one of ``renames`` takes the declared name on the far side;
+    every other one takes the prefix of its domain on the far side.
     """
 
     name: str
@@ -72,6 +73,7 @@ class DomainBridge:
     compute_unit: str
     domains: List[str]
     shared_names: List[str] = field(default_factory=list, metadata={"omit_default": True})
+    renames: List["BridgeRename"] = field(default_factory=list, metadata={"omit_default": True})
 
     @classmethod
     def from_dict(cls, d: dict) -> "DomainBridge":
@@ -81,7 +83,25 @@ class DomainBridge:
             compute_unit=d.get("compute_unit", ""),
             domains=list(d.get("domains") or []),
             shared_names=list(d.get("shared_names") or []),
+            renames=[BridgeRename.from_dict(entry) for entry in d.get("renames") or []],
         )
+
+    def far_names(self) -> Dict[Tuple[str, str], str]:
+        """Declared far-side name of each (origin domain, name) pair."""
+        return {(entry.origin, entry.name): entry.far_name for entry in self.renames}
+
+
+@dataclass
+class BridgeRename:
+    """A topic or service of domain ``origin`` named ``far_name`` in the other domain of its bridge."""
+
+    origin: str = field(metadata={"alias": "from"})
+    name: str
+    far_name: str = field(metadata={"alias": "as"})
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "BridgeRename":
+        return cls(origin=d.get("from", ""), name=d.get("name", ""), far_name=d.get("as", ""))
 
 
 @dataclass
