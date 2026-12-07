@@ -46,6 +46,18 @@
   // title and in a node title.
   const MODULE_PREFIX_RATIO = 0.6;
   const NODE_PREFIX_RATIO = 0.4;
+  // ELK spacing of the links in a graph drawn at `style`'s step.
+  const edgeSpacing = (style) => ({
+    "org.eclipse.elk.spacing.edgeNode": String(style.edgeNodeSpacing),
+    "org.eclipse.elk.layered.spacing.edgeNodeBetweenLayers": String(
+      style.edgeNodeBetweenLayers,
+    ),
+    "org.eclipse.elk.spacing.edgeEdge": String(style.edgeEdgeSpacing),
+    "org.eclipse.elk.layered.spacing.edgeEdgeBetweenLayers": String(
+      style.edgeEdgeBetweenLayers,
+    ),
+  });
+
   // Gap between a node's namespace and the name on the line under it, over
   // the name size.
   const NODE_NAME_GAP = 0.15;
@@ -218,14 +230,7 @@
             "org.eclipse.elk.portAlignment.default": "CENTER",
             "org.eclipse.elk.spacing.portPort": String(style.portSpacing),
             "org.eclipse.elk.spacing.nodeNode": String(style.nodeSpacing),
-            "org.eclipse.elk.spacing.edgeNode": String(style.edgeNodeSpacing),
-            "org.eclipse.elk.layered.spacing.edgeNodeBetweenLayers": String(
-              style.edgeNodeBetweenLayers,
-            ),
-            "org.eclipse.elk.spacing.edgeEdge": String(style.edgeEdgeSpacing),
-            "org.eclipse.elk.layered.spacing.edgeEdgeBetweenLayers": String(
-              style.edgeEdgeBetweenLayers,
-            ),
+            ...edgeSpacing(style),
             "org.eclipse.elk.padding": `[top=${style.elkPadding},left=${style.elkPadding},bottom=${style.elkPadding},right=${style.elkPadding}]`,
           },
         };
@@ -662,6 +667,7 @@
             // Members take their port spacing from this cluster, their parent graph.
             "org.eclipse.elk.spacing.portPort": String(style.portSpacing),
             "org.eclipse.elk.spacing.nodeNode": String(style.nodeSpacing),
+            ...edgeSpacing(style),
             "org.eclipse.elk.padding": `[top=${style.elkPadding * 2},left=${style.elkPadding},bottom=${style.elkPadding},right=${style.elkPadding}]`,
           },
         };
@@ -690,18 +696,15 @@
       rootNode.edges = rootEdges;
       // Root-level links reach into the clusters, so the root and the clusters
       // are laid out as one graph; each component keeps its own inner layout.
-      // Clusters sit apart by a wide gap that carries the cross-unit links.
+      // Clusters sit apart by a wide gap that carries the cross-unit links;
+      // the links keep the spacing of the root's step.
       const unitGap = String(style.elkPadding);
-      const unitEdgeGap = String(style.elkPadding * 0.2);
       rootNode.properties = {
         ...(rootNode.properties || {}),
         "org.eclipse.elk.hierarchyHandling": "INCLUDE_CHILDREN",
         "org.eclipse.elk.spacing.nodeNode": unitGap,
         "org.eclipse.elk.layered.spacing.nodeNodeBetweenLayers": unitGap,
-        "org.eclipse.elk.spacing.edgeNode": unitEdgeGap,
-        "org.eclipse.elk.layered.spacing.edgeNodeBetweenLayers": unitEdgeGap,
-        "org.eclipse.elk.spacing.edgeEdge": unitEdgeGap,
-        "org.eclipse.elk.layered.spacing.edgeEdgeBetweenLayers": unitEdgeGap,
+        ...edgeSpacing(style),
       };
       clusters.forEach((cluster) =>
         cluster.children.forEach((member) => {
