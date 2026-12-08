@@ -133,7 +133,7 @@ def _find_registry(artifacts, exc):
 
 
 def _registry_hints(artifacts, exc) -> list:
-    """Duplicate-name and minor-version hints recorded by the registry."""
+    """Duplicate-name and newer-version hints recorded by the registry."""
     registry = _find_registry(artifacts, exc)
     if registry is None:
         return []
@@ -149,7 +149,7 @@ def _registry_hints(artifacts, exc) -> list:
             f"Note: {len(duplicates)} duplicated entity name(s) are used by this deployment. "
             f"This may have contributed to the error:\n" + format_duplicate_report(duplicates)
         )
-    files = getattr(registry, "minor_version_mismatch_files", [])
+    files = getattr(registry, "newer_version_files", [])
     if files:
         hints.append(format_mismatch_hint(files))
     return hints

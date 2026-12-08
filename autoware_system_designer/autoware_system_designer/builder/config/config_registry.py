@@ -67,7 +67,7 @@ def format_mismatch_hint(mismatch_files: list) -> str:
         lines.append(f"  {fpath}  (file: {file_ver}, supported: {supported_ver})")
     file_list = "\n".join(lines)
     return (
-        f"Note: the following design files use a newer minor format version "
+        f"Note: the following design files use a newer format version "
         f"than this tool supports.  This may have contributed to the error:\n"
         f"{file_list}"
     )
@@ -241,7 +241,7 @@ class ConfigRegistry:
 
         # Track files whose minor format version is newer than the tool supports.
         # Populated during _load_entities; surfaced to the user when the build fails.
-        self.minor_version_mismatch_files: List[str] = []
+        self.newer_version_files: List[str] = []
 
         self.strict = strict
 
@@ -284,11 +284,11 @@ class ConfigRegistry:
                         logger.warning(f"Skipping E/E design file: {ver_result.message}{format_source(src)}")
                         continue
                     raise FormatVersionError(f"{ver_result.message}{format_source(src)}")
-                if ver_result.minor_newer:
-                    # Minor version newer than tool → warn and track
+                if ver_result.newer:
+                    # Version newer than tool → warn and track
                     src = SourceLocation(file_path=Path(file_path))
                     logger.warning(f"{ver_result.message}{format_source(src)}")
-                    self.minor_version_mismatch_files.append(
+                    self.newer_version_files.append(
                         (file_path, str(ver_result.file_version), str(ver_result.supported_version))
                     )
             # ─────────────────────────────────────────────────────────
@@ -323,8 +323,8 @@ class ConfigRegistry:
                     continue
                 error = annotate_error(e, f"loading design file {file_path}", src)
                 # Newer-minor files loaded so far may be related to the failure.
-                if self.minor_version_mismatch_files:
-                    error.add_hint(format_mismatch_hint(self.minor_version_mismatch_files))
+                if self.newer_version_files:
+                    error.add_hint(format_mismatch_hint(self.newer_version_files))
                 if error is e:
                     raise
                 raise error from e

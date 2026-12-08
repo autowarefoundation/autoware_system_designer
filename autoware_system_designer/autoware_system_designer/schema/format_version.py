@@ -93,7 +93,7 @@ class VersionCheckResult:
     message: str
     file_version: Optional[SemanticVersion] = None
     supported_version: Optional[SemanticVersion] = None
-    minor_newer: bool = False
+    newer: bool = False
 
 
 def check_format_version(raw_version: Optional[str]) -> VersionCheckResult:
@@ -101,10 +101,10 @@ def check_format_version(raw_version: Optional[str]) -> VersionCheckResult:
 
     Compatibility rules:
     * Missing version → warning (compatible=True, message describes the issue).
-    * Same major & file minor ≤ tool minor → fully compatible.
+    * Same major & file version ≤ tool version → fully compatible.
     * Major mismatch → incompatible (error, must stop).
-    * File minor > tool minor → compatible with warning
-      (``minor_newer=True``).  The file may use features unknown to this
+    * File minor or patch newer than the tool's → compatible with warning
+      (``newer=True``).  The file may use features unknown to this
       tool version; the build proceeds but the mismatch is tracked so
       that it can be surfaced if the build fails for another reason.
 
@@ -144,12 +144,12 @@ def check_format_version(raw_version: Optional[str]) -> VersionCheckResult:
             supported_version=supported,
         )
 
-    if file_ver.minor > supported.minor:
+    if (file_ver.minor, file_ver.patch) > (supported.minor, supported.patch):
         return VersionCheckResult(
             compatible=True,
-            minor_newer=True,
+            newer=True,
             message=(
-                f"Format version {file_ver} has a newer minor version than "
+                f"Format version {file_ver} is newer than "
                 f"the supported {supported}. "
                 f"Some features may not be fully supported. "
                 f"Consider upgrading autoware_system_designer."

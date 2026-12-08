@@ -103,7 +103,7 @@ def test_minor_version_hint_surfaces_on_failure(tmp_path, capfd):
     with pytest.raises(SystemDesignerError):
         run_pipeline(workspace, "hint_pkg/Hint.system.yaml", tmp_path)
     stderr = capfd.readouterr().err
-    assert "newer minor format version" in stderr, "expected the minor-version hint on stderr"
+    assert "newer format version" in stderr, "expected the newer-version hint on stderr"
 
 
 def test_error_reported_once_with_context_frames(tmp_path):
@@ -129,4 +129,4 @@ def test_minor_version_hint_attached_as_data(tmp_path):
     with pytest.raises(SystemDesignerError) as excinfo:
         run_pipeline(workspace, "hint_pkg/Hint.system.yaml", tmp_path)
     hints = "\n".join(excinfo.value.hints)
-    assert "newer minor format version" in hints
+    assert "newer format version" in hints

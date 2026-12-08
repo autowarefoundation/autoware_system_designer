@@ -75,8 +75,8 @@ class StructureLinter:
                 column=ver_loc.column,
                 yaml_path=ver_loc.yaml_path,
             )
-        elif ver_result.minor_newer:
-            # File minor version is newer than tool → warning
+        elif ver_result.newer:
+            # File version is newer than tool → warning
             src = SourceLocation(
                 file_path=file_path,
                 yaml_path=ver_loc.yaml_path,
@@ -173,6 +173,14 @@ class StructureLinter:
                 except Exception as exc:
                     result.add_error(f"Semantic check error: {str(exc)}")
 
+            # Errors in a file of a newer format version may come from features this tool lacks.
+            upgrade_hint = (
+                f" [declared format {ver_result.file_version} is newer than the supported "
+                f"{ver_result.supported_version}; upgrade autoware_system_designer]"
+                if ver_result.newer
+                else ""
+            )
+
             # Report issues
             for issue in issues:
                 # Skip format-version issues here; already reported above
@@ -183,7 +191,7 @@ class StructureLinter:
                 src = SourceLocation(file_path=file_path, yaml_path=loc.yaml_path, line=loc.line, column=loc.column)
                 suffix = format_source(src)
                 result.add_error(
-                    f"{issue.message}{suffix}",
+                    f"{issue.message}{upgrade_hint}{suffix}",
                     line=loc.line,
                     column=loc.column,
                     yaml_path=loc.yaml_path,
