@@ -4,7 +4,7 @@ One studio daemon per execution environment of the compute units, each in its ow
 standing in for a multi-ECU bench.
 The containers build the system designer packages of this checkout and run the demo system
 `autoware_system_designer_demo_systems:TypeAlpha`: the nodes of
-[`autoware_system_designer_demo_nodes`](../autoware_system_designer_demo_nodes/README.md) on four onboard
+[`autoware_system_designer_demo_nodes`](../autoware_system_designer_demo_nodes/README.md) on five onboard
 units, exchanging `std_msgs` messages, every unit subscribing topics published on the others.
 
 | Unit                 | Components                                 | Daemon port |
@@ -13,6 +13,11 @@ units, exchanging `std_msgs` messages, every unit subscribing topics published o
 | `map_localization`   | map, localization                          | 8782        |
 | `planning_control`   | planning, control                          | 8783        |
 | `vehicle_system`     | vehicle, system monitor                    | 8784        |
+| `mrm`                | minimal risk maneuver, mrm bridge          | 8784        |
+
+The units run in the communication domains of the system design, `main` (1) and `mrm` (3), whatever
+`ASD_ROS_DOMAIN_ID` is. `mrm` runs in the environment of `vehicle_system`; the
+domain bridge `mrm_bridge` on `mrm` carries its inputs and its control command between the domains.
 
 In `TypeAlphaSharedEnvironment` one daemon on port 8782 serves `map_localization` and `planning_control`.
 
@@ -114,7 +119,7 @@ curl -s http://127.0.0.1:8781/api/rpc -H 'Content-Type: application/json' -H 'X-
 | Variable                 | Default                             | Role                                            |
 | ------------------------ | ----------------------------------- | ----------------------------------------------- |
 | `ASD_ROS_DISTRO`         | `humble`                            | ROS distribution of the image                   |
-| `ASD_ROS_DOMAIN_ID`      | `87`                                | DDS domain of the units                         |
+| `ASD_ROS_DOMAIN_ID`      | `1`                                 | DDS domain of the containers' own tools         |
 | `ASD_RMW_IMPLEMENTATION` | the distribution's                  | RMW implementation, e.g. `rmw_cyclonedds_cpp`   |
 | `ASD_UID`, `ASD_GID`     | the calling user's                  | ids of the container user                       |
 | `ASD_STATE_DIR`          | `$XDG_RUNTIME_DIR/asd-multi-unit`   | keys, known hosts, exports, derived projects    |

@@ -327,5 +327,5 @@
     "mode": "simulation",
     "system_name": "VehicleY"
   },
-  "schema_version": "1.3"
+  "schema_version": "1.4"
 }

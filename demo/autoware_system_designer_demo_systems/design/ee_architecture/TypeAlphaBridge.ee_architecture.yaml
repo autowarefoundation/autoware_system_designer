@@ -144,6 +144,8 @@ bindings:
     environment: ecu_c/host
   - compute_unit: vehicle_system
     environment: ecu_d/host
+  - compute_unit: mrm
+    environment: ecu_d/host
   - peripheral: lidar_top
     device: lidar_top
   - peripheral: lidar_left

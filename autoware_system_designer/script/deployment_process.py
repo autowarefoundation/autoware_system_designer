@@ -25,6 +25,7 @@ from autoware_system_designer.deploy import (
     export_parameter_set_templates,
     export_reference_latency,
     generate_build_scripts,
+    generate_domain_bridge_configs,
     generate_launchers,
     generate_subsystem_launch_file,
 )
@@ -100,6 +101,9 @@ def build(
 
         logger.info("Autoware System Designer: Generating launch files...")
         generate_launchers(artifacts)
+
+        logger.info("Autoware System Designer: Generating domain bridge configurations...")
+        generate_domain_bridge_configs(artifacts)
 
         logger.info("Autoware System Designer: Generating build scripts...")
         generate_build_scripts(artifacts)

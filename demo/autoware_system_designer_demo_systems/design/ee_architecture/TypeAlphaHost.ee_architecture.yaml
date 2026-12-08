@@ -106,6 +106,8 @@ bindings:
     environment: ecu/planning_control
   - compute_unit: vehicle_system
     environment: ecu/vehicle_system
+  - compute_unit: mrm
+    environment: ecu/vehicle_system
   - peripheral: lidar_top
     device: lidar_top
   - peripheral: lidar_left

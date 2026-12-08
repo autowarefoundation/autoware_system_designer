@@ -17,7 +17,9 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from autoware_system_designer.builder.resolution.connection_resolver import filter_connections_by_removed_entities
 from autoware_system_designer.model.config import (
+    CommunicationDomain,
     ComputeUnit,
+    DomainBridge,
     EeArchitectureConfig,
     ModuleConfig,
     NodeConfig,
@@ -201,7 +203,9 @@ class SystemVariantResolver(VariantResolver):
             {"field": "variable_files", "key_field": None},
             {"field": "modes", "key_field": "name"},
             {"field": "parameter_sets", "key_field": None},  # Parameter sets are appended
+            {"field": "communication_domains", "key_field": "name", "converter": CommunicationDomain.from_dict},
             {"field": "compute_units", "key_field": "name", "converter": ComputeUnit.from_dict},
+            {"field": "domain_bridges", "key_field": "name", "converter": DomainBridge.from_dict},
             {"field": "peripherals", "key_field": "name"},
             {"field": "components", "key_field": "name"},
             {"field": "connections", "key_field": None},
@@ -256,7 +260,9 @@ class SystemVariantResolver(VariantResolver):
         remove_specs = [
             {"field": "modes", "key_field": "name"},
             {"field": "parameter_sets", "key_field": None},  # Remove parameter sets by value
+            {"field": "communication_domains", "key_field": "name"},
             {"field": "compute_units", "key_field": "name"},
+            {"field": "domain_bridges", "key_field": "name"},
             {"field": "peripherals", "key_field": "name"},
             {"field": "components", "key_field": "name"},
             {"field": "variables", "key_field": "name"},

@@ -18,7 +18,7 @@ isolation_environment:
   default:
     ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
 
-# Environment variable that carries the domain of the replay.
+# Environment variable that carries the identifier of a communication domain: of a launch, and of a replay.
 domain_id_variable: ROS_DOMAIN_ID
 
 # Identifier message types, each with the field that holds the identifier's bytes.
