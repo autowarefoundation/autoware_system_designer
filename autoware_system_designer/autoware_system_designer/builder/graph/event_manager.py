@@ -96,10 +96,13 @@ class EventManager:
         # parse processes and get trigger conditions and output conditions
         sources = []
         process_configs = self.instance.configuration.processes or []
-        if not process_configs and self.instance.configuration.design_only:
+        generated = not process_configs and self.instance.configuration.design_only
+        if generated:
             process_configs = _design_only_processes(on_input_events, to_output_events)
         for idx, process_config in enumerate(process_configs):
-            src = source_from_config(self.instance.configuration, f"/processes/{idx}")
+            src = source_from_config(
+                self.instance.configuration, "/launch/launch_state" if generated else f"/processes/{idx}"
+            )
             process_config = _resolve_substitutions(
                 process_config, lambda text: self.instance.parameter_manager.resolve_substitutions(text, source=src)
             )

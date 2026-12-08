@@ -106,16 +106,16 @@ def _node_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
     design_only = launch is not None and launch.get("launch_state") == "design_only"
 
     if launch is not None:
-        launch_targets = [key for key in ("plugin", "executable", "ros2_launch_file") if key in launch]
-
-        if design_only and launch_targets:
-            issues.append(
-                SchemaIssue(
-                    message=f"A design_only node launches nothing; remove {launch_targets} from its launch config",
-                    yaml_path="/launch",
+        if design_only:
+            launch_settings = [key for key in launch if key != "launch_state"]
+            if launch_settings:
+                issues.append(
+                    SchemaIssue(
+                        message=f"A design_only node launches nothing; remove {launch_settings} from its launch config",
+                        yaml_path="/launch",
+                    )
                 )
-            )
-        elif not design_only and not launch_targets:
+        elif not any(key in launch for key in ("plugin", "executable", "ros2_launch_file")):
             issues.append(
                 SchemaIssue(
                     message="Launch config must have at least one of: 'plugin', 'executable', or 'ros2_launch_file'",

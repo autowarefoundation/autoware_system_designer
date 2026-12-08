@@ -12,10 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from pathlib import Path
+
 import pytest
 from pipeline_harness import run_pipeline, stage_case
 
+from autoware_system_designer.generator.ros2_launcher.generate_node_launcher import generate_node_launcher
 from autoware_system_designer.linter import lint_files
+
+FIXTURE_DIR = Path(__file__).parent / "fixtures" / "designs" / "design_only"
 
 
 def _nodes(entity, out=None):
@@ -61,6 +66,13 @@ def test_design_only_node_is_neither_launched_nor_built(run):
     assert "app_pkg" in build_script
 
 
+def test_design_only_node_gets_no_node_launcher(tmp_path):
+    output_dir = tmp_path / "launch"
+
+    assert generate_node_launcher(str(FIXTURE_DIR / "tools_pkg" / "PoseTool.node.yaml"), str(output_dir)) is None
+    assert not output_dir.exists()
+
+
 def test_node_group_pattern_leaves_design_only_node_out(run):
     nodes = _nodes(run.structure("default")["data"])
 
@@ -98,8 +110,9 @@ def test_lint_accepts_design_only_without_provider_or_processes(tmp_path):
     assert _errors(_write(tmp_path, "  launch_state: design_only\n")) == []
 
 
-def test_lint_rejects_a_launch_target_on_a_design_only_node(tmp_path):
-    errors = _errors(_write(tmp_path, "  launch_state: design_only\n  executable: probe_node\n"))
+@pytest.mark.parametrize("setting", ["executable: probe_node", "container_target: /container"])
+def test_lint_rejects_a_launch_setting_on_a_design_only_node(tmp_path, setting):
+    errors = _errors(_write(tmp_path, f"  launch_state: design_only\n  {setting}\n"))
 
     assert any("launches nothing" in message for message in errors)
 

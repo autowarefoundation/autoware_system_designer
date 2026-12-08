@@ -50,20 +50,6 @@ def collect_component_nodes(component_data: Dict[str, Any]) -> List[Dict[str, An
     return nodes
 
 
-def _design_only_component(component: Dict[str, Any]) -> bool:
-    """A component whose nodes are all design-only; it gets no launcher."""
-    nodes: List[Dict[str, Any]] = []
-
-    def traverse(entity: Dict[str, Any]):
-        if entity.get("entity_type") == "node":
-            nodes.append(entity)
-        for child in entity.get("children", []):
-            traverse(child)
-
-    traverse(component)
-    return bool(nodes) and all(node.get("design_only") for node in nodes)
-
-
 def build_serialized_system_component_maps(
     system_data: Dict[str, Any], forward_args: List[str] | None
 ) -> Tuple[Dict[str, list], Dict[Tuple[str, str], List[str]], Dict[Tuple[str, str], list]]:
@@ -73,7 +59,9 @@ def build_serialized_system_component_maps(
     component_map: Dict[Tuple[str, str], list] = {}
 
     for component in system_data.get("children", []):
-        if _design_only_component(component):
+        # A component with nothing to launch gets no launcher.
+        nodes = collect_component_nodes(component)
+        if not nodes:
             continue
         compute_unit = component.get("compute_unit", "")
         component_name = component.get("name", "")
@@ -82,7 +70,6 @@ def build_serialized_system_component_maps(
         compute_unit_map.setdefault(compute_unit, []).append(component)
         component_map[component_key] = [component]
 
-        nodes = collect_component_nodes(component)
         component_required_args_map[component_key] = ParameterManager.collect_component_required_system_args(
             nodes, forward_args
         )

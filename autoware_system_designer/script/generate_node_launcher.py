@@ -53,7 +53,10 @@ def run(node_yaml_paths: List[str], launch_file_dir: str) -> int:
             logger.error(f"Failed to generate launcher for {node_yaml_path}: {exc}")
             failed += 1
             continue
-        logger.info(f"Saved launcher to: {output_path}")
+        if output_path is None:
+            logger.info(f"No launcher for design-only node: {node_yaml_path}")
+        else:
+            logger.info(f"Saved launcher to: {output_path}")
 
     return 1 if failed else 0
 

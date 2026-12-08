@@ -95,10 +95,10 @@ def generate_node_launcher(
     output_dir: str,
     *,
     strict_mode: bool = True,
-) -> str:
+) -> Optional[str]:
     """Generate a ROS 2 launch XML file for a single node YAML config.
 
-    Returns the generated launch file path.
+    Returns the generated launch file path, or None for a design-only node, which has nothing to launch.
     """
 
     parser = ConfigParser(strict_mode=strict_mode)
@@ -106,6 +106,8 @@ def generate_node_launcher(
 
     if config.entity_type != ConfigType.NODE or not isinstance(config, NodeConfig):
         raise ValidationError(f"Expected a node config file, got '{config.entity_type}': {node_yaml_path}")
+    if config.design_only:
+        return None
 
     node_name = pascal_to_snake(config.name)
     launcher_xml = create_node_launcher_xml(config)
