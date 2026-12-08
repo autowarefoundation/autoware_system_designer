@@ -796,3 +796,55 @@ test("rateOf answers the rate the run observed: port, timer, or fed output", () 
   assert.equal(measurement.rateOf(g, run), null);
   assert.equal(measurement.rateOf(g, null), null);
 });
+
+// Stamp ages: take age 30 ms into /perception/b, response mean 12 ms.
+const withAges = (outMean) => {
+  const data = withResponse();
+  const age = (mean) => ({
+    count: 100,
+    min_ms: mean - 1,
+    mean_ms: mean,
+    max_ms: mean + 1,
+    sd_ms: 0.5,
+    p99_ms: mean + 1,
+  });
+  data.nodes[0].outputs[0].stamp_age = age(outMean);
+  data.links[0].stamp_age = age(30);
+  return data;
+};
+
+test("the stamp check tells a carried stamp from a renewed or older one", () => {
+  const g = graphV2();
+  const edge = g.edgeById.get(g.edgeId("b.in", "b.run"));
+  const check = (outMean) =>
+    L.fromJson(withAges(outMean)).hopInfo(
+      g,
+      edge,
+      g.events.get("b.in"),
+      g.events.get("b.run"),
+    ).stamp;
+  const carried = check(42.5);
+  assert.equal(carried.verdict, "carried");
+  assert.ok(Math.abs(carried.shift + 0.5) < 1e-9);
+  const renewed = check(0.3);
+  assert.equal(renewed.verdict, "renewed");
+  assert.ok(Math.abs(renewed.shift - 41.7) < 1e-9);
+  assert.equal(check(80).verdict, "older");
+  // Without ages there is nothing to check.
+  const plain = L.fromJson(withResponse()).hopInfo(
+    g,
+    edge,
+    g.events.get("b.in"),
+    g.events.get("b.run"),
+  );
+  assert.equal(plain.stamp, null);
+
+  const measurement = L.fromJson(withAges(42));
+  assert.equal(measurement.ageOf(g, g.events.get("b.run")).age.mean_ms, 42);
+  assert.equal(
+    measurement.ageOf(g, g.events.get("b.out")).topic,
+    "/perception/objects",
+  );
+  assert.equal(measurement.ageOf(g, g.events.get("b.in")).age.mean_ms, 30);
+  assert.equal(measurement.ageOf(g, g.events.get("a.scan")), null);
+});

@@ -6,7 +6,10 @@
 // The chains come from the design's event graph; the file supplies the time:
 // a gate's run from the exec of the output it feeds, the wait of an input
 // before that run from the node's measured in→out response, a link's
-// transport from the take it was matched with.
+// transport from the take it was matched with. Stamp ages (publish or take
+// time less the message stamp) say whether a gate carried its input's stamp
+// to its output: the output stamp less the input stamp is the in→out response
+// less the age the message gained, zero when the stamp passed through.
 
 (function () {
   const SCHEMA_V1 = "autoware_system_designer/latency/1";
@@ -102,6 +105,18 @@
       );
       (node.outputs || []).forEach((output, outIndex) => {
         checkRecord(output, outIndex, `nodes[${index}].outputs`, ["topic"]);
+        if (output.stamp_age) {
+          checkRecord(
+            output.stamp_age,
+            outIndex,
+            `nodes[${index}].outputs.stamp_age`,
+            ["min_ms", "max_ms"],
+          );
+          measurement.ages.set(
+            outputKey(node.node_path, output.topic),
+            output.stamp_age,
+          );
+        }
         if (isRate(output.rate_hz)) {
           measurement.outputRates.set(
             outputKey(node.node_path, output.topic),
@@ -143,6 +158,14 @@
       }
       checkRecord(record, index, "links", ["min_ms", "max_ms"]);
       measurement.links.set(key, record);
+      // Take ages per subscriber and topic: the publisher with most takes.
+      if (record.stamp_age && record.subscriber) {
+        const takeKey = outputKey(record.subscriber, record.topic);
+        const held = measurement.takeAges.get(takeKey);
+        if (!held || (record.stamp_age.count ?? 0) > (held.count ?? 0)) {
+          measurement.takeAges.set(takeKey, record.stamp_age);
+        }
+      }
     });
     (json.chains || []).forEach((record, index) => {
       checkRecord(record, index, "chains", ["from", "to", "min_ms", "max_ms"]);
@@ -177,6 +200,8 @@
       nodes: new Map(),
       inputRates: new Map(),
       outputRates: new Map(),
+      ages: new Map(),
+      takeAges: new Map(),
       timers: new Map(),
       matched: null,
       costs(graph) {
@@ -202,6 +227,9 @@
       },
       rateOf(graph, event) {
         return rateOf(this, graph, event);
+      },
+      ageOf(graph, event) {
+        return ageOf(this, graph, event);
       },
     };
     if (json.schema === SCHEMA_V1) parseV1(json, measurement);
@@ -425,6 +453,7 @@
         response: response.record,
         run: run?.record ?? null,
         outTopic: response.outTopic,
+        stamp: stampCheck(measurement, graph, from, to, response),
       };
     }
     return null;
@@ -469,6 +498,59 @@
       if (isRate(rate)) return hit(rate, `output ${topic}`);
     }
     return null;
+  }
+
+  // The stamp age the run observed at an event, or null: an output's at its
+  // publish, an input's at its take, a process gate's at the first output it
+  // feeds that carried a stamp.
+  function ageOf(measurement, graph, event) {
+    if (measurement.schema === SCHEMA_V1 || !event) return null;
+    const path = graph.ownerOf(event.id)?.path;
+    if (!path) return null;
+    const topic = topicOf(event);
+    if (event.kind === "output") {
+      const age = topic && measurement.ages.get(outputKey(path, topic));
+      return age ? { age, topic } : null;
+    }
+    if (event.kind === "input") {
+      const age = topic && measurement.takeAges.get(outputKey(path, topic));
+      return age ? { age, topic } : null;
+    }
+    if (event.kind !== "process") return null;
+    for (const output of outputsOf(graph, event)) {
+      const outTopic = topicOf(output);
+      const age = outTopic && measurement.ages.get(outputKey(path, outTopic));
+      if (age) return { age, topic: outTopic };
+    }
+    return null;
+  }
+
+  // A shift within this much of zero is a stamp carried through: the larger
+  // of a fixed floor and a share of the response.
+  const CARRY_FLOOR_MS = 0.1;
+  const CARRY_SHARE = 0.1;
+
+  // How the output a gate feeds is stamped against the input it answered,
+  // from mean ages: shift = response − (output age − input age), the output
+  // stamp less the input stamp. "carried" when it is zero, "renewed" when the
+  // output stamp is newer (stamped at or near the run, or from a newer
+  // input), "older" when it is older (an older input selected).
+  function stampCheck(measurement, graph, input, gate, response) {
+    const path = graph.ownerOf(gate.id)?.path;
+    const inAge = measurement.takeAges.get(outputKey(path, response.inTopic));
+    const outAge = measurement.ages.get(outputKey(path, response.outTopic));
+    const mean = response.record.mean_ms;
+    if (!inAge || !outAge || !isRate(mean)) return null;
+    if (!isRate(inAge.mean_ms) || !isRate(outAge.mean_ms)) return null;
+    const shift = mean - (outAge.mean_ms - inAge.mean_ms);
+    const tolerance = Math.max(CARRY_FLOOR_MS, CARRY_SHARE * Math.abs(mean));
+    const verdict =
+      Math.abs(shift) <= tolerance
+        ? "carried"
+        : shift > 0
+          ? "renewed"
+          : "older";
+    return { in: inAge, out: outAge, shift, verdict };
   }
 
   // The trigger the run detected for the output a gate feeds.

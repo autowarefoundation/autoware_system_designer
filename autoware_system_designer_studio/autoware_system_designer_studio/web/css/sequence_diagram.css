@@ -228,6 +228,20 @@ path.seq-selected {
   stroke-opacity: 0.7;
 }
 
+/* The gate's output stamp is not its input's: newer (renewed) or older. */
+.seq-stamp-mark {
+  stroke: none;
+  pointer-events: none;
+}
+
+.seq-stamp-renewed {
+  fill: #6f42c1;
+}
+
+.seq-stamp-older {
+  fill: #b8860b;
+}
+
 /* Nothing travels this hop: its source never ran. */
 .seq-hop-dead {
   stroke-dasharray: 1 3;

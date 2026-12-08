@@ -107,6 +107,10 @@
       "queue read: the gate takes what the queue holds when its own trigger fires",
     ],
     [
+      "stamp",
+      "stamp mark: the gate's output stamp is not its input's (set at the run, or taken from another input); the chain's stamp age counts from here",
+    ],
+    [
       "dead",
       "a process that never fires: its node gone, never initialized or its output never published in the recorded run, or its member down in the live launch; a fold skips it",
     ],
@@ -122,6 +126,7 @@
     "in the rates state a gate runs for its expected latency (declared, else a tenth of its interval); a timer-paced gate first waits for its next tick, any other gate waits out a run already under way",
     "a faint block is a process run no measurement covers; it yields to a measured branch at an or gate",
     "a measured chain keeps the design's events; the file supplies each gate's run, each input's wait (in→out response less the run) and each link's transport",
+    "a recorded run with stamp ages checks each gate: the output stamp less the input stamp is the in→out response less the age the message gained, zero where the stamp passed through",
     "scroll to move down the page, shift+scroll to move along the axis, ctrl+scroll (or pinch) to zoom the time scale about the pointer",
   ];
 
@@ -443,6 +448,7 @@
         });
         hop.info = this.hopInfo(hop);
       });
+      group.stamps = this.gateStamps(group);
       this.chainEnds(group);
 
       this.assignTracks(group);
@@ -621,7 +627,13 @@
     // and the in→out response its wait was taken from.
     hopInfo(hop) {
       if (this.state !== "measured" || !this.measured?.hopInfo) return null;
-      const info = { link: null, intra: false, response: null, run: null };
+      const info = {
+        link: null,
+        intra: false,
+        response: null,
+        run: null,
+        stamp: null,
+      };
       let any = false;
       hop.edges.forEach((edgeId) => {
         const edge = this.graph.edgeById.get(edgeId);
@@ -639,9 +651,54 @@
         if (hit.response) {
           info.response = hit.response;
           info.run = hit.run;
+          info.stamp = hit.stamp ?? null;
         }
       });
       return any ? info : null;
+    }
+
+    // Per gate, how its output is stamped against the inputs the chain brings
+    // it: carried when any of them passed its stamp through, else the verdict
+    // of the hop nearest a carry.
+    gateStamps(group) {
+      const stamps = new Map();
+      const rank = { carried: 0, older: 1, renewed: 2 };
+      group.hops.forEach((hop) => {
+        const stamp = hop.info?.stamp;
+        if (!stamp) return;
+        const held = stamps.get(hop.to);
+        if (!held || rank[stamp.verdict] < rank[held.verdict]) {
+          stamps.set(hop.to, stamp);
+        }
+      });
+      return stamps;
+    }
+
+    // What the stamp says about a group: the age at its sink, the last gate on
+    // the spine that did not carry its input's stamp (the age counts from
+    // there), and how many checked gates carried it.
+    groupStamp(group) {
+      if (this.state !== "measured" || !this.measured?.ageOf) return null;
+      const sinkEvent = this.graph.events.get(group.sinkId);
+      const sink = this.measured.ageOf(this.graph, sinkEvent);
+      const checks = [...(group.stamps?.values() || [])];
+      if (!sink && !checks.length) return null;
+      const component = this.spineComponent();
+      let anchor = null;
+      group.gates.forEach((gate) => {
+        const stamp = group.stamps.get(gate.id);
+        if (!stamp || stamp.verdict === "carried") return;
+        const onSpine = group.hops.some(
+          (hop) => hop.to === gate.id && hop.on[component],
+        );
+        if (onSpine) anchor = { gate, stamp };
+      });
+      return {
+        sink: sink?.age ?? null,
+        anchor,
+        carried: checks.filter((stamp) => stamp.verdict === "carried").length,
+        checked: checks.length,
+      };
     }
 
     // Where an event sits along the axis the view is driven by.
@@ -999,6 +1056,9 @@
       if (measured && STATES[this.state].timed) {
         parts.push(`measured ${T.formatSummary(measured.summary)}`);
       }
+      const stamp = this.groupStamp(group);
+      if (stamp?.sink)
+        parts.push(`stamp age ${T.formatMs(stamp.sink.mean_ms)}`);
       const { terminal } = group.ends;
       parts.push(
         !terminal
@@ -1044,15 +1104,72 @@
 
     measuredRows(group) {
       const measured = this.measuredChain(group);
-      if (!measured) return [];
-      return [
-        {
+      const rows = [];
+      if (measured) {
+        rows.push({
           label: `measured e2e${measured.hops ? ` (${measured.hops} hops)` : ""}`,
           value: T.formatSummary(measured.summary),
           source: "measured",
           count: measured.summary.count,
-        },
-      ];
+        });
+      }
+      return [...rows, ...this.groupStampRows(group)];
+    }
+
+    // The sink's stamp age beside the composed total: with every spine gate
+    // carrying the stamp, the age less the total is the time before the
+    // chain's source published; otherwise the age counts from the last gate
+    // that set a stamp of its own.
+    groupStampRows(group) {
+      const stamp = this.groupStamp(group);
+      if (!stamp) return [];
+      const rows = [];
+      if (stamp.sink) {
+        rows.push({
+          label: "stamp age at sink",
+          value: this.ageText(stamp.sink),
+          source: "measured",
+          count: stamp.sink.count,
+        });
+      }
+      if (stamp.anchor) {
+        const { gate, stamp: check } = stamp.anchor;
+        rows.push({
+          label: "stamp from",
+          value: `${this.graph.ownerOf(gate.id)?.path || ""}:${gate.name} (${this.stampText(check)})`,
+        });
+      } else if (stamp.sink && stamp.checked) {
+        const sink = group.solution.arrivals.get(group.sinkId);
+        const before = stamp.sink.mean_ms - (sink?.total?.mean ?? 0);
+        rows.push({
+          label: "stamp from",
+          value: `the chain's source · ${T.formatMs(before)} before it published`,
+        });
+      }
+      if (stamp.checked) {
+        rows.push({
+          label: "stamp checks",
+          value: `${stamp.carried}/${stamp.checked} gates carried the stamp`,
+        });
+      }
+      return rows;
+    }
+
+    ageText(age) {
+      const p99 =
+        typeof age.p99_ms === "number"
+          ? ` · p99 ${T.formatMs(age.p99_ms)}`
+          : "";
+      return `mean ${T.formatMs(age.mean_ms)}${p99} · max ${T.formatMs(age.max_ms)}`;
+    }
+
+    stampText(check) {
+      const shift = T.formatMs(Math.abs(check.shift));
+      return {
+        carried: "carried",
+        renewed: `renewed, ${shift} newer than the input's`,
+        older: `${shift} older than the input's`,
+      }[check.verdict];
     }
 
     // Ticks along the top: milliseconds in a timed state, ranks otherwise, each
@@ -1399,6 +1516,18 @@
       }
       if (arrival.exec.dead) block.classList.add("seq-dead");
       g.appendChild(block);
+
+      // A gate whose output stamp is not its input's: the stamp age of the
+      // chain counts from here.
+      const stamp = group.stamps?.get(gate.id);
+      if (stamp && stamp.verdict !== "carried") {
+        const mark = document.createElementNS(SVG_NS, "path");
+        const top = y + VIEW.blockH / 2 + 1;
+        const x = box.left;
+        mark.setAttribute("d", `M ${x} ${top} l 3 4 l -6 0 z`);
+        mark.classList.add("seq-stamp-mark", `seq-stamp-${stamp.verdict}`);
+        g.appendChild(mark);
+      }
 
       if (box.sdPx > 0.5) {
         const whisker = document.createElementNS(SVG_NS, "path");
@@ -1848,6 +1977,8 @@
       } else {
         lines.push(`rank ${arrival.rank}`);
       }
+      const stamp = group.stamps?.get(gate.id);
+      if (stamp) lines.push(`stamp ${this.stampText(stamp)}`);
       lines.push(...this.readLines(gate.id));
       return lines.join("\n");
     }
@@ -1868,6 +1999,8 @@
           `response ${T.formatSummary(T.fromRecord(hop.info.response, "measured"))}`,
         );
       }
+      if (hop.info?.stamp)
+        lines.push(`stamp ${this.stampText(hop.info.stamp)}`);
       return lines.join("\n");
     }
 
@@ -2083,6 +2216,22 @@
           row("wait", T.sampling(response, run));
         }
       }
+      if (info.link?.stamp_age) {
+        rows.push({
+          label: "stamp age at take",
+          value: this.ageText(info.link.stamp_age),
+          source: "measured",
+          count: info.link.stamp_age.count,
+        });
+      }
+      if (info.stamp) {
+        rows.push({
+          label: "stamp age in → out",
+          value: `${T.formatMs(info.stamp.in.mean_ms)} → ${T.formatMs(info.stamp.out.mean_ms)}`,
+          source: "measured",
+        });
+        rows.push({ label: "stamp", value: this.stampText(info.stamp) });
+      }
       return rows;
     }
 
@@ -2100,6 +2249,24 @@
           value: `never arrives: ${hopArrival.reason || "upstream never ran"}`,
         });
       }
+      return rows;
+    }
+
+    // The stamp age of the output a gate feeds, and how the gate stamped it.
+    gateStampRows(group, gate) {
+      if (this.state !== "measured" || !this.measured?.ageOf) return [];
+      const hit = this.measured.ageOf(this.graph, gate);
+      const rows = [];
+      if (hit) {
+        rows.push({
+          label: `stamp age (${hit.topic})`,
+          value: this.ageText(hit.age),
+          source: "measured",
+          count: hit.age.count,
+        });
+      }
+      const check = group.stamps?.get(gate.id);
+      if (check) rows.push({ label: "stamp", value: this.stampText(check) });
       return rows;
     }
 
@@ -2149,6 +2316,7 @@
           rows: [
             ...this.stateRows(arrival),
             ...this.triggerRows(gate),
+            ...this.gateStampRows(group, gate),
             ...this.latencyRows(arrival),
           ],
           branches: arrival.branches.map((branch) => ({
@@ -2343,7 +2511,9 @@
       const { chains, total } = T.enumerateChains(
         group.solution,
         group.sinkId,
-        { limit: ENUMERATE_LIMIT },
+        {
+          limit: ENUMERATE_LIMIT,
+        },
       );
       this.enumerated = chains;
       this.updateInfoPanel(
@@ -2728,6 +2898,12 @@
         );
         stop.classList.add("seq-end", "seq-end-queue");
         return stop;
+      }
+      if (kind === "stamp") {
+        const mark = make("path");
+        mark.setAttribute("d", "M 13 3 l 5 8 l -10 0 z");
+        mark.classList.add("seq-stamp-mark", "seq-stamp-renewed");
+        return mark;
       }
       if (kind === "read") {
         const mark = make("path");
