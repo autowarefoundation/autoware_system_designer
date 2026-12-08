@@ -4,8 +4,8 @@ One folder per design format version, one JSON Schema file per entity type (`nod
 A design file is validated against the schema of the version it declares, resolved by `json_schema_loader.resolve_schema_version`:
 
 - the file of the declared version, if it exists;
-- else the largest patch version of the same minor;
-- else the closest larger minor, else the largest version available (a design newer than this tool).
+- else the closest older version (the largest version below the declared one);
+- else the oldest version available (a design older than every schema).
 
 ## Adding a format version
 

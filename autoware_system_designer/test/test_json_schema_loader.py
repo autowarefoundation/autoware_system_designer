@@ -158,16 +158,35 @@ def test_patch_base_must_exist(tmp_path, monkeypatch):
         # exact file
         ("system", "0.3.2", "0.3.2"),
         ("node", "0.4.1", "0.4.1"),
-        # no file at the declared patch: largest patch of the same minor
+        # no file at the declared version: closest older version
         ("node", "0.3.1", "0.3.0"),
         ("module", "0.4.1", "0.4.0"),
         ("parameter_set", "0.5.0", "0.4.0"),
-        # declared minor newer than any file: largest available
         ("node", "0.5.0", "0.4.1"),
         ("node", "0.9.0", "0.4.1"),
-        # declared minor older than any file: closest larger minor
+        # declared version older than any file: oldest available
         ("node", "0.1.0", "0.2.1"),
     ],
 )
 def test_version_resolution(entity, declared, resolved):
     assert loader.resolve_schema_version(entity, declared) == resolved
+
+
+@pytest.mark.parametrize(
+    "declared, resolved",
+    [
+        ("0.4.0", "0.3.0"),
+        ("0.5.0", "0.4.1"),
+        ("0.5.3", "0.4.1"),
+        ("0.6.0", "0.6.0"),
+        ("0.7.0", "0.6.0"),
+        ("0.2.0", "0.3.0"),
+    ],
+)
+def test_version_resolution_skips_newer_versions(tmp_path, monkeypatch, declared, resolved):
+    for version in ("0.3.0", "0.4.1", "0.6.0"):
+        (tmp_path / version).mkdir()
+        (tmp_path / version / "node.json").write_text("{}")
+    monkeypatch.setattr(loader, "SCHEMA_DIR", tmp_path)
+
+    assert loader.resolve_schema_version("node", declared) == resolved

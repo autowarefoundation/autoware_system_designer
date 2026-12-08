@@ -24,6 +24,9 @@ from autoware_system_designer.schema.format_version import FormatVersionError, p
 # Schema cache to avoid reloading files
 _SCHEMA_CACHE: Dict[str, dict] = {}
 
+# Directory holding one folder per format version.
+SCHEMA_DIR = Path(__file__).parent
+
 # Key of a schema file that is a patch over an earlier version of the same entity type.
 BASE_KEY = "$base"
 
@@ -42,20 +45,17 @@ def get_schema_path(entity_type: str, version: str) -> Path:
     Returns:
         Path to the schema file
     """
-    # Get the directory containing this module
-    schema_dir = Path(__file__).parent
-    return schema_dir / version / f"{entity_type}.json"
+    return SCHEMA_DIR / version / f"{entity_type}.json"
 
 
 def resolve_schema_version(entity_type: str, version: str) -> str:
-    """Resolve the schema version, using the largest available schema within the same major version.
+    """Resolve the schema version a design file of *version* is validated against.
 
     Version resolution rules:
     - Major version must match exactly
-    - If exact version exists, use it
-    - Otherwise, use the largest available minor version within the same major version
-      (supports both newer configs checking against older schemas, and older configs
-      checking against newer schemas for backward compatibility)
+    - If the exact version exists, use it
+    - Otherwise, use the closest older version (the largest one below *version*)
+    - If every available version is newer, use the oldest one
 
     Args:
         entity_type: Entity type (node, module, system, parameter_set)
@@ -75,51 +75,30 @@ def resolve_schema_version(entity_type: str, version: str) -> str:
     if schema_path.exists():
         return version
 
-    # Find all available schema files for this entity type and major version
-    schema_dir = Path(__file__).parent
+    # Available schema files for this entity type and major version
     available_versions = []
-
-    # Look for all version directories
-    for version_dir in schema_dir.iterdir():
+    for version_dir in SCHEMA_DIR.iterdir():
         if not version_dir.is_dir():
             continue
-
         try:
             dir_version = parse_format_version(version_dir.name)
-            # Only consider versions with matching major version
-            if dir_version.major == parsed_version.major:
-                # Check if the entity schema exists in this version
-                if (version_dir / f"{entity_type}.json").exists():
-                    available_versions.append(dir_version)
         except Exception:
             # Skip directories that don't match the version pattern
             continue
+        if dir_version.major == parsed_version.major and (version_dir / f"{entity_type}.json").exists():
+            available_versions.append(dir_version)
 
     if not available_versions:
         # No schemas found for this major version, return original (will cause error)
         return version
 
-    # Prefer same minor version
-    same_minor_versions = [v for v in available_versions if v.minor == parsed_version.minor]
-    if same_minor_versions:
-        # Use largest patch within same minor
-        best_version = max(same_minor_versions, key=lambda v: v.patch)
-        return str(best_version)
+    def order(v):
+        return (v.minor, v.patch)
 
-    # If no same minor version, look for larger minor versions (closest larger)
-    larger_minor_versions = [v for v in available_versions if v.minor > parsed_version.minor]
-    if larger_minor_versions:
-        # Find the smallest minor version among the larger ones
-        min_larger_minor = min(v.minor for v in larger_minor_versions)
-        # Get all versions with that minor
-        closest_minor_versions = [v for v in larger_minor_versions if v.minor == min_larger_minor]
-        # Use largest patch within that minor
-        best_version = max(closest_minor_versions, key=lambda v: v.patch)
-        return str(best_version)
-
-    # Fallback: Use the largest available version (highest minor, then highest patch)
-    largest_version = max(available_versions, key=lambda v: (v.minor, v.patch))
-    return str(largest_version)
+    older_versions = [v for v in available_versions if order(v) < order(parsed_version)]
+    if older_versions:
+        return str(max(older_versions, key=order))
+    return str(min(available_versions, key=order))
 
 
 def load_schema(entity_type: str, version: str) -> dict:
@@ -145,7 +124,7 @@ def load_schema(entity_type: str, version: str) -> dict:
     if entity_type in UNCHECKED_ENTITY_TYPES:
         return _UNCHECKED_SCHEMA
 
-    # Resolve version (may fall back to earlier minor version)
+    # Resolve version (closest older version when the declared one has no file)
     resolved_version = resolve_schema_version(entity_type, version)
     schema_path = get_schema_path(entity_type, resolved_version)
     if not schema_path.exists():
