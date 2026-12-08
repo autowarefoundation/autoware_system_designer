@@ -143,6 +143,25 @@ def test_patch_base_must_be_an_earlier_version(tmp_path, monkeypatch, base):
         loader._composed_schema("system", "0.5.0")
 
 
+def test_schema_file_must_be_an_object(tmp_path, monkeypatch):
+    (tmp_path / "0.5.0").mkdir()
+    (tmp_path / "0.5.0" / "system.json").write_text("[]")
+    monkeypatch.setattr(loader, "get_schema_path", lambda entity, version: tmp_path / version / f"{entity}.json")
+
+    with pytest.raises(ValueError, match="must be a JSON object"):
+        loader._composed_schema("system", "0.5.0")
+
+
+def test_patch_base_in_another_spelling_names_the_canonical_folder(tmp_path, monkeypatch):
+    for version, schema in (("0.4.0", {"type": "object"}), ("0.5.0", {loader.BASE_KEY: "v0.4.0", "title": "patched"})):
+        (tmp_path / version).mkdir()
+        (tmp_path / version / "system.json").write_text(json.dumps(schema))
+    monkeypatch.setattr(loader, "get_schema_path", lambda entity, version: tmp_path / version / f"{entity}.json")
+    monkeypatch.setattr(loader, "_SCHEMA_CACHE", {})
+
+    assert loader._composed_schema("system", "0.5.0") == {"type": "object", "title": "patched"}
+
+
 def test_patch_base_must_exist(tmp_path, monkeypatch):
     (tmp_path / "0.5.0").mkdir()
     (tmp_path / "0.5.0" / "system.json").write_text(json.dumps({loader.BASE_KEY: "0.4.0"}))
@@ -166,6 +185,12 @@ def test_patch_base_must_exist(tmp_path, monkeypatch):
         ("node", "0.9.0", "0.4.1"),
         # declared version older than any file: oldest available
         ("node", "0.1.0", "0.2.1"),
+        # other spellings of a version resolve as its canonical form
+        ("system", "v0.5.0", "0.5.0"),
+        ("system", "V0.4.0", "0.4.0"),
+        ("node", " v0.4.0 ", "0.4.0"),
+        ("node", "0.4.1 ", "0.4.1"),
+        ("module", "v0.4.1", "0.4.0"),
     ],
 )
 def test_version_resolution(entity, declared, resolved):
@@ -181,6 +206,7 @@ def test_version_resolution(entity, declared, resolved):
         ("0.6.0", "0.6.0"),
         ("0.7.0", "0.6.0"),
         ("0.2.0", "0.3.0"),
+        ("v0.6.0", "0.6.0"),
     ],
 )
 def test_version_resolution_skips_newer_versions(tmp_path, monkeypatch, declared, resolved):
@@ -190,3 +216,12 @@ def test_version_resolution_skips_newer_versions(tmp_path, monkeypatch, declared
     monkeypatch.setattr(loader, "SCHEMA_DIR", tmp_path)
 
     assert loader.resolve_schema_version("node", declared) == resolved
+
+
+def test_version_resolution_ignores_folders_of_another_spelling(tmp_path, monkeypatch):
+    for version in ("0.3.0", "v0.4.0"):
+        (tmp_path / version).mkdir()
+        (tmp_path / version / "node.json").write_text("{}")
+    monkeypatch.setattr(loader, "SCHEMA_DIR", tmp_path)
+
+    assert loader.resolve_schema_version("node", "0.4.0") == "0.3.0"

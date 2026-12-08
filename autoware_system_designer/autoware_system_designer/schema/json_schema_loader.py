@@ -52,6 +52,7 @@ def resolve_schema_version(entity_type: str, version: str) -> str:
     """Resolve the schema version a design file of *version* is validated against.
 
     Version resolution rules:
+    - *version* is read in its canonical spelling (``v0.5.0`` and `` 0.5.0 `` name ``0.5.0``)
     - Major version must match exactly
     - If the exact version exists, use it
     - Otherwise, use the closest older version (the largest one below *version*)
@@ -69,11 +70,12 @@ def resolve_schema_version(entity_type: str, version: str) -> str:
     except Exception:
         # If version parsing fails, return original
         return version
+    canonical = str(parsed_version)
 
     # Try the exact version first
-    schema_path = get_schema_path(entity_type, version)
+    schema_path = get_schema_path(entity_type, canonical)
     if schema_path.exists():
-        return version
+        return canonical
 
     # Available schema files for this entity type and major version
     available_versions = []
@@ -84,6 +86,9 @@ def resolve_schema_version(entity_type: str, version: str) -> str:
             dir_version = parse_format_version(version_dir.name)
         except Exception:
             # Skip directories that don't match the version pattern
+            continue
+        if version_dir.name != str(dir_version):
+            # Schema folders are named by the canonical spelling only
             continue
         if dir_version.major == parsed_version.major and (version_dir / f"{entity_type}.json").exists():
             available_versions.append(dir_version)
@@ -143,6 +148,8 @@ def _composed_schema(entity_type: str, version: str) -> dict:
 
     schema_path = get_schema_path(entity_type, version)
     raw = _read_schema_file(schema_path)
+    if not isinstance(raw, dict):
+        raise ValueError(f"{schema_path}: schema must be a JSON object, got {type(raw).__name__}")
     base_version = raw.pop(BASE_KEY, None)
     if base_version is None:
         schema = raw
@@ -153,6 +160,7 @@ def _composed_schema(entity_type: str, version: str) -> dict:
             is_earlier = False
         if not is_earlier:
             raise ValueError(f"{schema_path}: '{BASE_KEY}' must name an earlier version, got {base_version!r}")
+        base_version = str(parse_format_version(base_version))
         if not get_schema_path(entity_type, base_version).exists():
             raise ValueError(f"{schema_path}: base schema {entity_type} {base_version} does not exist")
         schema = merge_patch(_composed_schema(entity_type, base_version), raw)

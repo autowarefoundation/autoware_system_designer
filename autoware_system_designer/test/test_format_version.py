@@ -33,6 +33,9 @@ def supported_0_4_1(monkeypatch):
         ("0.4.2", True, True),
         ("0.5.0", True, True),
         ("1.0.0", False, False),
+        ("v0.4.1", True, False),
+        ("V0.4.2", True, True),
+        (" 0.4.1 ", True, False),
     ],
 )
 def test_newer_minor_or_patch_is_flagged(supported_0_4_1, declared, compatible, newer):
@@ -66,3 +69,9 @@ def test_schema_errors_of_a_supported_file_carry_no_upgrade_hint(tmp_path, suppo
 
     messages = [error["message"] for error in result.errors]
     assert messages and not any("upgrade autoware_system_designer" in message for message in messages)
+
+
+def test_schema_of_a_v_prefixed_version_is_the_canonical_one(tmp_path, supported_0_4_1):
+    (result,) = lint_files([_node(tmp_path, "v0.4.1")])
+
+    assert result.errors == []

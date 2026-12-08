@@ -15,12 +15,13 @@
 """Format version utilities for autoware_system_design_format files.
 
 The ``autoware_system_design_format`` field in YAML design files declares
-which schema version the file conforms to (e.g. ``0.2.0``).
+which schema version the file conforms to (e.g. ``0.2.0``). A leading ``v``/``V``
+and surrounding whitespace are accepted; ``str(SemanticVersion)`` is the canonical
+spelling that names a schema folder.
 
 Compatibility rule (semver-like):
   * **Major** must match exactly - a mismatch is an error that stops processing.
-  * **Minor** of the file newer than the tool → warning.
-  * **Patch** is ignored for compatibility purposes.
+  * **Minor** or **patch** of the file newer than the tool → warning.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ from autoware_system_designer.common.exceptions import FormatVersionError
 
 # ---- version string → tuple ------------------------------------------------
 
-_VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+_VERSION_RE = re.compile(r"^[vV]?(\d+)\.(\d+)\.(\d+)$")
 
 
 @dataclass(frozen=True)
