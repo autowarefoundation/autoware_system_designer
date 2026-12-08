@@ -244,6 +244,8 @@ def test_an_rclpy_timer_is_recorded_once_per_fire(tmp_path, ros_domain_id):
     assert len(fires) >= 10
     gaps = [b.t - a.t for a, b in zip(fires, fires[1:]) if a.handle == b.handle]
     assert min(gaps) > 50_000_000
+    # rclpy sets the value of the wall-time node's clocks without enabling the override: no sample.
+    assert trace_set.clock_samples() == []
 
 
 def _rows(snapshot, node, direction):

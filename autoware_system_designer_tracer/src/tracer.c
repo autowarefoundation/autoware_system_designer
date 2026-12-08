@@ -514,13 +514,13 @@ static void observe_timer(const void * timer)
   }
 }
 
-// Keeps the process's latest ROS time for stamp ages, from clocks whose override is
-// enabled (rclpy sets the value of every clock it attaches, enabled or not), and while
-// recording writes one record per distinct ROS time value: every node clock of a process receives
-// the same /clock message, and the mapping only needs the first. A value held for
-// longer than twice the gap before it (a paused /clock keeps publishing its frozen
-// value) also records the last wall time it was seen, so the reader keeps the
-// plateau flat.
+// From clocks whose override is enabled only (rclpy sets the value of every clock it
+// attaches, enabled or not): keeps the process's latest ROS time for stamp ages and,
+// while recording, writes one record per distinct ROS time value; every node clock of
+// a process receives the same /clock message, and the mapping only needs the first. A
+// value held for longer than twice the gap before it (a paused /clock keeps publishing
+// its frozen value) also records the last wall time it was seen, so the reader keeps
+// the plateau flat.
 static void observe_clock(const rcl_clock_t * clock, int64_t ros_ns)
 {
   static int64_t held_ros_ns = -1;
@@ -534,11 +534,12 @@ static void observe_clock(const rcl_clock_t * clock, int64_t ros_ns)
     rcutils_reset_error();
     enabled = false;
   }
+  if (!enabled) {
+    return;
+  }
   uint64_t t_ns = asd_now_realtime_ns();
   pthread_mutex_lock(&g_clock_lock);
-  if (enabled) {
-    note_ros_time(ros_ns, t_ns);
-  }
+  note_ros_time(ros_ns, t_ns);
   if (!record) {
     pthread_mutex_unlock(&g_clock_lock);
     return;
