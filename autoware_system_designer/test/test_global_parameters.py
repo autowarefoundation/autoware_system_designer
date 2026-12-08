@@ -85,7 +85,6 @@ def test_mode_removes_global_files_and_values(run):
     [
         ("override:\n  global_parameters:\n    param_values:\n      - value: 1\n", "'name' is a required property"),
         ("override:\n  global_parameters:\n    params: []\n", "'params' was unexpected"),
-        ("default:\n  remove:\n    global_parameters:\n      param_values:\n        - nam: x\n", "is not valid"),
     ],
 )
 def test_lint_checks_global_parameter_rules(tmp_path, rule, message):
@@ -94,6 +93,18 @@ def test_lint_checks_global_parameter_rules(tmp_path, rule, message):
 
     (result,) = lint_files([path])
     assert any(message in error["message"] for error in result.errors)
+
+
+def test_lint_checks_global_parameter_removal(tmp_path):
+    # The anyOf error message depends on the jsonschema version; its location does not.
+    path = tmp_path / "Variant.system.yaml"
+    path.write_text(
+        "autoware_system_design_format: 0.5.0\nname: Variant.system\nbase: Global.system\n"
+        "default:\n  remove:\n    global_parameters:\n      param_values:\n        - nam: x\n"
+    )
+
+    (result,) = lint_files([path])
+    assert any(error.get("yaml_path") == "/default/remove/global_parameters/param_values/0" for error in result.errors)
 
 
 def test_launcher_scopes_the_globals_to_the_included_launch_file(run):
