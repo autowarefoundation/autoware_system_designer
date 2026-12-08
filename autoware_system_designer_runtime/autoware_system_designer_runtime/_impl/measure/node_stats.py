@@ -28,8 +28,8 @@ Records are ordered and matched in wall time; every duration is taken through
 the analysis clock, which is ROS time when the system ran on ``/clock``.
 
 A publish recorded with its message's stamp gives the stamp age of the output,
-the publish time in the analysis clock minus the stamp; a take matched to such a
-publish gives the stamp age of the link. Stamps are ROS time, so a stamp age
+the publish time in the analysis clock minus the stamp; a take recorded with its
+stamp, or matched to such a publish, gives the stamp age of the link. Stamps are ROS time, so a stamp age
 spans everything since the data was stamped, upstream nodes included.
 """
 
@@ -133,6 +133,7 @@ class TakeEvent:
     in_window: bool
     # The publish call this message came out of, when one was traced.
     source_pub: Optional["PubEvent"] = None
+    stamp_ns: Optional[int] = None
 
 
 @dataclass(slots=True)
@@ -251,7 +252,7 @@ class Analysis:
     nodes: dict[str, NodeObs] = field(default_factory=dict)
     # (topic, publisher key or None, subscriber key) → communication values
     links: dict[tuple[str, Optional[str], str], list[int]] = field(default_factory=dict)
-    # same keys → stamp ages of the takes whose publish carried a stamp
+    # same keys → stamp ages of the takes that carried a stamp
     link_ages: dict[tuple[str, Optional[str], str], list[int]] = field(default_factory=dict)
     comm_invalid: int = 0
     timer_fires: dict[tuple[int, int], int] = field(default_factory=dict)
@@ -460,6 +461,7 @@ def _process_events(proc, analysis: Analysis, obs_for) -> list[Event]:
                 dup=False,
                 publisher=None,
                 in_window=take.t >= analysis.window_start_ns,
+                stamp_ns=take.stamp_ns,
             )
         )
 
@@ -636,8 +638,9 @@ def stamp_age(analysis: Analysis, t_ns: int, stamp_ns: Optional[int]) -> Optiona
 
 def _note_link(analysis: Analysis, take: TakeEvent) -> None:
     publisher_key = take.publisher.key if take.publisher is not None else None
-    if take.source_pub is not None:
-        age = stamp_age(analysis, take.t, take.source_pub.stamp_ns)
+    stamp = take.stamp_ns or (take.source_pub.stamp_ns if take.source_pub is not None else None)
+    if stamp:
+        age = stamp_age(analysis, take.t, stamp)
         if age is not None:
             analysis.link_ages.setdefault((take.topic, publisher_key, take.node.key), []).append(age)
     if take.source_ts <= 0:

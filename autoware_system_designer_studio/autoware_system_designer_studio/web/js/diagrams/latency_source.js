@@ -10,6 +10,9 @@
 // time less the message stamp) say whether a gate carried its input's stamp
 // to its output: the output stamp less the input stamp is the in→out response
 // less the age the message gained, zero when the stamp passed through.
+// Stamp chains are the runs the stamps identify, from where a stamp entered to
+// an output that published it again; a launch of several compute units names
+// the unit of every node and link.
 
 (function () {
   const SCHEMA_V1 = "autoware_system_designer/latency/1";
@@ -177,6 +180,18 @@
       checkRecord(record, index, "chains", ["from", "to", "min_ms", "max_ms"]);
       measurement.chains.push(record);
     });
+    (json.stamp_chains || []).forEach((record, index) => {
+      checkRecord(record, index, "stamp_chains", [
+        "from",
+        "to",
+        "min_ms",
+        "max_ms",
+      ]);
+      measurement.stampChains.push(record);
+    });
+    measurement.units = (json.run?.units || [])
+      .map((run) => run?.compute_unit)
+      .filter(Boolean);
     (json.unobserved_nodes || []).forEach((path) =>
       measurement.unobserved.add(path),
     );
@@ -202,6 +217,8 @@
       intra: new Set(),
       unobserved: new Set(),
       chains: [],
+      stampChains: [],
+      units: [],
       diffs: new Map(),
       nodes: new Map(),
       inputRates: new Map(),
@@ -240,6 +257,12 @@
       },
       sizeOf(graph, event) {
         return sizeOf(this, graph, event);
+      },
+      stampChainsTo(nodePath, topics) {
+        return stampChainsTo(this, nodePath, topics);
+      },
+      unitOf(nodePath) {
+        return this.nodes.get(nodePath)?.compute_unit ?? null;
       },
     };
     if (json.schema === SCHEMA_V1) parseV1(json, measurement);
@@ -596,6 +619,31 @@
   }
 
   // ── Measured chains and the declared diff ───────────────────────────────────
+
+  // "<node_path>:<topic>" as its two parts.
+  function splitEndpoint(text) {
+    const at = String(text).indexOf(":");
+    return at < 0
+      ? { node: String(text), topic: null }
+      : { node: text.slice(0, at), topic: text.slice(at + 1) };
+  }
+
+  // The stamp chains ending at an output of `nodePath` on one of `topics`,
+  // the most hops first.
+  function stampChainsTo(measurement, nodePath, topics) {
+    if (!nodePath || !topics?.length) return [];
+    const ends = new Set(topics.map((topic) => `${nodePath}:${topic}`));
+    return measurement.stampChains
+      .filter((record) => ends.has(record.to))
+      .sort((a, b) => (b.hops ?? 0) - (a.hops ?? 0))
+      .map((record) => ({
+        record,
+        from: splitEndpoint(record.from),
+        hops: record.hops ?? 0,
+        joined: Boolean(record.joined),
+        summary: T.fromRecord(record, "measured"),
+      }));
+  }
 
   // The measured end-to-end record from a timer of `fromNode` to `toNode`,
   // to `toTopic` when given, else the deepest terminal chain into that node.

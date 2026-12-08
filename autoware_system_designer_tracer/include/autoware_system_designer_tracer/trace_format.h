@@ -38,6 +38,9 @@ extern "C" {
 #define ASD_TRACE_RECORD_SIZE 64u
 #define ASD_TRACE_HEADER_SIZE 64u
 #define ASD_TRACE_GID_SIZE 24u
+// A take flagged ASD_FLAG_STAMP holds its message's stamp in the gid's last 8 bytes,
+// which no gid of the distribution's middleware filled.
+#define ASD_TRACE_TAKE_STAMP_OFFSET 16u
 
 // Environment the runtime sets on traced processes.
 #define ASD_TRACE_DIR_ENV "ASD_TRACE_DIR"
@@ -59,7 +62,8 @@ enum asd_record_flags {
   ASD_FLAG_LOANED = 4,      // take/publish of a loaned message
   ASD_FLAG_NO_INFO = 8,     // take: caller passed no message_info; t2/gid/seq are unset
   ASD_FLAG_CLOCK_LAST = 16, // clock: last wall time a value was still held (a paused /clock)
-  ASD_FLAG_STAMP = 32,      // publish: `seq` holds the message's stamp in ROS time ns
+  ASD_FLAG_STAMP = 32,      // the message's stamp in ROS time ns: publish, in `seq`; take, in the
+                            // gid at ASD_TRACE_TAKE_STAMP_OFFSET
 };
 
 // The records are a ring: `count` is claimed atomically and claim i lives in slot
@@ -87,7 +91,8 @@ typedef struct asd_trace_record {
   uint64_t t_ns;   // take/timer/clock: wall time of the call; publish: entry time
   uint64_t t2_ns;  // take: source_timestamp; publish: exit time; clock: ROS time value
   uint64_t handle; // address of the rcl object; joins the name table (clock: rcl_clock_t)
-  uint8_t gid[ASD_TRACE_GID_SIZE];  // take: publisher gid, RMW_GID_STORAGE_SIZE bytes then zeros
+  uint8_t gid[ASD_TRACE_GID_SIZE];  // take: publisher gid, RMW_GID_STORAGE_SIZE bytes then zeros;
+                                    // ASD_FLAG_STAMP: the stamp at ASD_TRACE_TAKE_STAMP_OFFSET
   uint64_t seq;    // take: publication_sequence_number; publish: message stamp (ASD_FLAG_STAMP)
 } asd_trace_record_t;
 

@@ -869,3 +869,45 @@ test("sizeOf gives an output's measured size with its observed rate", () => {
   );
   assert.equal(link.size.size.mean_bytes, 2048);
 });
+
+test("stampChainsTo lists the stamp chains into an output, the most hops first", () => {
+  const data = fileV2();
+  data.run = { units: [{ compute_unit: "main" }, { compute_unit: "side" }] };
+  data.nodes[1].compute_unit = "main";
+  data.stamp_chains = [
+    {
+      from: "/a:/raw",
+      to: "/b:/out",
+      hops: 1,
+      count: 5,
+      min_ms: 1,
+      mean_ms: 2,
+      max_ms: 3,
+    },
+    {
+      from: "/s:/x",
+      to: "/b:/out",
+      hops: 3,
+      count: 5,
+      min_ms: 4,
+      mean_ms: 5,
+      max_ms: 6,
+      joined: true,
+    },
+    { from: "/a:/raw", to: "/c:/q", hops: 1, min_ms: 1, max_ms: 1 },
+  ];
+  const measurement = L.fromJson(data);
+  const chains = measurement.stampChainsTo("/b", ["/out"]);
+  assert.deepEqual(
+    chains.map((c) => [c.from.node, c.from.topic, c.hops, c.joined]),
+    [
+      ["/s", "/x", 3, true],
+      ["/a", "/raw", 1, false],
+    ],
+  );
+  assert.equal(chains[0].summary.mean, 5);
+  assert.deepEqual(measurement.stampChainsTo("/b", []), []);
+  assert.deepEqual(measurement.units, ["main", "side"]);
+  assert.equal(measurement.unitOf(data.nodes[1].node_path), "main");
+  assert.equal(measurement.unitOf("/nowhere"), null);
+});

@@ -397,6 +397,8 @@ def test_stamp_ages_follow_their_switch(tmp_path, ros_domain_id):
     (proc_trace,) = read_trace_dir(trace_dir).processes.values()
     stamps = [p for p in proc_trace.publishes if p.stamp_ns is not None]
     assert stamps and all(25_000_000 <= p.t_in - p.stamp_ns < 40_000_000 for p in stamps)
+    taken = [t for t in proc_trace.takes if t.stamp_ns is not None]
+    assert taken and all(25_000_000 <= t.t - t.stamp_ns < 60_000_000 for t in taken)
     # In one process a take names its publisher by the gid of the publisher's name-table line.
     publisher = {e.gid for e in proc_trace.endpoints.values() if e.topic == "/pose" and e.kind == "pub"}
     takes = {t.gid for t in proc_trace.takes if not t.flags & FLAG_NO_INFO}

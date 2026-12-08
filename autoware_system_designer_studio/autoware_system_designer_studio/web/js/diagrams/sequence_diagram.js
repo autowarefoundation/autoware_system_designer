@@ -82,52 +82,25 @@
   const CHAIN_LIST_LIMIT = 40;
 
   const LEGEND = [
-    ["block", "a process running; width is its execution time"],
-    ["wait", "wait before the run: sampling delay, trigger skew"],
-    ["whisker", "±1 sd at the end of a run"],
-    ["max", "maximum chain — the critical path"],
-    ["min", "minimum chain — the sequential shortest path"],
-    ["mean", "mean chain, dashed where it leaves the other two"],
-    ["late", "late hop: the message lands after the run it feeds started"],
-    [
-      "sampled",
-      "sampled hop: measured wait from the input's arrival to the run that answered it",
-    ],
-    [
-      "loop",
-      "loop end: the chain rejoins itself; the closing edge is cut from the solve",
-    ],
-    ["end", "open end: the last message has no consumer"],
-    [
-      "queued",
-      "queued end: the message is parked in a queue for a process another chain paces",
-    ],
-    [
-      "read",
-      "queue read: the gate takes what the queue holds when its own trigger fires",
-    ],
-    [
-      "stamp",
-      "stamp mark: the gate's output stamp is not its input's (set at the run, or taken from another input); the chain's stamp age counts from here",
-    ],
-    [
-      "dead",
-      "a process that never fires: its node gone, never initialized or its output never published in the recorded run, or its member down in the live launch; a fold skips it",
-    ],
+    ["block", "process run"],
+    ["wait", "wait before the run"],
+    ["whisker", "±1 sd"],
+    ["max", "maximum chain"],
+    ["min", "minimum chain"],
+    ["mean", "mean chain"],
+    ["late", "late hop: lands after the run started"],
+    ["sampled", "sampled hop: includes the wait to the run"],
+    ["loop", "loop end"],
+    ["end", "open end"],
+    ["queued", "queued end"],
+    ["read", "queue read"],
+    ["stamp", "output stamp is not the input's"],
+    ["dead", "never fires in the run"],
   ];
 
   const LEGEND_NOTES = [
-    "one group per chain, each starting at its own source firing; all groups share the axis",
-    "clocks whose streams of one message type meet at a gate (three lidars into one concatenation) form one group and merge at that gate",
-    "in the measured state a rate is what the run observed; the design's declared rate stands beside it in the panel",
-    "the tinted track is the chain the axis is driven by; branches sit above and below",
-    "≈ marks a mean folded at an and/or gate: one branch's number, not the set's",
-    "? marks a spread that skipped hops with no sd",
-    "in the rates state a gate runs for its expected latency (declared, else a tenth of its interval); a timer-paced gate first waits for its next tick, any other gate waits out a run already under way",
-    "a faint block is a process run no measurement covers; it yields to a measured branch at an or gate",
-    "a measured chain keeps the design's events; the file supplies each gate's run, each input's wait (in→out response less the run) and each link's transport",
-    "a recorded run with stamp ages checks each gate: the output stamp less the input stamp is the in→out response less the age the message gained, zero where the stamp passed through",
-    "scroll to move down the page, shift+scroll to move along the axis, ctrl+scroll (or pinch) to zoom the time scale about the pointer",
+    "≈ a mean folded at an and/or gate · ? a spread missing some sd",
+    "a faint block has no measured sample",
   ];
 
   class SequenceDiagramModule extends ElkCanvas {
@@ -145,8 +118,6 @@
       this.driver = "mean";
       this.measured = null; // loaded measurement, see latency_source.js
       this.measuredFromFile = false; // the measurement was dropped in, not the mode's record
-      this.liveStates = null; // node path -> live member state, see explore/live_overlay.js
-      this.liveDeadKey = "";
       this.pxPerMs = null;
       this.fitPxPerMs = null;
       this.legendOpen = false;
@@ -202,26 +173,6 @@
       } else this.render();
     }
 
-    // Live member states of the nodes; a change in which members are down re-solves the chains.
-    setLiveStates(states) {
-      this.liveStates = states;
-      const key = Array.from(states || [])
-        .filter(([, state]) => state.dead)
-        .map(([path, state]) => `${path}=${state.dead}`)
-        .sort()
-        .join("\n");
-      if (key === this.liveDeadKey) return;
-      this.liveDeadKey = key;
-      if (this.groups.length) this.solveAndRender();
-    }
-
-    // Why a gate cannot fire now: its node's member is down in the live launch.
-    liveDeadReason(event) {
-      if (event.kind !== "process" || !this.liveStates?.size) return null;
-      const path = this.graph.ownerOf(event.id)?.path;
-      return (path && this.liveStates.get(path)?.dead) || null;
-    }
-
     // A loaded measurement opens the measured state.
     attachMeasurement(measured, { fromFile = false } = {}) {
       this.measured = measured;
@@ -257,13 +208,11 @@
     // ── Solve ───────────────────────────────────────────────────────────────────
 
     costs() {
-      let base;
-      if (this.state === "logical") base = T.logicalCosts();
-      else if (this.state === "measured" && this.measured) {
-        base = T.measuredCosts(this.graph, this.measured.costs(this.graph));
-      } else base = T.designCosts(this.graph);
-      if (!this.liveDeadKey) return base;
-      return T.liveCosts(base, (event) => this.liveDeadReason(event));
+      if (this.state === "logical") return T.logicalCosts();
+      if (this.state === "measured" && this.measured) {
+        return T.measuredCosts(this.graph, this.measured.costs(this.graph));
+      }
+      return T.designCosts(this.graph);
     }
 
     // One group per set of peer clock roots: the chain a periodic source
@@ -814,28 +763,6 @@
       }));
     }
 
-    componentOf(path) {
-      return `/${(path || "").split("/").filter(Boolean).slice(0, 1).join("/")}`;
-    }
-
-    // Top-level components the drawn chains pass, in order of first appearance.
-    componentsOnChain() {
-      const seen = new Map();
-      this.visibleGroups().forEach((group) => {
-        group.gates.forEach((gate) => {
-          const instance = this.graph.instances.get(gate.ownerId)?.data || {};
-          const component = this.componentOf(instance.path);
-          if (!seen.has(component)) {
-            seen.set(component, {
-              component,
-              instance: this.graph.instanceByPath.get(component) || {},
-            });
-          }
-        });
-      });
-      return [...seen.values()];
-    }
-
     shortName(name, limit = VIEW.nameChars) {
       if (name.length <= limit) return name;
       return `…${name.slice(name.length - limit + 1)}`;
@@ -1079,6 +1006,19 @@
     // through the output feeding it, since chains end at publishes.
     measuredChain(group) {
       if (!this.measured?.chainFor) return null;
+      const { path: toNode, topics } = this.sinkEndpoint(group);
+      for (const sourceId of group.sources) {
+        const fromNode = this.graph.ownerOf(sourceId)?.path;
+        const hit = this.measured.chainFor(fromNode, toNode, topics[0] ?? null);
+        if (hit) return hit;
+      }
+      return null;
+    }
+
+    // The node and output topics a group's sink publishes on: an input sink
+    // through the output feeding it, a process gate through the outputs it
+    // feeds.
+    sinkEndpoint(group) {
       let sinkId = group.sinkId;
       let sink = this.graph.events.get(sinkId);
       if (sink?.kind === "input") {
@@ -1090,16 +1030,38 @@
           sink = this.graph.events.get(sinkId);
         }
       }
-      const toNode = this.graph.ownerOf(sinkId)?.path;
-      let topic = sink?.kind === "output" ? this.topicOf(sink) : null;
-      if (sink?.kind === "process" && window.LatencySource) {
-        topic =
-          window.LatencySource.outputTopicsOf(this.graph, sink)[0] ?? null;
+      let topics = [];
+      if (sink?.kind === "output") {
+        topics = [this.topicOf(sink)].filter(Boolean);
+      } else if (sink?.kind === "process" && window.LatencySource) {
+        topics = window.LatencySource.outputTopicsOf(this.graph, sink);
       }
-      for (const sourceId of group.sources) {
-        const fromNode = this.graph.ownerOf(sourceId)?.path;
-        const hit = this.measured.chainFor(fromNode, toNode, topic);
-        if (hit) return hit;
+      return { sinkId, path: this.graph.ownerOf(sinkId)?.path, topics };
+    }
+
+    // The stamp chains ending at a group's sink, each with the time the
+    // group composes over the same stretch where its origin is on the group.
+    groupStampChains(group) {
+      if (this.state !== "measured" || !this.measured?.stampChainsTo) return [];
+      const { sinkId, path, topics } = this.sinkEndpoint(group);
+      const sinkArrival = group.solution.arrivals.get(sinkId);
+      return this.measured.stampChainsTo(path, topics).map((chain) => {
+        const origin = this.endpointEvent(chain.from, chain.record.from_take);
+        const arrival = origin && group.solution.arrivals.get(origin.id);
+        const composed =
+          arrival && sinkArrival
+            ? sinkArrival.total.mean - arrival.total.mean
+            : null;
+        return { ...chain, composed };
+      });
+    }
+
+    // The output event of a node on a topic, or its input when `input`.
+    endpointEvent({ node, topic }, input = false) {
+      const kind = input ? "input" : "output";
+      for (const event of this.graph.events.values()) {
+        if (event.kind !== kind || this.topicOf(event) !== topic) continue;
+        if (this.graph.ownerOf(event.id)?.path === node) return event;
       }
       return null;
     }
@@ -1115,7 +1077,11 @@
           count: measured.summary.count,
         });
       }
-      return [...rows, ...this.groupStampRows(group)];
+      return [
+        ...rows,
+        ...this.groupStampRows(group),
+        ...this.groupStampChainRows(group),
+      ];
     }
 
     // The sink's stamp age beside the composed total: with every spine gate
@@ -1155,6 +1121,27 @@
         });
       }
       return rows;
+    }
+
+    // Stamp chains into the sink: the measured time from where the stamp
+    // entered, beside the time the group composes over that stretch.
+    groupStampChainRows(group) {
+      return this.groupStampChains(group)
+        .slice(0, 4)
+        .map((chain) => {
+          const composed =
+            chain.composed === null
+              ? ""
+              : ` · composed ${T.formatMs(chain.composed)}`;
+          const how = [`${chain.hops} hops`];
+          if (chain.joined) how.push("joined across units");
+          return {
+            label: `stamp chain (${how.join(", ")})`,
+            value: `from ${chain.from.node}:${chain.from.topic} · ${T.formatSummary(chain.summary)}${composed}`,
+            source: "measured",
+            count: chain.summary.count,
+          };
+        });
     }
 
     // "mean 1.2 MB · 12 MB/s": the mean size, times the observed rate.
@@ -2217,6 +2204,12 @@
         });
       if (info.link) row("link", T.fromRecord(info.link, "measured"));
       if (info.intra) rows.push({ label: "link", value: "intra-process" });
+      if (info.link?.publisher_unit) {
+        rows.push({
+          label: "units",
+          value: `${info.link.publisher_unit} → ${info.link.compute_unit ?? "?"}`,
+        });
+      }
       if (info.response) {
         const response = T.fromRecord(info.response, "measured");
         const run = info.run ? T.fromRecord(info.run, "measured") : null;
@@ -2270,12 +2263,14 @@
       return rows;
     }
 
-    // The size and stamp age of the output a gate feeds, and how the gate
-    // stamped it.
+    // The compute unit that measured a gate's node, the size and stamp age of
+    // the output it feeds, and how the gate stamped it.
     gateStampRows(group, gate) {
       if (this.state !== "measured" || !this.measured?.ageOf) return [];
       const hit = this.measured.ageOf(this.graph, gate);
       const rows = [];
+      const unit = this.measured.unitOf?.(this.graph.ownerOf(gate.id)?.path);
+      if (unit) rows.push({ label: "compute unit", value: unit });
       const size = this.measured.sizeOf?.(this.graph, gate);
       if (size) {
         rows.push({
@@ -2791,11 +2786,12 @@
       if (unknown) parts.push(`${unknown} gates without a type (folded as or)`);
       if (this.activeGroup) parts.push(`active: ${this.activeGroup.title}`);
       if (this.highlightEdges) parts.push("showing one enumerated chain");
-      if (this.measured) parts.push(`measurement: ${this.measured.label}`);
-      const down = Array.from(this.liveStates?.values() || []).filter(
-        (state) => state.dead,
-      ).length;
-      if (down) parts.push(`live: ${down} member${down === 1 ? "" : "s"} down`);
+      if (this.measured) {
+        const units = this.measured.units || [];
+        parts.push(
+          `measurement: ${this.measured.label}${units.length > 1 ? ` (${units.join(", ")})` : ""}`,
+        );
+      }
       return parts.join(" · ");
     }
 
@@ -2840,40 +2836,6 @@
         note.className = "logic-legend-note";
         note.textContent = text;
         details.appendChild(note);
-      });
-
-      const defaults = this.isDarkMode()
-        ? this.styleDefaults.dark
-        : this.styleDefaults.light;
-      this.componentsOnChain().forEach(({ component, instance }) => {
-        const rowEl = document.createElement("div");
-        rowEl.className = "logic-legend-row";
-        const svg = document.createElementNS(SVG_NS, "svg");
-        svg.setAttribute("width", "26");
-        svg.setAttribute("height", "14");
-        svg.setAttribute("viewBox", "0 0 26 14");
-        const rect = document.createElementNS(SVG_NS, "rect");
-        rect.setAttribute("x", 2);
-        rect.setAttribute("y", 3);
-        rect.setAttribute("width", 22);
-        rect.setAttribute("height", 8);
-        rect.setAttribute("rx", 1.5);
-        const guide = instance.vis_guide;
-        rect.setAttribute(
-          "fill",
-          this.themed(guide, "medium_color", defaults.nodeBg),
-        );
-        rect.setAttribute(
-          "stroke",
-          this.themed(guide, "color", defaults.stroke),
-        );
-        rect.classList.add("seq-bar");
-        svg.appendChild(rect);
-        rowEl.appendChild(svg);
-        const span = document.createElement("span");
-        span.textContent = component;
-        rowEl.appendChild(span);
-        details.appendChild(rowEl);
       });
       return details;
     }

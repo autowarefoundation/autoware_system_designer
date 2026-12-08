@@ -120,3 +120,31 @@ def test_a_launch_directory_is_one_record_ordered_by_time(tmp_path):
     assert [n["node_path"] for n in merged["nodes"]] == ["/a", "/c"]
     # A single file reads as written.
     assert read_latency_record(listed[1])["nodes"] == [{"node_path": "/z", "outputs": []}]
+
+
+def _chain(source, target, mean, *, hops=1, path=(), from_take=False):
+    chain = {"from": source, "to": target, "hops": hops, "count": 10}
+    if from_take:
+        chain["from_take"] = True
+    chain.update({"min_ms": mean - 1, "mean_ms": mean, "max_ms": mean + 1, "sd_ms": 0.3, "path": list(path)})
+    return chain
+
+
+def test_units_are_matched_across_their_links_and_stamp_chains():
+    main = _part("main", ["/a"])
+    main["nodes"][0]["outputs"] = [{"topic": "/x", "rate_hz": 10.0}]
+    main["stamp_chains"] = [_chain("/s:/raw", "/a:/x", 20.0, path=["/s", "/a"])]
+    side = _part("side", ["/b", "/c"])
+    side["links"] = [{"topic": "/x", "subscriber": "/b", "count": 10, "min_ms": 0.5, "mean_ms": 1.0, "max_ms": 2.0}]
+    side["stamp_chains"] = [_chain("/b:/x", "/c:/y", 5.0, path=["/b", "/c"], from_take=True)]
+    merged = merge_latency_parts([main, side])
+
+    assert {n["node_path"]: n["compute_unit"] for n in merged["nodes"]} == {"/a": "main", "/b": "side", "/c": "side"}
+    (link,) = merged["links"]
+    assert link["publisher"] == "/a" and link["publisher_unit"] == "main" and link["compute_unit"] == "side"
+    joined = next(c for c in merged["stamp_chains"] if c.get("joined"))
+    assert (joined["from"], joined["to"]) == ("/s:/raw", "/c:/y")
+    assert joined["mean_ms"] == 26.0 and joined["min_ms"] == 23.5 and joined["max_ms"] == 29.0
+    assert joined["hops"] == 3 and joined["path"] == ["/s", "/a", "/b", "/c"]
+    assert joined["units"] == ["main", "side"] and "from_take" not in joined
+    assert len(merged["stamp_chains"]) == 3

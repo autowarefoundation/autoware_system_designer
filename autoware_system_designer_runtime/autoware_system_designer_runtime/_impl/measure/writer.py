@@ -19,7 +19,9 @@ The file is the whole result of a measurement; ``summary`` carries the counts a
 consumer needs to judge a run without walking the records. Every duration and
 rate is in the run's clock (``run.clock``): ROS time when the system ran on
 ``/clock``, wall time otherwise. An output or link whose publishes carried their
-message's stamp (stamp ages on) has ``stamp_age``, with its 99th percentile.
+message's stamp (stamp ages on) has ``stamp_age``, with its 99th percentile;
+``stamp_chains`` are the chains those stamps identify, from the endpoint a stamp
+first appeared at to each later output that published it again.
 
 The file is one JSON object.
 """
@@ -31,12 +33,13 @@ import os
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Optional, Sequence, Union
 
 from .chains import ChainSummary
 from .detect import NodeDiff, diff_node, observed_trigger
 from .node_graph import NodeGraph
 from .node_stats import NS_PER_MS, STATE_EXITED, STATE_NOT_INITIALIZED, Analysis, NodeObs, stamp_age, summarize
+from .stamp_chains import StampChainSummary
 
 LATENCY_SCHEMA = "autoware_system_designer/latency/2"
 TRACER_VERSION = "0.1.0"
@@ -176,6 +179,7 @@ def build_latency_file(
     mode: Optional[str],
     probe: bool,
     started_ns: Optional[int] = None,
+    stamp_chains: Sequence[StampChainSummary] = (),
 ) -> tuple[dict[str, Any], dict[str, NodeDiff]]:
     diffs = {node.key: diff_node(graph, analysis, node) for node in analysis.matched_nodes()}
     nodes = []
@@ -225,6 +229,7 @@ def build_latency_file(
         "nodes": nodes,
         "links": _link_records(graph, analysis),
         "chains": [chain.as_dict() for chain in chains],
+        "stamp_chains": [chain.as_dict() for chain in stamp_chains],
         "unobserved_nodes": unobserved,
         "unmatched_nodes": unmatched,
     }

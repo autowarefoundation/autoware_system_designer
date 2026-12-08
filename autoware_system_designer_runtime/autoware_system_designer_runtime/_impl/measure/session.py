@@ -44,6 +44,7 @@ from .monitor import RateMonitor
 from .node_graph import NodeGraph
 from .node_stats import NS_PER_S, ProcessExit, analyze
 from .probe import ProbeResult, attach_probes, detach_probes, probe_topics
+from .stamp_chains import trace_stamp_chains
 from .trace_reader import read_trace_dir, trace_dir_progress
 from .tracer import (  # noqa: F401 - re-exported
     TRACE_CAPACITY_ENV,
@@ -144,7 +145,15 @@ def analyze_traces(
     logger.info("measure: durations in %s", time_base.describe())
     analysis = analyze(trace_set, graph, t0, t1, clock=time_base, exits=exits)
     chains = trace_chains(analysis)
-    data, _diffs = build_latency_file(graph, analysis, chains, mode=mode, probe=bool(probe), started_ns=started_ns)
+    data, _diffs = build_latency_file(
+        graph,
+        analysis,
+        chains,
+        mode=mode,
+        probe=bool(probe),
+        started_ns=started_ns,
+        stamp_chains=trace_stamp_chains(analysis),
+    )
     if probe is None:
         data["run"]["probe"] = None
     data["run"].update(labels or {})

@@ -312,3 +312,16 @@ def test_stamped_publishes_give_output_and_link_stamp_ages(tmp_path):
     link = next(r for r in data["links"] if r["topic"] == "/x" and r["subscriber"] == "/b")
     assert link["stamp_age"]["mean_ms"] == pytest.approx(41.055, abs=1e-3)
     assert "p99_ms" not in link
+
+
+def test_a_take_with_its_stamp_gives_the_link_age_without_a_traced_publish(tmp_path):
+    b = TraceBuilder(200).sub(0xB1, "/b", "/x")
+    t = T0
+    for _ in range(10):
+        b.take(t + 1 * MS, 2, 0xB1, t + 500 * US, gid(1), stamp=t - 30 * MS)
+        t += 20 * MS
+    b.write(tmp_path)
+    graph = NodeGraph.from_system_structure(chain_design())
+    analysis = analyze(read_trace_dir(tmp_path), graph, T0, T0 + 1 * S)
+
+    assert analysis.link_ages[("/x", None, "/b")] == [31 * MS] * 10

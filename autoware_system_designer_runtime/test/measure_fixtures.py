@@ -50,9 +50,14 @@ class TraceBuilder:
         return self
 
     def take(
-        self, t: int, tid: int, handle: int, source_ts: int, gid: str, flags: int = 0, seq: int = 0
+        self, t: int, tid: int, handle: int, source_ts: int, gid: str, flags: int = 0, seq: int = 0, stamp: int = 0
     ) -> "TraceBuilder":
-        self.records.append(RECORD.pack(1, flags, 0, tid, t, source_ts, handle, bytes.fromhex(gid), seq))
+        raw = bytes.fromhex(gid)
+        if stamp:
+            # The stamp takes the gid's last 8 bytes, as the tracer writes it.
+            flags |= FLAG_STAMP
+            raw = raw[:16] + stamp.to_bytes(8, "little", signed=True)
+        self.records.append(RECORD.pack(1, flags, 0, tid, t, source_ts, handle, raw, seq))
         return self
 
     def fire(self, t: int, tid: int, handle: int) -> "TraceBuilder":

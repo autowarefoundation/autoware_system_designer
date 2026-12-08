@@ -24,7 +24,7 @@
 //             serialization or copy) and added to the publisher's slot;
 //   ages      every publish and take reads its message's stamp in place
 //             (stamp_probe.h) and adds its age in the process's ROS time to the
-//             endpoint's slot; a publish record carries the stamp.
+//             endpoint's slot; publish and take records carry the stamp.
 // Init hooks register the endpoint's slot and append a name-table line; fini
 // hooks release the slot. No hook takes a lock on the per-message path, and
 // only a sampled publish reads its message's lengths and, while ages are on, every
@@ -279,6 +279,20 @@ static void gid_copy(uint8_t out[ASD_TRACE_GID_SIZE], const rmw_gid_t * gid)
   memset(out + RMW_GID_STORAGE_SIZE, 0, ASD_TRACE_GID_SIZE - RMW_GID_STORAGE_SIZE);
 }
 
+_Static_assert(
+  ASD_TRACE_TAKE_STAMP_OFFSET + sizeof(int64_t) == ASD_TRACE_GID_SIZE, "a take's stamp ends the gid");
+
+// Whether the recorded gid leaves the bytes of a take's stamp zero.
+static bool gid_tail_free(const uint8_t gid[ASD_TRACE_GID_SIZE])
+{
+  for (size_t i = ASD_TRACE_TAKE_STAMP_OFFSET; i < ASD_TRACE_GID_SIZE; ++i) {
+    if (gid[i] != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 static asd_trace_record_t * claim_record(uint64_t handle, uint64_t t_ns, uint64_t t2_ns, uint8_t flags)
 {
   asd_trace_record_t * r = asd_events_claim(&g.events);
@@ -495,6 +509,10 @@ static void observe_take(const void * subscription, const rmw_message_info_t * i
     return;
   }
   gid_copy(r->gid, &info->publisher_gid);
+  if (stamp != 0 && gid_tail_free(r->gid)) {
+    memcpy(r->gid + ASD_TRACE_TAKE_STAMP_OFFSET, &stamp, sizeof(stamp));
+    r->flags |= ASD_FLAG_STAMP;
+  }
   r->seq = info->publication_sequence_number;
   if (info->from_intra_process) {
     r->flags |= ASD_FLAG_FROM_INTRA;
