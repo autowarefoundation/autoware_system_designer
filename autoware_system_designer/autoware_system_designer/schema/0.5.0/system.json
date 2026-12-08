@@ -162,6 +162,75 @@
         }
       },
       "additionalProperties": false
+    },
+    "override": {
+      "properties": {
+        "global_parameters": {
+          "$ref": "#/properties/global_parameters"
+        }
+      }
+    },
+    "remove": {
+      "properties": {
+        "global_parameters": {
+          "$ref": "#/definitions/global_parameter_removal"
+        }
+      }
+    }
+  },
+  "additionalProperties": {
+    "properties": {
+      "override": {
+        "properties": {
+          "global_parameters": {
+            "$ref": "#/properties/global_parameters"
+          }
+        }
+      },
+      "remove": {
+        "properties": {
+          "global_parameters": {
+            "$ref": "#/definitions/global_parameter_removal"
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "global_parameter_removal": {
+      "type": "object",
+      "description": "Global parameters dropped from the base system or for a mode",
+      "properties": {
+        "param_files": {
+          "type": "array",
+          "description": "Parameter files to drop, as written in global_parameters",
+          "items": {
+            "type": "string"
+          }
+        },
+        "param_values": {
+          "type": "array",
+          "description": "Parameter values to drop, by name",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

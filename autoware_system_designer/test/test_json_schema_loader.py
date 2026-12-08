@@ -111,10 +111,15 @@ def test_patch_keeps_the_base_and_adds_its_own_properties():
     base = loader.load_schema("system", "0.4.0")
     patched = loader.load_schema("system", "0.5.0")
 
+    patch = json.loads((SCHEMA_DIR / "0.5.0" / "system.json").read_text(encoding="utf-8"))
+
     assert set(base["properties"]) < set(patched["properties"])
     for key, value in base["properties"].items():
-        assert patched["properties"][key] == value
-    assert patched["additionalProperties"] == base["additionalProperties"]
+        if key not in patch["properties"]:
+            assert patched["properties"][key] == value
+    for key, value in base["additionalProperties"].items():
+        if key != "properties":
+            assert patched["additionalProperties"][key] == value
     assert patched["title"].endswith("0.5.0")
 
 

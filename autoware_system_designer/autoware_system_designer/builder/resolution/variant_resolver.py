@@ -271,6 +271,24 @@ class SystemVariantResolver(VariantResolver):
             {"field": "remaps", "key_field": "source"},
         ]
         self._resolve_removals(system_config, remove_config, remove_specs)
+        self._remove_global_parameters(system_config, remove_config.get("global_parameters"))
+
+    @staticmethod
+    def _remove_global_parameters(system_config: SystemConfig, removal: Any) -> None:
+        """Drop global parameter files by path and values by name."""
+        if not removal or not system_config.global_parameters:
+            return
+        files = set(removal.get("param_files") or [])
+        names = {spec.get("name") if isinstance(spec, dict) else spec for spec in removal.get("param_values") or []}
+        base = system_config.global_parameters
+        system_config.global_parameters = {
+            "param_files": [path for path in base.get("param_files") or [] if path not in files],
+            "param_values": [
+                entry
+                for entry in base.get("param_values") or []
+                if not (isinstance(entry, dict) and entry.get("name") in names)
+            ],
+        }
 
 
 class EeArchitectureVariantResolver(VariantResolver):
