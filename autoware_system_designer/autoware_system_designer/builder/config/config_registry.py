@@ -239,7 +239,7 @@ class ConfigRegistry:
                 if isinstance(entry, dict) and "provider" in entry and "resolution" in entry:
                     self._provider_resolution_map[entry["provider"]] = entry["resolution"]
 
-        # Track files whose minor format version is newer than the tool supports.
+        # Track files whose format version is newer than the tool supports.
         # Populated during _load_entities; surfaced to the user when the build fails.
         self.newer_version_files: List[str] = []
 
