@@ -968,6 +968,46 @@ test("clocks whose streams one gate merges are peers; side inputs and rejoined f
   );
 });
 
+test("a stream converted to another type keeps its clocks as roots", () => {
+  const sensor = (name) => ({
+    name,
+    outputs: ["cloud"],
+    processes: [{ name: "scan", type: "periodic", frequency: 10, to: ["cloud"] }],
+  });
+  const detector = (name) => ({
+    name,
+    inputs: ["cloud"],
+    outputs: [{ name: "objects", type: "objects" }],
+    processes: [
+      { name: "run", type: "on_input", on: ["cloud"], to: ["objects"] },
+    ],
+  });
+  const graph = build({
+    nodes: [
+      sensor("lidar"),
+      sensor("radar"),
+      detector("lidar_det"),
+      detector("radar_det"),
+      {
+        name: "tracker",
+        inputs: [
+          { name: "in1", type: "objects" },
+          { name: "in2", type: "objects" },
+        ],
+        processes: [{ name: "update", type: "or", on: ["in1", "in2"] }],
+      },
+    ],
+    links: [
+      ["lidar", "cloud", "lidar_det", "cloud"],
+      ["radar", "cloud", "radar_det", "cloud"],
+      ["lidar_det", "objects", "tracker", "in1"],
+      ["radar_det", "objects", "tracker", "in2"],
+    ],
+  });
+  assert.deepEqual([...graph.streamRoots("tracker.in.in1")], ["lidar.scan"]);
+  assert.deepEqual(graph.peerRoots(), [["lidar.scan", "radar.scan"]]);
+});
+
 test("latched inputs of one type are gated once, not merged as peers", () => {
   const camera = (name) => ({
     name,
