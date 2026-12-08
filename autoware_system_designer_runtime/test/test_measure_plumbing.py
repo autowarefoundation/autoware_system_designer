@@ -28,6 +28,8 @@ from autoware_system_designer_runtime._impl.core import regular_actor
 from autoware_system_designer_runtime._impl.core.config import ActorConfig
 from autoware_system_designer_runtime._impl.core.coordinator import CoordinatorBuilder
 from autoware_system_designer_runtime._impl.core.regular_actor import NodeSpec, RegularNodeActor
+from autoware_system_designer_runtime._impl.measure import analysis_job
+from autoware_system_designer_runtime._impl.measure import session as session_module
 from autoware_system_designer_runtime._impl.measure.node_graph import NodeGraph
 from autoware_system_designer_runtime._impl.measure.node_stats import ProcessExit
 from autoware_system_designer_runtime._impl.measure.session import (
@@ -39,8 +41,9 @@ from autoware_system_designer_runtime._impl.measure.session import (
     tracer_env,
 )
 from autoware_system_designer_runtime._impl.measure.trace_reader import read_trace_dir, trace_dir_progress
-from autoware_system_designer_runtime._impl.measure.tracer import TraceControl, TracerArming
+from autoware_system_designer_runtime._impl.measure.tracer import TraceControl, TracerArming, TracerSwitches
 from autoware_system_designer_runtime._impl.measure.writer import LATENCY_SCHEMA
+from autoware_system_designer_runtime.rates_record import Sample
 
 from .measure_fixtures import MS, US, S, chain_design, write_chain_traces, write_clock_trace
 
@@ -332,15 +335,15 @@ class _StubWorker:
         self.removed += 1
 
 
-def _session(tmp_path, monkeypatch, **options):
+def _session(tmp_path, monkeypatch, *, monitor=None, fixed=None, **options):
     tracer = tmp_path / "libtracer.so"
     tracer.write_bytes(b"")
     monkeypatch.setenv("ASD_TRACER_LIB", str(tracer))
     write_chain_traces(tmp_path / "trace")
     graph = NodeGraph.from_system_structure(chain_design())
     worker = _StubWorker()
-    arming = TracerArming(tracer, tmp_path / "trace")
-    arming.control.create()
+    arming = TracerArming(tracer, tmp_path / "trace", flags=fixed)
+    arming.control.create(**arming.fixed)
     session = MeasureSession(
         graph,
         worker,
@@ -348,6 +351,8 @@ def _session(tmp_path, monkeypatch, **options):
         arming=arming,
         latency_out=tmp_path / "out" / "Test_latency.json",
         mode="Test",
+        monitor=monitor,
+        switches=TracerSwitches(arming.control, arming.fixed),
     )
     return session, worker
 
@@ -384,6 +389,18 @@ def test_trace_dir_progress_reads_headers_only(tmp_path):
     assert progress.describe().endswith(f"{progress.records} records")
 
 
+def _wait_analysis(session, timeout=60.0) -> dict:
+    """The status the analysis process ends with."""
+    path = Path(session.view()["analysis_status"])
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status = analysis_job.read_status(path)
+        if status and status["state"] in ("done", "failed"):
+            return status
+        time.sleep(0.1)
+    raise AssertionError(f"analysis did not end: {analysis_job.read_status(path)}")
+
+
 class _CollectLogs(logging.Handler):
     """Attached to the session logger directly: the launch package's logger class bypasses caplog."""
 
@@ -395,7 +412,7 @@ class _CollectLogs(logging.Handler):
         self.messages.append(record.getMessage())
 
 
-def test_timed_window_closes_then_shuts_down_then_analyzes(tmp_path, monkeypatch):
+def test_timed_window_closes_then_shuts_down_then_hands_the_analysis_off(tmp_path, monkeypatch):
     session, worker = _session(tmp_path, monkeypatch, duration=0.1, settle=0.05, heartbeat=0.02)
     coord = _StubCoord()
     logs = _CollectLogs()
@@ -419,7 +436,13 @@ def test_timed_window_closes_then_shuts_down_then_analyzes(tmp_path, monkeypatch
         asyncio.run(run())
     finally:
         session_logger.removeHandler(logs)
-    assert session.state == "done"
+    # The hook returns once the analysis process started; the process writes the result.
+    assert session.state == "analyzing"
+    status = _wait_analysis(session)
+    assert status["state"] == "done", status
+    assert status["message"].startswith("analysis done in ")
+    assert status["latency_out"] == str(session.latency_out)
+    assert not (session.trace_dir / analysis_job.INPUT_FILE).exists()
     assert worker.probes and worker.removed == 1
     assert _read_latency(session.latency_out)["schema"] == LATENCY_SCHEMA
     messages = logs.messages
@@ -427,14 +450,15 @@ def test_timed_window_closes_then_shuts_down_then_analyzes(tmp_path, monkeypatch
     assert any("measure: settling " in m or "measure: recording " in m for m in messages)  # heartbeat
     assert any(m.startswith("measure: window closed (duration elapsed): ") for m in messages)
     assert any("shutting the system down" in m for m in messages)
-    assert any(m.startswith("measure: analyzing ") for m in messages)
-    assert any(m.startswith("measure: analysis done in ") for m in messages)
+    assert any(m.startswith("measure: analysis continues in process ") for m in messages)
 
 
 @pytest.mark.timing
-def test_open_window_closes_at_shutdown_and_analyzes_in_the_hook(tmp_path, monkeypatch):
+def test_open_window_closes_at_shutdown_and_reports_each_state(tmp_path, monkeypatch):
     session, worker = _session(tmp_path, monkeypatch, settle=0.0, heartbeat=0.02)
     coord = _StubCoord()
+    views = []
+    session.subscribe(views.append)
 
     async def run():
         await session._post_start(coord)
@@ -449,8 +473,13 @@ def test_open_window_closes_at_shutdown_and_analyzes_in_the_hook(tmp_path, monke
         await session._on_shutdown(coord)
 
     asyncio.run(run())
-    assert session.state == "done"
-    assert session.status() == f"done -> {session.latency_out}"
+    assert session.state == "analyzing"
+    assert _wait_analysis(session)["state"] == "done"
+    assert [v["state"] for v in views if v["state"] != "armed"] == ["running", "closed", "analyzing"]
+    running, closed, analyzing = (next(v for v in views if v["state"] == s) for s in ("running", "closed", "analyzing"))
+    assert running["opened_at"] == running["records_from"] and running["closes_at"] is None
+    assert closed["closed_at"] >= closed["records_from"]
+    assert analyzing["analysis_status"] == str(session.trace_dir / analysis_job.STATUS_FILE)
 
 
 def test_console_close_and_analyze_are_idempotent(tmp_path, monkeypatch):
@@ -621,3 +650,77 @@ def test_window_sizes_are_the_mean_bytes_of_the_publishes_measured_in_the_window
         ("/a", "/t"): {"count": 20, "mean_bytes": 150.0},
         ("/a", "/new"): {"count": 2, "mean_bytes": 150.0},
     }
+
+
+class _ScriptedMonitor:
+    """Counter readings in which the nodes of each step have published, the last step repeated."""
+
+    def __init__(self, steps):
+        self.steps = steps
+        self.reads = 0
+
+    def read(self):
+        nodes = self.steps[min(self.reads, len(self.steps) - 1)]
+        self.reads += 1
+        return Sample(t_ns=time.time_ns(), totals={(node, "out", f"{node}/out"): (1, 0, 0, 0) for node in nodes})
+
+
+def test_the_window_holds_sizes_and_ages_on_while_open(tmp_path, monkeypatch):
+    session, _worker = _session(tmp_path, monkeypatch, settle=0.0, fixed={"sizes": True})
+    control = TraceControl(session.trace_dir)
+
+    async def run():
+        assert control.flags() == {"sizes": True, "ages": False}
+        await session.start()
+        assert control.flags() == {"sizes": True, "ages": True}
+        await session.close("console stop")
+        # A switch fixed for the run stays on.
+        assert control.flags() == {"sizes": True, "ages": False}
+
+    asyncio.run(run())
+
+
+def test_a_launch_window_opens_once_every_node_with_outputs_published(tmp_path, monkeypatch):
+    monkeypatch.setattr(session_module, "STABLE_POLL_S", 0.01)
+    every = ["/a", "/b", "/e", "/c", "/d", "/f"]
+    monitor = _ScriptedMonitor([[], ["/a"], ["/a", "/b"], every])
+    session, _worker = _session(tmp_path, monkeypatch, monitor=monitor, settle=0.0, stable_quiet=60.0)
+    coord = _StubCoord()
+
+    async def run():
+        await session._post_start(coord)
+        await asyncio.sleep(0.02)
+        assert session.status().startswith("armed, waiting for every member to start")
+        coord.launch_ready.set()
+        for _ in range(200):
+            if session.state == "running":
+                break
+            await asyncio.sleep(0.01)
+        assert session.state == "running" and monitor.reads >= 4
+        coord.request_shutdown()
+        await asyncio.gather(*coord.tasks)
+
+    asyncio.run(run())
+
+
+def test_a_launch_window_opens_when_no_further_node_starts_publishing(tmp_path, monkeypatch):
+    monkeypatch.setattr(session_module, "STABLE_POLL_S", 0.01)
+    monitor = _ScriptedMonitor([["/a"]])
+    session, _worker = _session(tmp_path, monkeypatch, monitor=monitor, settle=0.0, stable_quiet=0.1)
+    coord = _StubCoord()
+
+    async def run():
+        await session._post_start(coord)
+        coord.launch_ready.set()
+        await asyncio.sleep(0.03)
+        assert session.state == "armed"
+        assert "1/6 design nodes with outputs published" in session.status()
+        for _ in range(100):
+            if session.state == "running":
+                break
+            await asyncio.sleep(0.01)
+        assert session.state == "running"
+        coord.request_shutdown()
+        await asyncio.gather(*coord.tasks)
+
+    asyncio.run(run())

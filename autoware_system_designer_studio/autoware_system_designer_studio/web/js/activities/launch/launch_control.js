@@ -18,8 +18,6 @@
   const OPTION_KEYS = {
     measure: "workbench.launchMeasure",
     respawn: "workbench.launchRespawn",
-    trace_sizes: "workbench.launchTraceSizes",
-    trace_ages: "workbench.launchTraceAges",
   };
   const METHODS = [
     ["native", "Runtime"],
@@ -27,11 +25,47 @@
   ];
   // Measurement window states in which the next verb is stop.
   const MEASURE_OPEN = ["running"];
+  // Measurement states shown after the session's job exited: the analysis outlives it.
+  const MEASURE_AFTER_EXIT = ["analyzing", "done", "failed"];
   // Button label while a measurement request awaits its answer.
   const MEASURE_PENDING = {
     "measure.start": "Starting measure…",
     "measure.stop": "Stopping measure…",
   };
+
+  const clock = (t) =>
+    new Date(t * 1000).toLocaleTimeString([], { hour12: false });
+
+  // Short label of a session's measurement: what it waits for, when its
+  // record starts and ends, and the state of its analysis; null for a window
+  // that opens only on request and has not.
+  function measureLabel(measure) {
+    const recorded = () =>
+      measure.records_from && measure.closed_at
+        ? ` ${clock(measure.records_from)}–${clock(measure.closed_at)}`
+        : "";
+    switch (measure.state) {
+      case "armed":
+        return measure.auto_open
+          ? "measure: waiting for a stable system"
+          : null;
+      case "running":
+        return (
+          `measure: recording from ${clock(measure.records_from)}` +
+          (measure.closes_at ? ` to ${clock(measure.closes_at)}` : "")
+        );
+      case "closed":
+        return `measure: closed${recorded()}`;
+      case "analyzing":
+        return `measure: analyzing${recorded()}…`;
+      case "done":
+        return `measure: analyzed${recorded()}`;
+      case "failed":
+        return "measure: analysis failed";
+      default:
+        return `measure: ${measure.state}`;
+    }
+  }
 
   function button(label, className, onClick) {
     const node = element("button", `panel-button ${className}`.trim(), label);
@@ -75,9 +109,8 @@
     // Units with a launch request the daemon has not answered yet.
     const starting = new Set();
     const ofMode = launch.scope(config.systemId, () => store.get("mode"));
-    // Per unit: the last error of a control, and the last measurement result.
+    // Per unit: the last error of a control.
     const errors = new Map();
-    const measures = new Map();
     // Unit -> the measurement request awaiting its answer; its button takes no click meanwhile.
     const measuring = new Map();
 
@@ -187,8 +220,6 @@
         compute_unit: unit,
         measure: option("measure"),
         respawn: option("respawn"),
-        trace_sizes: option("trace_sizes"),
-        trace_ages: option("trace_ages"),
       };
       if (row.deploy) params.deploy = row.deploy;
       const args = launchArguments();
@@ -350,9 +381,8 @@
       );
       shutdown.disabled = !canShutdown;
       actions.push(start, shutdown);
-      let measure = null;
+      const measure = session?.control?.measure || null;
       if (canMeasure) {
-        measure = measures.get(unit);
         const open = measure && MEASURE_OPEN.includes(measure.state);
         const pending = measuring.get(unit);
         const toggle = button(
@@ -366,9 +396,7 @@
             if (measuring.has(unit)) return;
             const verb = open ? "measure.stop" : "measure.start";
             measuring.set(unit, verb);
-            request(unit, verb, {}, (result) =>
-              measures.set(unit, result),
-            ).finally(() => {
+            request(unit, verb, {}).finally(() => {
               measuring.delete(unit);
               changed();
             });
@@ -423,10 +451,20 @@
         note.title = error;
         notes.push(note);
       }
-      if (measure)
-        notes.push(
-          element("span", "launch-measure", `measure: ${measure.message}`),
+      const measureText =
+        measure &&
+        (session.state !== "exited" ||
+          MEASURE_AFTER_EXIT.includes(measure.state)) &&
+        measureLabel(measure);
+      if (measureText) {
+        const note = element(
+          "span",
+          `launch-measure ${measure.state}`,
+          measureText,
         );
+        note.title = measure.message || "";
+        notes.push(note);
+      }
       const token = session
         ? sessionToken(session)
         : starting.has(unit)
@@ -484,34 +522,11 @@
       changed();
     }
 
-    function onSessions() {
-      const live = new Map();
-      sessions.forEach((session) => {
-        if (session.state !== "exited") live.set(session.compute_unit, session);
-      });
-      measures.forEach((_measure, unit) => {
-        if (!live.has(unit)) measures.delete(unit);
-      });
-      live.forEach((session, unit) => {
-        if (
-          session.connected &&
-          session.control.measure_armed &&
-          !measures.has(unit)
-        ) {
-          measures.set(unit, { state: "armed", message: "armed" });
-          request(unit, "measure.status", {}, (result) =>
-            measures.set(unit, result),
-          );
-        }
-      });
-      loadUnitStatus();
-    }
-
     ["mode", "deploy"].forEach((key) => store.onChange(key, changed));
     SD.on("daemon.health", loadUnitStatus);
     SD.on("daemon.probed", changed);
     SD.on("daemon.systems.changed", loadUnitStatus);
-    SD.on("launch.sessions", onSessions);
+    SD.on("launch.sessions", loadUnitStatus);
     if (daemon.health) loadUnitStatus();
 
     return {
@@ -540,4 +555,5 @@
   }
 
   launch.launchControl = launchControl;
+  launch.measureLabel = measureLabel;
 })();

@@ -109,7 +109,12 @@ Launch has three main views. Control is the treemap of the
 mode, every block coloured by its live member state and marked, before its name, with the state, a
 busy log and, on a node, its restart count. Launch and Shutdown of each compute unit (and the
 measurement window of a session whose runtime preloads the tracer) are in the unit's head bar;
-"Measure from launch" opens the window at launch. A unit served by a peer daemon shows that daemon
+"Measure once stable" opens the window when the launched system is stable: every member started,
+then every design node with an output published, or no further node started publishing for 30 s
+(at most 600 s). A window, opened either way, records latency, message sizes and stamp ages. The
+head bar shows the measurement: waiting for a stable system, recording from (and to, when timed)
+its record times, then the analysis, which runs in a process of its own after a shutdown and is
+followed past the end of the launch, analysing, analysed or failed. A unit served by a peer daemon shows that daemon
 beside them, by its SSH destination or else its address, coloured by the link state and marked when
 the peer differs from this daemon; an `unreachable` unit offers no control until its daemon answers
 again, except Forget, which drops the session that daemon last reported so the system can run another
@@ -470,8 +475,9 @@ event stream reconnected. Every follow ends with the last event stream, and a re
 followed again. `resources.follow` does the same for the runtime's resource use (`resources` events
 every second). `monitor.options` sets the tracer switches a client wants (`sizes`, `ages`); the daemon
 asks the runtime for the union over its clients, drops every want with the last event stream, and
-the session's `control.tracer_options` holds the state the runtime reports. `trace_sizes` and
-`trace_ages` of `launch.start` keep them on for the whole run.
+the session's `control.tracer_options` holds the state the runtime reports. A measurement window
+holds both on while it is open; `trace_sizes` and `trace_ages` of `launch.start` keep them on for the
+whole run.
 
 The Logs view follows the selected node (a composable node through its container) while
 it is shown, keeps the followed log once the launcher ended and marks where it ended.
@@ -498,7 +504,9 @@ monitor shows none for a past run.
 
 A session is `starting` until the channel connects, then `running`, `stopping` once the runtime
 closed the channel for a requested shutdown, and `exited`; its view carries
-the job, `connected`, the runtime's `control` facts (pid, `policy`, `measure_armed`), its `log_dir`,
+the job, `connected`, the runtime's `control` facts (pid, `policy`, `measure_armed`, `measure`: the
+runtime's `measure` event, kept after the job exited while the daemon reads the status file of an
+analysis that outlives the launch), its `log_dir`,
 `launch_ready` and `shutting_down`. Member records are the runtime's: `state` one of `pending`, `running`,
 `stopped`, `respawning`, `failed`, `done`, `loading`, `loaded`, with a `detail` such as `pid` or
 `exit_code`; the daemon adds `restarts`, the times the member was started again within the launch,

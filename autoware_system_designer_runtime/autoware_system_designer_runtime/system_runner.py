@@ -238,6 +238,7 @@ def launch_from_json(
         builder, worker = populate_builder(data["data"], ecu=ecu, config=config)
         session: Optional[MeasureSession] = None
         monitor: Optional[RateMonitor] = None
+        switches: Optional[TracerSwitches] = None
         # A unit without members has nothing to trace, measure or rate.
         traced = arming if builder.names() else None
         if arming is not None and traced is None:
@@ -245,6 +246,7 @@ def launch_from_json(
         if traced is not None and graph is not None and latency_out is not None:
             arming.install(builder)
             monitor = RateMonitor(arming.trace_dir, graph)
+            switches = TracerSwitches(arming.control, arming.fixed)
             session = MeasureSession(
                 graph,
                 worker,
@@ -254,6 +256,7 @@ def launch_from_json(
                 mode=graph.mode or Path(json_path).stem,
                 labels={k: v for k, v in (("launch", launch_id), ("compute_unit", ecu)) if v},
                 monitor=monitor,
+                switches=switches,
             )
             session.install(builder)
         states = MemberStates()
@@ -286,7 +289,6 @@ def launch_from_json(
             if (interactive or control is not None) and control_policy == GUARD_POLICY:
                 guard = OperationModeGuard(worker)
                 await guard.install()
-            switches = TracerSwitches(traced.control, traced.fixed) if traced is not None else None
             commands = RuntimeCommands(coord, states, measure=session, monitor=monitor, guard=guard, switches=switches)
             if control is not None:
                 channel = ControlChannel(commands, states, socket_path=control, log_dir=out_dir, policy=control_policy)
@@ -436,23 +438,25 @@ def _build_parser() -> argparse.ArgumentParser:
     measure_group.add_argument(
         "--measure",
         action="store_true",
-        help="Open the measurement window once every actor has started; without it the window opens "
-        "on 'measure start'.",
+        help="Open the measurement window once the system is stable: every actor started, then every "
+        "design node with an output published, or no further node started publishing for 30 s (at most "
+        "600 s). Without it the window opens on 'measure start'. The window records message sizes and "
+        "stamp ages as well.",
     )
     measure_group.add_argument(
         "--measure-duration",
         type=float,
         default=None,
         metavar="S",
-        help="Close the window after S seconds (after the settle time, at most 1800), shut the system "
-        "down and analyze once the actors have terminated.",
+        help="Close the window after S seconds (after the settle time, at most 1800) and shut the system "
+        "down; the analysis runs in a process of its own once the actors have terminated.",
     )
     measure_group.add_argument(
         "--measure-settle",
         type=float,
         default=5.0,
         metavar="S",
-        help="Seconds after launch_ready excluded from the window (default: 5).",
+        help="Seconds after the window opens excluded from the analysis (default: 5).",
     )
     measure_group.add_argument(
         "--measure-keep-running",

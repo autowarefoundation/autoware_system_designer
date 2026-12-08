@@ -170,6 +170,14 @@ class RuntimeCommands:
     def measure_armed(self) -> bool:
         return self._measure is not None
 
+    def measure_view(self) -> Optional[dict[str, Any]]:
+        """The measurement's state and window times; None without the tracer."""
+        return self._measure.view() if self._measure is not None else None
+
+    def subscribe_measure(self, listener: Callable[[dict[str, Any]], None]) -> Optional[Callable[[], None]]:
+        """Calls ``listener`` with the measurement's view on every change; the unsubscribe, None without one."""
+        return self._measure.subscribe(listener) if self._measure is not None else None
+
     @property
     def monitor(self) -> "Optional[RateMonitor]":
         return self._monitor

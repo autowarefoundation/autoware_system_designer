@@ -77,10 +77,13 @@ class _Measure:
 
     def __init__(self):
         self.calls = []
+        self.listeners = []
 
     async def start(self):
         self.calls.append("start")
         self.state = "open"
+        for listener in self.listeners:
+            listener(self.view())
         return "window open"
 
     async def close(self, reason):
@@ -94,6 +97,13 @@ class _Measure:
 
     def status(self):
         return f"state={self.state}"
+
+    def view(self):
+        return {"state": self.state, "message": self.status()}
+
+    def subscribe(self, listener):
+        self.listeners.append(listener)
+        return lambda: self.listeners.remove(listener)
 
 
 class _Guard:
@@ -397,13 +407,15 @@ def test_channel_dispatches_member_measure_and_shutdown_methods(tmp_path):
         session = _Measure()
         coord, commands = _commands(measure=session)
         async with _Channel(commands, commands._states, tmp_path) as c:
-            await c.event()
+            assert (await c.event())["measure"] == {"state": "armed", "message": "state=armed"}
             assert (await c.call("stop", {"pattern": "/sensing"}))["result"] == {"members": ["/sensing/lidar/driver"]}
             assert (await c.call("kill", {"pattern": "container"}, request_id="k"))["id"] == "k"
             assert (await c.call("stop", {"pattern": "/sensing", "exact": True}))["error"]["code"] == "not_found"
             assert (await c.call("stop", {"pattern": "/sensing", "exact": "yes"}))["error"]["code"] == "invalid_params"
             assert coord.calls == [("stop", "/sensing/lidar/driver"), ("kill", "/pointcloud_container", 9)]
-            assert (await c.call("measure.start"))["result"]["state"] == "open"
+            c.writer.write(json.dumps({"id": 1, "method": "measure.start"}).encode() + b"\n")
+            assert await c.event() == {"event": "measure", "state": "open", "message": "state=open"}
+            assert (await c.event())["result"]["state"] == "open"
             assert (await c.call("measure.status"))["result"]["message"] == "state=open"
             assert (await c.call("shutdown"))["result"] == {"shutting_down": True}
             assert coord.shutdown_event.is_set()

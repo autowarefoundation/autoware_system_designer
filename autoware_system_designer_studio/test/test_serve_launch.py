@@ -33,7 +33,8 @@ from .test_serve_jobs import _wait_job
 
 # A runtime stand-in: serves the control protocol on the --control socket. Behaviour switches come
 # in as system arguments (``--arg behaviour=...``): ``nosocket`` never serves the socket, ``big`` sends
-# a monitor snapshot far over 64 KiB.
+# a monitor snapshot far over 64 KiB. With ``--measure`` its measurement is recording, and its shutdown
+# leaves the analysis to the status file ``analysis.json`` of its log directory.
 # Fake tools run on this interpreter: the launch PATH under test holds only the fake bin.
 SHEBANG = f"#!{sys.executable}\n"
 
@@ -63,6 +64,9 @@ USAGE = {"time_ns": 1, "interval_s": 1.0, "host": {"cpus": 4, "cpu": 0.5, "mem_t
 RATES = {"time_ns": 1, "interval_s": 2.0, "processes": 1, "untracked_endpoints": 0,
          "nodes": [{"node": "/demo/talker", "pids": [1], "inputs": [],
                     "outputs": [{"topic": "/chatter", "hz": 1.0, "callback_ms": 0.1}], "timers": []}]}
+MEASURE = {"state": "running", "message": "recording", "auto_open": True, "opened_at": 10.0,
+           "records_from": 15.0, "closes_at": None, "closed_at": None, "latency_out": "/x.json",
+           "analysis_status": None} if "--measure" in args else None
 members = [
     {"path": "/demo/talker", "state": "pending", "detail": {}, "time": 0.0},
     {"path": "/demo/listener", "state": "pending", "detail": {}, "time": 0.0},
@@ -82,7 +86,7 @@ async def main():
             writer.write((json.dumps(obj) + "\\n").encode())
 
         send({"event": "hello", "pid": os.getpid(), "methods": METHODS, "policy": "guard",
-              "measure_armed": "--measure" in args, "monitor": True, "resources": True,
+              "measure_armed": "--measure" in args, "measure": MEASURE, "monitor": True, "resources": True,
               "tracer_options": {"sizes": False}, "members": members, "launch_ready": True,
               "shutting_down": False, "log_dir": log_dir})
         send({"event": "member", "path": "/demo/talker", "state": "running", "detail": {"pid": 1}, "time": 1.0})
@@ -144,6 +148,12 @@ async def main():
                     f.write("x")
             elif method == "shutdown":
                 result = {"shutting_down": True}
+                if MEASURE:
+                    status = os.path.join(log_dir, "analysis.json")
+                    with open(status, "w") as f:
+                        json.dump({"state": "analyzing", "message": "analyzing"}, f)
+                    send({"event": "measure", **MEASURE, "state": "analyzing", "closed_at": 20.0,
+                          "analysis_status": status})
                 stop.set()
             else:
                 send({"id": req["id"], "ok": False, "error": {"code": "unknown_method", "message": method}})
@@ -980,6 +990,23 @@ def test_the_run_of_a_session_is_listed_once_the_session_exited(launching):
     assert body["result"]["members"] == [{"path": "/demo/talker", "slug": "demo_talker"}]
     status, body = launching.rpc({"method": "launch.run_tail", "params": {"run": run, "member": "demo_talker"}})
     assert status == 200 and body["result"]["out"] == ["hello 1", "hello 2"] and body["result"]["err"] == ["bye"]
+
+
+def test_an_analysis_that_outlives_the_launch_reaches_the_session(launching):
+    _start(launching, measure=True)
+    session = _wait_session(launching, _greeted, "connect")
+    assert session["control"]["measure"]["state"] == "running"
+    assert session["control"]["measure"]["records_from"] == 15.0
+    launching.rpc({"method": "launch.shutdown", "params": {"compute_unit": "main_ecu"}})
+    session = _wait_session(launching, lambda s: s["state"] == launch.SESSION_EXITED, "exit")
+    assert session["control"]["measure"]["state"] == "analyzing"
+    status = Path(session["log_dir"]) / "analysis.json"
+    status.write_text(json.dumps({"state": "done", "pid": 1, "message": "analysis done", "latency_out": "/y.json"}))
+    measure = _wait_session(launching, lambda s: s["control"]["measure"]["state"] == "done", "analysis")["control"][
+        "measure"
+    ]
+    assert measure["message"] == "analysis done" and measure["latency_out"] == "/y.json"
+    assert measure["closed_at"] == 20.0 and measure["analysis"] == {"pid": 1}
 
 
 def test_a_session_and_its_run_name_their_launch(launching):

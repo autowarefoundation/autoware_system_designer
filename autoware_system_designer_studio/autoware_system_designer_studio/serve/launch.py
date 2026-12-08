@@ -45,6 +45,11 @@ The tracer's size sampling and stamp ages load the nodes, so they are off unless
 the union of its callers' wants, and drops them all with the last event stream; the session's
 ``control.tracer_options`` holds the state the runtime reports.
 
+The session's ``control.measure`` is the runtime's measurement: its state, status line and window
+times, from ``hello`` and each ``measure`` event. A window closed by the shutdown is analyzed in a
+process of its own that outlives the launch; once the job has exited, the daemon reads that
+process's status file until the analysis is done or failed.
+
 RViz is a job of its own (``rviz2``, one per daemon) in the same launch environment.
 """
 
@@ -101,6 +106,11 @@ SESSION_STOPPING = "stopping"
 SESSION_EXITED = "exited"
 
 CONNECT_POLL_S = 0.2
+ANALYSIS_POLL_S = 1.0
+# Time an analysis process has to report its pid in the status file.
+ANALYSIS_START_S = 30.0
+# Measurement states an analysis ends in.
+ANALYSIS_ENDED = ("done", "failed")
 REQUEST_TIMEOUT_S = 30.0
 # Longest ``monitor.sample`` interval: its answer comes after the interval, within the request timeout.
 MONITOR_SAMPLE_MAX_S = 20.0
@@ -276,6 +286,7 @@ class LaunchSession:
             "monitor": False,
             "resources": False,
             "tracer_options": None,
+            "measure": None,
         }
         self.log_dir: Optional[Path] = None
         self.launch_ready = False
@@ -718,6 +729,7 @@ class LaunchManager:
                 "monitor": bool(obj.get("monitor")),
                 "resources": bool(obj.get("resources")),
                 "tracer_options": _options(obj.get("tracer_options")),
+                "measure": obj.get("measure") if isinstance(obj.get("measure"), dict) else None,
             }
             log_dir = obj.get("log_dir")
             session.log_dir = Path(log_dir) if isinstance(log_dir, str) and log_dir else None
@@ -757,6 +769,9 @@ class LaunchManager:
         elif kind == "monitor.options":
             session.control["tracer_options"] = _options(obj)
             self._publish(session)
+        elif kind == "measure":
+            session.control["measure"] = {k: v for k, v in obj.items() if k != "event"}
+            self._publish(session)
         elif kind == "resources" and isinstance(obj.get("members"), dict):
             self._hub.publish(TOPIC_RESOURCES, {**session.scope, **{k: v for k, v in obj.items() if k != "event"}})
 
@@ -766,6 +781,36 @@ class LaunchManager:
             session.client = None
         _unlink(session.socket)
         self._publish(session)
+        measure = session.control.get("measure")
+        if isinstance(measure, dict) and measure.get("state") == "analyzing" and measure.get("analysis_status"):
+            self._tasks.spawn(self._follow_analysis(session, Path(measure["analysis_status"])))
+
+    async def _follow_analysis(self, session: LaunchSession, status_path: Path) -> None:
+        """Reads the status file of the analysis that outlives the launch into the session until it ends."""
+        reported: Optional[dict[str, Any]] = None
+        begin = time.monotonic()
+        while True:
+            status = await asyncio.to_thread(_read_json, status_path)
+            pid = status.get("pid") if status else None
+            ended = bool(status) and status.get("state") in ANALYSIS_ENDED
+            if not ended and isinstance(pid, int) and not _alive(pid):
+                status = await asyncio.to_thread(_read_json, status_path)
+                if not (status and status.get("state") in ANALYSIS_ENDED):
+                    status = {"state": "failed", "message": f"analysis process {pid} ended without a result"}
+                ended = True
+            elif not ended and pid is None and time.monotonic() - begin > ANALYSIS_START_S:
+                status = {"state": "failed", "message": f"the analysis process did not start; see {status_path.parent}"}
+                ended = True
+            if status and status != reported:
+                reported = status
+                measure = dict(session.control.get("measure") or {})
+                measure.update({k: status[k] for k in ("state", "message", "latency_out") if k in status})
+                measure["analysis"] = {k: status[k] for k in ("pid", "started_at", "finished_at") if k in status}
+                session.control["measure"] = measure
+                self._publish(session)
+            if ended:
+                return
+            await asyncio.sleep(ANALYSIS_POLL_S)
 
     def _publish(self, session: LaunchSession) -> None:
         session.updated_at = time.time()
@@ -784,6 +829,24 @@ def _options(value: Any) -> Optional[dict[str, bool]]:
 
 def _union(wants: Mapping[str, set[str]]) -> dict[str, bool]:
     return {name: any(name in held for held in wants.values()) for name in TRACER_OPTIONS}
+
+
+def _read_json(path: Path) -> Optional[dict[str, Any]]:
+    try:
+        value = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 def _exited(compute_unit: str) -> api.ApiError:

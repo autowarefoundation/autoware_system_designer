@@ -134,6 +134,8 @@ requests and gets one response each:
 → {"event":"member","path":"/sensing/lidar/driver","state":"running","detail":{"pid":4310},"time":1793930000.1,"restarts":0,"respawns":0}
 → {"event":"member.log","path":"/sensing/lidar/driver","stream":"out","lines":["[INFO] ready"]}
 → {"event":"member.activity","window":2.0,"rates":{"/sensing/lidar/driver":5120}}
+→ {"event":"measure","state":"running","message":"recording 12.0 s, ...","auto_open":true,"opened_at":1793930001.0,
+   "records_from":1793930006.0,"closes_at":null,"closed_at":null,"latency_out":"...","analysis_status":null}
 → {"event":"monitor","time_ns":1793930002000000000,"interval_s":2.0,"processes":12,"untracked_endpoints":0,
    "nodes":[{"node":"/sensing/lidar/driver","inputs":[],
              "outputs":[{"topic":"/sensing/lidar/points","hz":10.0,"callback_ms":3.1}],
@@ -276,6 +278,7 @@ log base, the manifest, the member directory name and the tail of a member file.
 | `_impl/measure/stats_reader.py`       | Reader of the tracer's counters (`<pid>.stats`)                                                         |
 | `_impl/measure/monitor.py`            | Live rates from two reads of the counters; recorder of the rates record                                 |
 | `_impl/measure/session.py`            | Measurement window: settle, record, close, analyze                                                      |
+| `_impl/measure/analysis_job.py`       | Analysis of a window closed by the shutdown, in a process of its own with a status file                 |
 | `_impl/measure/trace_reader.py`       | Reader of the tracer's event records (`<pid>.trace`) and name tables                                    |
 | `_impl/measure/clock.py`              | Mapping of wall time onto ROS time                                                                      |
 | `_impl/measure/node_graph.py`         | Nodes, ports and topic links of the design the analysis matches against                                 |
@@ -412,16 +415,16 @@ The same tracer records one event per publish, take, timer fire and ROS time ove
 ```bash
 autoware-system-designer-launch SYSTEM.json \
     --measure --measure-duration 60      # settle 5 s, record 60 s, shut down, analyze
-    [--measure-settle S]                 # seconds after launch_ready left out of the window (default 5)
+    [--measure-settle S]                 # seconds after the window opens left out of it (default 5)
     [--measure-keep-running]             # analyze with the system still up and keep it running
     [--no-probe]                         # do not add probe subscriptions on intra-process-only topics
     [--measure-clock auto|wall|ros]      # time base of durations and rates (default auto: ros when the system runs on /clock)
     [--latency-out FILE]                 # JSON; default: a new record of the export (below), else <log-dir>/latency/<Mode>_latency.json
 ```
 
-The session logs every step under the `measure:` prefix: the window opening (with the wall-clock time it closes), a heartbeat every 10 s with the phase (`settling` / `recording x/y s`) and the trace counters, the window closing with its reason, the shutdown it requests, and the analysis start and result. With `--measure-duration` the system is shut down as soon as the window closes; the analysis reads the trace files after the actors have terminated. A shutdown from elsewhere (signal, actor failure) closes the window at that moment and analyzes what was recorded.
+The session logs every step under the `measure:` prefix: the window opening (with the wall-clock time it closes), a heartbeat every 10 s with the phase (`settling` / `recording x/y s`) and the trace counters, the window closing with its reason, the shutdown it requests, and the analysis start and result. With `--measure-duration` the system is shut down as soon as the window closes. A shutdown from elsewhere (signal, actor failure) closes the window at that moment. A window closed by the shutdown is analyzed in a process of its own, started once the actors have terminated, so the launch ends without waiting for it: it writes `analysis.json` in the trace directory (`state` `analyzing` with its `pid`, then `done` with `latency_out` or `failed`, and a `message`) and logs to `analysis.log` there. A window closed by `measure stop` or by `--measure-duration` with `--measure-keep-running` is analyzed in the running launch. The control channel's `measure` event (and the `measure` field of `hello`) carries the state, the status line and the window times in epoch seconds: `opened_at`, `records_from` (after the settle time), `closes_at` of a timed window, `closed_at`, and `analysis_status`, the status file of an analysis handed off.
 
-Without `--measure-duration` the window opens at `launch_ready` and closes at shutdown or on the console verb `measure stop` (`--interactive`: `measure start | stop | status`; `status` prints the heartbeat line on demand). Without `--measure` the window opens on `measure start` (console or control channel); one window per launch. A window is 30 min at most: a longer `--measure-duration` is cut to it, and of a recording that ran longer the last 30 min are analyzed. Each process keeps its events in a ring (`ASD_TRACE_CAPACITY` records, 256 MiB by default), so a process busier than about 2300 events/s holds less than 30 min and the window starts where every process still holds its records. Trace files stay under `<log-dir>/trace/` and can be re-analyzed offline:
+With `--measure` the window opens once the system is stable: every member started (`launch_ready`), then every design node with an output published once, or no further node started publishing for 30 s, and at most 600 s after `launch_ready`; `status` says what it still waits for. While open, the window switches on event recording, message-size sampling and stamp ages, and switches the latter two back off when it closes unless `--trace-sizes` / `--trace-ages` keep them on for the run. Without `--measure-duration` the window closes at shutdown or on the console verb `measure stop` (`--interactive`: `measure start | stop | status`; `status` prints the heartbeat line on demand). Without `--measure` the window opens on `measure start` (console or control channel); one window per launch. A window is 30 min at most: a longer `--measure-duration` is cut to it, and of a recording that ran longer the last 30 min are analyzed. Each process keeps its events in a ring (`ASD_TRACE_CAPACITY` records, 256 MiB by default), so a process busier than about 2300 events/s holds less than 30 min and the window starts where every process still holds its records. Trace files stay under `<log-dir>/trace/` and can be re-analyzed offline:
 
 ```bash
 autoware-system-designer-measure-analyze <log-dir>/trace SYSTEM.json -o FILE
