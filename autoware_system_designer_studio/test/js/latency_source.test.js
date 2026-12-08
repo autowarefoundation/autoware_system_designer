@@ -911,3 +911,45 @@ test("stampChainsTo lists the stamp chains into an output, the most hops first",
   assert.equal(measurement.unitOf(data.nodes[1].node_path), "main");
   assert.equal(measurement.unitOf("/nowhere"), null);
 });
+
+test("timelineFor places port events at the typical offset of the anchor's runs", () => {
+  const g = graph();
+  const data = fileV2();
+  const event = (node, topic, kind, median, extra = {}) => ({
+    node,
+    topic,
+    kind,
+    count: 10,
+    min_ms: median - 1,
+    mean_ms: median - 0.5,
+    max_ms: median + 1,
+    sd_ms: 0.5,
+    median_ms: median,
+    ...extra,
+  });
+  data.timelines = [
+    {
+      anchor: "/perception/b:/out",
+      runs: 10,
+      events: [
+        event("/sensing/a", "/sensing/cloud", "publish", -8, { inferred: 2 }),
+        event("/perception/b", "/sensing/cloud", "take", -7),
+      ],
+    },
+    {
+      anchor: "/elsewhere:/x",
+      runs: 4,
+      events: [event("/sensing/a", "/sensing/cloud", "publish", -1)],
+    },
+  ];
+  const measurement = L.fromJson(data);
+  const timeline = measurement.timelineFor(g, [...g.events.keys()]);
+  assert.deepEqual(timeline.anchor, { node: "/perception/b", topic: "/out" });
+  assert.equal(timeline.runs, 10);
+  assert.equal(timeline.at.get("a.out").mean, -8);
+  assert.equal(timeline.at.get("a.out").source, "inferred");
+  assert.equal(timeline.at.get("b.in").mean, -7);
+  assert.equal(timeline.at.has("b.run"), false);
+  // A timeline placing fewer than two events of the set is no timeline.
+  assert.equal(measurement.timelineFor(g, ["a.out"]), null);
+});

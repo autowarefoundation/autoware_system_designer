@@ -11,7 +11,10 @@
 // its readers take from it on their own triggers, drawn under their blocks.
 // The chains come from the design's event graph; a loaded measurement
 // supplies the time along them: every gate's run, the wait of every input
-// before that run and the transport of every link the run observed. The page
+// before that run and the transport of every link the run observed. Where the
+// measurement holds a timeline of a joining gate, the group's events sit at
+// their measured offsets from that gate's runs, so branches keep their phase
+// to each other, and the axis counts from a chosen event (t₀). The page
 // is navigated like a document: the wheel scrolls it and ctrl+wheel zooms the
 // time scale; the drawing keeps its size on screen.
 
@@ -124,6 +127,8 @@
       this.selectedId = null;
       this.enumerated = null;
       this.highlightEdges = null; // edge ids of an enumerated chain on show
+      this.zeroIds = new Map(); // group key → event a timeline's time counts from
+      this.zeroPicker = null;
       this.init();
     }
 
@@ -366,10 +371,13 @@
         });
       }
       group.onPath = onPath;
+      this.placeGroup(group);
 
       group.chains = {};
+      const placedChain = group.placed ? this.placedChain(group) : null;
       ["min", "mean", "max"].forEach((component) => {
-        const chain = T.chainTo(solution, group.sinkId, component);
+        const chain =
+          placedChain || T.chainTo(solution, group.sinkId, component);
         chain.edgeSet = new Set(chain.edges);
         group.chains[component] = chain;
       });
@@ -401,6 +409,209 @@
       this.chainEnds(group);
 
       this.assignTracks(group);
+    }
+
+    // Where a loaded timeline puts a group's events, or null: ports at the
+    // offsets the record holds from the runs of its anchor, gates between
+    // their inputs and outputs, and the events it misses composed from their
+    // placed neighbours by the solved per-hop times, downstream forward and
+    // upstream backward; no event is left before what feeds it. Each branch
+    // keeps its measured phase to the others.
+    // Times are shifted so the earliest event of the group is zero on average.
+    placeGroup(group) {
+      group.placed = null;
+      group.timeline = null;
+      if (this.state !== "measured" || !this.measured?.timelineFor) return;
+      const { solution } = group;
+      const { graph } = this;
+      const timeline = this.measured.timelineFor(graph, [...group.onPath]);
+      if (!timeline) return;
+      const at = timeline.at;
+      const offset = (summary, ms) =>
+        T.add(summary, T.summary({ min: ms, mean: ms, max: ms }));
+      const point = (summary) => ({
+        arrive: summary,
+        start: summary,
+        total: summary,
+      });
+      const placed = new Map();
+      const order = solution.order.filter((id) => group.onPath.has(id));
+      order.forEach((id) => {
+        if (at.has(id)) placed.set(id, point(at.get(id)));
+      });
+      order.forEach((id) => {
+        const event = graph.events.get(id);
+        if (event.kind !== "process" || placed.has(id)) return;
+        const arrival = solution.arrivals.get(id);
+        const outs = (graph.succ.get(id) || [])
+          .map((next) => at.get(next))
+          .filter(Boolean);
+        const ins = arrival.branches
+          .map((branch) => at.get(branch.fromId))
+          .filter(Boolean);
+        if (!outs.length && !ins.length) return;
+        const run = arrival.exec?.mean ?? 0;
+        const arrive = ins.length
+          ? ins.reduce((a, b) => (b.mean > a.mean ? b : a))
+          : null;
+        const total = outs.length
+          ? outs.reduce((a, b) => (b.mean < a.mean ? b : a))
+          : offset(arrive, run);
+        const earliest = offset(total, -run);
+        const start =
+          arrive && arrive.mean > earliest.mean ? arrive : earliest;
+        placed.set(id, { arrive: arrive ?? start, start, total });
+      });
+      order.forEach((id) => {
+        if (placed.has(id)) return;
+        const arrival = solution.arrivals.get(id);
+        let arrive = null;
+        arrival.branches.forEach((branch) => {
+          const from = placed.get(branch.fromId);
+          if (!from) return;
+          const here = T.add(from.total, branch.comm);
+          if (!arrive || here.mean > arrive.mean) arrive = here;
+        });
+        if (!arrive) return;
+        const start = T.add(arrive, arrival.wait);
+        placed.set(id, { arrive, start, total: T.add(start, arrival.exec) });
+      });
+      [...order].reverse().forEach((id) => {
+        if (placed.has(id)) return;
+        let total = null;
+        (graph.succ.get(id) || []).forEach((nextId) => {
+          const next = placed.get(nextId);
+          const branch = solution.arrivals
+            .get(nextId)
+            ?.branches.find((b) => b.fromId === id);
+          if (!next || !branch) return;
+          const here = offset(next.arrive, -branch.comm.mean);
+          if (!total || here.mean < total.mean) total = here;
+        });
+        if (!total) return;
+        const arrival = solution.arrivals.get(id);
+        const start = offset(total, -(arrival.exec?.mean ?? 0));
+        placed.set(id, {
+          arrive: offset(start, -(arrival.wait?.mean ?? 0)),
+          start,
+          total,
+        });
+      });
+      // The design's order holds: nothing arrives before what feeds it. A
+      // gate drawn from a measured publish back by its solved run, or an
+      // event whose median comes from other runs than its feeder's, is
+      // moved up to its latest feeder; its run shrinks before its measured
+      // end moves.
+      const later = (summary, ms) =>
+        summary.mean >= ms ? summary : offset(summary, ms - summary.mean);
+      order.forEach((id) => {
+        const place = placed.get(id);
+        if (!place) return;
+        let feeder = -Infinity;
+        solution.arrivals.get(id).branches.forEach((branch) => {
+          const from = group.onPath.has(branch.fromId)
+            ? placed.get(branch.fromId)
+            : null;
+          if (from) feeder = Math.max(feeder, from.total.mean);
+        });
+        if (feeder <= place.arrive.mean) return;
+        const arrive = later(place.arrive, feeder);
+        const start = later(place.start, arrive.mean);
+        placed.set(id, { arrive, start, total: later(place.total, start.mean) });
+      });
+      let earliest = Infinity;
+      placed.forEach((place) => {
+        earliest = Math.min(earliest, place.arrive.mean);
+      });
+      placed.forEach((place, id) => {
+        placed.set(id, {
+          arrive: offset(place.arrive, -earliest),
+          start: offset(place.start, -earliest),
+          total: offset(place.total, -earliest),
+        });
+      });
+      group.placed = placed;
+      group.timeline = {
+        anchor: timeline.anchor,
+        runs: timeline.runs,
+        anchorMs: -earliest,
+      };
+    }
+
+    // The chain into a placed group's sink as its runs went: at every event,
+    // the branch whose arrival released it, the latest one placed no later
+    // than its start, else the latest one. The three components share it,
+    // since a timeline places the typical run alone.
+    placedChain(group) {
+      const { solution, placed } = group;
+      const events = [];
+      const edges = [];
+      const seen = new Set();
+      let id = group.sinkId;
+      while (id && !seen.has(id)) {
+        seen.add(id);
+        events.push(id);
+        const place = placed.get(id);
+        const branches = (solution.arrivals.get(id)?.branches || []).filter(
+          (branch) =>
+            group.onPath.has(branch.fromId) && placed.has(branch.fromId),
+        );
+        if (!place || !branches.length) break;
+        const at = (branch) => placed.get(branch.fromId).total.mean;
+        const latest = (pool) =>
+          pool.reduce((a, b) => (at(b) > at(a) ? b : a));
+        const released = branches.filter(
+          (branch) => at(branch) <= place.start.mean + 0.05,
+        );
+        const branch = latest(released.length ? released : branches);
+        edges.push(branch.key);
+        id = branch.fromId;
+      }
+      events.reverse();
+      edges.reverse();
+      return {
+        component: "placed",
+        events,
+        edges,
+        total: solution.arrivals.get(group.sinkId)?.total || null,
+      };
+    }
+
+    // The times an event is drawn at: its placed times on a timeline, else
+    // the solved arrival.
+    placeOf(group, eventId) {
+      return (
+        group.placed?.get(eventId) || group.solution.arrivals.get(eventId)
+      );
+    }
+
+    // Where a hop lands: the take of its input on a timeline, else the
+    // arrival the solver composed over the hop.
+    hopArrival(group, hop) {
+      if (group.placed) {
+        const edge = this.graph.edgeById.get(hop.lastEdge);
+        const input = edge && group.placed.get(edge.from);
+        if (input) return input.total;
+        const gate = group.placed.get(hop.to);
+        if (gate) return gate.arrive;
+      }
+      return hop.arrival;
+    }
+
+    // The time zero of the axis while a group is active: its chosen event's
+    // start on a timeline, else the group's start.
+    zeroMs(group) {
+      const zeroId = group && this.zeroIds.get(group.key);
+      const place = zeroId && group.placed?.get(zeroId);
+      return place ? place.start.mean : 0;
+    }
+
+    // Sets the event a group's time counts from; null counts from its
+    // earliest event.
+    setZero(group, eventId) {
+      if (eventId) this.zeroIds.set(group.key, eventId);
+      else this.zeroIds.delete(group.key);
+      this.render({ keepView: true });
     }
 
     // Where a group's chain stops and where it folds back. A loop-closing
@@ -657,7 +868,7 @@
       const arrival = group.solution.arrivals.get(eventId);
       if (!arrival) return Infinity;
       if (!STATES[this.state].timed) return arrival.rank;
-      return T.at(arrival.start, this.driver);
+      return T.at(this.placeOf(group, eventId).start, this.driver);
     }
 
     // The chain the spine follows: the axis driver, the mean under a σ driver.
@@ -673,6 +884,9 @@
     // free over its span, sides alternating. Successors are placed before the
     // gates that feed them, so a branch reads as one run leaving the spine.
     // Spans are in time, so gates with no cost share a track at one instant.
+    // On a timeline, branches keep their measured phase and seldom overlap,
+    // so a branch that does not continue a track opens one of its own: a
+    // shared track would read as one chain through unrelated gates.
     assignTracks(group) {
       const spans = new Map();
       group.gates.forEach((gate) =>
@@ -687,9 +901,16 @@
         if (!occupancy.has(track)) occupancy.set(track, []);
         occupancy.get(track).push(spans.get(id));
       };
+      const own = Boolean(group.placed);
       const nearestFree = (from, dir, id) => {
         let track = from;
-        while (track === 0 || overlaps(track, spans.get(id))) track += dir;
+        while (
+          track === 0 ||
+          overlaps(track, spans.get(id)) ||
+          (own && occupancy.has(track))
+        ) {
+          track += dir;
+        }
         return track;
       };
 
@@ -785,11 +1006,11 @@
       if (this.pxPerMs === null) {
         let extent = 0;
         this.visibleGroups().forEach((group) => {
-          const sink = group.solution.arrivals.get(group.sinkId);
-          extent = Math.max(
-            extent,
-            T.at(sink.total, this.driver) + sink.total.sd,
-          );
+          const ids = group.placed ? group.placed.keys() : [group.sinkId];
+          [...ids].forEach((id) => {
+            const total = this.placeOf(group, id).total;
+            extent = Math.max(extent, T.at(total, this.driver) + total.sd);
+          });
         });
         const width =
           (this.container.clientWidth || VIEW.fallbackWidth) -
@@ -808,7 +1029,7 @@
     // assignment happens before the scale is known, so a unit scale stands in
     // there: spans are compared, never drawn.
     gateBox(group, gateId) {
-      const arrival = group.solution.arrivals.get(gateId);
+      const arrival = this.placeOf(group, gateId);
       if (!STATES[this.state].timed) {
         const left = VIEW.padLeft + arrival.rank * VIEW.logicalColW;
         return {
@@ -1227,8 +1448,13 @@
       } else {
         const spanMs = spanPx / this.pxPerMs;
         const step = niceStep(spanMs / 10);
-        for (let ms = 0; ms <= spanMs + 1e-9; ms += step) {
-          tick(this.originX + ms * this.pxPerMs, T.formatMs(ms, 1));
+        const zero = this.zeroMs(this.activeGroup);
+        const first = Math.ceil(-zero / step - 1e-9) * step;
+        for (let ms = first; ms <= spanMs - zero + 1e-9; ms += step) {
+          tick(
+            this.originX + (ms + zero) * this.pxPerMs,
+            T.formatMs(Math.abs(ms) < 1e-9 ? 0 : ms, 1),
+          );
         }
       }
       const title = document.createElementNS(SVG_NS, "text");
@@ -1263,7 +1489,9 @@
       const y1 = this.rowY(group, hop.from);
       const y2 = this.rowY(group, hop.to);
       const x1 = fromBox.right;
-      const arrive = timed ? this.xOf(hop.arrival) : toBox.left;
+      const arrive = timed
+        ? this.xOf(this.hopArrival(group, hop))
+        : toBox.left;
       const x2 = Math.max(arrive, x1 + 4);
       const same = y1 === y2;
 
@@ -1563,7 +1791,7 @@
       label.classList.add("seq-gate-name");
       label.style.fontSize = `${VIEW.subSize}px`;
       const tail = STATES[this.state].timed
-        ? `@${T.formatMs(T.at(arrival.total, this.driver), 1)}`
+        ? `@${T.formatMs(T.at(this.placeOf(group, gate.id).total, this.driver) - this.zeroMs(group), 1)}`
         : this.rateLabel(gate.frequency);
       gate.label = {
         element: label,
@@ -2124,6 +2352,10 @@
         .forEach((el) => el.classList.remove("seq-group-active"));
       group.element?.classList.add("seq-group-active");
       this.updateCounters();
+      this.updateZeroPicker();
+      if (this.zeroMs(previous) !== this.zeroMs(group)) {
+        this.render({ keepView: true });
+      }
     }
 
     selectGroup(group) {
@@ -2714,10 +2946,64 @@
         ),
       );
 
+      this.zeroPicker = document.createElement("select");
+      this.zeroPicker.className = "logic-select seq-zero-picker";
+      this.zeroPicker.onchange = () => {
+        if (this.activeGroup) {
+          this.setZero(this.activeGroup, this.zeroPicker.value || null);
+        }
+      };
+      this.zeroTimeline = label("");
+      bar.appendChild(row(label("t₀"), this.zeroPicker, this.zeroTimeline));
+      this.updateZeroPicker();
+
       bar.appendChild(this.buildCounters());
       bar.appendChild(this.buildLegend());
       this.container.appendChild(bar);
       this.installDropZone();
+    }
+
+    // The events the active group's time may count from: on a timeline, its
+    // sources and the anchor's gate; the row is off without a timeline.
+    updateZeroPicker() {
+      const picker = this.zeroPicker;
+      if (!picker) return;
+      const group = this.activeGroup;
+      picker.replaceChildren();
+      const option = (value, text) => {
+        const el = document.createElement("option");
+        el.value = value;
+        el.textContent = text;
+        picker.appendChild(el);
+      };
+      if (!group?.placed) {
+        option("", "earliest event (no timeline)");
+        picker.disabled = true;
+        this.zeroTimeline.textContent = "";
+        return;
+      }
+      picker.disabled = false;
+      option("", "earliest event");
+      const name = (id) =>
+        `${this.graph.ownerOf(id)?.path || ""}:${this.graph.events.get(id)?.name || id}`;
+      const anchorGate = group.gates.find(
+        (gate) =>
+          this.graph.ownerOf(gate.id)?.path === group.timeline.anchor.node &&
+          (window.LatencySource?.outputTopicsOf(this.graph, gate) || []).includes(
+            group.timeline.anchor.topic,
+          ),
+      );
+      const ids = [
+        ...(anchorGate ? [anchorGate.id] : []),
+        ...[...group.sources].filter((id) => group.placed.has(id)),
+      ];
+      ids.forEach((id) =>
+        option(id, `${id === anchorGate?.id ? "joint " : ""}${name(id)}`),
+      );
+      picker.value = this.zeroIds.get(group.key) || "";
+      this.zeroTimeline.textContent =
+        `timeline of ${group.timeline.anchor.node}:${group.timeline.anchor.topic}` +
+        ` · ${group.timeline.runs} runs`;
     }
 
     buildTrivialToggle() {

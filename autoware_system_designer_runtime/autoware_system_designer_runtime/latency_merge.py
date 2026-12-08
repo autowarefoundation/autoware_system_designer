@@ -93,6 +93,11 @@ def merge_latency_parts(parts: list[dict[str, Any]]) -> dict[str, Any]:
             lambda chain: (chain.get("from"), chain.get("to")),
         ),
         "stamp_chains": _stamp_chains(parts),
+        "timelines": _most_samples(
+            (timeline for part in parts for timeline in part.get("timelines") or []),
+            lambda timeline: timeline.get("anchor"),
+            count=lambda timeline: timeline.get("runs") or 0,
+        ),
         "unobserved_nodes": unobserved,
         "unmatched_nodes": unmatched,
     }
@@ -252,12 +257,12 @@ def _sum_counts(summaries: list[dict[str, Any]]) -> dict[str, Any]:
     return total
 
 
-def _most_samples(records: Iterable[dict[str, Any]], key) -> list[dict[str, Any]]:
+def _most_samples(records: Iterable[dict[str, Any]], key, count=lambda r: r.get("count") or 0) -> list[dict[str, Any]]:
     kept: dict[Any, dict[str, Any]] = {}
     for record in records:
         k = key(record)
         held = kept.get(k)
-        if held is None or (record.get("count") or 0) > (held.get("count") or 0):
+        if held is None or count(record) > count(held):
             kept[k] = record
     return list(kept.values())
 

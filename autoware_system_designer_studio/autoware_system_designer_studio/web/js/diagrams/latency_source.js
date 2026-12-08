@@ -189,6 +189,14 @@
       ]);
       measurement.stampChains.push(record);
     });
+    (json.timelines || []).forEach((record, index) => {
+      checkRecord(record, index, "timelines", ["anchor", "events"]);
+      const events = new Map();
+      record.events.forEach((event) => {
+        events.set(timelineKey(event.node, event.topic, event.kind), event);
+      });
+      measurement.timelines.push({ ...record, byKey: events });
+    });
     measurement.units = (json.run?.units || [])
       .map((run) => run?.compute_unit)
       .filter(Boolean);
@@ -218,6 +226,7 @@
       unobserved: new Set(),
       chains: [],
       stampChains: [],
+      timelines: [],
       units: [],
       diffs: new Map(),
       nodes: new Map(),
@@ -260,6 +269,9 @@
       },
       stampChainsTo(nodePath, topics) {
         return stampChainsTo(this, nodePath, topics);
+      },
+      timelineFor(graph, eventIds) {
+        return timelineFor(this, graph, eventIds);
       },
       unitOf(nodePath) {
         return this.nodes.get(nodePath)?.compute_unit ?? null;
@@ -655,6 +667,44 @@
         joined: Boolean(record.joined),
         summary: T.fromRecord(record, "measured"),
       }));
+  }
+
+  function timelineKey(node, topic, kind) {
+    return `${node}|${topic}|${kind}`;
+  }
+
+  // The timeline that places most of `eventIds`, with the offset of every
+  // port event it holds: an output at its publish, an input at its take.
+  // Offsets are ms from the anchor's run, the typical run (median) standing
+  // as the mean; null when no timeline places two events of the set.
+  function timelineFor(measurement, graph, eventIds) {
+    let best = null;
+    measurement.timelines.forEach((timeline) => {
+      const at = new Map();
+      eventIds.forEach((id) => {
+        const event = graph.events.get(id);
+        if (event?.kind !== "input" && event?.kind !== "output") return;
+        const path = graph.ownerOf(id)?.path;
+        const kind = event.kind === "output" ? "publish" : "take";
+        const record = timeline.byKey.get(timelineKey(path, topicOf(event), kind));
+        if (!record) return;
+        at.set(
+          id,
+          T.summary({
+            min: record.min_ms,
+            mean: record.median_ms ?? record.mean_ms,
+            max: record.max_ms,
+            sd: record.sd_ms ?? null,
+            count: record.count ?? null,
+            source: record.inferred ? "inferred" : "measured",
+          }),
+        );
+      });
+      if (at.size >= 2 && (!best || at.size > best.at.size)) {
+        best = { anchor: splitEndpoint(timeline.anchor), runs: timeline.runs, at };
+      }
+    });
+    return best;
   }
 
   // The measured end-to-end record from a timer of `fromNode` to `toNode`,

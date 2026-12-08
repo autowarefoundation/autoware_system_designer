@@ -55,6 +55,7 @@ from .node_graph import NodeGraph
 from .node_stats import NS_PER_S, ProcessExit, analyze
 from .probe import ProbeResult, attach_probes, detach_probes, probe_topics
 from .stamp_chains import trace_stamp_chains
+from .timelines import trace_timelines
 from .trace_reader import read_trace_dir, trace_dir_progress
 from .tracer import (  # noqa: F401 - re-exported
     TRACE_CAPACITY_ENV,
@@ -173,6 +174,7 @@ def analyze_traces(
         probe=bool(probe),
         started_ns=started_ns,
         stamp_chains=trace_stamp_chains(analysis),
+        timelines=trace_timelines(analysis, graph),
     )
     if probe is None:
         data["run"]["probe"] = None

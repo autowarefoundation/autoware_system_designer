@@ -21,7 +21,9 @@ rate is in the run's clock (``run.clock``): ROS time when the system ran on
 ``/clock``, wall time otherwise. An output or link whose publishes carried their
 message's stamp (stamp ages on) has ``stamp_age``, with its 99th percentile;
 ``stamp_chains`` are the chains those stamps identify, from the endpoint a stamp
-first appeared at to each later output that published it again.
+first appeared at to each later output that published it again. ``timelines``
+place the events behind each run of a gate joining several inputs relative to
+that run.
 
 The file is one JSON object.
 """
@@ -40,6 +42,7 @@ from .detect import NodeDiff, diff_node, observed_trigger
 from .node_graph import NodeGraph
 from .node_stats import NS_PER_MS, STATE_EXITED, STATE_NOT_INITIALIZED, Analysis, NodeObs, stamp_age, summarize
 from .stamp_chains import StampChainSummary
+from .timelines import Timeline
 
 LATENCY_SCHEMA = "autoware_system_designer/latency/2"
 TRACER_VERSION = "0.1.0"
@@ -180,6 +183,7 @@ def build_latency_file(
     probe: bool,
     started_ns: Optional[int] = None,
     stamp_chains: Sequence[StampChainSummary] = (),
+    timelines: Sequence[Timeline] = (),
 ) -> tuple[dict[str, Any], dict[str, NodeDiff]]:
     diffs = {node.key: diff_node(graph, analysis, node) for node in analysis.matched_nodes()}
     nodes = []
@@ -230,6 +234,7 @@ def build_latency_file(
         "links": _link_records(graph, analysis),
         "chains": [chain.as_dict() for chain in chains],
         "stamp_chains": [chain.as_dict() for chain in stamp_chains],
+        "timelines": [timeline.as_dict() for timeline in timelines],
         "unobserved_nodes": unobserved,
         "unmatched_nodes": unmatched,
     }
