@@ -1503,10 +1503,11 @@
         this.themed(guide, "color", defaults.stroke),
       );
       block.classList.add("seq-bar");
-      // A placeholder run: nothing known, or the design's expectation standing
-      // in for a sample the measurement lacks.
+      // A placeholder run: nothing known, a run the trace missed, or the
+      // design's expectation standing in for a sample the measurement lacks.
       const placeholder =
         arrival.exec.source === "unmeasured" ||
+        arrival.exec.source === "untraced" ||
         (this.state === "measured" && arrival.exec.source === "expected");
       if (placeholder && STATES[this.state].timed) {
         block.classList.add("seq-unmeasured");
@@ -2246,10 +2247,16 @@
       return rows;
     }
 
-    // Why a gate never ran, or why nothing arrives over a hop, when the record says so.
+    // Why a gate never ran, or why nothing arrives over a hop, when the record
+    // says so; a gate seen only through the runs downstream of it ran untraced.
     stateRows(arrival, hopArrival = null) {
       const rows = [];
-      if (arrival?.exec?.dead) {
+      if (arrival?.exec?.source === "untraced") {
+        rows.push({
+          label: "state",
+          value: `ran untraced: ${arrival.exec.reason || "no run recorded"}; a gate downstream ran on it`,
+        });
+      } else if (arrival?.exec?.dead) {
         rows.push({
           label: "state",
           value: `never ran: ${arrival.exec.reason || "no run recorded"}`,

@@ -860,6 +860,41 @@ test("a dead branch of an or gate never carries the chain", () => {
   assert.equal(solution.arrivals.get("fast.run").total.dead, true);
 });
 
+test("a measured run behind untaken dead inputs makes them untraced, not dead", () => {
+  const graph = forkGraph("or");
+  const solve = (taken) =>
+    new T.ChainSolver(
+      graph,
+      T.measuredCosts(graph, {
+        exec: (event) => {
+          if (event.id === "fast.run" || event.id === "slow.run") {
+            return T.dead("output never published");
+          }
+          if (event.id === "merge.join")
+            return T.fromRecord(lat(1, 1, 1, 0), "measured");
+          return null;
+        },
+        comm: () => null,
+        untaken: () => !taken,
+      }),
+    ).solve("clock.tick");
+
+  const untraced = solve(false);
+  assert.equal(untraced.arrivals.get("merge.join").arrive.dead, false);
+  assert.ok(untraced.arrivals.get("merge.join").total.unknown > 0);
+  ["fast.run", "slow.run"].forEach((id) => {
+    const run = untraced.arrivals.get(id);
+    assert.equal(run.exec.source, "untraced");
+    assert.equal(run.exec.reason, "output never published");
+    assert.equal(run.total.dead, false);
+  });
+
+  // Inputs taken from a publisher outside the design leave the branches dead.
+  const replayed = solve(true);
+  assert.equal(replayed.arrivals.get("fast.run").exec.dead, true);
+  assert.equal(replayed.arrivals.get("merge.join").arrive.dead, true);
+});
+
 // ── Peer sources ────────────────────────────────────────────────────────────
 
 // Two lidars into one concatenation, an imu into each lidar's corrector as a

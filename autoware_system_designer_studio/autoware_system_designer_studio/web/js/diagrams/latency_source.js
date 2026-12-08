@@ -467,7 +467,19 @@
       `(${measurement.matched.processes}/${measurement.matched.processesTotal} ${unit}, ` +
       `${measurement.matched.links}/${measurement.matched.linksTotal} links matched` +
       `${clockNote(measurement.run)})`;
-    return { exec, wait, comm };
+    // An input→gate edge whose node the record observed but never saw take
+    // the input: what reaches the gate there rides a transport the trace
+    // does not see.
+    const untaken = (from, to) => {
+      if (from.kind !== "input" || to.kind !== "process") return false;
+      const node = measurement.nodes.get(graph.ownerOf(to.id)?.path);
+      const topic = topicOf(from);
+      if (!node || !topic) return false;
+      return !(node.inputs || []).some(
+        (input) => input.topic === topic && input.count > 0,
+      );
+    };
+    return { exec, wait, comm, untaken };
   }
 
   // The records behind one edge of a hop: the link it rode, or the response

@@ -312,6 +312,9 @@
       comm(edge, from, to) {
         return measured.comm?.(edge, from, to) || design.comm(edge, from, to);
       },
+      untaken(from, to) {
+        return Boolean(measured.untaken?.(from, to));
+      },
     };
   }
 
@@ -353,50 +356,12 @@
       const reach = this._reach(sourceIds, hopLimit);
       const { order, loopEdges } = this._cut(sourceIds, reach);
 
-      const arrivals = new Map();
-      const edgeEnds = new Map(); // kept edge id → { fromId, toId }
-      const unknownGates = [];
-      order.forEach((id) => {
-        const event = graph.events.get(id);
-        const branches = [];
-        (graph.pred.get(id) || []).forEach((fromId) => {
-          if (!reach.has(fromId) || sourceIds.has(id)) return;
-          if (graph.isLatchEdge(fromId, id)) return;
-          const edgeId = graph.edgeId(fromId, id);
-          if (loopEdges.has(edgeId)) return;
-          const from = graph.events.get(fromId);
-          const comm = this.costs.comm(graph.edgeById.get(edgeId), from, event);
-          edgeEnds.set(edgeId, { fromId, toId: id });
-          branches.push({
-            key: edgeId,
-            fromId,
-            comm,
-            summary: add(arrivals.get(fromId).total, comm),
-          });
-        });
-
-        const mode = foldOf(event);
-        if (event.kind === "process" && !event.type) unknownGates.push(id);
-        const folded = sourceIds.has(id)
-          ? { summary: summary(), via: emptyVia() }
-          : fold(branches, mode);
-        const wait = this.costs.wait(event);
-        const exec = this.costs.exec(event);
-        const start = add(folded.summary, wait);
-        arrivals.set(id, {
-          id,
-          mode,
-          fold: branches.length > 1 ? mode : null,
-          branches,
-          via: folded.via,
-          arrive: folded.summary,
-          wait,
-          exec,
-          start,
-          total: add(start, exec),
-          rank: 0,
-        });
-      });
+      let pass = this._fold(sourceIds, reach, order, loopEdges, new Set());
+      const untraced = this._untraced(pass.arrivals);
+      if (untraced.size) {
+        pass = this._fold(sourceIds, reach, order, loopEdges, untraced);
+      }
+      const { arrivals, edgeEnds, unknownGates } = pass;
 
       // Rank: longest gate count from a source along kept edges, for the view
       // that has no time to place events by.
@@ -430,6 +395,107 @@
               ),
         ),
       };
+    }
+
+    // Arrivals folded along the kept edges in topological order; a gate in
+    // `untraced` ran without its run being recorded and counts as unmeasured.
+    _fold(sourceIds, reach, order, loopEdges, untraced) {
+      const graph = this.graph;
+      const arrivals = new Map();
+      const edgeEnds = new Map(); // kept edge id → { fromId, toId }
+      const unknownGates = [];
+      order.forEach((id) => {
+        const event = graph.events.get(id);
+        const branches = [];
+        (graph.pred.get(id) || []).forEach((fromId) => {
+          if (!reach.has(fromId) || sourceIds.has(id)) return;
+          if (graph.isLatchEdge(fromId, id)) return;
+          const edgeId = graph.edgeId(fromId, id);
+          if (loopEdges.has(edgeId)) return;
+          const from = graph.events.get(fromId);
+          const comm = this.costs.comm(graph.edgeById.get(edgeId), from, event);
+          edgeEnds.set(edgeId, { fromId, toId: id });
+          branches.push({
+            key: edgeId,
+            fromId,
+            comm,
+            summary: add(arrivals.get(fromId).total, comm),
+          });
+        });
+
+        const mode = foldOf(event);
+        if (event.kind === "process" && !event.type) unknownGates.push(id);
+        const folded = sourceIds.has(id)
+          ? { summary: summary(), via: emptyVia() }
+          : fold(branches, mode);
+        const wait = this.costs.wait(event);
+        const recorded = this.costs.exec(event);
+        const exec = untraced.has(id)
+          ? summary({
+              source: "untraced",
+              unknown: 1,
+              reason: recorded?.reason,
+            })
+          : recorded;
+        const start = add(folded.summary, wait);
+        arrivals.set(id, {
+          id,
+          mode,
+          fold: branches.length > 1 ? mode : null,
+          branches,
+          via: folded.via,
+          arrive: folded.summary,
+          wait,
+          exec,
+          start,
+          total: add(start, exec),
+          rank: 0,
+        });
+      });
+      return { arrivals, edgeEnds, unknownGates };
+    }
+
+    // Dead gates the record contradicts: a gate whose own run was measured,
+    // although its fold says it never fired and no trigger outside the fold
+    // could have fired it, took its dead triggers over a transport the trace
+    // does not see. The dead gates behind it, along dead branches entering
+    // through such untaken inputs, ran untraced. A dead branch whose input the
+    // node did take came from a publisher outside the design (a bag player)
+    // and stays dead.
+    _untraced(arrivals) {
+      const graph = this.graph;
+      const untaken = (branch, id) => {
+        const from = graph.events.get(branch.fromId);
+        const to = graph.events.get(id);
+        if (from.kind !== "input" || to.kind !== "process") return true;
+        return Boolean(this.costs.untaken?.(from, to));
+      };
+      const deadBranches = (arrival, id) =>
+        arrival.branches.filter(
+          (branch) => branch.summary.dead && untaken(branch, id),
+        );
+      const triggers = (id) =>
+        (graph.pred.get(id) || []).filter(
+          (fromId) => !graph.isLatchEdge(fromId, id),
+        ).length;
+      const untraced = new Set();
+      const seen = new Set();
+      const back = (id) => {
+        if (seen.has(id)) return;
+        seen.add(id);
+        const arrival = arrivals.get(id);
+        if (!arrival) return;
+        if (arrival.exec?.dead) untraced.add(id);
+        deadBranches(arrival, id).forEach((branch) => back(branch.fromId));
+      };
+      arrivals.forEach((arrival, id) => {
+        if (!arrival.arrive.dead || arrival.exec?.source !== "measured") return;
+        if (arrival.mode === "min" && arrival.branches.length < triggers(id)) {
+          return;
+        }
+        if (deadBranches(arrival, id).length) back(id);
+      });
+      return untraced;
     }
 
     // Events the sources reach, start-up gates left out, within the hop limit
