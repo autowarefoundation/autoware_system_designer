@@ -848,3 +848,24 @@ test("the stamp check tells a carried stamp from a renewed or older one", () => 
   assert.equal(measurement.ageOf(g, g.events.get("b.in")).age.mean_ms, 30);
   assert.equal(measurement.ageOf(g, g.events.get("a.scan")), null);
 });
+
+test("sizeOf gives an output's measured size with its observed rate", () => {
+  const g = graphV2();
+  const data = fileV2();
+  data.nodes[1].outputs[0].size = { count: 90, mean_bytes: 2048 };
+  const measurement = L.fromJson(data);
+  const hit = measurement.sizeOf(g, g.events.get("a.scan"));
+  assert.deepEqual(hit, {
+    size: { count: 90, mean_bytes: 2048 },
+    topic: "/sensing/cloud",
+    rate_hz: 10,
+  });
+  assert.equal(measurement.sizeOf(g, g.events.get("b.run")), null);
+  const link = measurement.hopInfo(
+    g,
+    g.edgeById.get(g.edgeId("a.out", "b.in")),
+    g.events.get("a.out"),
+    g.events.get("b.in"),
+  );
+  assert.equal(link.size.size.mean_bytes, 2048);
+});

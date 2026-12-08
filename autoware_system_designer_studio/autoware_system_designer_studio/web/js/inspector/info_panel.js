@@ -338,6 +338,13 @@
     return group;
   }
 
+  // Sizes in the units of the topic rates view.
+  function formatBytes(bytes) {
+    if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${Math.round(bytes)} B`;
+  }
+
   const rate = (value) =>
     value === null || value === undefined
       ? "—"
@@ -422,6 +429,15 @@
         parts.push(
           `exec ${output.exec.min_ms} / ${output.exec.mean_ms} / ${output.exec.max_ms} ms`,
         );
+      }
+      if (output.stamp_age) {
+        const age = output.stamp_age;
+        parts.push(
+          `stamp age ${age.mean_ms}${age.p99_ms === undefined ? "" : ` (p99 ${age.p99_ms})`} ms`,
+        );
+      }
+      if (output.size?.mean_bytes !== undefined) {
+        parts.push(`size ${formatBytes(output.size.mean_bytes)}`);
       }
       return [output.topic, parts.join(" · ")];
     });

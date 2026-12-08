@@ -117,6 +117,12 @@
             output.stamp_age,
           );
         }
+        if (isRate(output.size?.mean_bytes)) {
+          measurement.sizes.set(
+            outputKey(node.node_path, output.topic),
+            output.size,
+          );
+        }
         if (isRate(output.rate_hz)) {
           measurement.outputRates.set(
             outputKey(node.node_path, output.topic),
@@ -202,6 +208,7 @@
       outputRates: new Map(),
       ages: new Map(),
       takeAges: new Map(),
+      sizes: new Map(),
       timers: new Map(),
       matched: null,
       costs(graph) {
@@ -230,6 +237,9 @@
       },
       ageOf(graph, event) {
         return ageOf(this, graph, event);
+      },
+      sizeOf(graph, event) {
+        return sizeOf(this, graph, event);
       },
     };
     if (json.schema === SCHEMA_V1) parseV1(json, measurement);
@@ -443,7 +453,8 @@
     if (from.kind === "output" && to.kind === "input") {
       const hit = linkRecord(measurement, graph, from, to);
       if (!hit) return null;
-      return hit.intra ? { intra: true } : { link: hit.record };
+      const size = sizeOf(measurement, graph, from);
+      return hit.intra ? { intra: true, size } : { link: hit.record, size };
     }
     if (from.kind === "input" && to.kind === "process") {
       const response = responseRecord(measurement, graph, from, to);
@@ -521,6 +532,31 @@
       const outTopic = topicOf(output);
       const age = outTopic && measurement.ages.get(outputKey(path, outTopic));
       if (age) return { age, topic: outTopic };
+    }
+    return null;
+  }
+
+  // The mean size and rate of the messages an output, or the first output a
+  // process gate feeds, published in the window; null when the run did not
+  // measure sizes.
+  function sizeOf(measurement, graph, event) {
+    if (measurement.schema === SCHEMA_V1 || !event) return null;
+    const path = graph.ownerOf(event.id)?.path;
+    if (!path) return null;
+    const outputs =
+      event.kind === "output"
+        ? [event]
+        : event.kind === "process"
+          ? outputsOf(graph, event)
+          : [];
+    for (const output of outputs) {
+      const topic = topicOf(output);
+      const key = topic && outputKey(path, topic);
+      const size = key && measurement.sizes.get(key);
+      if (size) {
+        const rate = measurement.outputRates.get(key);
+        return { size, topic, rate_hz: isRate(rate) ? rate : null };
+      }
     }
     return null;
   }

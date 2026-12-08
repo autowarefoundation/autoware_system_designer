@@ -244,6 +244,7 @@ def launch_from_json(
             logger.info("no members on this unit: no tracer, measurement or rates")
         if traced is not None and graph is not None and latency_out is not None:
             arming.install(builder)
+            monitor = RateMonitor(arming.trace_dir, graph)
             session = MeasureSession(
                 graph,
                 worker,
@@ -252,9 +253,9 @@ def launch_from_json(
                 latency_out=latency_out,
                 mode=graph.mode or Path(json_path).stem,
                 labels={k: v for k, v in (("launch", launch_id), ("compute_unit", ecu)) if v},
+                monitor=monitor,
             )
             session.install(builder)
-            monitor = RateMonitor(arming.trace_dir, graph)
         states = MemberStates()
         states.install(builder)
         coord = builder.build()

@@ -34,11 +34,13 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ... import records
+from ...rates_record import NO_EXTRAS, Sample
 from ..core import events as ev
 from ..core.aio import first_completed
 from ..core.coordinator import Coordinator, CoordinatorBuilder
 from .chains import trace_chains
 from .clock import CLOCK_AUTO, clock_for
+from .monitor import RateMonitor
 from .node_graph import NodeGraph
 from .node_stats import NS_PER_S, ProcessExit, analyze
 from .probe import ProbeResult, attach_probes, detach_probes, probe_topics
@@ -114,12 +116,14 @@ def analyze_traces(
     exits: Optional[dict[int, ProcessExit]] = None,
     settle_ns: int = 0,
     labels: Optional[dict[str, str]] = None,
+    sizes: Optional[dict[tuple[str, str], dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     """Blocking: read the trace directory, analyze, write the latency file.
 
     ``settle_ns`` is skipped after the window start, whether given or the first record. The window
     is the latest ``MAX_WINDOW_S`` of the recording at most, and starts where every process still
-    holds its records. ``labels`` (launch id, compute unit) go into the file's run.
+    holds its records. ``labels`` (launch id, compute unit) go into the file's run, ``sizes`` (by
+    node path and output topic) into the outputs as ``size``.
     """
     trace_set = read_trace_dir(trace_dir)
     span_start, span_end = trace_set.time_span()
@@ -144,8 +148,28 @@ def analyze_traces(
     if probe is None:
         data["run"]["probe"] = None
     data["run"].update(labels or {})
+    for node in data.get("nodes") or []:
+        for output in node.get("outputs") or []:
+            size = (sizes or {}).get((node["node_path"], output["topic"]))
+            if size is not None:
+                output["size"] = size
     write_latency_file(data, latency_out)
     return data
+
+
+def window_sizes(before: Sample, after: Sample) -> dict[tuple[str, str], dict[str, Any]]:
+    """Per (node, output topic), the publishes measured between two readings and their mean bytes."""
+    sizes: dict[tuple[str, str], dict[str, Any]] = {}
+    for key, extras in after.extras.items():
+        node, kind, topic = key
+        if kind != "out":
+            continue
+        held = before.extras.get(key, NO_EXTRAS)
+        count = extras[1] - held[1]
+        if count <= 0:
+            continue
+        sizes[(node, topic)] = {"count": count, "mean_bytes": round((extras[0] - held[0]) / count, 1)}
+    return sizes
 
 
 def _clock(t_s: float) -> str:
@@ -165,6 +189,7 @@ class MeasureSession:
         latency_out: Path,
         mode: Optional[str],
         labels: Optional[dict[str, str]] = None,
+        monitor: Optional[RateMonitor] = None,
     ) -> None:
         self._graph = graph
         self._worker = worker
@@ -177,6 +202,9 @@ class MeasureSession:
         self._latency_out = latency_out
         self._mode = mode
         self._labels = labels or {}
+        # Counter readings at the window's open and close, for the sizes the counters measured.
+        self._monitor = monitor
+        self._readings: list[Sample] = []
         self._state = "armed"
         self._started_ns: Optional[int] = None
         self._stopped_ns: Optional[int] = None
@@ -265,6 +293,7 @@ class MeasureSession:
                 return f"measurement {self._state}; one window per launch"
             self._arming.control.set_events(True)
             self._started_ns = time.time_ns()
+            self._read_counters()
             self._state = "running"
             if self._options.probe:
                 topics = probe_topics(self._graph)
@@ -286,6 +315,7 @@ class MeasureSession:
                 return f"measurement is {self._state}, nothing to close"
             self._stopped_ns = time.time_ns()
             self._arming.control.set_events(False)
+            self._read_counters()
             self._state = "closed"
             if self._options.probe:
                 await detach_probes(self._worker)
@@ -317,6 +347,7 @@ class MeasureSession:
                         clock=self._options.clock,
                         exits=self.exits,
                         labels=self._labels,
+                        sizes=self._window_sizes(),
                     ),
                 )
             except Exception as exc:  # noqa: BLE001
@@ -365,6 +396,22 @@ class MeasureSession:
     @property
     def latency_out(self) -> Path:
         return self._latency_out
+
+    # ---- sizes ------------------------------------------------------------------
+
+    def _read_counters(self) -> None:
+        if self._monitor is None:
+            return
+        try:
+            self._readings.append(self._monitor.read())
+        except Exception:  # noqa: BLE001 - sizes are optional to the measurement
+            logger.exception("measure: reading the counters failed")
+
+    def _window_sizes(self) -> dict[tuple[str, str], dict[str, Any]]:
+        """Mean message size per output over the window, of the publishes whose size was measured."""
+        if len(self._readings) < 2:
+            return {}
+        return window_sizes(self._readings[0], self._readings[-1])
 
     # ---- window arithmetic ----------------------------------------------------
 

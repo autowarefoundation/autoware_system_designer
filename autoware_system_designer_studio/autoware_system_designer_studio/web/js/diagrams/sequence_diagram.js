@@ -633,6 +633,7 @@
         response: null,
         run: null,
         stamp: null,
+        size: null,
       };
       let any = false;
       hop.edges.forEach((edgeId) => {
@@ -648,6 +649,7 @@
         any = true;
         if (hit.link) info.link = hit.link;
         if (hit.intra) info.intra = true;
+        if (hit.size) info.size = hit.size;
         if (hit.response) {
           info.response = hit.response;
           info.run = hit.run;
@@ -1153,6 +1155,14 @@
         });
       }
       return rows;
+    }
+
+    // "mean 1.2 MB · 12 MB/s": the mean size, times the observed rate.
+    sizeText(hit) {
+      const bytes = hit.size.mean_bytes;
+      const flow =
+        hit.rate_hz === null ? "" : ` · ${formatBytes(bytes * hit.rate_hz)}/s`;
+      return `mean ${formatBytes(bytes)}${flow}`;
     }
 
     ageText(age) {
@@ -2216,6 +2226,14 @@
           row("wait", T.sampling(response, run));
         }
       }
+      if (info.size) {
+        rows.push({
+          label: "message size",
+          value: this.sizeText(info.size),
+          source: "measured",
+          count: info.size.size.count,
+        });
+      }
       if (info.link?.stamp_age) {
         rows.push({
           label: "stamp age at take",
@@ -2252,11 +2270,21 @@
       return rows;
     }
 
-    // The stamp age of the output a gate feeds, and how the gate stamped it.
+    // The size and stamp age of the output a gate feeds, and how the gate
+    // stamped it.
     gateStampRows(group, gate) {
       if (this.state !== "measured" || !this.measured?.ageOf) return [];
       const hit = this.measured.ageOf(this.graph, gate);
       const rows = [];
+      const size = this.measured.sizeOf?.(this.graph, gate);
+      if (size) {
+        rows.push({
+          label: `size (${size.topic})`,
+          value: this.sizeText(size),
+          source: "measured",
+          count: size.size.count,
+        });
+      }
       if (hit) {
         rows.push({
           label: `stamp age (${hit.topic})`,
@@ -2941,6 +2969,13 @@
   }
 
   // 1 / 2 / 5 × 10^k at or above a raw step.
+  // Sizes in the units of the topic rates view.
+  function formatBytes(bytes) {
+    if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${Math.round(bytes)} B`;
+  }
+
   function niceStep(raw) {
     if (!(raw > 0)) return 1;
     const power = Math.pow(10, Math.floor(Math.log10(raw)));
