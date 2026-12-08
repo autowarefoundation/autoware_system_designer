@@ -51,6 +51,63 @@ def test_patch_files_name_an_earlier_existing_base(path):
     assert (SCHEMA_DIR / base / path.name).is_file()
 
 
+# Subschemas that apply to the same instance as their parent; their required keys may be declared by the parent.
+_SAME_INSTANCE_KEYWORDS = ("if", "then", "else", "not", "allOf", "anyOf", "oneOf")
+
+
+def _required_without_property(schema, declared=frozenset(), path=""):
+    if isinstance(schema, list):
+        for index, item in enumerate(schema):
+            yield from _required_without_property(item, declared, f"{path}[{index}]")
+        return
+    if not isinstance(schema, dict):
+        return
+    known = declared | set(schema.get("properties", {}))
+    missing = [key for key in schema.get("required", []) if key not in known]
+    if missing:
+        yield f"{path or '/'}: {missing}"
+    for key, value in schema.items():
+        yield from _required_without_property(
+            value, known if key in _SAME_INSTANCE_KEYWORDS else frozenset(), f"{path}/{key}"
+        )
+
+
+def _removals_of_absent_keys(base, patch, path=""):
+    for key, value in patch.items():
+        here = f"{path}/{key}"
+        if value is None:
+            if not isinstance(base, dict) or key not in base:
+                yield here
+        elif isinstance(value, dict) and isinstance(base, dict) and isinstance(base.get(key), dict):
+            yield from _removals_of_absent_keys(base[key], value, here)
+
+
+@pytest.mark.parametrize("path", SCHEMA_FILES, ids=lambda p: f"{p.parent.name}/{p.stem}")
+def test_required_keys_are_declared_properties(path):
+    schema = loader.load_schema(path.stem, path.parent.name)
+
+    assert list(_required_without_property(schema)) == []
+
+
+@pytest.mark.parametrize("path", SCHEMA_FILES, ids=lambda p: f"{p.parent.name}/{p.stem}")
+def test_patch_removes_only_keys_of_its_base(path):
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    base_version = raw.pop(loader.BASE_KEY, None)
+    if base_version is None:
+        return
+
+    base = loader.load_schema(path.stem, base_version)
+    assert list(_removals_of_absent_keys(base, raw)) == []
+
+
+def test_guards_report_inconsistent_schemas():
+    base = loader.load_schema("system", "0.5.0")
+
+    dropped_required = loader.merge_patch(base, {"properties": {"name": None}})
+    assert list(_required_without_property(dropped_required)) == ["/: ['name']"]
+    assert list(_removals_of_absent_keys(base, {"properties": {"no_such_key": None}})) == ["/properties/no_such_key"]
+
+
 def test_patch_keeps_the_base_and_adds_its_own_properties():
     base = loader.load_schema("system", "0.4.0")
     patched = loader.load_schema("system", "0.5.0")
