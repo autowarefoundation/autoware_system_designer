@@ -14,14 +14,18 @@
 
 """JSON Schema loader for autoware_system_design_format validation."""
 
+import copy
 import json
 from pathlib import Path
-from typing import Dict
+from typing import Any, Dict
 
 from autoware_system_designer.schema.format_version import parse_format_version
 
 # Schema cache to avoid reloading files
 _SCHEMA_CACHE: Dict[str, dict] = {}
+
+# Key of a schema file that is a patch over an earlier version of the same entity type.
+BASE_KEY = "$base"
 
 # Experimental entity types (E/E architecture) whose format is still open; only the root has to be a mapping.
 UNCHECKED_ENTITY_TYPES = ("ee_architecture", "device")
@@ -119,7 +123,12 @@ def resolve_schema_version(entity_type: str, version: str) -> str:
 
 
 def load_schema(entity_type: str, version: str) -> dict:
-    """Load a JSON Schema file for the given entity type and version.
+    """Load the JSON Schema for the given entity type and version.
+
+    A schema file is either a complete schema or a patch over an earlier version of the same
+    entity type: an object with ``"$base": "<version>"`` whose other keys are a JSON Merge Patch
+    (RFC 7386) applied to the base schema. Objects merge key by key, any other value replaces the
+    base value, and ``null`` removes the key.
 
     Args:
         entity_type: Entity type (node, module, system, parameter_set)
@@ -131,29 +140,53 @@ def load_schema(entity_type: str, version: str) -> dict:
     Raises:
         FileNotFoundError: If the schema file doesn't exist
         json.JSONDecodeError: If the schema file is invalid JSON
+        ValueError: If a patch names a base that is missing or not earlier than the patch
     """
     if entity_type in UNCHECKED_ENTITY_TYPES:
         return _UNCHECKED_SCHEMA
 
     # Resolve version (may fall back to earlier minor version)
     resolved_version = resolve_schema_version(entity_type, version)
-
-    # Check cache
-    cache_key = f"{entity_type}-v{resolved_version}"
-    if cache_key in _SCHEMA_CACHE:
-        return _SCHEMA_CACHE[cache_key]
-
-    # Load schema file
     schema_path = get_schema_path(entity_type, resolved_version)
     if not schema_path.exists():
         raise FileNotFoundError(
             f"Schema file not found for {entity_type} version {version} "
             f"(resolved to {resolved_version}): {schema_path}"
         )
+    return _composed_schema(entity_type, resolved_version)
 
+
+def _composed_schema(entity_type: str, version: str) -> dict:
+    """Complete schema of the file at exactly *version*, with its base chain applied."""
+    cache_key = f"{entity_type}-v{version}"
+    if cache_key in _SCHEMA_CACHE:
+        return _SCHEMA_CACHE[cache_key]
+
+    schema_path = get_schema_path(entity_type, version)
+    raw = _read_schema_file(schema_path)
+    base_version = raw.pop(BASE_KEY, None)
+    if base_version is None:
+        schema = raw
+    else:
+        if not isinstance(base_version, str) or _version_key(base_version) >= _version_key(version):
+            raise ValueError(f"{schema_path}: '{BASE_KEY}' must name an earlier version, got {base_version!r}")
+        if not get_schema_path(entity_type, base_version).exists():
+            raise ValueError(f"{schema_path}: base schema {entity_type} {base_version} does not exist")
+        schema = merge_patch(_composed_schema(entity_type, base_version), raw)
+
+    _SCHEMA_CACHE[cache_key] = schema
+    return schema
+
+
+def _version_key(version: str) -> tuple:
+    parsed = parse_format_version(version)
+    return (parsed.major, parsed.minor, parsed.patch)
+
+
+def _read_schema_file(schema_path: Path) -> dict:
     try:
         with open(schema_path, "r", encoding="utf-8") as f:
-            schema = json.load(f)
+            return json.load(f)
     except json.JSONDecodeError as e:
         raise json.JSONDecodeError(
             f"Invalid JSON in schema file {schema_path}: {e.msg}",
@@ -161,10 +194,18 @@ def load_schema(entity_type: str, version: str) -> dict:
             e.pos,
         ) from e
 
-    # Cache the schema
-    _SCHEMA_CACHE[cache_key] = schema
 
-    return schema
+def merge_patch(target: Any, patch: Any) -> Any:
+    """JSON Merge Patch (RFC 7386) of *patch* onto *target*; neither argument is modified."""
+    if not isinstance(patch, dict):
+        return copy.deepcopy(patch)
+    result = copy.deepcopy(target) if isinstance(target, dict) else {}
+    for key, value in patch.items():
+        if value is None:
+            result.pop(key, None)
+        else:
+            result[key] = merge_patch(result.get(key), value)
+    return result
 
 
 def clear_cache() -> None:

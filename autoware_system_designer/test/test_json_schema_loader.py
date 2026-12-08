@@ -1,0 +1,117 @@
+# Copyright 2026 TIER IV, inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+import json
+from pathlib import Path
+
+import jsonschema
+import pytest
+
+from autoware_system_designer.schema import json_schema_loader as loader
+from autoware_system_designer.schema.format_version import FormatVersionError
+
+SCHEMA_DIR = Path(loader.__file__).parent
+SCHEMA_FILES = sorted(SCHEMA_DIR.glob("*/*.json"))
+
+
+@pytest.fixture(autouse=True)
+def _fresh_cache():
+    loader.clear_cache()
+    yield
+    loader.clear_cache()
+
+
+@pytest.mark.parametrize("path", SCHEMA_FILES, ids=lambda p: f"{p.parent.name}/{p.stem}")
+def test_every_schema_file_composes_to_a_valid_schema(path):
+    schema = loader.load_schema(path.stem, path.parent.name)
+
+    assert loader.BASE_KEY not in json.dumps(schema)
+    jsonschema.validators.validator_for(schema).check_schema(schema)
+
+
+@pytest.mark.parametrize("path", SCHEMA_FILES, ids=lambda p: f"{p.parent.name}/{p.stem}")
+def test_patch_files_name_an_earlier_existing_base(path):
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    base = raw.get(loader.BASE_KEY)
+    if base is None:
+        return
+
+    assert loader._version_key(base) < loader._version_key(path.parent.name)
+    assert (SCHEMA_DIR / base / path.name).is_file()
+
+
+def test_patch_keeps_the_base_and_adds_its_own_properties():
+    base = loader.load_schema("system", "0.4.0")
+    patched = loader.load_schema("system", "0.5.0")
+
+    assert set(base["properties"]) < set(patched["properties"])
+    for key, value in base["properties"].items():
+        assert patched["properties"][key] == value
+    assert patched["additionalProperties"] == base["additionalProperties"]
+    assert patched["title"].endswith("0.5.0")
+
+
+def test_composed_schema_does_not_alter_the_cached_base():
+    before = json.dumps(loader.load_schema("system", "0.4.0"))
+    loader.load_schema("system", "0.5.0")
+
+    assert json.dumps(loader.load_schema("system", "0.4.0")) == before
+
+
+def test_merge_patch_follows_rfc7386():
+    target = {"a": {"b": 1, "c": [1, 2]}, "d": "keep", "e": 0}
+    patch = {"a": {"b": 2, "c": [3]}, "e": None, "f": {"g": True}}
+
+    assert loader.merge_patch(target, patch) == {"a": {"b": 2, "c": [3]}, "d": "keep", "f": {"g": True}}
+    assert target == {"a": {"b": 1, "c": [1, 2]}, "d": "keep", "e": 0}
+
+
+@pytest.mark.parametrize("base", ["0.5.0", "0.6.0", "not-a-version"])
+def test_patch_base_must_be_an_earlier_version(tmp_path, monkeypatch, base):
+    (tmp_path / "0.5.0").mkdir()
+    (tmp_path / "0.5.0" / "system.json").write_text(json.dumps({loader.BASE_KEY: base}))
+    monkeypatch.setattr(loader, "get_schema_path", lambda entity, version: tmp_path / version / f"{entity}.json")
+
+    with pytest.raises((ValueError, FormatVersionError)):
+        loader._composed_schema("system", "0.5.0")
+
+
+def test_patch_base_must_exist(tmp_path, monkeypatch):
+    (tmp_path / "0.5.0").mkdir()
+    (tmp_path / "0.5.0" / "system.json").write_text(json.dumps({loader.BASE_KEY: "0.4.0"}))
+    monkeypatch.setattr(loader, "get_schema_path", lambda entity, version: tmp_path / version / f"{entity}.json")
+
+    with pytest.raises(ValueError, match="does not exist"):
+        loader._composed_schema("system", "0.5.0")
+
+
+@pytest.mark.parametrize(
+    "entity, declared, resolved",
+    [
+        # exact file
+        ("system", "0.3.2", "0.3.2"),
+        ("node", "0.4.1", "0.4.1"),
+        # no file at the declared patch: largest patch of the same minor
+        ("node", "0.3.1", "0.3.0"),
+        ("module", "0.4.1", "0.4.0"),
+        ("parameter_set", "0.5.0", "0.4.0"),
+        # declared minor newer than any file: largest available
+        ("node", "0.5.0", "0.4.1"),
+        ("node", "0.9.0", "0.4.1"),
+        # declared minor older than any file: closest larger minor
+        ("node", "0.1.0", "0.2.1"),
+    ],
+)
+def test_version_resolution(entity, declared, resolved):
+    assert loader.resolve_schema_version(entity, declared) == resolved
