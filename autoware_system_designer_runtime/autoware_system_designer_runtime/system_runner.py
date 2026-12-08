@@ -204,6 +204,7 @@ def launch_from_json(
         )
 
     out_dir = output_dir or ensure_output_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
     logger.info("logs: %s", out_dir)
 
     # The tracer is armed on every launch: counters feed live rates, a measure window adds event records.
@@ -235,7 +236,11 @@ def launch_from_json(
         builder, worker = populate_builder(data["data"], ecu=ecu, config=config)
         session: Optional[MeasureSession] = None
         monitor: Optional[RateMonitor] = None
-        if arming is not None and graph is not None and latency_out is not None:
+        # A unit without members has nothing to trace, measure or rate.
+        traced = arming if builder.names() else None
+        if arming is not None and traced is None:
+            logger.info("no members on this unit: no tracer, measurement or rates")
+        if traced is not None and graph is not None and latency_out is not None:
             arming.install(builder)
             session = MeasureSession(
                 graph,
@@ -277,7 +282,7 @@ def launch_from_json(
             if (interactive or control is not None) and control_policy == GUARD_POLICY:
                 guard = OperationModeGuard(worker)
                 await guard.install()
-            switches = TracerSwitches(arming.control, arming.fixed) if arming is not None else None
+            switches = TracerSwitches(traced.control, traced.fixed) if traced is not None else None
             commands = RuntimeCommands(coord, states, measure=session, monitor=monitor, guard=guard, switches=switches)
             if control is not None:
                 channel = ControlChannel(commands, states, socket_path=control, log_dir=out_dir, policy=control_policy)

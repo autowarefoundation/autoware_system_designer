@@ -569,3 +569,27 @@ def test_coordinator_run_ends_as_soon_as_the_last_task_finishes_after_shutdown(m
     began = time.monotonic()
     assert asyncio.run(asyncio.wait_for(coord.run(), timeout=10)) == 0
     assert time.monotonic() - began < 2.0  # the deadline is the grace period + 5 s
+
+
+def test_a_unit_without_members_is_ready_and_stops_on_request():
+    builder = CoordinatorBuilder()
+    seen = {}
+
+    async def post(coord):
+        async def waiter():
+            await coord.launch_ready.wait()
+            seen["ready"] = True
+            await coord.shutdown_event.wait()  # ends with the run, like the measurement's window task
+
+        coord.schedule_task(waiter())
+        asyncio.get_running_loop().call_later(0.2, coord.request_shutdown)
+
+    builder.add_post_start_hook(post)
+    coord = builder.build()
+
+    async def run():
+        return await asyncio.wait_for(coord.run(), timeout=5)
+
+    started = time.monotonic()
+    assert asyncio.run(run()) == 0
+    assert seen == {"ready": True} and time.monotonic() - started < 3

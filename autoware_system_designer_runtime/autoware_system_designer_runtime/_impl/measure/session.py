@@ -35,6 +35,7 @@ from typing import Any, Optional
 
 from ... import records
 from ..core import events as ev
+from ..core.aio import first_completed
 from ..core.coordinator import Coordinator, CoordinatorBuilder
 from .chains import trace_chains
 from .clock import CLOCK_AUTO, clock_for
@@ -181,7 +182,9 @@ class MeasureSession:
 
     async def _auto(self, coord: Coordinator) -> None:
         """Opens the window at launch_ready, heartbeats, closes it on the deadline or at shutdown."""
-        await coord.launch_ready.wait()
+        await first_completed(
+            asyncio.ensure_future(coord.launch_ready.wait()), asyncio.ensure_future(coord.shutdown_event.wait())
+        )
         if coord.shutdown_event.is_set():
             logger.info("measure: shutdown before launch_ready, the window never opened")
             return
