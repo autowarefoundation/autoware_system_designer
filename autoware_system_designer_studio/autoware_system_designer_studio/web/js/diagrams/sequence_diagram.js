@@ -92,6 +92,7 @@
     ["min", "minimum chain"],
     ["mean", "mean chain"],
     ["late", "late hop: lands after the run started"],
+    ["held", "held hop: arrives at the tick, held until the run"],
     ["sampled", "sampled hop: includes the wait to the run"],
     ["loop", "loop end"],
     ["end", "open end"],
@@ -1494,10 +1495,28 @@
         : toBox.left;
       const x2 = Math.max(arrive, x1 + 4);
       const same = y1 === y2;
+      // A message taken before its gate runs is held there: the wire runs
+      // on along its source's track and bends into the gate's start, a tick
+      // where it arrived.
+      const held = timed && x2 < toBox.left - 0.5;
+      const xg = toBox.left;
+      const bend = Math.max(10, Math.min(40, (xg - x1) / 2));
+      const xs = same ? xg : Math.max(x1, xg - 2 * bend);
+      const tick = (x) =>
+        x <= xs ? `M ${x} ${y1 - 3} L ${x} ${y1 + 3} ` : "";
 
       const path = document.createElementNS(SVG_NS, "path");
       path.setAttribute("id", hop.id);
-      if (same) {
+      if (held) {
+        const into = same
+          ? ""
+          : ` C ${xs + bend / 2} ${y1}, ${xg - bend / 2} ${y2}, ${xg} ${y2}`;
+        path.setAttribute(
+          "d",
+          `${tick(x2)}M ${x1} ${y1} L ${xs} ${y1}${into}`,
+        );
+        path.classList.add("seq-hop-held");
+      } else if (same) {
         path.setAttribute("d", `M ${x1} ${y1} L ${x2} ${y2}`);
       } else {
         const dx = Math.max(10, (x2 - x1) / 2);
@@ -1518,7 +1537,8 @@
       path.classList.add("seq-hop");
       path.setAttribute("marker-end", "url(#arrowhead-step-0)");
       hop.element = path;
-      hop.gap = [x1, x2, same];
+      // A held wire's label sits under its run along the source's track.
+      hop.gap = held ? [x1, xs, true] : [x1, x2, same];
 
       const title = document.createElementNS(SVG_NS, "title");
       title.textContent = this.describeHop(group, hop);
@@ -1541,10 +1561,11 @@
 
       if (hop.topic) {
         const label = document.createElementNS(SVG_NS, "text");
-        label.setAttribute("x", (x1 + x2) / 2);
+        const [lx1, lx2, flat] = hop.gap;
+        label.setAttribute("x", (lx1 + lx2) / 2);
         label.setAttribute(
           "y",
-          same ? y1 + VIEW.blockH / 2 + VIEW.subSize : (y1 + y2) / 2 - 3,
+          flat ? y1 + VIEW.blockH / 2 + VIEW.subSize : (y1 + y2) / 2 - 3,
         );
         label.setAttribute("text-anchor", "middle");
         label.textContent = this.shortName(hop.topic, 30);
@@ -3187,6 +3208,12 @@
         mark.setAttribute("d", "M 13 3 l 5 8 l -10 0 z");
         mark.classList.add("seq-stamp-mark", "seq-stamp-renewed");
         return mark;
+      }
+      if (kind === "held") {
+        const wire = make("path");
+        wire.setAttribute("d", "M 9 4 L 9 10 M 2 7 L 24 7");
+        wire.classList.add("seq-hop", "seq-hop-held");
+        return wire;
       }
       if (kind === "read") {
         const mark = make("path");
