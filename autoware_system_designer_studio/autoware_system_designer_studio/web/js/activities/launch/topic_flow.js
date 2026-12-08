@@ -283,6 +283,7 @@
       ],
       ["Callback", ms(row.callbackMs)],
       ["Comm", ms(row.commMs)],
+      ["Age", ms(row.ageMs)],
       ["Silent", row.silentS ? `${row.silentS} s` : ""],
     ].forEach(([label, value]) => {
       if (!value) return;

@@ -18,13 +18,17 @@
 //   counters  always on: atomic adds on the endpoint's slot of <pid>.stats;
 //             a serialized publish adds its size;
 //   events    while the control file says so: one fixed record in <pid>.trace.
-// One more counter follows the control file, off by default:
+// Two more counters follow the control file, off by default:
 //   sizes     one publish per publisher and ASD_SIZE_SAMPLE_NS has its serialized
 //             size computed from the type's introspection (size_probe.h, no
-//             serialization or copy) and added to the publisher's slot.
+//             serialization or copy) and added to the publisher's slot;
+//   ages      every publish and take reads its message's stamp in place
+//             (stamp_probe.h) and adds its age in the process's ROS time to the
+//             endpoint's slot; a publish record carries the stamp.
 // Init hooks register the endpoint's slot and append a name-table line; fini
 // hooks release the slot. No hook takes a lock on the per-message path, and
-// only a sampled publish reads its message's lengths. The tracer is armed by
+// only a sampled publish reads its message's lengths and, while ages are on, every
+// message its stamp. The tracer is armed by
 // ASD_TRACE_DIR; without it every hook is a plain forward. The files open on the first hook, so a process that never
 // reaches rcl leaves none.
 //
@@ -65,10 +69,12 @@
 #include <rcl/subscription.h>
 #include <rcl/time.h>
 #include <rcl/timer.h>
+#include <rcutils/error_handling.h>
 #include <rmw/rmw.h>
 
 #include "replay.h"
 #include "size_probe.h"
+#include "stamp_probe.h"
 #include "writer.h"
 
 // ---- state -------------------------------------------------------------------
@@ -77,14 +83,25 @@ enum tracer_state { TRACER_UNSET = 0, TRACER_OFF = 1, TRACER_ON = 2 };
 
 enum layout_state { LAYOUT_UNSET = 0, LAYOUT_PENDING = 1, LAYOUT_READY = 2 };
 
-// Per publisher slot: its message type, the type's size layout once a sample looked it
-// up, and the time its next size is due.
+// Per publisher or subscription slot: its message type, the type's size layout once a
+// sample looked it up, the time its next size is due, and the stamp layout once the
+// first message with ages on looked it up.
 typedef struct slot_info {
   const rosidl_message_type_support_t * type;
   asd_size_layout_t layout;
   int layout_state;
   uint64_t next_size_ns;
+  asd_stamp_layout_t stamp;
+  int stamp_state;
 } slot_info_t;
+
+// The process's latest ROS time override and the wall time it was set at, under a
+// sequence count that is odd while a writer holds g_clock_lock; seq 0: none yet.
+typedef struct ros_time {
+  uint64_t seq;
+  int64_t ros_ns;
+  uint64_t wall_ns;
+} ros_time_t;
 
 // One process's tracer. `events` opens on the first record the control file lets through.
 typedef struct tracer {
@@ -100,6 +117,7 @@ typedef struct tracer {
 } tracer_t;
 
 static tracer_t g;
+static ros_time_t g_ros_time;
 static pthread_mutex_t g_state_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_clock_lock = PTHREAD_MUTEX_INITIALIZER;
 static __thread uint32_t tls_tid = 0;
@@ -231,6 +249,11 @@ static inline bool sizes_on(void)
   return g.control != NULL && __atomic_load_n(&g.control->sizes, __ATOMIC_RELAXED) != 0;
 }
 
+static inline bool ages_on(void)
+{
+  return g.control != NULL && __atomic_load_n(&g.control->ages, __ATOMIC_RELAXED) != 0;
+}
+
 __attribute__((constructor)) static void tracer_init(void)
 {
   pthread_atfork(on_fork_prepare, on_fork_parent, on_fork_child);
@@ -330,13 +353,94 @@ static void sample_size(asd_stats_slot_t * slot, const void * ros_message, uint6
   }
 }
 
-// `ros_message` is the message of a plain publish, `bytes` the size of a serialized one.
+// The stamp layout of an endpoint's type, looked up by its first message with ages on;
+// no stamp while it is unknown or absent.
+static asd_stamp_layout_t endpoint_stamp(slot_info_t * info)
+{
+  int state = __atomic_load_n(&info->stamp_state, __ATOMIC_ACQUIRE);
+  if (state == LAYOUT_READY) {
+    return info->stamp;
+  }
+  asd_stamp_layout_t none = {-1, -1, -1};
+  const rosidl_message_type_support_t * type = __atomic_load_n(&info->type, __ATOMIC_ACQUIRE);
+  int unset = LAYOUT_UNSET;
+  if (type == NULL || state != LAYOUT_UNSET ||
+      !__atomic_compare_exchange_n(
+        &info->stamp_state, &unset, LAYOUT_PENDING, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+  {
+    return none;
+  }
+  info->stamp = asd_stamp_layout(asd_size_layout(type));
+  __atomic_store_n(&info->stamp_state, LAYOUT_READY, __ATOMIC_RELEASE);
+  return info->stamp;
+}
+
+// Stamp of the message an endpoint publishes or took, in ns; 0 when ages are off or the
+// message has none. `ros_message` is a plain or loaned message, `serialized` a serialized one.
+static int64_t message_stamp(
+  const void * handle, const void * ros_message, const rcl_serialized_message_t * serialized)
+{
+  if (!ages_on() || g.slot_info == NULL) {
+    return 0;
+  }
+  asd_stats_slot_t * slot = asd_stats_find(&g.stats, handle);
+  if (slot == NULL) {
+    return 0;
+  }
+  asd_stamp_layout_t layout = endpoint_stamp(&g.slot_info[slot - g.stats.slots]);
+  if (serialized != NULL) {
+    return asd_stamp_of_cdr(layout, serialized->buffer, serialized->buffer_length);
+  }
+  return asd_stamp_of(layout, ros_message);
+}
+
+// ROS time of the process at wall time `t_ns`: the latest override advanced by the wall
+// time since, held as set under replay, whose driver steps it; wall time without one.
+static int64_t ros_now(uint64_t t_ns)
+{
+  for (;;) {
+    uint64_t seq = __atomic_load_n(&g_ros_time.seq, __ATOMIC_ACQUIRE);
+    if (seq == 0) {
+      return (int64_t)t_ns;
+    }
+    if (seq & 1) {
+      continue;
+    }
+    int64_t ros_ns = __atomic_load_n(&g_ros_time.ros_ns, __ATOMIC_RELAXED);
+    uint64_t wall_ns = __atomic_load_n(&g_ros_time.wall_ns, __ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    if (__atomic_load_n(&g_ros_time.seq, __ATOMIC_RELAXED) != seq) {
+      continue;
+    }
+    if (asd_replay_armed() || t_ns < wall_ns) {
+      return ros_ns;
+    }
+    return ros_ns + (int64_t)(t_ns - wall_ns);
+  }
+}
+
+// Called with g_clock_lock held.
+static void note_ros_time(int64_t ros_ns, uint64_t wall_ns)
+{
+  uint64_t seq = g_ros_time.seq;
+  __atomic_store_n(&g_ros_time.seq, seq + 1, __ATOMIC_RELAXED);
+  __atomic_thread_fence(__ATOMIC_RELEASE);
+  __atomic_store_n(&g_ros_time.ros_ns, ros_ns, __ATOMIC_RELAXED);
+  __atomic_store_n(&g_ros_time.wall_ns, wall_ns, __ATOMIC_RELAXED);
+  __atomic_store_n(&g_ros_time.seq, seq + 2, __ATOMIC_RELEASE);
+}
+
+// `ros_message` is the message of a plain publish, `bytes` the size of a serialized one,
+// `stamp` the message's stamp read before the publish (0: none).
 static void observe_publish(
-  const void * publisher, uint64_t t_in, uint8_t flags, const void * ros_message, uint64_t bytes)
+  const void * publisher, uint64_t t_in, uint8_t flags, const void * ros_message, uint64_t bytes, int64_t stamp)
 {
   asd_stats_slot_t * slot = asd_stats_find(&g.stats, publisher);
   if (slot != NULL) {
     asd_stats_count(slot, t_in);
+    if (stamp != 0) {
+      asd_stats_age(slot, ros_now(t_in) - stamp);
+    }
     if (flags & ASD_FLAG_SERIALIZED) {
       asd_stats_bytes(slot, bytes);
     } else if (ros_message != NULL && sizes_on()) {
@@ -352,17 +456,25 @@ static void observe_publish(
   if (recording()) {
     asd_trace_record_t * r = claim_record((uint64_t)(uintptr_t)publisher, t_in, asd_now_realtime_ns(), flags);
     if (r != NULL) {
+      if (stamp != 0) {
+        r->seq = (uint64_t)stamp;
+        r->flags |= ASD_FLAG_STAMP;
+      }
       asd_events_commit(r, ASD_REC_PUBLISH);
     }
   }
 }
 
-static void observe_take(const void * subscription, const rmw_message_info_t * info, uint8_t flags)
+// `stamp` is the taken message's stamp (0: none).
+static void observe_take(const void * subscription, const rmw_message_info_t * info, uint8_t flags, int64_t stamp)
 {
   asd_stats_slot_t * slot;
   uint64_t t_ns = observe_trigger(subscription, &slot);
   if (slot != NULL && info->source_timestamp > 0) {
     asd_stats_latency(slot, (int64_t)t_ns - (int64_t)info->source_timestamp);
+  }
+  if (slot != NULL && stamp != 0) {
+    asd_stats_age(slot, ros_now(t_ns) - stamp);
   }
   if (!recording()) {
     return;
@@ -392,7 +504,9 @@ static void observe_timer(const void * timer)
   }
 }
 
-// One record per distinct ROS time value: every node clock of a process receives
+// Keeps the process's latest ROS time for stamp ages, from clocks whose override is
+// enabled (rclpy sets the value of every clock it attaches, enabled or not), and while
+// recording writes one record per distinct ROS time value: every node clock of a process receives
 // the same /clock message, and the mapping only needs the first. A value held for
 // longer than twice the gap before it (a paused /clock keeps publishing its frozen
 // value) also records the last wall time it was seen, so the reader keeps the
@@ -404,11 +518,21 @@ static void observe_clock(const rcl_clock_t * clock, int64_t ros_ns)
   static uint64_t held_last_ns = 0;
   static uint64_t gap_before_ns = 0;
 
-  if (!recording()) {
-    return;
+  bool record = recording();
+  bool enabled = false;
+  if (rcl_is_enabled_ros_time_override((rcl_clock_t *)clock, &enabled) != RCL_RET_OK) {
+    rcutils_reset_error();
+    enabled = false;
   }
   uint64_t t_ns = asd_now_realtime_ns();
   pthread_mutex_lock(&g_clock_lock);
+  if (enabled) {
+    note_ros_time(ros_ns, t_ns);
+  }
+  if (!record) {
+    pthread_mutex_unlock(&g_clock_lock);
+    return;
+  }
   if (ros_ns == held_ros_ns) {
     if (t_ns > held_last_ns) {
       held_last_ns = t_ns;
@@ -519,10 +643,11 @@ typedef rcl_ret_t (*publish_serialized_fn)(
 typedef rcl_ret_t (*publish_loaned_fn)(const rcl_publisher_t *, void *, rmw_publisher_allocation_t *);
 
 static void after_publish(
-  const rcl_publisher_t * publisher, uint64_t t_in, uint8_t flags, const void * ros_message, uint64_t bytes)
+  const rcl_publisher_t * publisher, uint64_t t_in, uint8_t flags, const void * ros_message, uint64_t bytes,
+  int64_t stamp)
 {
   if (tracing()) {
-    observe_publish(publisher, t_in, flags, ros_message, bytes);
+    observe_publish(publisher, t_in, flags, ros_message, bytes, stamp);
   }
   if (asd_replay_armed()) {
     asd_replay_publish(publisher);
@@ -536,10 +661,11 @@ rcl_ret_t rcl_publish(
   if (!tracing() && !asd_replay_armed()) {
     return real(publisher, ros_message, allocation);
   }
+  int64_t stamp = tracing() ? message_stamp(publisher, ros_message, NULL) : 0;
   uint64_t t_in = asd_now_realtime_ns();
   rcl_ret_t ret = real(publisher, ros_message, allocation);
   if (ret == RCL_RET_OK) {
-    after_publish(publisher, t_in, 0, ros_message, 0);
+    after_publish(publisher, t_in, 0, ros_message, 0, stamp);
   }
   return ret;
 }
@@ -552,10 +678,11 @@ rcl_ret_t rcl_publish_serialized_message(
   if (!tracing() && !asd_replay_armed()) {
     return real(publisher, serialized_message, allocation);
   }
+  int64_t stamp = tracing() ? message_stamp(publisher, NULL, serialized_message) : 0;
   uint64_t t_in = asd_now_realtime_ns();
   rcl_ret_t ret = real(publisher, serialized_message, allocation);
   if (ret == RCL_RET_OK) {
-    after_publish(publisher, t_in, ASD_FLAG_SERIALIZED, NULL, serialized_message->buffer_length);
+    after_publish(publisher, t_in, ASD_FLAG_SERIALIZED, NULL, serialized_message->buffer_length, stamp);
   }
   return ret;
 }
@@ -567,10 +694,12 @@ rcl_ret_t rcl_publish_loaned_message(
   if (!tracing() && !asd_replay_armed()) {
     return real(publisher, ros_message, allocation);
   }
+  // A published loan goes back to the middleware: its stamp is read before.
+  int64_t stamp = tracing() ? message_stamp(publisher, ros_message, NULL) : 0;
   uint64_t t_in = asd_now_realtime_ns();
   rcl_ret_t ret = real(publisher, ros_message, allocation);
   if (ret == RCL_RET_OK) {
-    after_publish(publisher, t_in, ASD_FLAG_LOANED, NULL, 0);
+    after_publish(publisher, t_in, ASD_FLAG_LOANED, NULL, 0, stamp);
   }
   return ret;
 }
@@ -603,10 +732,13 @@ typedef rcl_ret_t (*take_loaned_fn)(
     }                                                                                            \
   }
 
-static void after_take(const rcl_subscription_t * subscription, const rmw_message_info_t * info, uint8_t flags)
+// `ros_message` is the taken plain or loaned message, `serialized` a taken serialized one.
+static void after_take(
+  const rcl_subscription_t * subscription, const rmw_message_info_t * info, uint8_t flags,
+  const void * ros_message, const rcl_serialized_message_t * serialized)
 {
   if (tracing()) {
-    observe_take(subscription, info, flags);
+    observe_take(subscription, info, flags, message_stamp(subscription, ros_message, serialized));
   }
   if (asd_replay_armed()) {
     asd_replay_take(subscription);
@@ -624,7 +756,7 @@ rcl_ret_t rcl_take(
   TAKE_INFO(message_info);
   TAKE(real(subscription, ros_message, info, allocation));
   if (ret == RCL_RET_OK) {
-    after_take(subscription, info, 0);
+    after_take(subscription, info, 0, ros_message, NULL);
   }
   return ret;
 }
@@ -640,7 +772,7 @@ rcl_ret_t rcl_take_serialized_message(
   TAKE_INFO(message_info);
   TAKE(real(subscription, serialized_message, info, allocation));
   if (ret == RCL_RET_OK) {
-    after_take(subscription, info, ASD_FLAG_SERIALIZED);
+    after_take(subscription, info, ASD_FLAG_SERIALIZED, NULL, serialized_message);
   }
   return ret;
 }
@@ -656,7 +788,7 @@ rcl_ret_t rcl_take_loaned_message(
   TAKE_INFO(message_info);
   TAKE(real(subscription, loaned_message, info, allocation));
   if (ret == RCL_RET_OK) {
-    after_take(subscription, info, ASD_FLAG_LOANED);
+    after_take(subscription, info, ASD_FLAG_LOANED, *loaned_message, NULL);
   }
   return ret;
 }
@@ -1057,6 +1189,19 @@ typedef rcl_ret_t (*subscription_init_fn)(
   rcl_subscription_t *, const rcl_node_t *, const rosidl_message_type_support_t *, const char *,
   const rcl_subscription_options_t *);
 
+// Gives a new endpoint's slot its message type; its layouts are looked up again.
+static void note_type(int64_t slot, const rosidl_message_type_support_t * type_support)
+{
+  if (slot < 0 || g.slot_info == NULL) {
+    return;
+  }
+  slot_info_t * info = &g.slot_info[slot];
+  __atomic_store_n(&info->next_size_ns, 0, __ATOMIC_RELAXED);
+  __atomic_store_n(&info->layout_state, LAYOUT_UNSET, __ATOMIC_RELAXED);
+  __atomic_store_n(&info->stamp_state, LAYOUT_UNSET, __ATOMIC_RELAXED);
+  __atomic_store_n(&info->type, type_support, __ATOMIC_RELEASE);
+}
+
 rcl_ret_t rcl_publisher_init(
   rcl_publisher_t * publisher, const rcl_node_t * node, const rosidl_message_type_support_t * type_support,
   const char * topic_name, const rcl_publisher_options_t * options)
@@ -1073,12 +1218,7 @@ rcl_ret_t rcl_publisher_init(
     }
     int64_t slot =
       register_endpoint("pub", ASD_SLOT_PUB, publisher, node, rcl_publisher_get_topic_name(publisher), gid_ptr);
-    if (slot >= 0 && g.slot_info != NULL) {
-      slot_info_t * info = &g.slot_info[slot];
-      __atomic_store_n(&info->next_size_ns, 0, __ATOMIC_RELAXED);
-      __atomic_store_n(&info->layout_state, LAYOUT_UNSET, __ATOMIC_RELAXED);
-      __atomic_store_n(&info->type, type_support, __ATOMIC_RELEASE);
-    }
+    note_type(slot, type_support);
   }
   if (ret == RCL_RET_OK && asd_replay_armed()) {
     asd_replay_endpoint(
@@ -1095,8 +1235,9 @@ rcl_ret_t rcl_subscription_init(
   FORWARD(subscription_init_fn, "rcl_subscription_init");
   rcl_ret_t ret = real(subscription, node, type_support, topic_name, options);
   if (ret == RCL_RET_OK && tracing()) {
-    register_endpoint(
+    int64_t slot = register_endpoint(
       "sub", ASD_SLOT_SUB, subscription, node, rcl_subscription_get_topic_name(subscription), NULL);
+    note_type(slot, type_support);
   }
   if (ret == RCL_RET_OK && asd_replay_armed()) {
     asd_replay_endpoint(

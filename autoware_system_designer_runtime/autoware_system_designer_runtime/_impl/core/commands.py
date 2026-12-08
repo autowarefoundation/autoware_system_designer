@@ -175,7 +175,7 @@ class RuntimeCommands:
         return self._monitor
 
     def tracer_options(self) -> Optional[dict[str, bool]]:
-        """State of the tracer's size switch; None without the tracer."""
+        """State of the tracer's size and age switches; None without the tracer."""
         return self._switches.state() if self._switches is not None else None
 
     def want_tracer_options(self, owner: object, params: dict[str, Any]) -> tuple[dict[str, bool], bool]:

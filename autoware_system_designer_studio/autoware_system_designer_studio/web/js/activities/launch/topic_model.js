@@ -88,6 +88,7 @@
     declared: (row) => row.declaredHz,
     callback: (row) => row.callbackMs,
     comm: (row) => row.commMs,
+    age: (row) => row.ageMs,
     size: (row) => row.sizeB,
     bandwidth: (row) => row.bps,
     publisher: (row) => row.origin,
@@ -217,7 +218,8 @@
     return topics;
   }
 
-  // Topic -> { publishers: [{node, unit, hz, callback_ms, silent_s}], subscribers: [{node, unit, hz, comm_ms}] }
+  // Topic -> { publishers: [{node, unit, hz, callback_ms, age_ms, silent_s}],
+  //   subscribers: [{node, unit, hz, comm_ms, age_ms}] }
   // over the monitor snapshots of the running units.
   function observedTopics(snapshots) {
     const topics = new Map();
@@ -358,6 +360,11 @@
           seen.subscribers
             .filter((s) => s.comm_ms !== undefined)
             .map((s) => s.comm_ms),
+        ),
+        ageMs: mean(
+          seen.publishers
+            .filter((p) => p.age_ms !== undefined)
+            .map((p) => p.age_ms),
         ),
         silentS:
           Math.max(0, ...seen.publishers.map((p) => p.silent_s || 0)) || null,

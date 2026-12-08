@@ -18,6 +18,7 @@ add_library(${PROJECT_NAME} SHARED
   src/replay_clock.c
   src/replay_gate.c
   src/size_probe.cpp
+  src/stamp_probe.cpp
 )
 target_include_directories(${PROJECT_NAME}
   PUBLIC
@@ -64,9 +65,20 @@ if(BUILD_TESTING)
     ${diagnostic_msgs_TARGETS} ${geometry_msgs_TARGETS} ${sensor_msgs_TARGETS} ${std_msgs_TARGETS}
     ${tf2_msgs_TARGETS} ${visualization_msgs_TARGETS})
   set_target_properties(test_size_probe PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+  add_executable(test_stamp_probe test/test_stamp_probe.cpp src/stamp_probe.cpp src/size_probe.cpp)
+  target_include_directories(test_stamp_probe PRIVATE src)
+  target_link_libraries(test_stamp_probe
+    rmw::rmw rmw_implementation::rmw_implementation rosidl_runtime_c::rosidl_runtime_c
+    rosidl_typesupport_cpp::rosidl_typesupport_cpp
+    rosidl_typesupport_introspection_c::rosidl_typesupport_introspection_c
+    rosidl_typesupport_introspection_cpp::rosidl_typesupport_introspection_cpp
+    ${geometry_msgs_TARGETS} ${sensor_msgs_TARGETS} ${std_msgs_TARGETS})
+  set_target_properties(test_stamp_probe PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
   foreach(rmw rmw_cyclonedds_cpp rmw_fastrtps_cpp)
     add_test(NAME test_size_probe_${rmw} COMMAND test_size_probe)
     set_tests_properties(test_size_probe_${rmw} PROPERTIES ENVIRONMENT RMW_IMPLEMENTATION=${rmw})
+    add_test(NAME test_stamp_probe_${rmw} COMMAND test_stamp_probe)
+    set_tests_properties(test_stamp_probe_${rmw} PROPERTIES ENVIRONMENT RMW_IMPLEMENTATION=${rmw})
   endforeach()
 endif()
 

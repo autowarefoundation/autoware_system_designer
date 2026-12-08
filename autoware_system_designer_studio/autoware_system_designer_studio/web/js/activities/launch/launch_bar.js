@@ -32,6 +32,12 @@
       "Sample the serialized size of one message per publisher and second " +
         "from launch on, recorded with the rates; computed inside the nodes.",
     ],
+    [
+      "trace_ages",
+      "Message stamp ages for the whole run",
+      "Read the stamp of every published and taken message from launch on and " +
+        "count its age, recorded with the rates and the measurement; read inside the nodes.",
+    ],
   ];
   const DRAWER_ICON = "M4 7l6 6 6-6";
   const COMMANDS_ICON =

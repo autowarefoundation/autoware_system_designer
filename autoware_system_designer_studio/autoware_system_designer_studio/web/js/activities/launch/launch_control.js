@@ -19,6 +19,7 @@
     measure: "workbench.launchMeasure",
     respawn: "workbench.launchRespawn",
     trace_sizes: "workbench.launchTraceSizes",
+    trace_ages: "workbench.launchTraceAges",
   };
   const METHODS = [
     ["native", "Runtime"],
@@ -187,6 +188,7 @@
         measure: option("measure"),
         respawn: option("respawn"),
         trace_sizes: option("trace_sizes"),
+        trace_ages: option("trace_ages"),
       };
       if (row.deploy) params.deploy = row.deploy;
       const args = launchArguments();

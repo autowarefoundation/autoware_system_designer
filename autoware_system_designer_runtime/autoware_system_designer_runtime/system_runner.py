@@ -418,6 +418,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "switchable while running).",
     )
     measure_group.add_argument(
+        "--trace-ages",
+        action="store_true",
+        help="Read the stamp (header.stamp or stamp) of every published and taken message for the whole "
+        "run and count its age, the time of the publish or take minus the stamp (read in place inside "
+        "the nodes; off by default, switchable while running).",
+    )
+    measure_group.add_argument(
         "--measure",
         action="store_true",
         help="Open the measurement window once every actor has started; without it the window opens "
@@ -508,6 +515,6 @@ def main() -> None:
             control_policy=args.control_policy,
             tracer=not args.no_tracer,
             launch_id=args.launch_id,
-            tracer_flags={"sizes": args.trace_sizes},
+            tracer_flags={"sizes": args.trace_sizes, "ages": args.trace_ages},
         )
     )

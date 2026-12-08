@@ -127,7 +127,7 @@ async def main():
                     rates = {**RATES, "nodes": [{**node, "node": f"/n{i:05d}"} for i in range(3000)]}
                 send({"event": "monitor", **rates})
             elif method == "monitor.options":
-                result = {"sizes": bool(params.get("sizes"))}
+                result = {"sizes": bool(params.get("sizes")), "ages": bool(params.get("ages"))}
                 with open(log_dir + "/options", "a") as f:
                     f.write(json.dumps(params) + "\\n")
                 send({"event": "monitor.options", **result})
@@ -495,16 +495,16 @@ def test_launch_runs_the_launcher_and_follows_its_control_channel(launching):
     assert launching.daemon.launch.session("main_ecu").feeds["monitor"] == set() and unfollowed.read_text() == "x"
 
     # Tracer switches: the runtime gets the union of the callers' wants, all dropped with the last stream.
-    assert session["control"]["tracer_options"] == {"sizes": False}
+    assert session["control"]["tracer_options"] == {"sizes": False, "ages": False}
     options_log = Path(session["log_dir"]) / "options"
     for client, wants in (("a", {"sizes": True}), ("b", {"sizes": True}), ("a", {"sizes": False})):
         status, body = launching.rpc(
             {"method": "monitor.options", "params": {"compute_unit": "main_ecu", "client": client, **wants}}
         )
         assert status == 200
-    assert body["result"] == {"sizes": True}
+    assert body["result"] == {"sizes": True, "ages": False}
     asked = [json.loads(line) for line in options_log.read_text().splitlines()]
-    assert asked == [{"sizes": True}] * 3
+    assert asked == [{"sizes": True, "ages": False}] * 3
     status, body = launching.rpc({"method": "monitor.options", "params": {"compute_unit": "main_ecu", "sizes": 1}})
     assert status == 400
     deadline = time.time() + 5
@@ -517,7 +517,7 @@ def test_launch_runs_the_launcher_and_follows_its_control_channel(launching):
     deadline = time.time() + 5
     while time.time() < deadline and len(options_log.read_text().splitlines()) < 4:
         time.sleep(0.02)
-    assert json.loads(options_log.read_text().splitlines()[-1]) == {"sizes": False}
+    assert json.loads(options_log.read_text().splitlines()[-1]) == {"sizes": False, "ages": False}
 
     # Resource use: sampled once, or followed and forwarded as the resources topic.
     assert session["control"]["resources"] is True

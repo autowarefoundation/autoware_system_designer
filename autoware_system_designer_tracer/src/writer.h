@@ -27,6 +27,9 @@
 
 uint64_t asd_now_realtime_ns(void);
 
+_Static_assert(sizeof(asd_stats_slot_t) == ASD_STATS_SLOT_SIZE, "asd_stats_slot_t is one counter slot");
+_Static_assert(sizeof(asd_trace_record_t) == ASD_TRACE_RECORD_SIZE, "asd_trace_record_t is one event record");
+
 // ---- event records: <pid>.trace -------------------------------------------------
 
 typedef struct asd_events {
@@ -106,6 +109,8 @@ void asd_stats_latency(asd_stats_slot_t * slot, int64_t latency_ns);
 void asd_stats_link(const asd_stats_t * s, asd_stats_slot_t * trigger, const asd_stats_slot_t * output);
 // Adds one measured publish of `bytes` to a publisher's slot.
 void asd_stats_bytes(asd_stats_slot_t * slot, uint64_t bytes);
+// Adds one stamp age; ages outside [0, ASD_STATS_AGE_LIMIT_NS] are dropped.
+void asd_stats_age(asd_stats_slot_t * slot, int64_t age_ns);
 
 // ---- control: <dir>/control -------------------------------------------------------
 

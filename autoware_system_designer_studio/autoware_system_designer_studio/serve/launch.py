@@ -39,9 +39,9 @@ same name, and ``monitor.unfollow`` and ``resources.unfollow`` release them. A f
 followed while any caller, told apart by its ``client`` name, follows it; all are released together
 once the last event stream closes.
 
-The tracer's size sampling loads the nodes, so it is off unless asked for: ``trace_sizes`` of
-``launch.start`` keeps it on for the whole run, and ``monitor.options`` switches it for a caller
-while it wants it. The daemon asks the runtime for
+The tracer's size sampling and stamp ages load the nodes, so they are off unless asked for:
+``trace_sizes`` and ``trace_ages`` of ``launch.start`` keep them on for the whole run, and
+``monitor.options`` switches them for a caller while it wants them. The daemon asks the runtime for
 the union of its callers' wants, and drops them all with the last event stream; the session's
 ``control.tracer_options`` holds the state the runtime reports.
 
@@ -421,6 +421,7 @@ class LaunchManager:
         respawn: bool = False,
         launch_id: Optional[str] = None,
         trace_sizes: bool = False,
+        trace_ages: bool = False,
     ) -> LaunchSession:
         if self.launcher is None:
             raise api.ApiError(api.UNAVAILABLE, f"{LAUNCHER} not found on the launch PATH or under the install tree")
@@ -454,6 +455,8 @@ class LaunchManager:
             argv.append("--respawn")
         if trace_sizes:
             argv.append("--trace-sizes")
+        if trace_ages:
+            argv.append("--trace-ages")
         try:
             run_dir = await asyncio.to_thread(new_run_dir, self.storage.launch_logs)
         except OSError as exc:
@@ -479,6 +482,7 @@ class LaunchManager:
                 "measure": measure,
                 "respawn": respawn,
                 "trace_sizes": trace_sizes,
+                "trace_ages": trace_ages,
             },
             detail={"socket": str(socket)},
             on_exit=lambda job: self._on_exit(session),
@@ -768,7 +772,7 @@ class LaunchManager:
         self._hub.publish(TOPIC_LAUNCH, session.to_view())
 
 
-TRACER_OPTIONS = ("sizes",)
+TRACER_OPTIONS = ("sizes", "ages")
 
 
 def _options(value: Any) -> Optional[dict[str, bool]]:

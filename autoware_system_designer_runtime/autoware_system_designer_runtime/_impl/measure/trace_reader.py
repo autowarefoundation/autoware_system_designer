@@ -47,6 +47,7 @@ FLAG_SERIALIZED = 2
 FLAG_LOANED = 4
 FLAG_NO_INFO = 8
 FLAG_CLOCK_LAST = 16
+FLAG_STAMP = 32
 
 
 @dataclass(slots=True)
@@ -77,6 +78,7 @@ class Publish:
     pid: int
     handle: int
     flags: int
+    stamp_ns: Optional[int] = None  # the message's stamp, recorded while stamp ages were on
 
 
 @dataclass(slots=True)
@@ -256,7 +258,7 @@ def read_trace_file(path: Union[str, Path]) -> ProcessTrace:
         elif kind == REC_TIMER:
             proc.timers.append(TimerFire(t, tid, pid, handle))
         elif kind == REC_PUBLISH:
-            proc.publishes.append(Publish(t, t2, tid, pid, handle, flags))
+            proc.publishes.append(Publish(t, t2, tid, pid, handle, flags, seq if flags & FLAG_STAMP else None))
         elif kind == REC_CLOCK:
             proc.clocks.append(ClockSample(t, tid, pid, handle, t2, flags))
     proc.takes.sort(key=lambda r: r.t)

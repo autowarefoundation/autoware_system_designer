@@ -332,3 +332,66 @@ def test_sizes_follow_their_switch(tmp_path, ros_domain_id):
     (out,) = _rows(on, "/talker", "outputs")
     # "Hello World: <n>" in a CDR string: a 4-byte encapsulation, a 4-byte length and the text.
     assert 20 <= out["size_b"] <= 40 and out["bps"] > 0
+
+
+_STAMPED_NODE = """
+import rclpy
+from rclpy.duration import Duration
+from geometry_msgs.msg import PoseStamped
+
+rclpy.init()
+node = rclpy.create_node("stamped")
+pub = node.create_publisher(PoseStamped, "/pose", 10)
+node.create_subscription(PoseStamped, "/pose", lambda msg: None, 10)
+
+
+def tick():
+    msg = PoseStamped()
+    msg.header.stamp = (node.get_clock().now() - Duration(nanoseconds=30_000_000)).to_msg()
+    pub.publish(msg)
+
+
+node.create_timer(0.05, tick)
+rclpy.spin(node)
+"""
+
+
+def test_stamp_ages_follow_their_switch(tmp_path, ros_domain_id):
+    trace_dir = tmp_path / "trace"
+    control = TraceControl(trace_dir)
+    control.create(events=False)
+    env = tracer_env(_tracer(), trace_dir)
+    env["ROS_DOMAIN_ID"] = str(ros_domain_id)
+    proc = subprocess.Popen(
+        [sys.executable, "-c", _STAMPED_NODE],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    monitor = RateMonitor(trace_dir)
+    try:
+        started = monitor.read()
+        _wait_until(
+            lambda: any(row["hz"] > 0 for row in _rows(monitor.rates(started, monitor.read()), "/stamped", "inputs"))
+        )
+        before = monitor.read()
+        time.sleep(1.5)
+        off = monitor.rates(before, monitor.read())
+        control.set_flag("ages", True)
+        control.set_events(True)
+        before = monitor.read()
+        time.sleep(2.0)
+        on = monitor.rates(before, monitor.read())
+    finally:
+        _terminate([proc])
+        monitor.close()
+
+    (out,) = _rows(off, "/stamped", "outputs")
+    assert "age_ms" not in out
+    (out,) = _rows(on, "/stamped", "outputs")
+    (inp,) = _rows(on, "/stamped", "inputs")
+    assert 30 <= out["age_ms"] < 40 and out["age_ms"] <= inp["age_ms"] < 60
+    (proc_trace,) = read_trace_dir(trace_dir).processes.values()
+    stamps = [p for p in proc_trace.publishes if p.stamp_ns is not None]
+    assert stamps and all(25_000_000 <= p.t_in - p.stamp_ns < 40_000_000 for p in stamps)

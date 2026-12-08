@@ -335,24 +335,74 @@ def test_the_control_file_switches_events_in_place(tmp_path):
 
 def test_sizes_give_bandwidth():
     out = ("/talker", "out", "/chatter")
-    before = Sample(0, {out: (0, 0, 0, 0)}, extras={out: (1000, 10)})
-    after = Sample(2 * S, {out: (20, 0, 0, 2 * S)}, extras={out: (3000, 12)})
+    before = Sample(0, {out: (0, 0, 0, 0)}, extras={out: (1000, 10, 0, 0)})
+    after = Sample(2 * S, {out: (20, 0, 0, 2 * S)}, extras={out: (3000, 12, 0, 0)})
     snapshot = rates_between(before, after)
     (talker_out,) = _node(snapshot, "/talker")["outputs"]
     assert talker_out["size_b"] == 1000.0 and talker_out["bps"] == 10_000.0
     assert any("kB/s" in line for line in format_rates(snapshot))
+    assert "age_ms" not in talker_out
+
+
+def test_stamp_ages_give_the_mean_age_over_the_span():
+    out = ("/talker", "out", "/pose")
+    inp = ("/listener", "in", "/pose")
+    before = Sample(0, {out: (0, 0, 0, 0), inp: (0, 0, 0, 0)}, extras={out: (0, 0, 40_000_000, 1)})
+    after = Sample(
+        2 * S,
+        {out: (20, 0, 0, 2 * S), inp: (20, 0, 0, 2 * S)},
+        extras={out: (0, 0, 40_000_000 + 20 * 50_000_000, 21), inp: (0, 0, 20 * 52_000_000, 20)},
+    )
+    snapshot = rates_between(before, after)
+    (talker_out,) = _node(snapshot, "/talker")["outputs"]
+    (listener_in,) = _node(snapshot, "/listener")["inputs"]
+    assert talker_out["age_ms"] == 50.0 and "size_b" not in talker_out
+    assert listener_in["age_ms"] == 52.0
+    assert any("age 52.000 ms" in line for line in format_rates(snapshot))
+
+
+def test_counters_with_ages_are_summed_per_key(tmp_path):
+    trace_dir = tmp_path / "trace"
+    trace_dir.mkdir()
+    pid = 4321
+    slot = struct.Struct("<B7sQQQQQQQQQ48s")
+    (trace_dir / f"{pid}.names").write_text(
+        f"# asd-names 1 pid={pid}\n1\tpub\t10\t/talker\t/pose\t\t0\n1\tsub\t11\t/listener\t/pose\t\t1\n"
+    )
+    header = _HEADER.pack(b"ASDSTATS", 3, slot.size, pid, 64, 2, 2, 1, b"")
+    body = slot.pack(SLOT_PUB, b"", 0x10, 10, S, 0, 0, 0, 0, 10 * 30_000_000, 10, b"") + slot.pack(
+        SLOT_SUB, b"", 0x11, 10, S, 0, 0, 0, 0, 10 * 35_000_000, 10, b""
+    )
+    (trace_dir / f"{pid}.stats").write_bytes(header + body)
+    monitor = _monitor(trace_dir)
+    sample = monitor.read()
+    monitor.close()
+    assert sample.extras[("/talker", "out", "/pose")] == (0, 0, 300_000_000, 10)
+    snapshot = rates_between(Sample(0), sample)
+    (listener_in,) = _node(snapshot, "/listener")["inputs"]
+    assert listener_in["age_ms"] == 35.0
 
 
 def test_a_record_keeps_sizes(tmp_path):
     out = ("/talker", "out", "/chatter")
     writer = RatesWriter(tmp_path / RATES_FILE, interval_s=1.0)
-    writer.write(Sample(0, {out: (0, 0, 0, 0)}, extras={out: (100, 1)}))
-    writer.write(Sample(S, {out: (10, 0, 0, S)}, extras={out: (300, 3)}))
+    writer.write(Sample(0, {out: (0, 0, 0, 0)}, extras={out: (100, 1, 0, 0)}))
+    writer.write(Sample(S, {out: (10, 0, 0, S)}, extras={out: (300, 3, 9_000_000, 3)}))
     writer.close()
     record = RatesRecord.load(tmp_path / RATES_FILE)
-    assert record.samples(1)[0].extras == {out: (300, 3)}
+    assert record.samples(1)[0].extras == {out: (300, 3, 9_000_000, 3)}
     (row,) = _node(record.rates(), "/talker")["outputs"]
-    assert row["size_b"] == 100.0
+    assert row["size_b"] == 100.0 and row["age_ms"] == 3.0
+
+
+def test_a_record_without_ages_reads_back_with_zero_ages(tmp_path):
+    path = tmp_path / RATES_FILE
+    path.write_text(
+        '{"schema":"autoware_system_designer/rates/1","interval_s":1.0}\n'
+        '{"t":0,"processes":1,"untracked":0,"keys":{"0":["/talker","out","/chatter"]},"c":[[0,0,0,0,0]],"x":[[0,100,1]]}\n'
+    )
+    record = RatesRecord.load(path)
+    assert record.samples(0)[0].extras == {("/talker", "out", "/chatter"): (100, 1, 0, 0)}
 
 
 def test_tracer_switches_are_on_while_fixed_or_wanted(tmp_path):
@@ -361,12 +411,14 @@ def test_tracer_switches_are_on_while_fixed_or_wanted(tmp_path):
     control = TraceControl(tmp_path)
     control.create(events=False)
     switches = TracerSwitches(control)
-    assert control.flags() == {"sizes": False}
+    assert control.flags() == {"sizes": False, "ages": False}
     assert switches.want("a", {"sizes": True}) is True
     assert switches.want("b", {"sizes": True}) is False
-    assert control.flags() == {"sizes": True}
+    assert control.flags() == {"sizes": True, "ages": False}
+    assert switches.want("b", {"ages": True}) is True
+    assert control.flags() == {"sizes": True, "ages": True}
     assert switches.release("a") is False
     assert switches.release("b") is True
-    assert control.flags() == {"sizes": False}
+    assert control.flags() == {"sizes": False, "ages": False}
     fixed = TracerSwitches(control, {"sizes": True})
-    assert fixed.want("a", {"sizes": False}) is False and fixed.state() == {"sizes": True}
+    assert fixed.want("a", {"sizes": False}) is False and fixed.state() == {"sizes": True, "ages": False}
