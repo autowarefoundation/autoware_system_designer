@@ -77,13 +77,27 @@ class MeasureOptions:
     clock: str = CLOCK_AUTO
 
 
-def default_latency_out(mode: str, json_path: Path, log_dir: Path, stamp: Optional[str] = None) -> Path:
-    """A new latency record of the export, else ``<Mode>_latency.json`` under the log dir."""
+def default_latency_out(
+    mode: str,
+    json_path: Path,
+    log_dir: Path,
+    stamp: Optional[str] = None,
+    *,
+    launch: Optional[str] = None,
+    unit: Optional[str] = None,
+) -> Path:
+    """A new latency record of the export, else ``<Mode>_latency.json`` under the log dir.
+
+    A unit of a launch writes its part of the launch's record.
+    """
     identity = records.export_identity(json_path)
     if identity is None:
         return log_dir / LATENCY_DIR_NAME / f"{mode}_latency.json"
     package, system = identity
-    return records.latency_record_dir(package, system, mode) / records.new_record_name(stamp)
+    directory = records.latency_record_dir(package, system, mode)
+    if launch:
+        return records.launch_record_part(directory, launch, unit)
+    return directory / records.new_record_name(stamp)
 
 
 def analyze_traces(
@@ -99,12 +113,13 @@ def analyze_traces(
     clock: str = CLOCK_AUTO,
     exits: Optional[dict[int, ProcessExit]] = None,
     settle_ns: int = 0,
+    labels: Optional[dict[str, str]] = None,
 ) -> dict[str, Any]:
     """Blocking: read the trace directory, analyze, write the latency file.
 
     ``settle_ns`` is skipped after the window start, whether given or the first record. The window
     is the latest ``MAX_WINDOW_S`` of the recording at most, and starts where every process still
-    holds its records.
+    holds its records. ``labels`` (launch id, compute unit) go into the file's run.
     """
     trace_set = read_trace_dir(trace_dir)
     span_start, span_end = trace_set.time_span()
@@ -128,6 +143,7 @@ def analyze_traces(
     data, _diffs = build_latency_file(graph, analysis, chains, mode=mode, probe=bool(probe), started_ns=started_ns)
     if probe is None:
         data["run"]["probe"] = None
+    data["run"].update(labels or {})
     write_latency_file(data, latency_out)
     return data
 
@@ -148,6 +164,7 @@ class MeasureSession:
         arming: TracerArming,
         latency_out: Path,
         mode: Optional[str],
+        labels: Optional[dict[str, str]] = None,
     ) -> None:
         self._graph = graph
         self._worker = worker
@@ -159,6 +176,7 @@ class MeasureSession:
         self._trace_dir = arming.trace_dir
         self._latency_out = latency_out
         self._mode = mode
+        self._labels = labels or {}
         self._state = "armed"
         self._started_ns: Optional[int] = None
         self._stopped_ns: Optional[int] = None
@@ -298,6 +316,7 @@ class MeasureSession:
                         started_ns=self._started_ns,
                         clock=self._options.clock,
                         exits=self.exits,
+                        labels=self._labels,
                     ),
                 )
             except Exception as exc:  # noqa: BLE001

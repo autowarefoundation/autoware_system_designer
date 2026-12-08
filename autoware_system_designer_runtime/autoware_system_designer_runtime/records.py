@@ -19,6 +19,10 @@ A record is a run's result kept for later comparison, so it lives outside the in
 tree, which every rebuild replaces, and outside the per-run log directories::
 
     <record root>/<package>/<system>/latency/<Mode>/<YYYYmmdd-HHMMSS>.json
+    <record root>/<package>/<system>/latency/<Mode>/<launch id>/<compute unit>.json
+
+A launch of several compute units is one record: a directory named by the launch id, one part
+per unit, read back merged (``latency_merge``). A run without a launch id is a single file.
 
 The record root is ``$AUTOWARE_SYSTEM_DESIGNER_RECORD_DIR``, else ``records`` of the config root, the
 user home of user_home.
@@ -68,13 +72,38 @@ def new_record_name(stamp: Optional[str] = None) -> str:
     return f"{stamp or time.strftime(STAMP_FORMAT)}{RECORD_SUFFIX}"
 
 
+# Part name of a launch that ran the whole system as one unit.
+WHOLE_SYSTEM_PART = "system"
+
+
+def launch_record_part(directory: Path, launch: str, unit: Optional[str]) -> Path:
+    """The part one compute unit of a launch writes into the launch's record."""
+    return directory / launch / f"{unit or WHOLE_SYSTEM_PART}{RECORD_SUFFIX}"
+
+
+def record_parts(record: Path) -> list[Path]:
+    """The files of a record: the file itself, or the unit parts of a launch directory by name."""
+    if record.is_dir():
+        return sorted(p for p in record.iterdir() if p.is_file() and p.suffix == RECORD_SUFFIX)
+    return [record]
+
+
+def record_sort_key(name: str) -> str:
+    """Orders stamps (``YYYYmmdd-HHMMSS``) and launch ids (``YYYYmmdd_HHMMSS-xxxx``) by time."""
+    return name.replace("_", "-", 1)
+
+
 def latency_records(package: str, system: str, mode: str, root: Optional[Path] = None) -> list[Path]:
-    """The mode's latency records, newest first; stamps sort by time."""
+    """The mode's latency records, newest first: files, and launch directories holding a part."""
     directory = latency_record_dir(package, system, mode, root)
     if not directory.is_dir():
         return []
-    files = [p for p in directory.iterdir() if p.is_file() and p.suffix == RECORD_SUFFIX]
-    return sorted(files, key=lambda p: p.name, reverse=True)
+    found = [
+        p
+        for p in directory.iterdir()
+        if (p.is_file() and p.suffix == RECORD_SUFFIX) or (p.is_dir() and record_parts(p))
+    ]
+    return sorted(found, key=lambda p: record_sort_key(p.name), reverse=True)
 
 
 def export_identity(json_path: Path) -> Optional[tuple[str, str]]:

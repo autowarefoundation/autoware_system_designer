@@ -51,7 +51,10 @@ import json
 import logging
 import os
 import re
+from pathlib import Path
 from typing import Any, Dict, Iterable
+
+from autoware_system_designer_runtime.latency_merge import read_latency_record
 
 logger = logging.getLogger(__name__)
 
@@ -139,7 +142,9 @@ def parse_latency_text(text: str) -> Any:
 
 
 def load_latency_file(path: str | os.PathLike) -> Dict[str, Any]:
-    """Read and validate one latency file."""
+    """Read and validate one latency file, or the record of a launch: its units' parts merged."""
+    if Path(path).is_dir():
+        return validate_latency_data(read_latency_record(Path(path)))
     with open(path, encoding="utf-8") as handle:
         return validate_latency_data(parse_latency_text(handle.read()))
 

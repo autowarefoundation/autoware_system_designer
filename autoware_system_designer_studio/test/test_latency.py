@@ -36,3 +36,16 @@ def test_script_round_trips_with_escapes_in_the_mode():
 def test_script_without_a_trailing_semicolon_parses():
     text = f'window.latencyData["Test"] = {json.dumps(DATA)}'
     assert parse_latency_text(text) == DATA
+
+
+def test_a_launch_record_loads_merged(tmp_path):
+    from autoware_system_designer_studio.latency import load_latency_file
+
+    launch = tmp_path / "20260101_000100-ab12"
+    launch.mkdir()
+    for unit, path in (("main", "/a"), ("side", "/b")):
+        part = {"schema": "autoware_system_designer/latency/2", "run": {}, "nodes": [{"node_path": path}]}
+        (launch / f"{unit}.json").write_text(json.dumps(part))
+    data = load_latency_file(launch)
+    assert [n["node_path"] for n in data["nodes"]] == ["/a", "/b"]
+    assert [u["compute_unit"] for u in data["run"]["units"]] == ["main", "side"]

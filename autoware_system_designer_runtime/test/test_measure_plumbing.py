@@ -164,6 +164,14 @@ def test_default_latency_out_is_a_new_record_of_the_export_or_under_the_log_dir(
     out = default_latency_out("Runtime", json_path, tmp_path / "logs", stamp="20261105-120000")
     assert out == tmp_path / "records" / "pkg" / "Auto" / "latency" / "Runtime" / "20261105-120000.json"
 
+    # A unit of a launch writes its part of the launch's record.
+    out = default_latency_out("Runtime", json_path, tmp_path / "logs", launch="20261105_120000-ab12", unit="main_ecu")
+    assert (
+        out == tmp_path / "records" / "pkg" / "Auto" / "latency" / "Runtime" / "20261105_120000-ab12" / "main_ecu.json"
+    )
+    out = default_latency_out("Runtime", json_path, tmp_path / "logs", launch="20261105_120000-ab12")
+    assert out.name == "system.json"
+
     # A JSON outside an export tree falls back as well.
     loose = tmp_path / "Psim.json"
     loose.write_text("{}")

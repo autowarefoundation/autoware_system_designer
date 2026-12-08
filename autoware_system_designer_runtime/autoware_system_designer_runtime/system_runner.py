@@ -222,7 +222,9 @@ def launch_from_json(
         graph = NodeGraph.from_system_structure(data, ecu=ecu)
         mode = graph.mode or Path(json_path).stem
         options = measure or MeasureOptions(auto_open=False)
-        latency_out = options.latency_out or default_latency_out(mode, Path(json_path), out_dir)
+        latency_out = options.latency_out or default_latency_out(
+            mode, Path(json_path), out_dir, launch=launch_id, unit=ecu
+        )
 
     config = ActorConfig(
         respawn_enabled=respawn,
@@ -249,6 +251,7 @@ def launch_from_json(
                 arming=arming,
                 latency_out=latency_out,
                 mode=graph.mode or Path(json_path).stem,
+                labels={k: v for k, v in (("launch", launch_id), ("compute_unit", ecu)) if v},
             )
             session.install(builder)
             monitor = RateMonitor(arming.trace_dir, graph)

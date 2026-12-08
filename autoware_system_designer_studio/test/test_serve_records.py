@@ -107,3 +107,21 @@ def test_removed_directories_are_forgotten(tmp_path):
     path.unlink()
     watcher.scan()
     assert not watcher._known
+
+
+def test_a_launch_record_is_reported_as_each_unit_part_lands(tmp_path):
+    watcher = record_watch.RecordWatcher(_hub(), tmp_path)
+    watcher.scan()
+    launch = tmp_path / "pkg" / "Sys" / "latency" / "Runtime" / "20260101_000100-ab12"
+    launch.mkdir(parents=True)
+    assert watcher.scan() == []
+    (launch / "main.json").write_text("{}")
+    assert [e["record"] for e in watcher.scan()] == [str(launch)]
+    assert watcher.scan() == []
+    (launch / "side.json").write_text("{}")
+    assert [e["record"] for e in watcher.scan()] == [str(launch)]
+    # A launch is newer than a stamp of an earlier second, older than one of a later second.
+    _record(tmp_path, "pkg", "Sys", "Runtime", "20260101-000059")
+    assert watcher.scan() == []
+    later = _record(tmp_path, "pkg", "Sys", "Runtime", "20260101-000101")
+    assert [e["record"] for e in watcher.scan()] == [str(later)]

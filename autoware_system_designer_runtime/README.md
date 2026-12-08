@@ -449,9 +449,10 @@ The latency file (`autoware_system_designer/latency/2`) is documented in [doc/la
 
 ```text
 <record root>/<package>/<system>/latency/<Mode>/<YYYYmmdd-HHMMSS>.json
+<record root>/<package>/<system>/latency/<Mode>/<launch id>/<compute unit>.json
 ```
 
-The record root is `$AUTOWARE_SYSTEM_DESIGNER_RECORD_DIR`, else `records/` of the config root, the user home (see [User home](#user-home)): outside the install tree, which every rebuild replaces, and outside the per-run log directories. A JSON outside an export tree writes `<log-dir>/latency/<Mode>_latency.json` instead. The studio shows the newest record of a mode, else the reference measurement the export carries (`latency/<Mode>_latency.json` beside the system definition file, copied into `exports/<system>/latency/` by the build). `autoware_system_designer_runtime.records` holds this layout for other tools.
+The record root is `$AUTOWARE_SYSTEM_DESIGNER_RECORD_DIR`, else `records/` of the config root, the user home (see [User home](#user-home)): outside the install tree, which every rebuild replaces, and outside the per-run log directories. A JSON outside an export tree writes `<log-dir>/latency/<Mode>_latency.json` instead. A run given `--launch-id` (every unit the studio launches) writes its compute unit's part into the launch's directory (`system.json` without `--compute-unit`); the parts of one launch are one record, read back merged by `autoware_system_designer_runtime.latency_merge`: every unit's nodes, links and chains, summed counts, each unit's run under `run.units`. A unit re-measured in the same launch replaces its part. The studio shows the newest record of a mode, else the reference measurement the export carries (`latency/<Mode>_latency.json` beside the system definition file, copied into `exports/<system>/latency/` by the build). `autoware_system_designer_runtime.records` holds this layout for other tools.
 
 ## User home
 
