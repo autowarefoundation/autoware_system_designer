@@ -29,10 +29,10 @@ from typing import Any, Iterable, Mapping
 from ..measure.node_graph import walk_entities
 from ..replay.scope import add_external_containers
 from .common.substitutions import bind_variables, unresolved_var_names
+from .launchers.launch_file import GLOBAL_PARAMETER_LOADER_PACKAGE as GLOBAL_PARAMETER_LOADER
 
 logger = logging.getLogger(__name__)
 
-GLOBAL_PARAMETER_LOADER = "autoware_global_parameter_loader"
 SIM_TIME = "use_sim_time"
 VEHICLE_MODEL = "vehicle_model"
 # Directory of a package share the launch-file wrapper resolves its file under.
