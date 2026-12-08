@@ -1,0 +1,7 @@
+# Components loaded into every node container before its members.
+#   package, plugin: the component
+#   name: node name prefix; the loaded node is named <name>_<container name> in the container namespace
+
+- package: autoware_glog_component
+  plugin: autoware::glog_component::GlogComponent
+  name: glog_component

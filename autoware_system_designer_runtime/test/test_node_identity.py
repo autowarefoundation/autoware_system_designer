@@ -20,22 +20,22 @@ import yaml
 from autoware_system_designer_runtime._impl.core.config import ActorConfig
 from autoware_system_designer_runtime._impl.ros2.builder import populate_builder
 from autoware_system_designer_runtime._impl.ros2.common.params import write_parameter_files
-from autoware_system_designer_runtime._impl.ros2.launchers.composable import glog_spec_for
+from autoware_system_designer_runtime._impl.ros2.launchers.composable import container_component_spec
+
+_GLOG = {"package": "autoware_glog_component", "plugin": "autoware::glog_component::GlogComponent"}
 
 
-def test_glog_names_differ_between_containers_sharing_a_namespace():
-    left = glog_spec_for("/control/control_container")
-    right = glog_spec_for("/control/control_check_container")
+def test_container_component_loads_in_the_container_namespace():
+    spec = container_component_spec({**_GLOG, "name": "glog_component_control_container"}, "/control/control_container")
 
-    assert left.namespace == right.namespace == "/control"
-    assert left.node_name == "glog_component_control_container"
-    assert right.node_name == "glog_component_control_check_container"
-    assert left.name == "/control/glog_component_control_container"
-    assert right.name == "/control/glog_component_control_check_container"
+    assert spec.namespace == "/control"
+    assert spec.node_name == "glog_component_control_container"
+    assert spec.name == "/control/glog_component_control_container"
+    assert spec.target_container_fqn == "/control/control_container"
 
 
-def test_glog_for_a_root_namespace_container():
-    spec = glog_spec_for("/solo_container")
+def test_container_component_of_a_root_namespace_container():
+    spec = container_component_spec({**_GLOG, "name": "glog_component_solo_container"}, "/solo_container")
 
     assert spec.namespace == "/"
     assert spec.name == "/glog_component_solo_container"

@@ -1313,6 +1313,13 @@
         "in_ports": [],
         "launcher": {
           "args": "",
+          "container_components": [
+            {
+              "name": "glog_component_perception_container",
+              "package": "autoware_glog_component",
+              "plugin": "autoware::glog_component::GlogComponent"
+            }
+          ],
           "executable": "component_container_mt",
           "launch_state": "node_container",
           "launch_time_param_files": [],

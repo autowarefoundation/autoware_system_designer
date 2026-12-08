@@ -19,6 +19,7 @@ Entry point is :func:`populate_builder`.
 
 from __future__ import annotations
 
+import functools
 import logging
 from collections import defaultdict
 from pathlib import Path
@@ -30,7 +31,7 @@ from ..core.coordinator import Coordinator, CoordinatorBuilder, _MemberEntry
 from ..core.regular_actor import NodeSpec
 from .common.namespace import node_fqn, unique_node_name
 from .common.params import parameter_layers, params_dict, write_parameter_files
-from .launchers.composable import ComposableNodeActor, ComposableSpec, composable_spec, glog_spec_for
+from .launchers.composable import ComposableNodeActor, ComposableSpec, composable_spec, container_component_spec
 from .launchers.container import RosWorker, container_cmdline
 from .launchers.launch_file import include_cmdline, is_global_parameter_loader
 from .launchers.single_node import node_cmdline
@@ -67,12 +68,13 @@ def _collect(entity: Mapping[str, Any], out: list[dict[str, Any]], ecu: Optional
 # ---- Global param file resolution ----------------------------------------
 
 
-def _glog_available() -> bool:
-    """Return True if autoware_glog_component is installed in the ament index."""
+@functools.lru_cache(maxsize=None)
+def _package_installed(package: str) -> bool:
+    """Return True if *package* is installed in the ament index."""
     try:
         from ament_index_python.packages import get_package_share_directory
 
-        get_package_share_directory("autoware_glog_component")
+        get_package_share_directory(package)
         return True
     except Exception:  # noqa: BLE001
         return False
@@ -140,7 +142,8 @@ def populate_builder(
 
     composables_by_target: dict[str, list[dict[str, Any]]] = defaultdict(list)
     container_entries: dict[str, _MemberEntry] = {}
-    inject_glog = _glog_available()
+    # Components each container loads before its members; those of uninstalled packages are left out.
+    container_components: dict[str, list[ComposableSpec]] = {}
 
     for n in nodes:
         state = n["launcher"]["launch_state"]
@@ -169,7 +172,13 @@ def populate_builder(
             member_dir(member)
             spec = NodeSpec(name=member, cmd=container_cmdline(n))
             entry = builder.add_node(spec)
-            container_entries[node_fqn(name, n.get("namespace"))] = entry
+            target_fqn = node_fqn(name, n.get("namespace"))
+            container_entries[target_fqn] = entry
+            container_components[target_fqn] = [
+                container_component_spec(c, target_fqn)
+                for c in n["launcher"].get("container_components", [])
+                if _package_installed(c["package"])
+            ]
 
         elif state == "ros2_launch_file":
             is_global_loader = is_global_parameter_loader(n["launcher"])
@@ -183,18 +192,19 @@ def populate_builder(
         # composable_node: handled below by the container hook
 
     for target_fqn, members in composables_by_target.items():
-        entry = container_entries.get(target_fqn)
-        if entry is None:
+        if target_fqn not in container_entries:
             logger.warning(
                 "composable nodes target missing container %r; skipping %d members",
                 target_fqn,
                 len(members),
             )
-            continue
 
-        load_specs: list[ComposableSpec] = [glog_spec_for(target_fqn)] if inject_glog else []
-        for m in members:
+    for target_fqn, entry in container_entries.items():
+        load_specs = list(container_components[target_fqn])
+        for m in composables_by_target.get(target_fqn, []):
             load_specs.append(composable_spec(m, extra_param_files=global_files))
+        if not load_specs:
+            continue
 
         async def _hook(coord: Coordinator, *, specs=load_specs, ce=entry) -> None:
             ready_signal = ce.ready_signal

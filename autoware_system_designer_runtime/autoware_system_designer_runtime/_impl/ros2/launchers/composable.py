@@ -49,11 +49,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_GLOG_PKG = "autoware_glog_component"
-_GLOG_PLUGIN = "autoware::glog_component::GlogComponent"
-_GLOG_NAME = "glog_component"
-
-
 # ---- Parameter helpers (LoadNode service uses inline params only) -----------
 
 
@@ -217,15 +212,14 @@ def composable_spec(spec: Mapping, extra_param_files: Optional[list[str]] = None
     )
 
 
-def glog_spec_for(container_target_fqn: str) -> ComposableSpec:
-    """Glog companion for one container, named after it so siblings sharing a namespace stay distinct."""
-    container_ns, _, container_name = container_target_fqn.rpartition("/")
-    node_name = f"{_GLOG_NAME}_{container_name}"
+def container_component_spec(component: Mapping, container_target_fqn: str) -> ComposableSpec:
+    """Component a container loads before its members, in the container namespace."""
+    container_ns = container_target_fqn.rpartition("/")[0]
     return ComposableSpec(
-        name=f"{container_ns}/{node_name}",
-        package=_GLOG_PKG,
-        plugin=_GLOG_PLUGIN,
-        node_name=node_name,
+        name=f"{container_ns}/{component['name']}",
+        package=component["package"],
+        plugin=component["plugin"],
+        node_name=component["name"],
         namespace=container_ns or "/",
         target_container_fqn=container_target_fqn,
     )
