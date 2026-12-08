@@ -89,9 +89,11 @@ def collect_instance_data(instance: "Instance") -> InstanceData:
     if instance.entity_type == "node":
         data["package"] = instance.launch_manager.package_name
         data["parameter_files_all"] = _collect_parameter_files(instance)
-        data["launcher"] = collect_launcher_data(instance)
+        # A design-only node is launched outside the design and carries no launcher.
         if instance.launch_manager.design_only:
             data["design_only"] = True
+        else:
+            data["launcher"] = collect_launcher_data(instance)
 
     return data
 

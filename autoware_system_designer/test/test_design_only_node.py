@@ -36,11 +36,11 @@ def run(tmp_path_factory):
     )
 
 
-def test_design_only_node_exports_ports_and_nothing_to_launch(run):
+def test_design_only_node_exports_ports_and_no_launcher(run):
     nodes = _nodes(run.structure("default")["data"])
 
     assert nodes["tool"]["design_only"] is True
-    assert nodes["tool"]["launcher"] == {}
+    assert "launcher" not in nodes["tool"]
     assert {port["name"] for port in nodes["tool"]["out_ports"]} == {"goal"}
     assert "design_only" not in nodes["user"]
 
@@ -65,7 +65,7 @@ def test_node_group_pattern_leaves_design_only_node_out(run):
     nodes = _nodes(run.structure("default")["data"])
 
     assert nodes["user"]["launcher"]["launch_state"] == "composable_node"
-    assert nodes["tool"]["launcher"] == {}
+    assert "launcher" not in nodes["tool"]
 
 
 def test_design_only_events_fire_once_and_end_at_inputs(run):
