@@ -19,7 +19,6 @@ import jsonschema
 import pytest
 
 from autoware_system_designer.schema import json_schema_loader as loader
-from autoware_system_designer.schema.format_version import FormatVersionError
 
 SCHEMA_DIR = Path(loader.__file__).parent
 SCHEMA_FILES = sorted(SCHEMA_DIR.glob("*/*.json"))
@@ -134,13 +133,13 @@ def test_merge_patch_follows_rfc7386():
     assert target == {"a": {"b": 1, "c": [1, 2]}, "d": "keep", "e": 0}
 
 
-@pytest.mark.parametrize("base", ["0.5.0", "0.6.0", "not-a-version"])
+@pytest.mark.parametrize("base", ["0.5.0", "0.6.0", "0.4", "not-a-version", 5])
 def test_patch_base_must_be_an_earlier_version(tmp_path, monkeypatch, base):
     (tmp_path / "0.5.0").mkdir()
     (tmp_path / "0.5.0" / "system.json").write_text(json.dumps({loader.BASE_KEY: base}))
     monkeypatch.setattr(loader, "get_schema_path", lambda entity, version: tmp_path / version / f"{entity}.json")
 
-    with pytest.raises((ValueError, FormatVersionError)):
+    with pytest.raises(ValueError, match="must name an earlier version"):
         loader._composed_schema("system", "0.5.0")
 
 

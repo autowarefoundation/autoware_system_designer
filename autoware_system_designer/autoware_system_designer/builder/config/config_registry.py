@@ -241,7 +241,7 @@ class ConfigRegistry:
 
         # Track files whose format version is newer than the tool supports.
         # Populated during _load_entities; surfaced to the user when the build fails.
-        self.newer_version_files: List[str] = []
+        self.newer_version_files: List[Tuple[str, str, str]] = []
 
         self.strict = strict
 
@@ -322,7 +322,7 @@ class ConfigRegistry:
                     logger.warning(f"Skipping E/E design file that fails to load: {e}{format_source(src)}")
                     continue
                 error = annotate_error(e, f"loading design file {file_path}", src)
-                # Newer-minor files loaded so far may be related to the failure.
+                # Newer-version files loaded so far may be related to the failure.
                 if self.newer_version_files:
                     error.add_hint(format_mismatch_hint(self.newer_version_files))
                 if error is e:

@@ -98,7 +98,7 @@ def test_bad_major_version_fails(tmp_path):
     assert "format version" in str(excinfo.value).lower()
 
 
-def test_minor_version_hint_surfaces_on_failure(tmp_path, capfd):
+def test_newer_version_hint_surfaces_on_failure(tmp_path, capfd):
     workspace = stage_case("errors_minor_hint", tmp_path)
     with pytest.raises(SystemDesignerError):
         run_pipeline(workspace, "hint_pkg/Hint.system.yaml", tmp_path)
@@ -124,7 +124,7 @@ def test_error_reported_once_with_context_frames(tmp_path):
     assert len(exc.context) >= 4
 
 
-def test_minor_version_hint_attached_as_data(tmp_path):
+def test_newer_version_hint_attached_as_data(tmp_path):
     workspace = stage_case("errors_minor_hint", tmp_path)
     with pytest.raises(SystemDesignerError) as excinfo:
         run_pipeline(workspace, "hint_pkg/Hint.system.yaml", tmp_path)

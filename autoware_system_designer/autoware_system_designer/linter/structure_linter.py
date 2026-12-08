@@ -157,7 +157,7 @@ class StructureLinter:
                 return
 
             # Validate against JSON Schema
-            issues = validate_against_schema(
+            schema_issues = validate_against_schema(
                 config,
                 entity_type=entity_type,
                 format_version=format_version,
@@ -165,15 +165,14 @@ class StructureLinter:
             )
 
             # Run semantic checks (cross-field validation that JSON Schema can't express)
-            semantic_checks = get_semantic_checks(entity_type)
-            for check in semantic_checks:
+            semantic_issues = []
+            for check in get_semantic_checks(entity_type):
                 try:
-                    semantic_issues = list(check(config))
-                    issues.extend(semantic_issues)
+                    semantic_issues.extend(check(config))
                 except Exception as exc:
                     result.add_error(f"Semantic check error: {str(exc)}")
 
-            # Errors in a file of a newer format version may come from features this tool lacks.
+            # Schema errors in a file of a newer format version may come from features this tool lacks.
             upgrade_hint = (
                 f" [declared format {ver_result.file_version} is newer than the supported "
                 f"{ver_result.supported_version}; upgrade autoware_system_designer]"
@@ -182,7 +181,8 @@ class StructureLinter:
             )
 
             # Report issues
-            for issue in issues:
+            reported = [(issue, upgrade_hint) for issue in schema_issues] + [(issue, "") for issue in semantic_issues]
+            for issue, hint in reported:
                 # Skip format-version issues here; already reported above
                 # with proper warning/error distinction.
                 if issue.yaml_path == "/autoware_system_design_format":
@@ -191,7 +191,7 @@ class StructureLinter:
                 src = SourceLocation(file_path=file_path, yaml_path=loc.yaml_path, line=loc.line, column=loc.column)
                 suffix = format_source(src)
                 result.add_error(
-                    f"{issue.message}{upgrade_hint}{suffix}",
+                    f"{issue.message}{hint}{suffix}",
                     line=loc.line,
                     column=loc.column,
                     yaml_path=loc.yaml_path,

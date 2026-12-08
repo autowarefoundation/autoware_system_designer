@@ -19,7 +19,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
-from autoware_system_designer.schema.format_version import parse_format_version
+from autoware_system_designer.schema.format_version import FormatVersionError, parse_format_version
 
 # Schema cache to avoid reloading files
 _SCHEMA_CACHE: Dict[str, dict] = {}
@@ -168,7 +168,11 @@ def _composed_schema(entity_type: str, version: str) -> dict:
     if base_version is None:
         schema = raw
     else:
-        if not isinstance(base_version, str) or _version_key(base_version) >= _version_key(version):
+        try:
+            is_earlier = isinstance(base_version, str) and _version_key(base_version) < _version_key(version)
+        except FormatVersionError:
+            is_earlier = False
+        if not is_earlier:
             raise ValueError(f"{schema_path}: '{BASE_KEY}' must name an earlier version, got {base_version!r}")
         if not get_schema_path(entity_type, base_version).exists():
             raise ValueError(f"{schema_path}: base schema {entity_type} {base_version} does not exist")
