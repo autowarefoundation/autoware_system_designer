@@ -174,8 +174,8 @@ def _format_version_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
             message=result.message,
             yaml_path="/autoware_system_design_format",
         )
-    # minor_newer is intentionally not emitted here; SchemaIssues are
-    # treated as hard errors by validate_all().  The minor-version
+    # newer is intentionally not emitted here; SchemaIssues are
+    # treated as hard errors by validate_all().  The newer-version
     # warning is handled at the config_registry and linter layers.
 
 
