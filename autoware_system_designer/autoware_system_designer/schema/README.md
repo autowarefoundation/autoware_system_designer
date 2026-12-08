@@ -9,6 +9,8 @@ A design file is validated against the schema of the version it declares, resolv
 
 ## Adding a format version
 
+- A version is incremented only by a format change:
+  a change of a root key of an entity type is a minor version, a change below a root key is a patch version.
 - A version folder holds only the entity types that change in that version.
 - A released schema file is never modified.
 - A new schema file is a patch over the previous version of the same entity type:
