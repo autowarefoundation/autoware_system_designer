@@ -42,7 +42,7 @@ def _collect_packages_from_data(
     packages_without_provider: Optional[Set[str]] = None,
 ) -> None:
     """Collect package names by ECU from serialized system structure data."""
-    if instance_data.get("entity_type") == "node":
+    if instance_data.get("entity_type") == "node" and not instance_data.get("design_only"):
         pkg = instance_data.get("launcher", {}).get("package", "") or instance_data.get("package", "")
         compute_unit = instance_data.get("compute_unit", "")
         if pkg and compute_unit and _should_include_package(pkg, package_resolution_by_name, packages_without_provider):
@@ -92,7 +92,7 @@ def generate_build_scripts(
             # Helper function to recursively collect packages
             def collect_packages(instance):
                 # If it's a node, find its package
-                if instance.entity_type == "node" and instance.configuration:
+                if instance.entity_type == "node" and instance.configuration and not instance.configuration.design_only:
                     pkg = instance.configuration.package
                     if (
                         pkg

@@ -38,12 +38,13 @@ Represents a single ROS 2 node.
 - `description`: (Optional) Brief explanation of the node's role.
 - `package`: Dictionary defining the ROS 2 package information.
   - `name`: ROS 2 package name.
-  - `provider`: Provider of the package (e.g., `dummy`, `tier4`, `autoware`).
+  - `provider`: Provider of the package (e.g., `dummy`, `tier4`, `autoware`). Optional for a `design_only` node (0.5.0).
 - `launch`: Dictionary defining execution details.
   - `plugin`: C++ class name (component) or script entry point.
   - `executable`: (Optional) Name of the executable.
   - `ros2_launch_file`: (Required if `executable` and `plugin` are not set) Alternative setting used for normal ros2 launcher wrapper.
   - `node_output`: (Optional) `screen`, `log`, etc.
+  - `launch_state`: (Optional, 0.5.0) `design_only` for a node that is in the graph for its ports only, served by a process started outside the design (e.g. a tool plugin running inside a visualizer). It takes no `plugin`, `executable` or `ros2_launch_file`; the node is neither built nor launched, node groups leave it out, and its package is no build target. Without `processes`, its outputs fire once and its inputs end their event chains.
 - `subscribers`: List of input ports (subscribers).
   - `name`: Port name. Can include slashes (e.g., `perception/objects`).
   - `description`: (Optional) Brief explanation of the port.

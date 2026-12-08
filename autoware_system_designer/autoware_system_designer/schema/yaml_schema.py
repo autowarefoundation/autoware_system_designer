@@ -6,7 +6,11 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 import jsonschema
 
 from autoware_system_designer.common.parameter_types import is_supported_parameter_type, normalize_type_name
-from autoware_system_designer.schema.format_version import check_format_version
+from autoware_system_designer.schema.format_version import (
+    FormatVersionError,
+    check_format_version,
+    parse_format_version,
+)
 from autoware_system_designer.schema.json_schema_loader import load_schema
 
 JsonPointer = str
@@ -99,13 +103,19 @@ def _node_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
         launch = None
 
     issues: List[SchemaIssue] = []
+    design_only = launch is not None and launch.get("launch_state") == "design_only"
 
     if launch is not None:
-        has_plugin = "plugin" in launch
-        has_executable = "executable" in launch
-        has_ros2_launch_file = "ros2_launch_file" in launch
+        launch_targets = [key for key in ("plugin", "executable", "ros2_launch_file") if key in launch]
 
-        if not (has_plugin or has_executable or has_ros2_launch_file):
+        if design_only and launch_targets:
+            issues.append(
+                SchemaIssue(
+                    message=f"A design_only node launches nothing; remove {launch_targets} from its launch config",
+                    yaml_path="/launch",
+                )
+            )
+        elif not design_only and not launch_targets:
             issues.append(
                 SchemaIssue(
                     message="Launch config must have at least one of: 'plugin', 'executable', or 'ros2_launch_file'",
@@ -113,8 +123,31 @@ def _node_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
                 )
             )
 
+    # From format 0.5.0 the schema leaves the provider optional; a node that is built still needs one.
+    package = config.get("package")
+    if (
+        not design_only
+        and isinstance(package, dict)
+        and "provider" not in package
+        and _declares_at_least(config, (0, 5, 0))
+    ):
+        issues.append(
+            SchemaIssue(
+                message="'provider' is required in the package of a node that is not design_only",
+                yaml_path="/package",
+            )
+        )
+
     issues.extend(_parameter_type_semantics(config.get("param_values"), base_path="/param_values"))
     return issues
+
+
+def _declares_at_least(config: Dict[str, Any], version: Tuple[int, int, int]) -> bool:
+    try:
+        declared = parse_format_version(config.get("autoware_system_design_format"))
+    except FormatVersionError:
+        return False
+    return (declared.major, declared.minor, declared.patch) >= version
 
 
 def _parameter_set_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:

@@ -177,12 +177,12 @@ def test_patch_base_must_exist(tmp_path, monkeypatch):
         # exact file
         ("system", "0.3.2", "0.3.2"),
         ("node", "0.4.1", "0.4.1"),
+        ("node", "0.5.0", "0.5.0"),
         # no file at the declared version: closest older version
         ("node", "0.3.1", "0.3.0"),
         ("module", "0.4.1", "0.4.0"),
         ("parameter_set", "0.5.0", "0.4.0"),
-        ("node", "0.5.0", "0.4.1"),
-        ("node", "0.9.0", "0.4.1"),
+        ("node", "0.9.0", "0.5.0"),
         # declared version older than any file: oldest available
         ("node", "0.1.0", "0.2.1"),
         # other spellings of a version resolve as its canonical form

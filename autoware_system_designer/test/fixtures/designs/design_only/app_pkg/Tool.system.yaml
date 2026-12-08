@@ -1,0 +1,35 @@
+autoware_system_design_format: 0.5.0
+
+name: Tool.system
+
+description: System with a design-only tool node beside a built node.
+
+modes:
+  - name: default
+    default: true
+
+compute_units:
+  - name: main_ecu
+
+components:
+  - name: tool
+    entity: PoseTool.node
+    compute_unit: main_ecu
+  - name: user
+    entity: GoalUser.node
+    compute_unit: main_ecu
+  - name: marker
+    entity: SceneMarker.node
+    compute_unit: main_ecu
+
+connections:
+  - - user.subscriber.goal
+    - tool.publisher.goal
+  - - tool.subscriber.current_pose
+    - user.publisher.pose
+
+node_groups:
+  - name: all_nodes
+    type: ros2_component_container
+    nodes:
+      - /*

@@ -279,6 +279,11 @@ class NodeConfig(Config):
     param_values: Optional[List[ParameterValueDefinition]] = None
     processes: Optional[List[ProcessDict]] = None
 
+    @property
+    def design_only(self) -> bool:
+        """Ports only; the process serving them is started outside the design."""
+        return (self.launch or {}).get("launch_state") == "design_only"
+
 
 @dataclass
 class ModuleConfig(Config):

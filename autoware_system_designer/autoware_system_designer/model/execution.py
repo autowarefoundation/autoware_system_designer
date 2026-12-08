@@ -23,6 +23,8 @@ class LaunchState(str, Enum):
     SINGLE_NODE = "single_node"
     COMPOSABLE_NODE = "composable_node"
     NODE_CONTAINER = "node_container"
+    # In the graph for its ports only; served by a process started outside the design, so nothing is built or launched.
+    DESIGN_ONLY = "design_only"
 
     @classmethod
     def from_config(cls, launch: Optional[Dict[str, Any]]) -> "LaunchState":
@@ -124,6 +126,8 @@ class LaunchConfig:
 
     def _update_launch_state(self, *, override_launch_state: Optional[LaunchState] = None) -> None:
         """Set launch_state from current members."""
+        if self.launch_state == LaunchState.DESIGN_ONLY:
+            return
         if self.ros2_launch_file not in (None, ""):
             self.launch_state = LaunchState.ROS2_LAUNCH_FILE
         elif override_launch_state == LaunchState.NODE_CONTAINER:

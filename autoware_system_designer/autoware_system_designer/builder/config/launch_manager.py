@@ -52,10 +52,16 @@ class LaunchManager:
         """Convenience access for code that expects launch_manager.package_name."""
         return self.launch_config.package_name
 
+    @property
+    def design_only(self) -> bool:
+        return self.launch_config.launch_state == LaunchState.DESIGN_ONLY
+
     def get_launcher_data(self, instance: "Instance") -> Dict[str, Any]:
-        """Build full launcher dict for this node instance (for generation/serialization)."""
+        """Build full launcher dict for this node instance (for generation/serialization); empty when nothing is launched."""
 
         cfg = self.launch_config
+        if self.design_only:
+            return {}
         resolved_args = cfg.args if cfg.launch_time_args else instance.parameter_manager.resolve_substitutions(cfg.args)
 
         launcher_data: Dict[str, Any] = {

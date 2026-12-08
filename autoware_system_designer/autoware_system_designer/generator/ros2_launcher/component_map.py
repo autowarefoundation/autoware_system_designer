@@ -31,22 +31,37 @@ def _extract_node_data(node_instance: Dict[str, Any], namespace: str) -> Dict[st
 
 
 def collect_component_nodes(component_data: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Collect launcher node payloads from serialized component data."""
+    """Collect launcher node payloads from serialized component data; nodes with nothing to launch are left out."""
     nodes: List[Dict[str, Any]] = []
 
     def traverse(current_data: Dict[str, Any]):
         for child in current_data.get("children", []):
             if child.get("entity_type") == "node":
-                nodes.append(_extract_node_data(child, child.get("namespace")))
+                if child.get("launcher"):
+                    nodes.append(_extract_node_data(child, child.get("namespace")))
             elif child.get("entity_type") == "module":
                 traverse(child)
 
     if component_data.get("entity_type") == "module":
         traverse(component_data)
-    elif component_data.get("entity_type") == "node":
+    elif component_data.get("entity_type") == "node" and component_data.get("launcher"):
         nodes.append(_extract_node_data(component_data, component_data.get("namespace")))
 
     return nodes
+
+
+def _design_only_component(component: Dict[str, Any]) -> bool:
+    """A component whose nodes are all design-only; it gets no launcher."""
+    nodes: List[Dict[str, Any]] = []
+
+    def traverse(entity: Dict[str, Any]):
+        if entity.get("entity_type") == "node":
+            nodes.append(entity)
+        for child in entity.get("children", []):
+            traverse(child)
+
+    traverse(component)
+    return bool(nodes) and all(node.get("design_only") for node in nodes)
 
 
 def build_serialized_system_component_maps(
@@ -58,6 +73,8 @@ def build_serialized_system_component_maps(
     component_map: Dict[Tuple[str, str], list] = {}
 
     for component in system_data.get("children", []):
+        if _design_only_component(component):
+            continue
         compute_unit = component.get("compute_unit", "")
         component_name = component.get("name", "")
         component_key = (compute_unit, component_name)
