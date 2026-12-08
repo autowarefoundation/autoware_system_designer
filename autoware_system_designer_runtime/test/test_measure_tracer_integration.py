@@ -28,7 +28,7 @@ from autoware_system_designer_runtime._impl.measure.monitor import RateMonitor
 from autoware_system_designer_runtime._impl.measure.node_graph import NodeGraph
 from autoware_system_designer_runtime._impl.measure.node_stats import analyze
 from autoware_system_designer_runtime._impl.measure.session import locate_tracer, tracer_env
-from autoware_system_designer_runtime._impl.measure.trace_reader import FLAG_CLOCK_LAST, read_trace_dir
+from autoware_system_designer_runtime._impl.measure.trace_reader import FLAG_CLOCK_LAST, FLAG_NO_INFO, read_trace_dir
 from autoware_system_designer_runtime._impl.measure.tracer import TraceControl
 
 from .measure_fixtures import in_port, node, out_port, process, system
@@ -395,3 +395,7 @@ def test_stamp_ages_follow_their_switch(tmp_path, ros_domain_id):
     (proc_trace,) = read_trace_dir(trace_dir).processes.values()
     stamps = [p for p in proc_trace.publishes if p.stamp_ns is not None]
     assert stamps and all(25_000_000 <= p.t_in - p.stamp_ns < 40_000_000 for p in stamps)
+    # In one process a take names its publisher by the gid of the publisher's name-table line.
+    publisher = {e.gid for e in proc_trace.endpoints.values() if e.topic == "/pose" and e.kind == "pub"}
+    takes = {t.gid for t in proc_trace.takes if not t.flags & FLAG_NO_INFO}
+    assert len(publisher) == 1 and takes == publisher

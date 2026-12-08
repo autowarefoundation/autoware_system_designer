@@ -87,7 +87,7 @@ typedef struct asd_trace_record {
   uint64_t t_ns;   // take/timer/clock: wall time of the call; publish: entry time
   uint64_t t2_ns;  // take: source_timestamp; publish: exit time; clock: ROS time value
   uint64_t handle; // address of the rcl object; joins the name table (clock: rcl_clock_t)
-  uint8_t gid[ASD_TRACE_GID_SIZE];  // take: publisher gid
+  uint8_t gid[ASD_TRACE_GID_SIZE];  // take: publisher gid, RMW_GID_STORAGE_SIZE bytes then zeros
   uint64_t seq;    // take: publication_sequence_number; publish: message stamp (ASD_FLAG_STAMP)
 } asd_trace_record_t;
 

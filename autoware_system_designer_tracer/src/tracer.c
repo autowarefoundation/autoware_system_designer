@@ -269,6 +269,16 @@ __attribute__((destructor)) static void tracer_fini(void)
 
 // ---- event records --------------------------------------------------------------
 
+// A gid in the recorded width: the distribution's RMW_GID_STORAGE_SIZE bytes (24 on Humble,
+// 16 on Jazzy and later), zero after them.
+_Static_assert(RMW_GID_STORAGE_SIZE <= ASD_TRACE_GID_SIZE, "a gid fits the recorded width");
+
+static void gid_copy(uint8_t out[ASD_TRACE_GID_SIZE], const rmw_gid_t * gid)
+{
+  memcpy(out, gid->data, RMW_GID_STORAGE_SIZE);
+  memset(out + RMW_GID_STORAGE_SIZE, 0, ASD_TRACE_GID_SIZE - RMW_GID_STORAGE_SIZE);
+}
+
 static asd_trace_record_t * claim_record(uint64_t handle, uint64_t t_ns, uint64_t t2_ns, uint8_t flags)
 {
   asd_trace_record_t * r = asd_events_claim(&g.events);
@@ -484,7 +494,7 @@ static void observe_take(const void * subscription, const rmw_message_info_t * i
   if (r == NULL) {
     return;
   }
-  memcpy(r->gid, info->publisher_gid.data, ASD_TRACE_GID_SIZE);
+  gid_copy(r->gid, &info->publisher_gid);
   r->seq = info->publication_sequence_number;
   if (info->from_intra_process) {
     r->flags |= ASD_FLAG_FROM_INTRA;
@@ -562,9 +572,11 @@ static void observe_clock(const rcl_clock_t * clock, int64_t ros_ns)
 static void gid_hex(const rmw_gid_t * gid, char out[ASD_TRACE_GID_SIZE * 2 + 1])
 {
   static const char digits[] = "0123456789abcdef";
+  uint8_t bytes[ASD_TRACE_GID_SIZE];
+  gid_copy(bytes, gid);
   for (unsigned i = 0; i < ASD_TRACE_GID_SIZE; ++i) {
-    out[2 * i] = digits[gid->data[i] >> 4];
-    out[2 * i + 1] = digits[gid->data[i] & 0xf];
+    out[2 * i] = digits[bytes[i] >> 4];
+    out[2 * i + 1] = digits[bytes[i] & 0xf];
   }
   out[ASD_TRACE_GID_SIZE * 2] = '\0';
 }
