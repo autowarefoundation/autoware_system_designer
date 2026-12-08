@@ -178,7 +178,6 @@
   // runs on a click on a step.
   function depthMeter(levels, onSelect) {
     const meter = element("div", "depth-meter");
-    meter.style.setProperty("--steps", levels);
     const steps = Array.from({ length: levels }, (_, index) => {
       const step = element("button", "depth-step");
       step.type = "button";
