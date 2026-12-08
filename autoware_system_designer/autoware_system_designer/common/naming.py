@@ -17,6 +17,9 @@
 import hashlib
 import re
 
+# Package whose launch file sets global parameters outside the system design.
+GLOBAL_PARAMETER_LOADER_PACKAGE = "autoware_global_parameter_loader"
+
 
 def pascal_to_snake(name: str) -> str:
     """Convert PascalCase to snake_case.

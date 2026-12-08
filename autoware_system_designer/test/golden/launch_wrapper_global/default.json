@@ -1,0 +1,391 @@
+{
+  "data": {
+    "children": [
+      {
+        "children": [],
+        "compute_unit": "main_ecu",
+        "entity_type": "node",
+        "events": [
+          {
+            "action_ids": [
+              "id_bfabddf7b3e114eb"
+            ],
+            "error_rate": null,
+            "expected_latency_ms": null,
+            "frequency": null,
+            "latch_ids": [],
+            "name": "load",
+            "process_event": true,
+            "read_ids": [],
+            "timeout": null,
+            "trigger_ids": [],
+            "type": "or",
+            "unique_id": "id_ed0dbbef50615526",
+            "warn_rate": null
+          }
+        ],
+        "in_ports": [],
+        "launcher": {
+          "args": "",
+          "global_parameters": [
+            {
+              "name": "use_sim_time",
+              "type": "bool",
+              "value": false
+            },
+            {
+              "name": "vehicle_code",
+              "type": "string",
+              "value": "001"
+            }
+          ],
+          "launch_state": "ros2_launch_file",
+          "launch_time_param_files": [],
+          "node_output": "screen",
+          "package": "global_wrapper_pkg",
+          "param_files": [],
+          "param_values": [
+            {
+              "name": "map_file",
+              "parameter_type": "DEFAULT",
+              "type": "string",
+              "value": "/opt/maps/lanelet2_map.osm"
+            }
+          ],
+          "ports": [
+            {
+              "name": "vector_map",
+              "remap_target": "~/output/vector_map",
+              "topic": "/map/vector_map_loader/vector_map"
+            }
+          ],
+          "ros2_launch_file": "map_loader.launch.xml"
+        },
+        "links": [],
+        "name": "map",
+        "namespace": "/map",
+        "out_ports": [
+          {
+            "connected_ids": [
+              "id_0f747866032a06a9"
+            ],
+            "event": {
+              "action_ids": [
+                "id_0f747866032a06a9"
+              ],
+              "error_rate": null,
+              "expected_latency_ms": null,
+              "frequency": null,
+              "latch_ids": [],
+              "name": "output_vector_map",
+              "process_event": false,
+              "read_ids": [],
+              "timeout": null,
+              "trigger_ids": [
+                "id_ed0dbbef50615526"
+              ],
+              "type": "to_output",
+              "unique_id": "id_bfabddf7b3e114eb",
+              "warn_rate": null
+            },
+            "is_global": false,
+            "is_outward": true,
+            "is_remapped": false,
+            "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+            "name": "vector_map",
+            "namespace": [
+              "map",
+              "vector_map_loader"
+            ],
+            "port_path": "/map/vector_map_loader/output/vector_map",
+            "remap_target": "~/output/vector_map",
+            "role": "publisher",
+            "topic": [
+              "map",
+              "vector_map_loader",
+              "vector_map"
+            ],
+            "unique_id": "id_bfabddf7b3e114eb"
+          }
+        ],
+        "package": "global_wrapper_pkg",
+        "parameter_files_all": [],
+        "parameters": [
+          {
+            "name": "map_file",
+            "parameter_type": "DEFAULT",
+            "source": {
+              "column": 5,
+              "file_path": "${workspace_root}/ws/global_wrapper_pkg/MapWrapper.node.yaml",
+              "line": 23,
+              "yaml_path": "/param_values/0"
+            },
+            "type": "string",
+            "value": "/opt/maps/lanelet2_map.osm"
+          }
+        ],
+        "path": "/map/vector_map_loader",
+        "source_file": "${workspace_root}/ws/global_wrapper_pkg/MapWrapper.node.yaml",
+        "unique_id": "id_fa5513e99d991965"
+      },
+      {
+        "children": [],
+        "compute_unit": "main_ecu",
+        "entity_type": "node",
+        "events": [
+          {
+            "action_ids": [],
+            "error_rate": null,
+            "expected_latency_ms": null,
+            "frequency": null,
+            "latch_ids": [],
+            "name": "consume",
+            "process_event": true,
+            "read_ids": [],
+            "timeout": null,
+            "trigger_ids": [
+              "id_0f747866032a06a9"
+            ],
+            "type": "on_input",
+            "unique_id": "id_ea6043f919d5a417",
+            "warn_rate": null
+          }
+        ],
+        "in_ports": [
+          {
+            "connected_ids": [
+              "id_bfabddf7b3e114eb"
+            ],
+            "event": {
+              "action_ids": [
+                "id_ea6043f919d5a417"
+              ],
+              "error_rate": null,
+              "expected_latency_ms": null,
+              "frequency": null,
+              "latch_ids": [],
+              "name": "input_vector_map",
+              "process_event": false,
+              "read_ids": [],
+              "timeout": null,
+              "trigger_ids": [
+                "id_bfabddf7b3e114eb"
+              ],
+              "type": "on_input",
+              "unique_id": "id_0f747866032a06a9",
+              "warn_rate": null
+            },
+            "is_global": false,
+            "is_outward": true,
+            "is_remapped": false,
+            "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+            "name": "vector_map",
+            "namespace": [
+              "user"
+            ],
+            "port_path": "/user/input/vector_map",
+            "remap_target": "~/input/vector_map",
+            "role": "subscriber",
+            "topic": [
+              "map",
+              "vector_map_loader",
+              "vector_map"
+            ],
+            "unique_id": "id_0f747866032a06a9"
+          }
+        ],
+        "launcher": {
+          "args": "",
+          "executable": "map_user_node",
+          "launch_state": "single_node",
+          "launch_time_param_files": [],
+          "node_output": "screen",
+          "package": "global_wrapper_pkg",
+          "param_files": [],
+          "param_values": [
+            {
+              "name": "use_sim_time",
+              "parameter_type": "GLOBAL",
+              "type": "bool",
+              "value": false
+            },
+            {
+              "name": "vehicle_code",
+              "parameter_type": "GLOBAL",
+              "type": "string",
+              "value": "001"
+            },
+            {
+              "name": "wheel_base",
+              "parameter_type": "DEFAULT",
+              "type": "double",
+              "value": 1.0
+            }
+          ],
+          "ports": [
+            {
+              "name": "vector_map",
+              "remap_target": "~/input/vector_map",
+              "topic": "/map/vector_map_loader/vector_map"
+            }
+          ]
+        },
+        "links": [],
+        "name": "user",
+        "namespace": "/",
+        "out_ports": [],
+        "package": "global_wrapper_pkg",
+        "parameter_files_all": [],
+        "parameters": [
+          {
+            "name": "wheel_base",
+            "parameter_type": "DEFAULT",
+            "source": {
+              "column": 5,
+              "file_path": "${workspace_root}/ws/global_wrapper_pkg/MapUser.node.yaml",
+              "line": 24,
+              "yaml_path": "/param_values/0"
+            },
+            "type": "double",
+            "value": 1.0
+          },
+          {
+            "name": "use_sim_time",
+            "parameter_type": "GLOBAL",
+            "source": {
+              "column": 7,
+              "file_path": "${workspace_root}/ws/global_wrapper_pkg/NestedGlobal.system.yaml",
+              "line": 14,
+              "yaml_path": "/global_parameters/param_values/0"
+            },
+            "type": "bool",
+            "value": false
+          },
+          {
+            "name": "vehicle_code",
+            "parameter_type": "GLOBAL",
+            "source": {
+              "column": 7,
+              "file_path": "${workspace_root}/ws/global_wrapper_pkg/NestedGlobal.system.yaml",
+              "line": 17,
+              "yaml_path": "/global_parameters/param_values/1"
+            },
+            "type": "string",
+            "value": "001"
+          }
+        ],
+        "path": "/user",
+        "source_file": "${workspace_root}/ws/global_wrapper_pkg/MapUser.node.yaml",
+        "unique_id": "id_d0dd6e7c9a7cc08c"
+      }
+    ],
+    "compute_unit": "",
+    "entity_type": "system",
+    "events": [],
+    "in_ports": [],
+    "links": [
+      {
+        "connection_type": "INTERNAL_TO_INTERNAL",
+        "from_port": {
+          "connected_ids": [
+            "id_0f747866032a06a9"
+          ],
+          "event": {
+            "action_ids": [
+              "id_0f747866032a06a9"
+            ],
+            "error_rate": null,
+            "expected_latency_ms": null,
+            "frequency": null,
+            "latch_ids": [],
+            "name": "output_vector_map",
+            "process_event": false,
+            "read_ids": [],
+            "timeout": null,
+            "trigger_ids": [
+              "id_ed0dbbef50615526"
+            ],
+            "type": "to_output",
+            "unique_id": "id_bfabddf7b3e114eb",
+            "warn_rate": null
+          },
+          "is_global": false,
+          "is_outward": false,
+          "is_remapped": false,
+          "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+          "name": "vector_map",
+          "namespace": [
+            "map",
+            "vector_map_loader"
+          ],
+          "port_path": "/map/vector_map_loader/output/vector_map",
+          "remap_target": "~/output/vector_map",
+          "role": "publisher",
+          "topic": [
+            "map",
+            "vector_map_loader",
+            "vector_map"
+          ],
+          "unique_id": "id_bfabddf7b3e114eb"
+        },
+        "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+        "to_port": {
+          "connected_ids": [
+            "id_bfabddf7b3e114eb"
+          ],
+          "event": {
+            "action_ids": [
+              "id_ea6043f919d5a417"
+            ],
+            "error_rate": null,
+            "expected_latency_ms": null,
+            "frequency": null,
+            "latch_ids": [],
+            "name": "input_vector_map",
+            "process_event": false,
+            "read_ids": [],
+            "timeout": null,
+            "trigger_ids": [
+              "id_bfabddf7b3e114eb"
+            ],
+            "type": "on_input",
+            "unique_id": "id_0f747866032a06a9",
+            "warn_rate": null
+          },
+          "is_global": false,
+          "is_outward": false,
+          "is_remapped": false,
+          "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+          "name": "vector_map",
+          "namespace": [
+            "user"
+          ],
+          "port_path": "/user/input/vector_map",
+          "remap_target": "~/input/vector_map",
+          "role": "subscriber",
+          "topic": [
+            "map",
+            "vector_map_loader",
+            "vector_map"
+          ],
+          "unique_id": "id_0f747866032a06a9"
+        },
+        "topic": "/map/vector_map_loader/vector_map",
+        "unique_id": "id_f59c26191629e4c2"
+      }
+    ],
+    "name": "NestedGlobal_default",
+    "namespace": "/",
+    "out_ports": [],
+    "parameters": [],
+    "path": "/",
+    "source_file": "${workspace_root}/ws/global_wrapper_pkg/NestedGlobal.system.yaml",
+    "unique_id": "id_13374aeb7c76ade8"
+  },
+  "metadata": {
+    "compute_units": [],
+    "mode": "default",
+    "system_name": "NestedGlobal"
+  },
+  "schema_version": "1.3"
+}
