@@ -441,13 +441,14 @@ def _is_duplicate(
 def _process_events(proc, analysis: Analysis, obs_for) -> list[Event]:
     t0 = analysis.window_start_ns - PREROLL_NS
     t1 = analysis.window_end_ns
+    process_topics = special_topics().process
     events: list[Event] = []
 
     for take in proc.takes:
         if take.t < t0 or take.t > t1:
             continue
         endpoint = proc.endpoint(take.handle, take.t)
-        if endpoint is None or endpoint.topic in special_topics().process:
+        if endpoint is None or endpoint.topic in process_topics:
             continue
         events.append(
             TakeEvent(
@@ -487,7 +488,7 @@ def _process_events(proc, analysis: Analysis, obs_for) -> list[Event]:
         if pub.t_in < t0 or pub.t_in > t1:
             continue
         endpoint = proc.endpoint(pub.handle, pub.t_in)
-        if endpoint is None or endpoint.topic in special_topics().process:
+        if endpoint is None or endpoint.topic in process_topics:
             continue
         node = obs_for(endpoint)
         events.append(
