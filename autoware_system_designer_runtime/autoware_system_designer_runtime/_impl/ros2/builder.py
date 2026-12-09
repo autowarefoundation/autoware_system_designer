@@ -174,6 +174,11 @@ def populate_builder(
             entry = builder.add_node(spec)
             target_fqn = node_fqn(name, n.get("namespace"))
             container_entries[target_fqn] = entry
+            if "container_components" not in n["launcher"]:
+                logger.warning(
+                    "container %r lists no container_components; the system structure predates schema 1.5",
+                    target_fqn,
+                )
             container_components[target_fqn] = [
                 container_component_spec(c, target_fqn)
                 for c in n["launcher"].get("container_components", [])

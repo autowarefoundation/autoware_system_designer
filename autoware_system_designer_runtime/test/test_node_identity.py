@@ -14,6 +14,8 @@
 
 """Names and values the runtime hands to ROS must survive rcl and stay unique."""
 
+import logging
+
 import pytest
 import yaml
 
@@ -70,3 +72,41 @@ def test_members_sharing_a_directory_are_rejected(tmp_path):
     system = {"children": [_single_node("a/b_c", 1.0), _single_node("a_b/c", 2.0)]}
     with pytest.raises(ValueError, match="share the directory"):
         populate_builder(system, config=ActorConfig(output_dir=tmp_path))
+
+
+def _container(**launcher):
+    return {
+        "entity_type": "node",
+        "name": "solo_container",
+        "namespace": "/",
+        "path": "/solo_container",
+        "launcher": {
+            "launch_state": "node_container",
+            "package": "rclcpp_components",
+            "executable": "component_container",
+            **launcher,
+        },
+    }
+
+
+def _builder_warnings(system, tmp_path, caplog):
+    """Warnings of populate_builder, read from its logger directly: the launch package's logger class bypasses caplog."""
+    builder_logger = logging.getLogger(populate_builder.__module__)
+    builder_logger.addHandler(caplog.handler)
+    try:
+        populate_builder(system, config=ActorConfig(output_dir=tmp_path))
+    finally:
+        builder_logger.removeHandler(caplog.handler)
+    return [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_container_without_container_components_is_reported(tmp_path, caplog):
+    warnings = _builder_warnings({"children": [_container()]}, tmp_path, caplog)
+
+    assert any("lists no container_components" in w for w in warnings)
+
+
+def test_container_with_container_components_is_not_reported(tmp_path, caplog):
+    warnings = _builder_warnings({"children": [_container(container_components=[])]}, tmp_path, caplog)
+
+    assert not any("container_components" in w for w in warnings)
