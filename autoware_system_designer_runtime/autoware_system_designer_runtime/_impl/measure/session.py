@@ -34,12 +34,14 @@ get the session's ``view`` on every change of state or of what it waits for.
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from ... import records
 from ...rates_record import NO_EXTRAS, Sample
@@ -124,6 +126,19 @@ def default_latency_out(
     return directory / records.new_record_name(stamp)
 
 
+@contextmanager
+def _gc_paused() -> Iterator[None]:
+    """Cyclic garbage collection off for the block: the analysis allocates millions of acyclic records,
+    and each full collection rescans them all."""
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if enabled:
+            gc.enable()
+
+
 def analyze_traces(
     trace_dir: Path,
     graph: NodeGraph,
@@ -147,45 +162,46 @@ def analyze_traces(
     holds its records. ``labels`` (launch id, compute unit) go into the file's run, ``sizes`` (by
     node path and output topic) into the outputs as ``size``.
     """
-    trace_set = read_trace_dir(trace_dir)
-    span_start, span_end = trace_set.time_span()
-    t0 = (window_start_ns if window_start_ns is not None else span_start) + settle_ns
-    t1 = window_end_ns if window_end_ns is not None else span_end
-    latest = t1 - int(MAX_WINDOW_S * NS_PER_S)
-    if t0 < latest:
-        logger.info("measure: the window is the last %g s of the recording", MAX_WINDOW_S)
-        t0 = latest
-    retained = trace_set.retained_from()
-    if retained is not None and retained > t0:
-        logger.warning(
-            "measure: an event ring wrapped inside the window; the window is the last %.1f s it holds",
-            (t1 - retained) / NS_PER_S,
+    with _gc_paused():
+        trace_set = read_trace_dir(trace_dir)
+        span_start, span_end = trace_set.time_span()
+        t0 = (window_start_ns if window_start_ns is not None else span_start) + settle_ns
+        t1 = window_end_ns if window_end_ns is not None else span_end
+        latest = t1 - int(MAX_WINDOW_S * NS_PER_S)
+        if t0 < latest:
+            logger.info("measure: the window is the last %g s of the recording", MAX_WINDOW_S)
+            t0 = latest
+        retained = trace_set.retained_from()
+        if retained is not None and retained > t0:
+            logger.warning(
+                "measure: an event ring wrapped inside the window; the window is the last %.1f s it holds",
+                (t1 - retained) / NS_PER_S,
+            )
+            t0 = retained
+        time_base = clock_for(trace_set, clock)
+        logger.info("measure: durations in %s", time_base.describe())
+        analysis = analyze(trace_set, graph, t0, t1, clock=time_base, exits=exits)
+        chains = trace_chains(analysis)
+        data, _diffs = build_latency_file(
+            graph,
+            analysis,
+            chains,
+            mode=mode,
+            probe=bool(probe),
+            started_ns=started_ns,
+            stamp_chains=trace_stamp_chains(analysis),
+            timelines=trace_timelines(analysis, graph),
         )
-        t0 = retained
-    time_base = clock_for(trace_set, clock)
-    logger.info("measure: durations in %s", time_base.describe())
-    analysis = analyze(trace_set, graph, t0, t1, clock=time_base, exits=exits)
-    chains = trace_chains(analysis)
-    data, _diffs = build_latency_file(
-        graph,
-        analysis,
-        chains,
-        mode=mode,
-        probe=bool(probe),
-        started_ns=started_ns,
-        stamp_chains=trace_stamp_chains(analysis),
-        timelines=trace_timelines(analysis, graph),
-    )
-    if probe is None:
-        data["run"]["probe"] = None
-    data["run"].update(labels or {})
-    for node in data.get("nodes") or []:
-        for output in node.get("outputs") or []:
-            size = (sizes or {}).get((node["node_path"], output["topic"]))
-            if size is not None:
-                output["size"] = size
-    write_latency_file(data, latency_out)
-    return data
+        if probe is None:
+            data["run"]["probe"] = None
+        data["run"].update(labels or {})
+        for node in data.get("nodes") or []:
+            for output in node.get("outputs") or []:
+                size = (sizes or {}).get((node["node_path"], output["topic"]))
+                if size is not None:
+                    output["size"] = size
+        write_latency_file(data, latency_out)
+        return data
 
 
 def describe_result(result: dict[str, Any], latency_out: Path, elapsed_s: float) -> str:
