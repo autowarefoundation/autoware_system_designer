@@ -27,7 +27,7 @@ import logging
 import os
 import struct
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Callable, Optional
 
 if TYPE_CHECKING:
     from ..core.coordinator import Coordinator, CoordinatorBuilder
@@ -173,9 +173,20 @@ class TracerSwitches:
         self._fixed = {name: bool((fixed or {}).get(name)) for name in FLAGS}
         self._wants: dict[object, dict[str, bool]] = {}
         self._state = dict(self._fixed)
+        self._listeners: list[Callable[[dict[str, bool]], None]] = []
 
     def state(self) -> dict[str, bool]:
         return dict(self._state)
+
+    def subscribe(self, listener: Callable[[dict[str, bool]], None]) -> Callable[[], None]:
+        """Calls ``listener`` with the state on every change, whoever made it; returns the unsubscribe."""
+        self._listeners.append(listener)
+
+        def unsubscribe() -> None:
+            if listener in self._listeners:
+                self._listeners.remove(listener)
+
+        return unsubscribe
 
     def want(self, owner: object, wants: dict[str, bool]) -> bool:
         """Sets what ``owner`` wants of the switches it names; returns whether the state changed."""
@@ -204,4 +215,7 @@ class TracerSwitches:
                     logger.warning("cannot switch %s: %s", name, exc)
                     state[name] = self._state[name]
         self._state = state
+        if changed:
+            for listener in list(self._listeners):
+                listener(self.state())
         return changed

@@ -237,6 +237,11 @@ class TraceSet:
         return samples
 
 
+def _signed(value: int) -> int:
+    """The int64 the tracer wrote into an unsigned 64-bit field."""
+    return value - (1 << 64) if value >= 1 << 63 else value
+
+
 def read_trace_file(path: Union[str, Path]) -> ProcessTrace:
     path = Path(path)
     # The file is sized for its capacity, a ring once claimed past it; only the claimed slots are read.
@@ -265,7 +270,7 @@ def read_trace_file(path: Union[str, Path]) -> ProcessTrace:
         elif kind == REC_TIMER:
             proc.timers.append(TimerFire(t, tid, pid, handle))
         elif kind == REC_PUBLISH:
-            proc.publishes.append(Publish(t, t2, tid, pid, handle, flags, seq if flags & FLAG_STAMP else None))
+            proc.publishes.append(Publish(t, t2, tid, pid, handle, flags, _signed(seq) if flags & FLAG_STAMP else None))
         elif kind == REC_CLOCK:
             proc.clocks.append(ClockSample(t, tid, pid, handle, t2, flags))
     proc.takes.sort(key=lambda r: r.t)

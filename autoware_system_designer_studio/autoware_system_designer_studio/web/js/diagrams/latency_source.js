@@ -165,8 +165,12 @@
         measurement.intra.add(key);
         return;
       }
-      checkRecord(record, index, "links", ["min_ms", "max_ms"]);
-      measurement.links.set(key, record);
+      // A link without a communication time carries its stamp age alone.
+      const ageOnly = record.stamp_age && record.mean_ms == null;
+      if (!ageOnly) {
+        checkRecord(record, index, "links", ["min_ms", "max_ms"]);
+        measurement.links.set(key, record);
+      }
       // Take ages per subscriber and topic: the publisher with most takes.
       if (record.stamp_age && record.subscriber) {
         const takeKey = outputKey(record.subscriber, record.topic);

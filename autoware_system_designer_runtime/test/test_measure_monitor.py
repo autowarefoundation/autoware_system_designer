@@ -411,6 +411,8 @@ def test_tracer_switches_are_on_while_fixed_or_wanted(tmp_path):
     control = TraceControl(tmp_path)
     control.create(events=False)
     switches = TracerSwitches(control)
+    heard = []
+    switches.subscribe(heard.append)
     assert control.flags() == {"sizes": False, "ages": False}
     assert switches.want("a", {"sizes": True}) is True
     assert switches.want("b", {"sizes": True}) is False
@@ -420,5 +422,7 @@ def test_tracer_switches_are_on_while_fixed_or_wanted(tmp_path):
     assert switches.release("a") is False
     assert switches.release("b") is True
     assert control.flags() == {"sizes": False, "ages": False}
+    # Every change reaches the listeners, one state per change, whoever made it.
+    assert [state["sizes"] for state in heard] == [True, True, False]
     fixed = TracerSwitches(control, {"sizes": True})
     assert fixed.want("a", {"sizes": False}) is False and fixed.state() == {"sizes": True, "ages": False}

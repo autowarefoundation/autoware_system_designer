@@ -203,6 +203,10 @@ class RuntimeCommands:
     def release_tracer_options(self, owner: object) -> bool:
         return self._switches.release(owner) if self._switches is not None else False
 
+    def subscribe_tracer_options(self, listener: Callable[[dict[str, bool]], None]) -> Optional[Callable[[], None]]:
+        """Calls ``listener`` with the switches' state on every change; the unsubscribe, None without the tracer."""
+        return self._switches.subscribe(listener) if self._switches is not None else None
+
     @property
     def resources(self) -> "ResourceMonitor":
         """CPU, memory and GPU use of the running members; created on first use."""

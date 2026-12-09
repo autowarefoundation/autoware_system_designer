@@ -157,6 +157,7 @@ class ControlChannel:
         self._resources_task: Optional[asyncio.Task] = None
         self._unsubscribe = None
         self._unsubscribe_measure = None
+        self._unsubscribe_options = None
         # Read position and the unterminated tail per followed (member, stream).
         self._offsets: dict[tuple[str, str], int] = {}
         self._partial: dict[tuple[str, str], bytes] = {}
@@ -177,6 +178,7 @@ class ControlChannel:
         os.chmod(self._path, 0o600)
         self._unsubscribe = self._states.subscribe(self._on_state)
         self._unsubscribe_measure = self._commands.subscribe_measure(self._on_measure)
+        self._unsubscribe_options = self._commands.subscribe_tracer_options(self._on_options)
         self._tail_task = asyncio.ensure_future(self._tail_logs())
         self._activity_task = asyncio.ensure_future(self._scan_activity())
         if self._commands.monitor is not None:
@@ -193,6 +195,9 @@ class ControlChannel:
         if self._unsubscribe_measure is not None:
             self._unsubscribe_measure()
             self._unsubscribe_measure = None
+        if self._unsubscribe_options is not None:
+            self._unsubscribe_options()
+            self._unsubscribe_options = None
         if self._server is not None:
             self._server.close()
         for client in list(self._clients):
@@ -241,8 +246,7 @@ class ControlChannel:
             self._clients.discard(client)
             client.close()
             self._prune_follows()
-            if self._commands.release_tracer_options(client):
-                self._broadcast_options()
+            self._commands.release_tracer_options(client)
 
     def _hello(self) -> dict[str, Any]:
         status = self._commands.status()
@@ -265,8 +269,8 @@ class ControlChannel:
         for client in list(self._clients):
             client.send_bytes(data)
 
-    def _broadcast_options(self) -> None:
-        self._broadcast({"event": "monitor.options", **(self._commands.tracer_options() or {})})
+    def _on_options(self, state: dict[str, bool]) -> None:
+        self._broadcast({"event": "monitor.options", **state})
 
     def _on_state(self, record: MemberRecord) -> None:
         self._broadcast({"event": "member", **record.as_dict()})
@@ -337,9 +341,7 @@ class ControlChannel:
             client.follows_rates = False
             return {"released": released}
         if method == "monitor.options":
-            state, changed = self._commands.want_tracer_options(client, params)
-            if changed:
-                self._broadcast_options()
+            state, _ = self._commands.want_tracer_options(client, params)
             return state
         if method == "resources.sample":
             return await self._commands.resource_usage(params.get("interval", 1.0))

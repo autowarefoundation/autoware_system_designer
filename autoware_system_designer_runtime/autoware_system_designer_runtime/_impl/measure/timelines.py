@@ -183,7 +183,10 @@ def _walk_run(
     # (node observed, node in the design, output topic, time bound, stamp, inferred)
     stack: list[tuple[Optional[NodeObs], NodeInfo, str, int, Optional[int], bool]] = []
 
+    # A publisher outside the design has no place on its timeline.
     def publish(pub: PubEvent, guessed: bool) -> None:
+        if pub.node.path is None:
+            return
         if not note((pub.node.path, pub.topic, KIND_PUBLISH), pub.t_in, guessed):
             return
         if pub.node.info is not None:

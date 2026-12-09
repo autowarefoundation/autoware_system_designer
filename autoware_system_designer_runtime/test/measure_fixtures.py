@@ -66,7 +66,7 @@ class TraceBuilder:
 
     def publish(self, t_in: int, t_out: int, tid: int, handle: int, stamp: int = 0) -> "TraceBuilder":
         flags = FLAG_STAMP if stamp else 0
-        self.records.append(RECORD.pack(3, flags, 0, tid, t_in, t_out, handle, bytes(24), stamp))
+        self.records.append(RECORD.pack(3, flags, 0, tid, t_in, t_out, handle, bytes(24), stamp % (1 << 64)))
         return self
 
     def clock(self, t: int, ros_ns: int, tid: int = 9, handle: int = 0xC10C, flags: int = 0) -> "TraceBuilder":

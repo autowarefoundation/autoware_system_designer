@@ -325,3 +325,20 @@ def test_a_take_with_its_stamp_gives_the_link_age_without_a_traced_publish(tmp_p
     analysis = analyze(read_trace_dir(tmp_path), graph, T0, T0 + 1 * S)
 
     assert analysis.link_ages[("/x", None, "/b")] == [31 * MS] * 10
+
+
+def test_a_link_without_a_valid_communication_time_keeps_its_stamp_age(tmp_path):
+    from autoware_system_designer_runtime._impl.measure.writer import build_latency_file
+
+    b = TraceBuilder(200).sub(0xB1, "/b", "/x")
+    t = T0
+    for _ in range(10):
+        b.take(t + 1 * MS, 2, 0xB1, 0, gid(1), stamp=t - 30 * MS)
+        t += 20 * MS
+    b.write(tmp_path)
+    graph = NodeGraph.from_system_structure(chain_design())
+    analysis = analyze(read_trace_dir(tmp_path), graph, T0, T0 + 1 * S)
+
+    data, _ = build_latency_file(graph, analysis, [], mode="Test", probe=False)
+    link = next(r for r in data["links"] if r["topic"] == "/x" and r["subscriber"] == "/b")
+    assert "mean_ms" not in link and link["stamp_age"]["mean_ms"] == 31.0

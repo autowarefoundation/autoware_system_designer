@@ -145,19 +145,21 @@ def _process_record(analysis: Analysis, node: NodeObs) -> dict[str, Any]:
 
 
 def _link_records(graph: NodeGraph, analysis: Analysis) -> list[dict[str, Any]]:
+    """Links with their communication time and stamp age; a link without a valid communication time
+    carries its stamp age alone."""
     records: list[dict[str, Any]] = []
-    for (topic, publisher, subscriber), values in sorted(
-        analysis.links.items(), key=lambda item: (item[0][0], item[0][1] or "", item[0][2])
-    ):
-        summary = summarize(values)
-        if summary is None:
+    keys = set(analysis.links) | set(analysis.link_ages)
+    for topic, publisher, subscriber in sorted(keys, key=lambda key: (key[0], key[1] or "", key[2])):
+        summary = summarize(analysis.links.get((topic, publisher, subscriber), []))
+        age_summary = summarize(analysis.link_ages.get((topic, publisher, subscriber), []), p99=True)
+        if summary is None and age_summary is None:
             continue
         record: dict[str, Any] = {"topic": topic}
         if publisher is not None:
             record["publisher"] = _path_of(analysis, publisher)
         record["subscriber"] = _path_of(analysis, subscriber)
-        record.update(summary.as_dict())
-        age_summary = summarize(analysis.link_ages.get((topic, publisher, subscriber), []), p99=True)
+        if summary is not None:
+            record.update(summary.as_dict())
         if age_summary is not None:
             record["stamp_age"] = age_summary.as_dict()
         records.append(record)
