@@ -460,7 +460,15 @@
       const { graph } = this;
       const timeline = this.measured.timelineFor(graph, [...group.onPath]);
       if (!timeline) return;
-      const at = timeline.at;
+      // Recorded offsets place the typical run: each at its median, the
+      // spread across runs left out.
+      const at = new Map(
+        [...timeline.at].map(([id, s]) => [
+          id,
+          T.summary({ ...s, min: s.mean, max: s.mean, sd: 0 }),
+        ]),
+      );
+      const v = (summary) => T.at(summary, this.driver);
       const offset = (summary, ms) =>
         T.add(summary, T.summary({ min: ms, mean: ms, max: ms }));
       const point = (summary) => ({
@@ -484,15 +492,15 @@
           .map((branch) => at.get(branch.fromId))
           .filter(Boolean);
         if (!outs.length && !ins.length) return;
-        const run = arrival.exec?.mean ?? 0;
+        const run = arrival.exec ? v(arrival.exec) : 0;
         const arrive = ins.length
-          ? ins.reduce((a, b) => (b.mean > a.mean ? b : a))
+          ? ins.reduce((a, b) => (v(b) > v(a) ? b : a))
           : null;
         const total = outs.length
-          ? outs.reduce((a, b) => (b.mean < a.mean ? b : a))
+          ? outs.reduce((a, b) => (v(b) < v(a) ? b : a))
           : offset(arrive, run);
         const earliest = offset(total, -run);
-        const start = arrive && arrive.mean > earliest.mean ? arrive : earliest;
+        const start = arrive && v(arrive) > v(earliest) ? arrive : earliest;
         placed.set(id, { arrive: arrive ?? start, start, total });
       });
       order.forEach((id) => {
@@ -503,7 +511,7 @@
           const from = placed.get(branch.fromId);
           if (!from) return;
           const here = T.add(from.total, branch.comm);
-          if (!arrive || here.mean > arrive.mean) arrive = here;
+          if (!arrive || v(here) > v(arrive)) arrive = here;
         });
         if (!arrive) return;
         const start = T.add(arrive, arrival.wait);
@@ -518,14 +526,14 @@
             .get(nextId)
             ?.branches.find((b) => b.fromId === id);
           if (!next || !branch) return;
-          const here = offset(next.arrive, -branch.comm.mean);
-          if (!total || here.mean < total.mean) total = here;
+          const here = offset(next.arrive, -v(branch.comm));
+          if (!total || v(here) < v(total)) total = here;
         });
         if (!total) return;
         const arrival = solution.arrivals.get(id);
-        const start = offset(total, -(arrival.exec?.mean ?? 0));
+        const start = offset(total, -(arrival.exec ? v(arrival.exec) : 0));
         placed.set(id, {
-          arrive: offset(start, -(arrival.wait?.mean ?? 0)),
+          arrive: offset(start, -(arrival.wait ? v(arrival.wait) : 0)),
           start,
           total,
         });
@@ -533,7 +541,7 @@
       // Nothing arrives before what feeds it: an earlier event moves up to its
       // latest feeder, its run shrinking before its end moves.
       const later = (summary, ms) =>
-        summary.mean >= ms ? summary : offset(summary, ms - summary.mean);
+        v(summary) >= ms ? summary : offset(summary, ms - v(summary));
       order.forEach((id) => {
         const place = placed.get(id);
         if (!place) return;
@@ -542,20 +550,20 @@
           const from = group.onPath.has(branch.fromId)
             ? placed.get(branch.fromId)
             : null;
-          if (from) feeder = Math.max(feeder, from.total.mean);
+          if (from) feeder = Math.max(feeder, v(from.total));
         });
-        if (feeder <= place.arrive.mean) return;
+        if (feeder <= v(place.arrive)) return;
         const arrive = later(place.arrive, feeder);
-        const start = later(place.start, arrive.mean);
+        const start = later(place.start, v(arrive));
         placed.set(id, {
           arrive,
           start,
-          total: later(place.total, start.mean),
+          total: later(place.total, v(start)),
         });
       });
       let earliest = Infinity;
       placed.forEach((place) => {
-        earliest = Math.min(earliest, place.arrive.mean);
+        earliest = Math.min(earliest, v(place.arrive));
       });
       placed.forEach((place, id) => {
         placed.set(id, {
@@ -589,10 +597,10 @@
             group.onPath.has(branch.fromId) && placed.has(branch.fromId),
         );
         if (!place || !branches.length) break;
-        const at = (branch) => placed.get(branch.fromId).total.mean;
+        const at = (branch) => T.at(placed.get(branch.fromId).total, this.driver);
         const latest = (pool) => pool.reduce((a, b) => (at(b) > at(a) ? b : a));
         const released = branches.filter(
-          (branch) => at(branch) <= place.start.mean + 0.05,
+          (branch) => at(branch) <= T.at(place.start, this.driver) + 0.05,
         );
         const branch = latest(released.length ? released : branches);
         edges.push(branch.key);
@@ -632,7 +640,7 @@
     zeroMs(group) {
       const zeroId = group && this.zeroIds.get(group.key);
       const place = zeroId && group.placed?.get(zeroId);
-      return place ? place.start.mean : 0;
+      return place ? T.at(place.start, this.driver) : 0;
     }
 
     // Sets the event a group's time counts from; null counts from its
