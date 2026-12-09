@@ -26,8 +26,8 @@ started publishing for ``stable_quiet`` seconds, at most ``stable_max`` seconds.
 Lifecycle: ``armed`` → ``running`` → ``closed`` → ``analyzing`` → ``done`` | ``failed``.
 Every transition is logged; while the window is open a heartbeat reports the phase,
 the time left and the trace counters. A window closed by the shutdown is analyzed in a
-process of its own (``analysis_job``), so the launch ends without waiting for it; the
-session then stays ``analyzing`` and the job's status file has the outcome. Listeners
+process of its own (``analysis_job``); the session then stays ``analyzing`` and the
+job's status file has the outcome. Listeners
 get the session's ``view`` on every change of state or of what it waits for.
 """
 
@@ -261,11 +261,11 @@ class MeasureSession:
         self._latency_out = latency_out
         self._mode = mode
         self._labels = labels or {}
-        # Counter readings at the window's open and close, for the sizes the counters measured.
         self._monitor = monitor
         self._switches = switches
         # What the system is waiting for before a launch-opened window opens; None outside that wait.
         self._settling: Optional[str] = None
+        # Counter readings at the window's open and close, for the sizes the counters measured.
         self._readings: list[Sample] = []
         self._state = "armed"
         self._started_ns: Optional[int] = None
@@ -540,7 +540,6 @@ class MeasureSession:
             "state": self._state,
             "message": self.status(),
             "auto_open": self._options.auto_open,
-            "opened_at": None if self._started_ns is None else self._started_ns / NS_PER_S,
             "records_from": None,
             "closes_at": self._deadline_s(),
             "closed_at": None if self._stopped_ns is None else self._stopped_ns / NS_PER_S,

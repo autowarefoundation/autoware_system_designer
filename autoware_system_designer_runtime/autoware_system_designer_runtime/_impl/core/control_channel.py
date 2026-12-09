@@ -341,8 +341,7 @@ class ControlChannel:
             client.follows_rates = False
             return {"released": released}
         if method == "monitor.options":
-            state, _ = self._commands.want_tracer_options(client, params)
-            return state
+            return self._commands.want_tracer_options(client, params)
         if method == "resources.sample":
             return await self._commands.resource_usage(params.get("interval", 1.0))
         if method == "resources.follow":

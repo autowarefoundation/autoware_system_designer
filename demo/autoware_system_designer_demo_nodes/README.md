@@ -11,9 +11,9 @@ that does what its design declares, with generated messages:
 - `to_trigger` and `on_trigger` run the triggered process;
 - a run lasts the process's `expected_latency_ms`, else a processing time of 1 to 5 ms fixed per
   node and process, each run spread by ±25 %; a `Header` carries the time the run started;
-- a node starts its timers after a random launch delay of up to 1 s, and every `periodic` timer
-  makes its first tick after a further random phase within its period, so the timers of the nodes
-  do not tick together (`launch delay`, `timer of <process>` in the log);
+- a node starts its timers after a random launch delay of up to 1 s, and each `periodic` timer
+  first ticks after a further random phase within its period (`launch delay`, `timer of <process>`
+  in the log);
 - each port logs one message every five seconds (`said <port> #<count>`, `heard <port> #<count>`).
 
 The message types are `std_msgs` (text, numbers, arrays, `Header`, `ColorRGBA`), `tf2_msgs` for

@@ -1,8 +1,6 @@
-// Explore: the measurement of the shown mode as it is made. The state of a
-// window of the mode not yet recorded (waiting, recording, closed or
-// analyzing) reaches the diagram shown, which names it where it has no
-// measured data to draw; a new record of the mode reloads the diagram's
-// measurement.
+// Explore: the shown mode's measurement as it is made. The state of a window
+// not yet recorded reaches the diagram shown; a new record of the mode
+// reloads the diagram's measurement.
 (function () {
   const SD = window.SD;
   const explore = (SD.activities.explore ||= {});
@@ -56,5 +54,4 @@
   }
 
   explore.measureFollow = measureFollow;
-  explore.pendingLabel = pendingLabel;
 })();

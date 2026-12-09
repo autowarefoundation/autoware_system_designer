@@ -12,8 +12,9 @@
   // sd is composed only over hops that know theirs; missingSd counts the rest.
   // approx marks a fold whose mean and sd describe one branch, not the set.
   // source names where the numbers came from: measured, derived, unmeasured,
-  // dead, none. unknown counts the placeholders summed into the value; dead
-  // marks a value behind a gate the run never fired, with the reason.
+  // untraced, dead, none. unknown counts the placeholders summed into the
+  // value; dead marks a value behind a gate the run never fired, with the
+  // reason.
   function summary(fields = {}) {
     const sd = fields.sd === undefined ? 0 : fields.sd;
     return {
@@ -455,13 +456,10 @@
       return { arrivals, edgeEnds, unknownGates };
     }
 
-    // Dead gates the record contradicts: a gate whose own run was measured,
-    // although its fold says it never fired and no trigger outside the fold
-    // could have fired it, took its dead triggers over a transport the trace
-    // does not see. The dead gates behind it, along dead branches entering
-    // through such untaken inputs, ran untraced. A dead branch whose input the
-    // node did take came from a publisher outside the design (a bag player)
-    // and stays dead.
+    // Dead gates the record contradicts: behind a measured gate whose fold is
+    // dead with every trigger in it, the dead gates along branches whose input
+    // the node never took ran untraced. A branch whose input was taken came
+    // from a publisher outside the design (a bag player) and stays dead.
     _untraced(arrivals) {
       const graph = this.graph;
       const untaken = (branch, id) => {

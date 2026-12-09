@@ -31,27 +31,27 @@ test("a measurement label says what it waits for, its record times and its analy
   assert.equal(measureLabel({ state: "armed", auto_open: false }), null);
   assert.equal(
     measureLabel({ state: "armed", auto_open: true }),
-    "measure: waiting for a stable system",
+    "latency record: waiting for a stable system",
   );
   assert.equal(
     measureLabel({ state: "running", records_from: from, closes_at: null }),
-    `measure: recording from ${clock(from)}`,
+    `latency record: recording from ${clock(from)}`,
   );
   assert.equal(
     measureLabel({ state: "running", records_from: from, closes_at: to }),
-    `measure: recording from ${clock(from)} to ${clock(to)}`,
+    `latency record: recording from ${clock(from)} to ${clock(to)}`,
   );
   const recorded = { records_from: from, closed_at: to };
   assert.equal(
     measureLabel({ state: "analyzing", ...recorded }),
-    `measure: analyzing ${clock(from)}–${clock(to)}…`,
+    `latency record: analyzing ${clock(from)}–${clock(to)}…`,
   );
   assert.equal(
     measureLabel({ state: "done", ...recorded }),
-    `measure: analyzed ${clock(from)}–${clock(to)}`,
+    `latency record: analyzed ${clock(from)}–${clock(to)}`,
   );
   assert.equal(
     measureLabel({ state: "failed", ...recorded }),
-    "measure: analysis failed",
+    "latency record: analysis failed",
   );
 });

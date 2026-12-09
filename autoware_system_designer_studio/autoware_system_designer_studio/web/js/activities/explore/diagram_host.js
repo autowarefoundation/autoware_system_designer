@@ -8,8 +8,7 @@
 // the hierarchy cut at a level is handed the level of each component from the
 // store's `depth`, and the unlinked direct nodes to leave out. The label of
 // the mode's window not yet recorded, set on the host, reaches the module
-// shown, now and after each load, where the module shows it; a measurement
-// reload reaches it the same way.
+// shown, now and after each load; so does a measurement reload.
 // `saveImage` downloads the drawing of a module that exports one, and
 // `onLoad` reports each finished load.
 (function () {

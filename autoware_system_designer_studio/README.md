@@ -109,12 +109,10 @@ Launch has three main views. Control is the treemap of the
 mode, every block coloured by its live member state and marked, before its name, with the state, a
 busy log and, on a node, its restart count. Launch and Shutdown of each compute unit (and the
 measurement window of a session whose runtime preloads the tracer) are in the unit's head bar;
-"Measure once stable" opens the window when the launched system is stable: every member started,
-then every design node with an output published, or no further node started publishing for 30 s
-(at most 600 s). A window, opened either way, records latency, message sizes and stamp ages. The
-head bar shows the measurement: waiting for a stable system, recording from (and to, when timed)
-its record times, then the analysis, which runs in a process of its own after a shutdown and is
-followed past the end of the launch, analysing, analysed or failed. A unit served by a peer daemon shows that daemon
+"Record latency" records latency, message sizes and stamp ages; the launch option
+"Record latency once stable" starts the record once every member started and every design node
+with an output published, or no new node published for 30 s (at most 600 s). The head bar shows
+the record state and times, then its analysis, which runs in its own process after a shutdown. A unit served by a peer daemon shows that daemon
 beside them, by its SSH destination or else its address, coloured by the link state and marked when
 the peer differs from this daemon; an `unreachable` unit offers no control until its daemon answers
 again, except Forget, which drops the session that daemon last reported so the system can run another
@@ -525,9 +523,8 @@ the foot of the tree gives each mark's shape and colour.
 ### Live monitoring
 
 The live state of the launched members is drawn by the Launch views (Control and Resources maps,
-the Logs member tree). While a window of the shown mode is not yet recorded (waiting for a stable
-system, recording, closed or analyzing), Explore hands its state to the sequence diagram, whose
-measured state names it in place of the chains when it has no measured chain to draw.
+the Logs member tree). While a window of the shown mode is not yet recorded, the sequence diagram's
+measured state names its state where it has no measured chain to draw.
 
 The daemon polls the record root while an event stream is open (one directory listing per
 `<package>/<system>/latency/<mode>`, every 2 s) and publishes `records.changed` once a new record

@@ -64,7 +64,7 @@ USAGE = {"time_ns": 1, "interval_s": 1.0, "host": {"cpus": 4, "cpu": 0.5, "mem_t
 RATES = {"time_ns": 1, "interval_s": 2.0, "processes": 1, "untracked_endpoints": 0,
          "nodes": [{"node": "/demo/talker", "pids": [1], "inputs": [],
                     "outputs": [{"topic": "/chatter", "hz": 1.0, "callback_ms": 0.1}], "timers": []}]}
-MEASURE = {"state": "running", "message": "recording", "auto_open": True, "opened_at": 10.0,
+MEASURE = {"state": "running", "message": "recording", "auto_open": True,
            "records_from": 15.0, "closes_at": None, "closed_at": None, "latency_out": "/x.json",
            "analysis_status": None} if "--measure" in args else None
 members = [

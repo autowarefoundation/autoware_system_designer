@@ -7,12 +7,10 @@
 // a gate's run from the exec of the output it feeds, the wait of an input
 // before that run from the node's measured in→out response, a link's
 // transport from the take it was matched with. Stamp ages (publish or take
-// time less the message stamp) say whether a gate carried its input's stamp
-// to its output: the output stamp less the input stamp is the in→out response
-// less the age the message gained, zero when the stamp passed through.
-// Stamp chains are the runs the stamps identify, from where a stamp entered to
-// an output that published it again; a launch of several compute units names
-// the unit of every node and link.
+// time less the message stamp) tell whether a gate carried its input's stamp
+// to its output; stamp chains run from where a stamp entered to an output
+// that published it again. A launch of several compute units names the unit
+// of every node and link.
 
 (function () {
   const SCHEMA_V1 = "autoware_system_designer/latency/1";
@@ -619,9 +617,8 @@
 
   // How the output a gate feeds is stamped against the input it answered,
   // from mean ages: shift = response − (output age − input age), the output
-  // stamp less the input stamp. "carried" when it is zero, "renewed" when the
-  // output stamp is newer (stamped at or near the run, or from a newer
-  // input), "older" when it is older (an older input selected).
+  // stamp less the input's; "carried" near zero, "renewed" when newer,
+  // "older" when older.
   function stampCheck(measurement, graph, input, gate, response) {
     const path = graph.ownerOf(gate.id)?.path;
     const inAge = measurement.takeAges.get(outputKey(path, response.inTopic));

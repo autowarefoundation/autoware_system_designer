@@ -195,7 +195,7 @@ protected:
   /// else 1 to 5 ms by name), and then running the processes in `triggers`.
   void process(
     const std::string & name, std::vector<std::string> outputs, std::vector<std::string> triggers,
-    const double latency_ms = 0.0)
+    const double latency_ms)
   {
     const double mean_ms = latency_ms > 0.0 ? latency_ms : 1.0 + 4.0 * fraction(name);
     processes_[name] = Process{std::move(outputs), std::move(triggers), mean_ms, false};

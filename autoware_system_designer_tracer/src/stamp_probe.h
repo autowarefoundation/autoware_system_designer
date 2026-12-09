@@ -13,10 +13,9 @@
 // limitations under the License.
 
 // Stamp of a ROS message, `header.stamp` or a top-level `stamp` of type
-// builtin_interfaces/Time, read in place: its offsets come once from the type's
-// introspection, then a read is two loads from the message the process already
-// holds, nothing subscribed or copied. A serialized message is read only where
-// the stamp is the first field of the CDR body.
+// builtin_interfaces/Time, read in place at offsets the type's introspection gives
+// once. A serialized message is read only where the stamp is the first field of
+// the CDR body.
 
 #ifndef AUTOWARE_SYSTEM_DESIGNER_TRACER__STAMP_PROBE_H_
 #define AUTOWARE_SYSTEM_DESIGNER_TRACER__STAMP_PROBE_H_

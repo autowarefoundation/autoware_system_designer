@@ -11,10 +11,10 @@
 // its readers take from it on their own triggers, drawn under their blocks.
 // The chains come from the design's event graph; a loaded measurement
 // supplies the time along them: every gate's run, the wait of every input
-// before that run and the transport of every link the run observed. Where the
-// measurement holds a timeline of a joining gate, the group's events sit at
-// their measured offsets from that gate's runs, so branches keep their phase
-// to each other, and the axis counts from a chosen event (t₀). The page
+// before that run and the transport of every link the run observed. A
+// measured timeline of a joining gate places a group's events at their
+// offsets from that gate's runs; the axis then counts from a chosen event
+// (t₀). The page
 // is navigated like a document: the wheel scrolls it and ctrl+wheel zooms the
 // time scale; the drawing keeps its size on screen.
 
@@ -376,7 +376,7 @@
     emptyNote(groups) {
       if (this.state !== "measured" || groups.length) return null;
       const pending = this.measuring
-        ? `measure: ${this.measuring}; the measured view opens once its record lands`
+        ? `latency record: ${this.measuring}; drawn once it lands`
         : null;
       if (!this.measured) return pending || "No measurement loaded.";
       const trivial = this.groups.some(
@@ -448,13 +448,10 @@
       this.assignTracks(group);
     }
 
-    // Where a loaded timeline puts a group's events, or null: ports at the
-    // offsets the record holds from the runs of its anchor, gates between
-    // their inputs and outputs, and the events it misses composed from their
-    // placed neighbours by the solved per-hop times, downstream forward and
-    // upstream backward; no event is left before what feeds it. Each branch
-    // keeps its measured phase to the others.
-    // Times are shifted so the earliest event of the group is zero on average.
+    // Where a loaded timeline puts a group's events, or null: ports at their
+    // recorded offsets from the anchor's runs, gates between their inputs and
+    // outputs, the rest composed from placed neighbours by the solved hop
+    // times. The earliest event is zero.
     placeGroup(group) {
       group.placed = null;
       group.timeline = null;
@@ -533,11 +530,8 @@
           total,
         });
       });
-      // The design's order holds: nothing arrives before what feeds it. A
-      // gate drawn from a measured publish back by its solved run, or an
-      // event whose median comes from other runs than its feeder's, is
-      // moved up to its latest feeder; its run shrinks before its measured
-      // end moves.
+      // Nothing arrives before what feeds it: an earlier event moves up to its
+      // latest feeder, its run shrinking before its end moves.
       const later = (summary, ms) =>
         summary.mean >= ms ? summary : offset(summary, ms - summary.mean);
       order.forEach((id) => {
@@ -574,14 +568,12 @@
       group.timeline = {
         anchor: timeline.anchor,
         runs: timeline.runs,
-        anchorMs: -earliest,
       };
     }
 
-    // The chain into a placed group's sink as its runs went: at every event,
-    // the branch whose arrival released it, the latest one placed no later
-    // than its start, else the latest one. The three components share it,
-    // since a timeline places the typical run alone.
+    // The chain into a placed group's sink: at every event, the latest branch
+    // placed no later than its start, else the latest. The three components
+    // share it, since a timeline places the typical run alone.
     placedChain(group) {
       const { solution, placed } = group;
       const events = [];
@@ -921,9 +913,7 @@
     // free over its span, sides alternating. Successors are placed before the
     // gates that feed them, so a branch reads as one run leaving the spine.
     // Spans are in time, so gates with no cost share a track at one instant.
-    // On a timeline, branches keep their measured phase and seldom overlap,
-    // so a branch that does not continue a track opens one of its own: a
-    // shared track would read as one chain through unrelated gates.
+    // On a timeline, a branch that does not continue a track opens its own.
     assignTracks(group) {
       const spans = new Map();
       group.gates.forEach((gate) =>
@@ -1350,10 +1340,8 @@
       ];
     }
 
-    // The sink's stamp age beside the composed total: with every spine gate
-    // carrying the stamp, the age less the total is the time before the
-    // chain's source published; otherwise the age counts from the last gate
-    // that set a stamp of its own.
+    // The sink's stamp age and where it counts from: the last spine gate that
+    // set a stamp of its own, else the chain's source.
     groupStampRows(group) {
       const stamp = this.groupStamp(group);
       if (!stamp) return [];
@@ -1553,7 +1541,6 @@
           ? ""
           : ` C ${xs + bend / 2} ${y1}, ${xg - bend / 2} ${y2}, ${xg} ${y2}`;
         path.setAttribute("d", `${tick(x2)}M ${x1} ${y1} L ${xs} ${y1}${into}`);
-        path.classList.add("seq-hop-held");
       } else if (same) {
         path.setAttribute("d", `M ${x1} ${y1} L ${x2} ${y2}`);
       } else {
@@ -2832,9 +2819,7 @@
       const { chains, total } = T.enumerateChains(
         group.solution,
         group.sinkId,
-        {
-          limit: ENUMERATE_LIMIT,
-        },
+        { limit: ENUMERATE_LIMIT },
       );
       this.enumerated = chains;
       this.updateInfoPanel(
@@ -3006,7 +2991,7 @@
       );
 
       this.zeroPicker = document.createElement("select");
-      this.zeroPicker.className = "logic-select seq-zero-picker";
+      this.zeroPicker.className = "logic-select";
       this.zeroPicker.onchange = () => {
         if (this.activeGroup) {
           this.setZero(this.activeGroup, this.zeroPicker.value || null);
@@ -3151,7 +3136,7 @@
       if (unknown) parts.push(`${unknown} gates without a type (folded as or)`);
       if (this.activeGroup) parts.push(`active: ${this.activeGroup.title}`);
       if (this.highlightEdges) parts.push("showing one enumerated chain");
-      if (this.measuring) parts.push(`measure: ${this.measuring}`);
+      if (this.measuring) parts.push(`latency record: ${this.measuring}`);
       if (this.measured) {
         const units = this.measured.units || [];
         parts.push(
@@ -3264,7 +3249,7 @@
       if (kind === "held") {
         const wire = make("path");
         wire.setAttribute("d", "M 9 4 L 9 10 M 2 7 L 24 7");
-        wire.classList.add("seq-hop", "seq-hop-held");
+        wire.classList.add("seq-hop");
         return wire;
       }
       if (kind === "read") {
@@ -3302,7 +3287,6 @@
     }
   }
 
-  // 1 / 2 / 5 × 10^k at or above a raw step.
   // Sizes in the units of the topic rates view.
   function formatBytes(bytes) {
     if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
@@ -3310,6 +3294,7 @@
     return `${Math.round(bytes)} B`;
   }
 
+  // 1 / 2 / 5 × 10^k at or above a raw step.
   function niceStep(raw) {
     if (!(raw > 0)) return 1;
     const power = Math.pow(10, Math.floor(Math.log10(raw)));

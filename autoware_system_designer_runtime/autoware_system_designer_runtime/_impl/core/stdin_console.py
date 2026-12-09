@@ -194,7 +194,7 @@ async def _dispatch(commands: RuntimeCommands, line: str) -> None:
             if name not in FLAGS or value not in ("on", "off"):
                 print(f"[console] trace needs {'|'.join(FLAGS)} and on|off")
                 return
-            state, _ = commands.want_tracer_options("console", {name: value == "on"})
+            state = commands.want_tracer_options("console", {name: value == "on"})
             print(f"[console] tracer options: {state}")
         elif op == "resources":
             print("\n".join(format_resources(await commands.resource_usage(), arg)))

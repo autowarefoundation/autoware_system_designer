@@ -26,11 +26,11 @@
 //             (stamp_probe.h) and adds its age in the process's ROS time to the
 //             endpoint's slot; publish and take records carry the stamp.
 // Init hooks register the endpoint's slot and append a name-table line; fini
-// hooks release the slot. No hook takes a lock on the per-message path, and
-// only a sampled publish reads its message's lengths and, while ages are on, every
-// message its stamp. The tracer is armed by
-// ASD_TRACE_DIR; without it every hook is a plain forward. The files open on the first hook, so a process that never
-// reaches rcl leaves none.
+// hooks release the slot. No hook takes a lock on the per-message path; only a
+// sampled publish reads its message's lengths and, while ages are on, every message
+// its stamp. The tracer is armed by ASD_TRACE_DIR; without it every hook is a plain
+// forward. The files open on the first hook, so a process that never reaches rcl
+// leaves none.
 //
 // Entry points per ROS distribution (add a row and a hook for a new one):
 //   publish   rcl_publish, rcl_publish_serialized_message, rcl_publish_loaned_message
@@ -83,9 +83,8 @@ enum tracer_state { TRACER_UNSET = 0, TRACER_OFF = 1, TRACER_ON = 2 };
 
 enum layout_state { LAYOUT_UNSET = 0, LAYOUT_PENDING = 1, LAYOUT_READY = 2 };
 
-// Per publisher or subscription slot: its message type, the type's size layout once a
-// sample looked it up, the time its next size is due, and the stamp layout once the
-// first message with ages on looked it up.
+// Per publisher or subscription slot: its message type, the size layout once a sample
+// looked it up, the time its next size is due, and the stamp layout once looked up.
 typedef struct slot_info {
   const rosidl_message_type_support_t * type;
   asd_size_layout_t layout;
@@ -532,13 +531,12 @@ static void observe_timer(const void * timer)
   }
 }
 
-// From clocks whose override is enabled only (rclpy sets the value of every clock it
-// attaches, enabled or not): keeps the process's latest ROS time for stamp ages and,
-// while recording, writes one record per distinct ROS time value; every node clock of
-// a process receives the same /clock message, and the mapping only needs the first. A
-// value held for longer than twice the gap before it (a paused /clock keeps publishing
-// its frozen value) also records the last wall time it was seen, so the reader keeps
-// the plateau flat.
+// Clocks with the override enabled only (rclpy sets the value of every clock it
+// attaches): keeps the latest ROS time for stamp ages and, while recording, writes one
+// record per distinct value, as every node clock of a process receives the same /clock
+// message. A value held longer than twice the gap before it (a paused /clock keeps
+// publishing its frozen value) also records the last wall time it was seen, so the
+// reader keeps the plateau flat.
 static void observe_clock(const rcl_clock_t * clock, int64_t ros_ns)
 {
   static int64_t held_ros_ns = -1;

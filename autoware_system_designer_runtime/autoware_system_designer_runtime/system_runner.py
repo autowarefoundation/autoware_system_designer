@@ -431,17 +431,15 @@ def _build_parser() -> argparse.ArgumentParser:
     measure_group.add_argument(
         "--trace-ages",
         action="store_true",
-        help="Read the stamp (header.stamp or stamp) of every published and taken message for the whole "
-        "run and count its age, the time of the publish or take minus the stamp (read in place inside "
-        "the nodes; off by default, switchable while running).",
+        help="Count message stamp ages (publish or take time minus header.stamp or stamp) for the whole run "
+        "(inside the nodes; off by default, switchable while running).",
     )
     measure_group.add_argument(
         "--measure",
         action="store_true",
-        help="Open the measurement window once the system is stable: every actor started, then every "
-        "design node with an output published, or no further node started publishing for 30 s (at most "
-        "600 s). Without it the window opens on 'measure start'. The window records message sizes and "
-        "stamp ages as well.",
+        help="Open the measurement window once the system is stable (every actor started, then every design "
+        "node with an output published or no new publisher for 30 s; at most 600 s); without it the window "
+        "opens on 'measure start'. The window also records message sizes and stamp ages.",
     )
     measure_group.add_argument(
         "--measure-duration",

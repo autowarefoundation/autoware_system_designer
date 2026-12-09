@@ -51,8 +51,6 @@ _SLOT_V2 = struct.Struct("<B7sQQQQQQQ")
 _SLOT_V3 = struct.Struct("<B7sQQQQQQQQQ48s")
 # Slot layout per counters version.
 _SLOTS = {1: _SLOT_V2, 2: _SLOT_V2, 3: _SLOT_V3}
-STATS_VERSIONS = tuple(_SLOTS)
-SLOT_SIZE = _SLOT_V3.size
 
 SLOT_PUB = 1
 SLOT_SUB = 2

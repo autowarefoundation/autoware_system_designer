@@ -477,7 +477,7 @@ def test_open_window_closes_at_shutdown_and_reports_each_state(tmp_path, monkeyp
     assert _wait_analysis(session)["state"] == "done"
     assert [v["state"] for v in views if v["state"] != "armed"] == ["running", "closed", "analyzing"]
     running, closed, analyzing = (next(v for v in views if v["state"] == s) for s in ("running", "closed", "analyzing"))
-    assert running["opened_at"] == running["records_from"] and running["closes_at"] is None
+    assert running["records_from"] is not None and running["closes_at"] is None
     assert closed["closed_at"] >= closed["records_from"]
     assert analyzing["analysis_status"] == str(session.trace_dir / analysis_job.STATUS_FILE)
 
@@ -634,7 +634,6 @@ def test_a_unit_without_members_is_ready_and_stops_on_request():
 
 def test_window_sizes_are_the_mean_bytes_of_the_publishes_measured_in_the_window():
     from autoware_system_designer_runtime._impl.measure.session import window_sizes
-    from autoware_system_designer_runtime.rates_record import Sample
 
     before = Sample(t_ns=0, extras={("/a", "out", "/t"): (1000, 10, 0, 0), ("/a", "out", "/idle"): (50, 1, 0, 0)})
     after = Sample(

@@ -21,9 +21,8 @@ from, and on through that publisher's own declared triggers, to the events
 without a traced upstream (a bag player, a clock, another compute unit). The
 time of every event reached, minus the time of the run, is one sample of that
 event's offset; an event branches reach in several instances counts the
-latest. The offsets of an anchor keep the phase between its branches that a
-sum of per-hop latencies loses; the median offset is the typical run, which a
-branch that now and then delivers an older frame does not pull.
+latest. The offsets of an anchor keep the phase between its branches; the
+median offset is the typical run.
 
 An input the node never took rides a transport the tracer does not see. The
 walk then continues to the publish on that topic carrying the same header

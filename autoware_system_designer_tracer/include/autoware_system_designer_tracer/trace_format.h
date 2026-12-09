@@ -39,7 +39,7 @@ extern "C" {
 #define ASD_TRACE_HEADER_SIZE 64u
 #define ASD_TRACE_GID_SIZE 24u
 // A take flagged ASD_FLAG_STAMP holds its message's stamp in the gid's last 8 bytes,
-// which no gid of the distribution's middleware filled.
+// which the middlewares' gids leave zero.
 #define ASD_TRACE_TAKE_STAMP_OFFSET 16u
 
 // Environment the runtime sets on traced processes.
@@ -143,9 +143,9 @@ typedef struct asd_stats_header {
 //               serialized publish and, while size sampling is on, one publish
 //               per ASD_SIZE_SAMPLE_NS sized from its type's introspection;
 //   take/timer  the link to the latest publish, and zero.
-// Age, while stamp ages are on, start from zero with each endpoint: time of the
-// publish or take minus the stamp the message carries (`header.stamp` or a
-// top-level `stamp`), in the process's ROS time; types without one add nothing.
+// Ages, while stamp ages are on, start from zero with each endpoint: time of the
+// publish or take minus the message's stamp (`header.stamp` or a top-level
+// `stamp`), in the process's ROS time; types without one add nothing.
 typedef struct asd_stats_slot {
   uint8_t kind;
   uint8_t reserved[7];
