@@ -92,7 +92,7 @@ def generate_build_scripts(
             # Helper function to recursively collect packages
             def collect_packages(instance):
                 # If it's a node, find its package
-                if instance.entity_type == "node" and instance.configuration and not instance.configuration.design_only:
+                if instance.entity_type == "node" and instance.configuration and not instance.design_only:
                     pkg = instance.configuration.package
                     if (
                         pkg

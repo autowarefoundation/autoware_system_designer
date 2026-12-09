@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, TypedDict, Union
 
 from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
+from autoware_system_designer.model.execution import LaunchState
 
 
 @dataclass
@@ -282,7 +283,7 @@ class NodeConfig(Config):
     @property
     def design_only(self) -> bool:
         """Ports only; the process serving them is started outside the design."""
-        return (self.launch or {}).get("launch_state") == "design_only"
+        return LaunchState.from_config(self.launch) == LaunchState.DESIGN_ONLY
 
 
 @dataclass

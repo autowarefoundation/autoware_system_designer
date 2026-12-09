@@ -109,6 +109,11 @@ class Instance:
         return resolved if resolved else "/"
 
     @property
+    def design_only(self) -> bool:
+        """A node in the graph for its ports only, as its node configuration declares."""
+        return isinstance(self.configuration, NodeConfig) and self.configuration.design_only
+
+    @property
     def unique_id(self):
         return generate_unique_id(self.path, "instance", self.compute_unit, self.layer, self.name)
 

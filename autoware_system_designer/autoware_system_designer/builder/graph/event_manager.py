@@ -96,7 +96,7 @@ class EventManager:
         # parse processes and get trigger conditions and output conditions
         sources = []
         process_configs = self.instance.configuration.processes or []
-        generated = not process_configs and self.instance.configuration.design_only
+        generated = not process_configs and self.instance.design_only
         if generated:
             process_configs = _design_only_processes(on_input_events, to_output_events)
         for idx, process_config in enumerate(process_configs):
@@ -114,7 +114,7 @@ class EventManager:
         process_event_list = [process.event for process in self.processes]
         if len(process_event_list) == 0:
             # process configuration is not found
-            if not self.instance.configuration.design_only:
+            if not self.instance.design_only:
                 src = source_from_config(self.instance.configuration, "/processes")
                 logger.warning(f"No process found in {self.instance.name}{format_source(src)}")
             return
