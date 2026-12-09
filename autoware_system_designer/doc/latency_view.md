@@ -2,7 +2,7 @@
 
 The sequence diagram of the deployment overview draws every event chain of the system as a timeline: time left to right, every process a block as wide as its run, one group per chain stacked down the page. It answers two questions about a design: which sequential path is the shortest or the most critical, and what the system's end-to-end latency is.
 
-The chains are the design's: the trigger relation the node designs declare, node by node, port by port. A measurement file supplies the time along them, at node unit: the run of every gate from the exec of the output it feeds, the wait of every input before that run from the node's measured in→out response, and the transport of every link from the take it was matched with.
+The chains are the design's: the trigger relation the node designs declare, node by node, port by port. A measurement file supplies the time along them, at node unit: the run of every gate from the exec of the output it feeds, the wait of every input before that run from the node's measured in→out response, and the transport of every link from the take it was matched with. Where the file holds a timeline of a gate the group joins at, the group is drawn at the measured offsets of its events from that gate's runs instead (see [Timeline placement](#timeline-placement)).
 
 ## What is drawn
 
@@ -10,8 +10,9 @@ The chains are the design's: the trigger relation the node designs declare, node
 - **Wait**: the thin segment leading into a block is the time between the trigger arriving and the run starting: in the rates state the time to a timer-paced gate's next tick, or the rest of a run already under way at any other gate; in the measured state the skew an `and` gate waits out or the wait an input's response shows.
 - **Whisker**: ±1 standard deviation at the end of a block.
 - **Hop**: an arrow from the end of one block to the arrival at the next gate, labelled with the topic. Its length is the transport time; a hop between two gates of one node (`to_trigger`) is dashed. A hop that lands after its block has started is drawn dotted: the gate is an `or` and fired from another branch. In the measured state a long-dashed hop is _sampled_: its length includes the measured wait between the input's arrival and the run that answered it (the node's in→out response less the run).
+- **Held hop**: on a timeline, a message taken before its gate runs (a cloud buffered by a concatenation, a detection queued by a tracker) is held there: its wire runs on along the source's track and bends into the start of the gate, with a tick where the message arrived. The input taken last before the run is the one that released it and lands on the gate directly.
 - **Group**: one chain, from a source gate (a clock-driven process) to a sink event, under a title line with its rate, gate count and total. There is one group per clock root, deepest first, analyzed from the event graph: no chain is declared in the design; each starts at its own source firing and all share the axis. Clocks whose streams one gate merges share a group: when a gate takes two or more inputs of one message type, the clocks at the head of each input's stream (the walk upstream that stays on that message type, through links and the gates that publish them) are _peers_ and are solved together, so their chains meet at that gate and continue as one. Three lidar decoders feeding a concatenation are one group titled `/sensing/lidar/{left,right,top}/lidar:decoder_0`; the IMU and twist the distortion correctors also take are inputs of another type, side inputs of the stream, and keep their own groups. Two inputs that carry the same clocks (a fork that rejoins, such as the raw and the segmented cloud into an occupancy grid) pair nothing. Clocks whose chain never leaves their own node are hidden behind the `single-node chains` toggle. Clicking a title, block or hop makes its group the active one; `enumerate chains` acts on it.
-- **Track**: one row of blocks within a group. The chain the axis is driven by is the spine on the tinted centre track; every other gate continues the track of the gate it feeds, or takes the nearest free track beside the spine, so the branches that join or leave the spine stack above and below it.
+- **Track**: one row of blocks within a group. The chain the axis is driven by is the spine on the tinted centre track; every other gate continues the track of the gate it feeds, or takes the nearest free track beside the spine, so the branches that join or leave the spine stack above and below it. On a timeline, branches keep their measured phase and seldom overlap, so a branch that does not continue a track opens one of its own.
 - **Emphasis**: the maximum chain (red, the critical path), the minimum chain (green, the sequential shortest path) and the mean chain (orange, dashed where it leaves the other two). Everything off the three chains is dimmed. Nodes the source reaches but the chain does not pass are counted in the toolbar.
 - **Loop edge**: the event graph is cyclic (vehicle → localization → planning → control → vehicle). Events are ranked by their distance from the group's sources and edges are kept in that order; an edge that does not lead further from the sources is kept only while it closes no cycle, so a loop is cut where the long way round rejoins a chain, never on a source's own short way to a merging gate. The toolbar counts the cut edges.
 - **Chain end**: how a group's chain stops is drawn at its last gate and named in the title. A _loop end_ is a return wire: out of the end of the gate, under the track and back along it, up into the start of the gate its message rejoins, labelled `↺` with that gate's name; the same wire leaves any gate on the chain whose message closes a loop further up. An _open end_ is a short stub with an end stop after the last gate, labelled under the block with the message nobody takes: an output no node subscribes to, an input that triggers no process, or a gate that publishes nothing. A _queued end_ is a stub into a slotted box: the last gate filled a queue (`to_queue`), and the chain hands off there to the processes reading it, named after `⇥`; those readers run on their own triggers, so no time is composed across the queue. A chain the hop limit cuts trails off without a stop. Clicking any of them opens a panel naming the two events of the loop, the readers of the queue, or the reason the chain is open.
@@ -21,11 +22,11 @@ The chains are the design's: the trigger relation the node designs declare, node
 
 The vertices are the process, queue and port events the node designs declare; clock roots are the `periodic` gates. A queue read is kept beside the trigger edges as its own relation and never walked. Every chain is analyzed from the design graph in every state; what changes is the time on it.
 
-| State    | x axis                               | Numbers                                                                                                                                                                                                                                                                                                 |
-| -------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| logical  | rank (process gates from the source) | none; the default while nothing is measured                                                                                                                                                                                                                                                             |
-| rates    | milliseconds                         | every paced gate runs for its expected latency (`expected_latency_ms` of the process, else a tenth of its interval); a timer-paced gate first waits for its next tick, any other gate waits out a run under way; a gate with no rate and no declared latency is an unmeasured placeholder of zero width |
-| measured | milliseconds                         | a loaded measurement file; a run without a sample stays the placeholder and is drawn faint; a gate the record says never ran is dead, drawn dashed, and delivers nothing downstream; a gate the run observed waits nothing of its own, its inputs carry the measured wait                               |
+| State    | x axis                               | Numbers                                                                                                                                                                                                                                                                                                              |
+| -------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| logical  | rank (process gates from the source) | none; the default while nothing is measured                                                                                                                                                                                                                                                                          |
+| rates    | milliseconds                         | every paced gate runs for its expected latency (`expected_latency_ms` of the process, else a tenth of its interval); a timer-paced gate first waits for its next tick, any other gate waits out a run under way; a gate with no rate and no declared latency is an unmeasured placeholder of zero width              |
+| measured | milliseconds                         | a loaded measurement file; a run without a sample stays the placeholder and is drawn faint; a gate the record says never ran is dead, drawn dashed, and delivers nothing downstream; a gate the run observed waits nothing of its own, its inputs carry the measured wait; a group a timeline covers is placed by it |
 
 The axis is driven by one component of every summary: `min`, `mean`, `max`, or `mean + kσ` (k = 1, 2, 3); it opens on `mean`.
 
@@ -48,12 +49,79 @@ Every cost and every arrival is a distribution summary `{ min, mean, max, sd, co
 - **queue**: a chain end and no gate; its filler's chain stops at it with the filler's time, and a reader's chain starts from the reader's own trigger with nothing carried across.
 - **`and` / `or` with a `periodic` condition**: the condition is a clock root of its own group, and a chain arriving over the gate's input pays the gate's design wait and run as any other paced gate does.
 - **Three chains from one solve**: each fold records which branch supplied each component, so walking back from the sink yields the minimum, mean and maximum chain. They often differ.
+- **Untraced gate**: a measured gate whose every branch is dead, over inputs its node never took, was fed through a transport the tracer does not see (such as a GPU blackboard). The dead gates behind it become unmeasured placeholders with a state row. A branch whose input was taken from a publisher outside the design stays dead.
 
 What the marks in the panel mean:
 
 - `≈` after a mean: the value was folded at an `and`/`or` gate and describes one branch, not the set. An `and` gate's mean is a lower bound.
 - `?` after a spread: hops without an `sd` were skipped; the chain's `sd` is an estimate, never a bound. `max` remains the bound.
 - At an `or` gate the folded number describes only the fastest branch; every branch is listed with its own summary, and **enumerate chains** expands the `or` choices into separate chains (every `and` branch kept), ranked by `max` and capped.
+
+## Timeline placement
+
+The composed solve starts every source of a group at zero and adds per-hop summaries along each branch, so branches that join at a gate meet there by their sums, not by when they ran: two free-running sensors keep no phase to each other. A timeline keeps that phase. It is measured from event instances, never composed.
+
+- **Anchor**: an output the design fires from two or more input topics (a joining gate: a tracker, a concatenation). Every publish of it is one run.
+- **Walk**: from a run, each declared trigger input is walked back to the message the node last took on it, the publish that message came from, and on through that publisher's own declared triggers, to the events without a traced upstream (a bag player, a clock, another compute unit).
+- **Bridge**: an input the node never took rides a transport the tracer does not see. The walk continues to the publish on that topic carrying the same header stamp, else to the latest publish before the run (within the response horizon), else through the design's publisher of the topic without an event of its own. Samples found past a bridge count as `inferred`.
+- **Offset**: the time of every event reached, minus the time of the run, is one sample of that event's offset. An event that two branches reach in different instances keeps the latest one. The offset of an event is its median over the runs: the typical run, which a branch that now and then delivers an older frame does not pull.
+
+The studio places a group on the timeline that covers most of its ports (two at least):
+
+1. Ports sit at their median offsets; a gate between its placed inputs and outputs, its run ending at its earliest placed output.
+2. Events the timeline misses are composed from their placed neighbours by the solved per-hop times, downstream forward and upstream backward.
+3. A final pass in design order moves every event after its latest feeder: medians of separate events come from separate runs, and a gate drawn back from its publish by its solved run may start before its input. A run shrinks before its measured end moves.
+4. The chain into the sink follows, at every gate, the branch whose arrival released it: the latest one placed no later than the gate's start. The minimum, mean and maximum chain are this one chain, since a timeline places the typical run alone.
+5. The axis counts from the group's earliest event; the `t₀` row counts it from the joining gate or any placed source instead. Groups other than the active one keep their own zero.
+
+The composed numbers stay in the panels and in the group title; the stamp check and the stamp chains compare against them. A record without `timelines[]` draws every group composed.
+
+## Assumptions
+
+The analysis takes the following as given. Where one fails, the view is wrong without saying so, except where a guard is named.
+
+Trace and matching:
+
+- Every exchange of data between nodes goes through an rmw publish and take. A transport outside rmw (GPU blackboard, shared memory, a custom IPC) is invisible; untraced gates and timeline bridges stand in for it.
+- A take matches the publish of its message by topic and DDS source timestamp, which lies inside the publish call. The source timestamp is set during the call, and the hosts of a multi-host launch share a synchronized wall clock.
+- One analysis clock serves every duration: ROS time when the system ran on `/clock`, else wall time; the replay rate holds over the window.
+- The window holds every record: `overwritten_records` is zero.
+
+Attribution:
+
+- A callback runs on one thread, and the publish it makes is triggered by the latest take or timer fire on that thread, or by a recent intra-process upstream publish. Work handed to another thread, or a timer that republishes cached data, breaks the attribution of `exec`.
+- The response of an output to an input is the age of the latest arrival on that input: the node answers its newest message.
+
+Design:
+
+- The node designs declare the real trigger relation: which inputs fire which output, with `and`, `or`, `periodic`, `once` and queues. The structure of every group, the folds and the timeline walks come from it; `declared_diff` is the guard.
+- Node paths and topics of the design are the names at run time.
+- A stream keeps its message type except through a gate fed only by inputs of other types, which converts it; the clocks of streams one gate merges are peers.
+- The window is steady state: initialization (`once`) is excluded and a loop is cut where it closes.
+
+Timelines:
+
+- The message that fed a run on an input is the last one the node took on it before the run. A node that picks by stamp window or from a buffer (an approximate-time synchronizer, a concatenation matching by time) used another message than the walk follows.
+- A message keeps its header stamp across a hop the tracer does not see; the latest-publish bridge beyond it is a guess and is counted `inferred`.
+- Branches hold one dominant phase to each other over the window, so the medians compose one typical run; sensors that drift in phase spread the offsets.
+- A gate fires on the last of the inputs it waits for; the placed chain takes the latest input placed no later than its start.
+
+Stamps:
+
+- `header.stamp` (or a top-level `stamp`) is the data time, and a gate either carries an input's stamp or renews it.
+- Equal stamp values joined by a causal walk through takes are one message; equal values without one are separate messages, and a value held by more than 64 endpoints is no message's.
+- A stamp age outside 0 to 10 s comes from an unrelated clock and is dropped.
+
+Composition:
+
+- Hops along a chain are independent: means and variances add. A shared load correlates them, so `sd` is an estimate; `max` stays a bound.
+- An `and` gate folds componentwise as `max`, an `or` gate as `min`; the folded mean describes one branch (`≈`).
+- In the rates state, a message lands at a random phase of a timer, and a gate runs one process at a time.
+
+Compute units:
+
+- A topic that crosses units has one publishing node in the other unit; the merge names it as `publisher_unit`.
+- A stamp chain across units is the sum of the two units' chains and the link (`joined`). Timelines are not joined across units.
 
 ## Measurement file
 
@@ -187,6 +255,7 @@ The runtime writes the file (schema `autoware_system_designer/latency/2`) from a
 - `nodes[].outputs[].exec` supplies the execution cost of a process gate: the gate takes the record of the output topic it feeds (ports are trusted, process names are not). `trigger` is the dominant detected trigger of that output and `response` the age each input has when the output leaves. The gate panel names the detected trigger; the hop panel shows the link, the in→out response, the run and the wait left between them, and a group's title puts the composed total beside the record's own end-to-end chain (`chains[]`).
 - `nodes[].outputs[].stamp_age` and `links[].stamp_age`, present when the run counted stamp ages, are the publish (take) time minus the message's stamp, with `p99_ms`: the age of the data since it was stamped, upstream stages included. The latency view does not compose chains from them; it checks each measured input→gate edge with them. The output stamp less the input stamp is the node's in→out response less the age the message gained (output age less the take age, means): near zero (within 0.1 ms or a tenth of the response) the gate carried its input's stamp, which confirms the edge as the message's path; positive, the output was stamped at or near the run or from a newer input (renewed); negative, an older input's stamp was chosen. The hop panel shows the take age, the ages in and out and the verdict, the gate panel its output's stamp age, and a gate whose output does not carry the stamp gets a mark under its block. A group's panel and title show the stamp age at the sink: counted from the last spine gate that did not carry the stamp, or, when every checked gate carried it, from before the chain's source published, by the age less the composed total.
 - `stamp_chains[]`, present when the run counted stamp ages, are the chains the stamps identify: a publish walked back through the take of its stamp its node made before it, to the publish that message came from (or through the intra-process publish that triggered it), up to where the stamp entered, a publish of a node that did not take it (the node stamped it, or took the value under another stamp) or a take from a publisher outside the trace (`from_take`: a bag player, another compute unit). `from` and `to` are `<node_path>:<topic>`, `path` the nodes between them, and the summary the time from the entry to the publish. A group's panel lists the stamp chains into its sink, each beside the time the group composes over the same stretch where its entry is on the group: the event trace and the stamp measure one path two ways, so a stamp chain checks the composed total, and a renewing gate (a tracker stamping its extrapolation time) ends the stamp chain where the event trace continues.
+- `timelines[]` places the events upstream of a joining gate at their offsets from its runs (see [Timeline placement](#timeline-placement)). `anchor` is the gate's output as `<node_path>:<topic>` and `runs` the publishes walked. Each of `events[]` is a `node`, `topic` and `kind` (`publish` or `take`) with the summary of its offset in ms (negative before the run), `median_ms`, and `inferred`, the samples found past a bridge. A record merged from several compute units keeps, per anchor, the timeline with the most runs.
 - `nodes[].compute_unit` and `links[].compute_unit` name the unit that measured them in a record merged from the parts of several compute units; `run.units` holds each unit's run, and the toolbar lists the units. A link with `publisher_unit` crossed units: the unit that took it did not trace the publisher, and the merge named the one node of another unit publishing the topic; the hop panel shows both units. A stamp chain with `joined` runs across units: it adds a unit's stamp chain into a topic, the link, and the other unit's chain starting at the take of that topic, so its spread is composed, never measured.
 - `nodes[].outputs[].size`, present when the run measured sizes (the tracer's `sizes` switch), is the number of publishes measured over the window and their `mean_bytes`, read from the live counters at the window's open and close. The gate panel shows it with the output's rate as a throughput, the hop panel as the message size of the link, the Node panel beside the output's stamp age.
 - `links[]` supplies the transport cost of a topic between an output and the input it feeds, keyed by `topic`; `publisher` and `subscriber` narrow the match and may be left out. A link marked `intra_process` crossed no DDS hop: it is drawn as a zero-length hop and its time is part of the downstream node's `exec`.
