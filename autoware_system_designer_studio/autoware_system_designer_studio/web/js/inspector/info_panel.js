@@ -338,13 +338,6 @@
     return group;
   }
 
-  // Sizes in the units of the topic rates view.
-  function formatBytes(bytes) {
-    if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
-    if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${Math.round(bytes)} B`;
-  }
-
   const rate = (value) =>
     value === null || value === undefined
       ? "—"
@@ -437,7 +430,7 @@
         );
       }
       if (output.size?.mean_bytes !== undefined) {
-        parts.push(`size ${formatBytes(output.size.mean_bytes)}`);
+        parts.push(`size ${SD.sizeLabel(output.size.mean_bytes)}`);
       }
       return [output.topic, parts.join(" · ")];
     });

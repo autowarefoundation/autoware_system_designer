@@ -1402,8 +1402,8 @@
     sizeText(hit) {
       const bytes = hit.size.mean_bytes;
       const flow =
-        hit.rate_hz === null ? "" : ` · ${formatBytes(bytes * hit.rate_hz)}/s`;
-      return `mean ${formatBytes(bytes)}${flow}`;
+        hit.rate_hz === null ? "" : ` · ${SD.sizeLabel(bytes * hit.rate_hz)}/s`;
+      return `mean ${SD.sizeLabel(bytes)}${flow}`;
     }
 
     ageText(age) {
@@ -3285,13 +3285,6 @@
         if (file) this.loadMeasurement(file);
       };
     }
-  }
-
-  // Sizes in the units of the topic rates view.
-  function formatBytes(bytes) {
-    if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
-    if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${Math.round(bytes)} B`;
   }
 
   // 1 / 2 / 5 × 10^k at or above a raw step.

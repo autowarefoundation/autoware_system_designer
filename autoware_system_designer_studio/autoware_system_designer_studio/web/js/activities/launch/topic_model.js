@@ -643,16 +643,9 @@
     return hz >= 10 ? hz.toFixed(1) : hz.toFixed(2);
   }
 
-  function sizeLabel(bytes) {
-    if (bytes === null || bytes === undefined) return "";
-    if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
-    if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${Math.round(bytes)} B`;
-  }
-
   function bandwidthLabel(bps) {
     if (bps === null || bps === undefined) return "";
-    return `${sizeLabel(bps)}/s`;
+    return `${SD.sizeLabel(bps)}/s`;
   }
 
   function msLabel(ms) {
@@ -751,7 +744,6 @@
     flowMarks,
     hzLabel,
     msLabel,
-    sizeLabel,
     bandwidthLabel,
     shortNode,
     timeShare,
