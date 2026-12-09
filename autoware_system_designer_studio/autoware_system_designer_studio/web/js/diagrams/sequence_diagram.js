@@ -3,11 +3,11 @@
 // process gate is a block as wide as its run, and the gaps between blocks are
 // the transport, alignment and sampling delays that separate them. Every chain
 // of the system is drawn: one group per clock root, from its periodic source
-// to the terminals it reaches, stacked down the page on a shared axis; clocks
-// whose streams one gate merges share a group and meet at that gate. Within
-// a group the chain the axis is driven by is the spine on the centre track;
-// the branches that join or leave it are packed onto the tracks above and
-// below. A queue is where a chain hands off: the filling chain ends at it and
+// to its deepest ends, stacked down the page on a shared axis; clocks whose
+// streams one gate merges share a group and meet at that gate. Within a group
+// the chain into the sink the axis is driven by is the spine; the branches
+// that join or leave it are packed onto tracks of their own, the earliest to
+// start on top. A queue is where a chain hands off: the filling chain ends at it and
 // its readers take from it on their own triggers, drawn under their blocks.
 // The chains come from the design's event graph; a loaded measurement
 // supplies the time along them: every gate's run, the wait of every input
@@ -220,6 +220,22 @@
       return best?.id ?? solution.sourceId;
     }
 
+    // The ends a group draws: its sink first, then every other sink of the
+    // same rank that, like the sink, the run completed or did not.
+    topEnds(solution, sinkId) {
+      const top = solution.arrivals.get(sinkId);
+      if (!top) return [sinkId];
+      const peers = solution.sinkIds.filter((id) => {
+        const arrival = solution.arrivals.get(id);
+        return (
+          id !== sinkId &&
+          arrival.rank === top.rank &&
+          Boolean(arrival.total.dead) === Boolean(top.total.dead)
+        );
+      });
+      return [sinkId, ...peers];
+    }
+
     // ── Solve ───────────────────────────────────────────────────────────────────
 
     costs() {
@@ -253,6 +269,7 @@
           hopLimit: this.hopLimit,
         });
         group.sinkId = this.defaultSink(group.solution);
+        group.endIds = this.topEnds(group.solution, group.sinkId);
         group.title = this.groupTitle(spec.sourceIds);
         group.rate = this.groupRate(spec.sourceIds);
         this.buildView(group);
@@ -390,15 +407,17 @@
 
     // ── View model ──────────────────────────────────────────────────────────────
 
-    // The events on some path from the source to the sink, the gates among
-    // them, the hops between gates with the ports folded into them, and the
-    // tracks the gates sit on. Gates are views over the graph's events, since
-    // one event may sit in several groups.
+    // The events on some path from the source to any of the group's ends, the
+    // gates among them, the hops between gates with the ports folded into
+    // them, and the tracks the gates sit on. Each component's chain runs into
+    // the sink and is the spine; its edge set holds the chains into every
+    // end. Gates are views over the graph's events, since one event may sit
+    // in several groups.
     buildView(group) {
       const { solution } = group;
       const { graph } = this;
-      const onPath = new Set([group.sinkId]);
-      const queue = [group.sinkId];
+      const onPath = new Set(group.endIds);
+      const queue = [...group.endIds];
       for (let cursor = 0; cursor < queue.length; cursor += 1) {
         const arrival = solution.arrivals.get(queue[cursor]);
         (arrival?.branches || []).forEach((branch) => {
@@ -411,11 +430,18 @@
       this.placeGroup(group);
 
       group.chains = {};
-      const placedChain = group.placed ? this.placedChain(group) : null;
+      const chainInto = (sinkId, component) =>
+        group.placed
+          ? this.placedChain(group, sinkId)
+          : T.chainTo(solution, sinkId, component);
       ["min", "mean", "max"].forEach((component) => {
-        const chain =
-          placedChain || T.chainTo(solution, group.sinkId, component);
+        const chain = chainInto(group.sinkId, component);
         chain.edgeSet = new Set(chain.edges);
+        group.endIds.slice(1).forEach((sinkId) => {
+          chainInto(sinkId, component).edges.forEach((edgeId) =>
+            chain.edgeSet.add(edgeId),
+          );
+        });
         group.chains[component] = chain;
       });
 
@@ -579,15 +605,15 @@
       };
     }
 
-    // The chain into a placed group's sink: at every event, the latest branch
-    // placed no later than its start, else the latest. The three components
-    // share it, since a timeline places the typical run alone.
-    placedChain(group) {
+    // The chain into one end of a placed group: at every event, the latest
+    // branch placed no later than its start, else the latest. The three
+    // components share it, since a timeline places the typical run alone.
+    placedChain(group, sinkId) {
       const { solution, placed } = group;
       const events = [];
       const edges = [];
       const seen = new Set();
-      let id = group.sinkId;
+      let id = sinkId;
       while (id && !seen.has(id)) {
         seen.add(id);
         events.push(id);
@@ -613,7 +639,7 @@
         component: "placed",
         events,
         edges,
-        total: solution.arrivals.get(group.sinkId)?.total || null,
+        total: solution.arrivals.get(sinkId)?.total || null,
       };
     }
 
@@ -652,9 +678,9 @@
       this.render({ keepView: true });
     }
 
-    // Where a group's chain stops and where it folds back. A loop-closing
+    // Where a group's chains stop and where they fold back. A loop-closing
     // edge leaving an on-path gate, or a port its message reaches, is a loop
-    // exit of that gate into the gate it rejoins; the sink is a terminal
+    // exit of that gate into the gate it rejoins; every end is a terminal
     // unless a loop exit leaves it.
     chainEnds(group) {
       const { solution } = group;
@@ -702,7 +728,7 @@
               head: exit.toId,
               edgeId: exit.edgeId,
               topic: tail.kind === "process" ? null : this.topicOf(tail),
-              atSink: id === group.sinkId,
+              atSink: group.endIds.includes(id),
             });
           });
           if (depth >= 6) continue;
@@ -717,27 +743,28 @@
         }
       });
 
-      const end = T.endOf(solution, graph, group.sinkId);
-      const sink = graph.events.get(group.sinkId);
-      let terminal = null;
-      if (end.kind !== "loop") {
+      const terminals = [];
+      group.endIds.forEach((sinkId) => {
+        const end = T.endOf(solution, graph, sinkId);
+        if (end.kind === "loop") return;
+        const sink = graph.events.get(sinkId);
         const label =
           end.kind === "limit"
             ? "hop limit"
             : end.kind === "queued"
-              ? `${sink.name} ⇥ ${this.readerNames(group.sinkId)}`
+              ? `${sink.name} ⇥ ${this.readerNames(sinkId)}`
               : sink.kind === "process"
                 ? "no output"
                 : this.shortName(this.topicOf(sink), 30);
-        terminal = {
-          gate: gateBefore(group.sinkId),
+        terminals.push({
+          gate: gateBefore(sinkId),
           kind: end.kind,
-          sinkId: group.sinkId,
+          sinkId,
           readers: end.readers || [],
           label,
-        };
-      }
-      group.ends = { loops, terminal };
+        });
+      });
+      group.ends = { loops, terminals };
     }
 
     // The gates behind one gate, each with the port events between folded into
@@ -917,12 +944,14 @@
         : "mean";
     }
 
-    // Tracks: the spine on track 0; every other gate continues the track of
-    // the gate it feeds, or takes the nearest track beside the spine that is
-    // free over its span, sides alternating. Successors are placed before the
-    // gates that feed them, so a branch reads as one run leaving the spine.
-    // Spans are in time, so gates with no cost share a track at one instant.
-    // On a timeline, a branch that does not continue a track opens its own.
+    // Tracks: the spine on track 0; the last gate before each other end opens
+    // a track of its own; every other gate continues the track of the gate it
+    // feeds, or takes the nearest track beside the spine that is free over
+    // its span, sides alternating. Successors are placed before the gates
+    // that feed them, so a branch reads as one run leaving the spine. Spans
+    // are in time, so gates with no cost share a track at one instant. On a
+    // timeline, a branch that does not continue a track opens its own. Rows
+    // run down the page in the order their tracks start.
     assignTracks(group) {
       const spans = new Map();
       group.gates.forEach((gate) =>
@@ -969,43 +998,62 @@
       let side = 1;
       const queue = [...spine].reverse();
       const seen = new Set(queue);
-      for (let cursor = 0; cursor < queue.length; cursor += 1) {
-        const id = queue[cursor];
-        const track = trackOf.get(id);
-        let continued = track === 0;
-        (hopsInto.get(id) || [])
-          .slice()
-          .sort(
-            (a, b) =>
-              rankHop(a) - rankHop(b) ||
-              spans.get(b.from)[1] - spans.get(a.from)[1],
-          )
-          .forEach((hop) => {
-            if (!trackOf.has(hop.from)) {
-              if (!continued && !overlaps(track, spans.get(hop.from))) {
-                claim(hop.from, track);
-                continued = true;
-              } else if (track !== 0) {
-                const dir = Math.sign(track);
-                claim(hop.from, nearestFree(track + dir, dir, hop.from));
-              } else {
-                claim(hop.from, nearestFree(side, side, hop.from));
-                side = -side;
+      const grow = () => {
+        for (let cursor = 0; cursor < queue.length; cursor += 1) {
+          const id = queue[cursor];
+          const track = trackOf.get(id);
+          let continued = track === 0;
+          (hopsInto.get(id) || [])
+            .slice()
+            .sort(
+              (a, b) =>
+                rankHop(a) - rankHop(b) ||
+                spans.get(b.from)[1] - spans.get(a.from)[1],
+            )
+            .forEach((hop) => {
+              if (!trackOf.has(hop.from)) {
+                if (!continued && !overlaps(track, spans.get(hop.from))) {
+                  claim(hop.from, track);
+                  continued = true;
+                } else if (track !== 0) {
+                  const dir = Math.sign(track);
+                  claim(hop.from, nearestFree(track + dir, dir, hop.from));
+                } else {
+                  claim(hop.from, nearestFree(side, side, hop.from));
+                  side = -side;
+                }
               }
-            }
-            if (!seen.has(hop.from)) {
-              seen.add(hop.from);
-              queue.push(hop.from);
-            }
-          });
-      }
+              if (!seen.has(hop.from)) {
+                seen.add(hop.from);
+                queue.push(hop.from);
+              }
+            });
+        }
+      };
+      grow();
+      group.ends.terminals.forEach(({ gate }) => {
+        if (!gate || trackOf.has(gate)) return;
+        claim(gate, nearestFree(side, side, gate));
+        side = -side;
+        seen.add(gate);
+        queue.push(gate);
+        grow();
+      });
       group.gates.forEach((gate) => {
         if (!trackOf.has(gate.id))
           claim(gate.id, nearestFree(side, side, gate.id));
       });
 
-      // Rows: the tracks in use, top to bottom, empty ones dropped.
-      const tracks = [...new Set(trackOf.values())].sort((a, b) => a - b);
+      // Rows: the tracks in use, the earliest to start on top, empty ones
+      // dropped.
+      const startOf = new Map();
+      trackOf.forEach((track, id) => {
+        const start = spans.get(id)[0];
+        if (!(startOf.get(track) <= start)) startOf.set(track, start);
+      });
+      const tracks = [...startOf.keys()].sort(
+        (a, b) => startOf.get(a) - startOf.get(b) || a - b,
+      );
       group.rowOf = new Map();
       group.gates.forEach((gate) => {
         group.rowOf.set(gate.id, tracks.indexOf(trackOf.get(gate.id)));
@@ -1042,7 +1090,7 @@
       if (this.pxPerMs === null) {
         let extent = 0;
         this.visibleGroups().forEach((group) => {
-          const ids = group.placed ? group.placed.keys() : [group.sinkId];
+          const ids = group.placed ? group.placed.keys() : group.endIds;
           [...ids].forEach((id) => {
             const total = this.placeOf(group, id).total;
             extent = Math.max(extent, T.at(total, this.driver) + total.sd);
@@ -1149,9 +1197,10 @@
           group.boxes.set(gate.id, box);
           right = Math.max(right, box.right + box.sdPx);
         });
-        const terminal = group.ends.terminal;
-        const leaf = terminal && group.boxes.get(terminal.gate);
-        if (leaf) right = Math.max(right, leaf.right + 2 * VIEW.endStubW);
+        group.ends.terminals.forEach((terminal) => {
+          const leaf = group.boxes.get(terminal.gate);
+          if (leaf) right = Math.max(right, leaf.right + 2 * VIEW.endStubW);
+        });
       });
       this.width = right + VIEW.padRight;
       this.height = this.layoutGroups() + VIEW.padBottom;
@@ -1253,13 +1302,16 @@
       const stamp = this.groupStamp(group);
       if (stamp?.sink)
         parts.push(`stamp age ${T.formatMs(stamp.sink.mean_ms)}`);
-      const { terminal } = group.ends;
+      const terminal = group.ends.terminals.find(
+        (end) => end.sinkId === group.sinkId,
+      );
       parts.push(
         !terminal
           ? "loop end"
           : { open: "open end", queued: "queued end" }[terminal.kind] ||
               "hop limit",
       );
+      if (group.endIds.length > 1) parts.push(`${group.endIds.length} ends`);
       if (group.solution.loopEdges.size) {
         parts.push(`${group.solution.loopEdges.size} loop cut`);
       }
@@ -1612,9 +1664,9 @@
 
     // A loop exit is a return wire: out of the end of its gate, down under
     // the track and back along it, up into the start of the gate it rejoins.
-    // An open terminal is a stub with an end stop after the last gate, named
-    // under the block for the message nobody takes; at the hop limit the stub
-    // trails off instead.
+    // An open terminal is a stub with an end stop after the last gate of its
+    // chain, named under the block for the message nobody takes; at the hop
+    // limit the stub trails off instead.
     drawEnds(group) {
       const dip = VIEW.loopDip;
       const hook = VIEW.endStubW;
@@ -1667,14 +1719,20 @@
         this.labelLayer.appendChild(label);
       });
 
-      const { terminal } = group.ends;
-      const box = terminal && group.boxes.get(terminal.gate);
+      group.ends.terminals.forEach((terminal, index) =>
+        this.drawTerminal(group, terminal, index),
+      );
+    }
+
+    // One terminal: its stop after the gate it leaves, and its label.
+    drawTerminal(group, terminal, index) {
+      const box = group.boxes.get(terminal.gate);
       if (!box) return;
       const y = this.rowY(group, terminal.gate);
       const x0 = Math.max(box.right, box.end + box.sdPx) + 2;
       const x1 = x0 + VIEW.endStubW;
       const stop = document.createElementNS(SVG_NS, "path");
-      terminal.id = `sq_end_${group.index}_t`;
+      terminal.id = `sq_end_${group.index}_t${index}`;
       stop.setAttribute("id", terminal.id);
       stop.classList.add("seq-end");
       if (terminal.kind === "limit") {
@@ -2109,7 +2167,7 @@
           "seq-dim",
           !onGate.get(gate.id) &&
             !group.sources.has(gate.id) &&
-            gate.id !== group.sinkId,
+            !group.endIds.includes(gate.id),
         );
       });
     }
@@ -2340,10 +2398,11 @@
 
     findEnd(id) {
       for (const group of this.groups) {
-        const { loops, terminal } = group.ends;
-        const end = loops.find((loop) => loop.id === id);
+        const { loops, terminals } = group.ends;
+        const end =
+          loops.find((loop) => loop.id === id) ||
+          terminals.find((terminal) => terminal.id === id);
         if (end) return { group, end };
-        if (terminal?.id === id) return { group, end: terminal };
       }
       return null;
     }
