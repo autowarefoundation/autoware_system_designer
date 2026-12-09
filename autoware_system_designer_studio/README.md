@@ -110,7 +110,7 @@ mode, every block coloured by its live member state and marked, before its name,
 busy log and, on a node, its restart count. Launch and Shutdown of each compute unit (and the
 measurement window of a session whose runtime preloads the tracer) are in the unit's head bar;
 "Record latency" records latency, message sizes and stamp ages; the launch option
-"Record latency once stable" starts the record once every member started and every design node
+"Record process and system latency" starts it once every member started and every design node
 with an output published, or no new node published for 30 s (at most 600 s). The head bar shows
 the record state and times, then its analysis, which runs in its own process after a shutdown. A unit served by a peer daemon shows that daemon
 beside them, by its SSH destination or else its address, coloured by the link state and marked when
@@ -147,11 +147,10 @@ Explore diagram selects its topic (the store's `topic`) in Topics. The view foll
 keeps the last rates of a launch that ended until its unit is launched again. A selector beside the
 Topics title shows a past run of the mode instead, from the rates record in its log directory, over
 a span brushed on a strip of the run's event density (counted events per second per 10 s sample
-interval, scaled to the peak): the whole run at first, then any span between two samples. The Sizes
-switch of the Topics toolbar adds the mean message size and bandwidth columns; it asks the runtimes
-for size sampling, which runs inside the nodes, only while it is on and the view shows the
-live sessions, and is never remembered. The Ages switch beside it adds the Age column, the mean
-time of a topic's publishes after the stamps of their messages, the same way. Resources is the map sized by each process's CPU, memory or
+interval, scaled to the peak): the whole run at first, then any span between two samples. The Sizes & ages
+switch of the Topics toolbar adds the mean message size, bandwidth and stamp age columns; it asks the
+runtimes for size sampling and stamp ages, which run inside the nodes, only while it is on and the
+view shows the live sessions, and is never remembered. Resources is the map sized by each process's CPU, memory or
 GPU memory over a window of 5, 10, 30 or 60 s (CPU in cores, memory as RSS with the peak and PSS in
 the tooltip), laid out again once per window (at most every 10 s); nodes under 0.2 % of their unit
 gather in one low block per module, and a unit's head carries its host's CPU, RAM and GPU load.
@@ -222,7 +221,7 @@ starts, follows and cancels builds. Nothing else of the install tree is served.
 | `jobs.get`                                        | `job`, `since` (log seq, default 0), `limit`                                                                              | `{"job", "log": {"first_seq", "lines"}}`                |
 | `jobs.cancel`                                     | `job`                                                                                                                     | job                                                     |
 | `build.start`                                     | `system` (`<pkg>:<name>`), `target`, `mode`, `compute_unit`                                                               | job                                                     |
-| `launch.start`                                    | `system`, `compute_unit`, `mode`, `deploy`, `args`, `policy`, `measure`, `respawn`, `launch`, `trace_sizes`, `trace_ages` | session                                                 |
+| `launch.start`                                    | `system`, `compute_unit`, `mode`, `deploy`, `args`, `policy`, `measure`, `respawn`, `launch`                              | session                                                 |
 | `launch.status`                                   | `compute_unit` (optional)                                                                                                 | `{"sessions": [session]}`, members included             |
 | `launch.stop`, `launch.restart`, `launch.kill`    | `compute_unit`, `pattern`, `exact` (optional: the member named `pattern` only)                                            | `{"members": [path]}` acted on                          |
 | `launch.follow`                                   | `compute_unit`, `path`, `system` and `mode` (optional: the session of that mode)                                          | `{"path", "out": [lines], "err": [lines]}`              |
@@ -473,9 +472,7 @@ event stream reconnected. Every follow ends with the last event stream, and a re
 followed again. `resources.follow` does the same for the runtime's resource use (`resources` events
 every second). `monitor.options` sets the tracer switches a client wants (`sizes`, `ages`); the daemon
 asks the runtime for the union over its clients, drops every want with the last event stream, and
-the session's `control.tracer_options` holds the state the runtime reports. A measurement window
-holds both on while it is open; `trace_sizes` and `trace_ages` of `launch.start` keep them on for the
-whole run.
+the session's `control.tracer_options` holds the state the runtime reports. A latency record holds both on while it runs.
 
 The Logs view follows the selected node (a composable node through its container) while
 it is shown, keeps the followed log once the launcher ended and marks where it ended.

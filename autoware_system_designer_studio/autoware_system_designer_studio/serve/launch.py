@@ -40,8 +40,8 @@ followed while any caller, told apart by its ``client`` name, follows it; all ar
 once the last event stream closes.
 
 The tracer's size sampling and stamp ages load the nodes, so they are off unless asked for:
-``trace_sizes`` and ``trace_ages`` of ``launch.start`` keep them on for the whole run, and
-``monitor.options`` switches them for a caller while it wants them. The daemon asks the runtime for
+``monitor.options`` switches them for a caller while it wants them, and a latency record holds them
+on while it runs. The daemon asks the runtime for
 the union of its callers' wants, and drops them all with the last event stream; the session's
 ``control.tracer_options`` holds the state the runtime reports.
 
@@ -431,8 +431,6 @@ class LaunchManager:
         measure: bool = False,
         respawn: bool = False,
         launch_id: Optional[str] = None,
-        trace_sizes: bool = False,
-        trace_ages: bool = False,
     ) -> LaunchSession:
         if self.launcher is None:
             raise api.ApiError(api.UNAVAILABLE, f"{LAUNCHER} not found on the launch PATH or under the install tree")
@@ -464,10 +462,6 @@ class LaunchManager:
             argv.append("--measure")
         if respawn:
             argv.append("--respawn")
-        if trace_sizes:
-            argv.append("--trace-sizes")
-        if trace_ages:
-            argv.append("--trace-ages")
         try:
             run_dir = await asyncio.to_thread(new_run_dir, self.storage.launch_logs)
         except OSError as exc:
@@ -492,8 +486,6 @@ class LaunchManager:
                 "policy": policy,
                 "measure": measure,
                 "respawn": respawn,
-                "trace_sizes": trace_sizes,
-                "trace_ages": trace_ages,
             },
             detail={"socket": str(socket)},
             on_exit=lambda job: self._on_exit(session),

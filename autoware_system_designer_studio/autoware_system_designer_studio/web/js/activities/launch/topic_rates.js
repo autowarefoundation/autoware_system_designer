@@ -2,8 +2,8 @@
 // (publishing and subscribing nodes, the rate and the warn and error rates
 // its output port declares) with the runtimes' counters of every compute unit
 // running the mode (publish and take rates, callback and communication times,
-// while the Sizes switch is on, mean message sizes and bandwidth, and while the
-// Ages switch is on, mean message stamp ages).
+// while the Sizes & ages switch is on, mean message sizes, bandwidth and stamp
+// ages).
 // The list is one of three: the nodes in their namespace tree, the topics in
 // the topic namespace tree with the services in a group of their own, or the
 // flat topic table; each sorts by a column
@@ -233,40 +233,26 @@
       () => undeclared,
       (v) => (undeclared = v),
     );
-    // Size sampling and stamp ages run inside the nodes: each is on only while
-    // its switch is on and the view shows the live sessions; never remembered.
-    const wants = { sizes: false, ages: false };
-    function optionToggle(name, label, title) {
-      const wrapper = element("label", "topic-toggle");
-      wrapper.title = title;
-      const input = element("input");
-      input.type = "checkbox";
-      input.addEventListener("change", () => {
-        wants[name] = input.checked;
-        syncOptions();
-      });
-      wrapper.append(input, element("span", "", label));
-      return wrapper;
-    }
-    const sizesWrapper = optionToggle(
-      "sizes",
-      "Sizes",
-      "Sample the serialized size of one message per publisher and second " +
-        "(adds load inside the nodes; off when the view is left)",
-    );
-    const agesWrapper = optionToggle(
-      "ages",
-      "Ages",
-      "Read the stamp of every published and taken message and count its age " +
-        "(adds load inside the nodes; off when the view is left)",
-    );
+    // Size sampling and stamp ages run inside the nodes: on only while the
+    // switch is on and the view shows the live sessions; never remembered.
+    let wantProbes = false;
+    const probesWrapper = element("label", "topic-toggle");
+    probesWrapper.title =
+      "Sample message sizes and count stamp ages " +
+      "(adds load inside the nodes; off when the view is left)";
+    const probesInput = element("input");
+    probesInput.type = "checkbox";
+    probesInput.addEventListener("change", () => {
+      wantProbes = probesInput.checked;
+      syncOptions();
+    });
+    probesWrapper.append(probesInput, element("span", "", "Sizes & ages"));
     toolbar.append(
       element("span", "topic-toolbar-label", "List"),
       listSwitch.element,
       filter,
       undeclaredToggle.element,
-      sizesWrapper,
-      agesWrapper,
+      probesWrapper,
     );
     // -- past runs: the selector beside the title, and the span brushed over the run's density
     const unitsOf = launch.modeUnits(config.launchCommands);
@@ -718,10 +704,8 @@
     // everywhere else.
     function syncOptions() {
       const offered = daemon.offers("monitor.options");
-      const want = {
-        sizes: wants.sizes && offered,
-        ages: wants.ages && offered,
-      };
+      const on = wantProbes && offered;
+      const want = { sizes: on, ages: on };
       const ask = (unit, state) => {
         const held = asked.get(unit) || NO_OPTIONS;
         if (held.sizes === state.sizes && held.ages === state.ages) return;

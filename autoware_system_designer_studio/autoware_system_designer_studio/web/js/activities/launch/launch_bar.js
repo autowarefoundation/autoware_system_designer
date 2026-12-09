@@ -21,9 +21,9 @@
   const OPTIONS = [
     [
       "measure",
-      "Record latency once stable",
-      "Record latency, message sizes and stamp ages once every member started " +
-        "and the nodes publish. Otherwise a record starts on Record latency.",
+      "Record process and system latency",
+      "Record node and chain latency, message sizes and stamp ages once every " +
+        "member started and the nodes publish. Otherwise a record starts on Record latency.",
     ],
     ["respawn", "Respawn exited processes", ""],
   ];

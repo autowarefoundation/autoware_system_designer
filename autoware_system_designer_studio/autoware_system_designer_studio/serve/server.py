@@ -591,8 +591,6 @@ class ServeDaemon:
             measure=api.bool_param(params, "measure"),
             respawn=api.bool_param(params, "respawn"),
             launch_id=params["launch"],
-            trace_sizes=api.bool_param(params, "trace_sizes"),
-            trace_ages=api.bool_param(params, "trace_ages"),
         )
         return session.to_view()
 
