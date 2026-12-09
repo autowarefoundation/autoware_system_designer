@@ -1,0 +1,23 @@
+autoware_system_design_format: 0.5.0
+
+name: VehicleInfo.parameter_set
+
+description: Vehicle dimensions for the nodes that plan, control or actuate the vehicle body.
+
+parameters:
+  - node: /planning
+    param_files:
+      - vehicle_info_param_file: $(find-pkg-share autoware_system_designer_demo_systems)/config/vehicle_info.param.yaml
+    param_values: []
+  - node: /control
+    param_files:
+      - vehicle_info_param_file: $(find-pkg-share autoware_system_designer_demo_systems)/config/vehicle_info.param.yaml
+    param_values: []
+  - node: /vehicle
+    param_files:
+      - vehicle_info_param_file: $(find-pkg-share autoware_system_designer_demo_systems)/config/vehicle_info.param.yaml
+    param_values: []
+  - node: /mrm
+    param_files:
+      - vehicle_info_param_file: $(find-pkg-share autoware_system_designer_demo_systems)/config/vehicle_info.param.yaml
+    param_values: []

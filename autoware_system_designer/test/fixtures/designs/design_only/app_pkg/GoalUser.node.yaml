@@ -1,0 +1,31 @@
+autoware_system_design_format: 0.5.0
+
+name: GoalUser.node
+
+description: Consumer of the goal and publisher of the current pose.
+
+package:
+  name: app_pkg
+  provider: dummy
+
+launch:
+  plugin: app::GoalUser
+  executable: goal_user_node
+
+subscribers:
+  - name: goal
+    message_type: geometry_msgs/msg/PoseStamped
+
+publishers:
+  - name: pose
+    message_type: geometry_msgs/msg/PoseStamped
+
+param_files: []
+param_values: []
+
+processes:
+  - name: plan
+    trigger_conditions:
+      - on_input: goal
+    outcomes:
+      - to_output: pose

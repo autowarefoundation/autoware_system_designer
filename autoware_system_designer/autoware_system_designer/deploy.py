@@ -761,7 +761,7 @@ class DeploymentBuilder:
         package_resolution_by_name: Dict[str, str | None] = {}
         packages_without_provider: set[str] = set()
         for entity in self.config_registry.iter_used_configs():
-            if not isinstance(entity, NodeConfig):
+            if not isinstance(entity, NodeConfig) or entity.design_only:
                 continue
             pkg_name = entity.package_name
             if not pkg_name:

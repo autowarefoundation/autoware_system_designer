@@ -1,0 +1,24 @@
+{
+  "$base": "0.4.1",
+  "title": "Node Entity Schema 0.5.0",
+  "properties": {
+    "package": {
+      "required": ["name"]
+    },
+    "launch": {
+      "properties": {
+        "launch_state": {
+          "description": "How the node is launched. design_only: the node is in the graph for its ports only; a process started outside the design serves them, so the node is neither built nor launched and needs no package provider",
+          "type": "string",
+          "enum": [
+            "single_node",
+            "composable_node",
+            "node_container",
+            "ros2_launch_file",
+            "design_only"
+          ]
+        }
+      }
+    }
+  }
+}

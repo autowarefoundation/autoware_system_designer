@@ -1,0 +1,17 @@
+autoware_system_design_format: 0.5.0
+
+name: SceneMarker.node
+
+description: Visualizer-hosted node with no ports in this design.
+
+package:
+  name: tools_pkg
+
+launch:
+  launch_state: design_only
+
+subscribers: []
+publishers: []
+param_files: []
+param_values: []
+processes: []

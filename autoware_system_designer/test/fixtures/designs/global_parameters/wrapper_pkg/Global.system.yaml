@@ -17,6 +17,8 @@ modes:
     default: true
   - name: simulation
     description: Simulation mode
+  - name: bare
+    description: Mode without the vehicle description globals
 
 global_parameters:
   param_files:
@@ -51,3 +53,11 @@ simulation:
         - name: use_sim_time
           type: bool
           value: true
+
+bare:
+  remove:
+    global_parameters:
+      param_files:
+        - $(find-pkg-share $(var vehicle_model)_description)/config/vehicle_info.param.yaml
+      param_values:
+        - vehicle_code

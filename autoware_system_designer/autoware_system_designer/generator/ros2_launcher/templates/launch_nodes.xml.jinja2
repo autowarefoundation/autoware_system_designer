@@ -99,7 +99,9 @@
   </load_composable_node>
 {% elif node.launch_state == 'node_container' %}
   <node_container pkg="{{ node.package }}" exec="{{ node.executable }}" name="{{ node.name }}"{{ namespace_attr(node) }} output="{{ node.node_output }}">
-    <composable_node pkg="autoware_glog_component" plugin="autoware::glog_component::GlogComponent" name="glog_component_{{ node.name }}"{{ namespace_attr(node) }}/>
+{% for component in node.container_components|default([]) %}
+    <composable_node pkg="{{ component.package }}" plugin="{{ component.plugin }}" name="{{ component.name }}"{{ namespace_attr(node) }}/>
+{% endfor %}
   </node_container>
 {% else %}
   <node pkg="{{ node.package }}" exec="{{ node.executable }}" name="{{ node.name }}"{{ namespace_attr(node) }} output="{{ node.node_output }}"{% if node.args %} args="{{ node.args }}"{% endif %}>

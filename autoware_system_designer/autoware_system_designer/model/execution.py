@@ -23,6 +23,8 @@ class LaunchState(str, Enum):
     SINGLE_NODE = "single_node"
     COMPOSABLE_NODE = "composable_node"
     NODE_CONTAINER = "node_container"
+    # In the graph for its ports only; served by a process started outside the design, so nothing is built or launched.
+    DESIGN_ONLY = "design_only"
 
     @classmethod
     def from_config(cls, launch: Optional[Dict[str, Any]]) -> "LaunchState":

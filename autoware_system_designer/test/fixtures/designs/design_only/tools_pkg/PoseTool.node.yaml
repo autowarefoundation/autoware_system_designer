@@ -1,0 +1,23 @@
+autoware_system_design_format: 0.5.0
+
+name: PoseTool.node
+
+description: Tool hosted by a visualizer process; publishes a pose when the operator places one.
+
+package:
+  name: tools_pkg
+
+launch:
+  launch_state: design_only
+
+subscribers:
+  - name: current_pose
+    message_type: geometry_msgs/msg/PoseStamped
+
+publishers:
+  - name: goal
+    message_type: geometry_msgs/msg/PoseStamped
+
+param_files: []
+param_values: []
+processes: []

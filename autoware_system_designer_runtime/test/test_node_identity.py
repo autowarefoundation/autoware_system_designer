@@ -14,28 +14,30 @@
 
 """Names and values the runtime hands to ROS must survive rcl and stay unique."""
 
+import logging
+
 import pytest
 import yaml
 
 from autoware_system_designer_runtime._impl.core.config import ActorConfig
 from autoware_system_designer_runtime._impl.ros2.builder import populate_builder
 from autoware_system_designer_runtime._impl.ros2.common.params import write_parameter_files
-from autoware_system_designer_runtime._impl.ros2.launchers.composable import glog_spec_for
+from autoware_system_designer_runtime._impl.ros2.launchers.composable import container_component_spec
+
+_GLOG = {"package": "autoware_glog_component", "plugin": "autoware::glog_component::GlogComponent"}
 
 
-def test_glog_names_differ_between_containers_sharing_a_namespace():
-    left = glog_spec_for("/control/control_container")
-    right = glog_spec_for("/control/control_check_container")
+def test_container_component_loads_in_the_container_namespace():
+    spec = container_component_spec({**_GLOG, "name": "glog_component_control_container"}, "/control/control_container")
 
-    assert left.namespace == right.namespace == "/control"
-    assert left.node_name == "glog_component_control_container"
-    assert right.node_name == "glog_component_control_check_container"
-    assert left.name == "/control/glog_component_control_container"
-    assert right.name == "/control/glog_component_control_check_container"
+    assert spec.namespace == "/control"
+    assert spec.node_name == "glog_component_control_container"
+    assert spec.name == "/control/glog_component_control_container"
+    assert spec.target_container_fqn == "/control/control_container"
 
 
-def test_glog_for_a_root_namespace_container():
-    spec = glog_spec_for("/solo_container")
+def test_container_component_of_a_root_namespace_container():
+    spec = container_component_spec({**_GLOG, "name": "glog_component_solo_container"}, "/solo_container")
 
     assert spec.namespace == "/"
     assert spec.name == "/glog_component_solo_container"
@@ -70,3 +72,41 @@ def test_members_sharing_a_directory_are_rejected(tmp_path):
     system = {"children": [_single_node("a/b_c", 1.0), _single_node("a_b/c", 2.0)]}
     with pytest.raises(ValueError, match="share the directory"):
         populate_builder(system, config=ActorConfig(output_dir=tmp_path))
+
+
+def _container(**launcher):
+    return {
+        "entity_type": "node",
+        "name": "solo_container",
+        "namespace": "/",
+        "path": "/solo_container",
+        "launcher": {
+            "launch_state": "node_container",
+            "package": "rclcpp_components",
+            "executable": "component_container",
+            **launcher,
+        },
+    }
+
+
+def _builder_warnings(system, tmp_path, caplog):
+    """Warnings of populate_builder, read from its logger directly: the launch package's logger class bypasses caplog."""
+    builder_logger = logging.getLogger(populate_builder.__module__)
+    builder_logger.addHandler(caplog.handler)
+    try:
+        populate_builder(system, config=ActorConfig(output_dir=tmp_path))
+    finally:
+        builder_logger.removeHandler(caplog.handler)
+    return [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_container_without_container_components_is_reported(tmp_path, caplog):
+    warnings = _builder_warnings({"children": [_container()]}, tmp_path, caplog)
+
+    assert any("lists no container_components" in w for w in warnings)
+
+
+def test_container_with_container_components_is_not_reported(tmp_path, caplog):
+    warnings = _builder_warnings({"children": [_container(container_components=[])]}, tmp_path, caplog)
+
+    assert not any("container_components" in w for w in warnings)

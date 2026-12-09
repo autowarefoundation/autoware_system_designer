@@ -111,10 +111,15 @@ def test_patch_keeps_the_base_and_adds_its_own_properties():
     base = loader.load_schema("system", "0.4.0")
     patched = loader.load_schema("system", "0.5.0")
 
+    patch = json.loads((SCHEMA_DIR / "0.5.0" / "system.json").read_text(encoding="utf-8"))
+
     assert set(base["properties"]) < set(patched["properties"])
     for key, value in base["properties"].items():
-        assert patched["properties"][key] == value
-    assert patched["additionalProperties"] == base["additionalProperties"]
+        if key not in patch["properties"]:
+            assert patched["properties"][key] == value
+    for key, value in base["additionalProperties"].items():
+        if key != "properties":
+            assert patched["additionalProperties"][key] == value
     assert patched["title"].endswith("0.5.0")
 
 
@@ -177,12 +182,14 @@ def test_patch_base_must_exist(tmp_path, monkeypatch):
         # exact file
         ("system", "0.3.2", "0.3.2"),
         ("node", "0.4.1", "0.4.1"),
+        ("node", "0.5.0", "0.5.0"),
         # no file at the declared version: closest older version
         ("node", "0.3.1", "0.3.0"),
         ("module", "0.4.1", "0.4.0"),
-        ("parameter_set", "0.5.0", "0.4.0"),
-        ("node", "0.5.0", "0.4.1"),
-        ("node", "0.9.0", "0.4.1"),
+        ("parameter_set", "0.4.1", "0.4.0"),
+        ("module", "0.5.0", "0.5.0"),
+        ("parameter_set", "0.5.0", "0.5.0"),
+        ("node", "0.9.0", "0.5.0"),
         # declared version older than any file: oldest available
         ("node", "0.1.0", "0.2.1"),
         # other spellings of a version resolve as its canonical form

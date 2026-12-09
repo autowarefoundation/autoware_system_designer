@@ -25,6 +25,30 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _design_only_processes(on_input_events, to_output_events) -> List[Dict[str, Any]]:
+    """Processes of a design-only node that declares none: its outputs fire once, its inputs end their chains."""
+    processes: List[Dict[str, Any]] = []
+    outputs = [event.name[len("output_") :] for event in to_output_events]
+    if outputs:
+        processes.append(
+            {
+                "name": "design_only_output",
+                "trigger_conditions": [{"once": None}],
+                "outcomes": [{"to_output": name} for name in outputs],
+            }
+        )
+    for event in on_input_events:
+        name = event.name[len("input_") :]
+        processes.append(
+            {
+                "name": f"design_only_input_{name}",
+                "trigger_conditions": [{"on_input": name}],
+                "outcomes": [{"terminal": None}],
+            }
+        )
+    return processes
+
+
 def _resolve_substitutions(value: Any, resolve: Callable[[str], str]) -> Any:
     """Apply a string resolver to every string of a config tree."""
     if isinstance(value, str):
@@ -71,8 +95,14 @@ class EventManager:
 
         # parse processes and get trigger conditions and output conditions
         sources = []
-        for idx, process_config in enumerate(self.instance.configuration.processes):
-            src = source_from_config(self.instance.configuration, f"/processes/{idx}")
+        process_configs = self.instance.configuration.processes or []
+        generated = not process_configs and self.instance.design_only
+        if generated:
+            process_configs = _design_only_processes(on_input_events, to_output_events)
+        for idx, process_config in enumerate(process_configs):
+            src = source_from_config(
+                self.instance.configuration, "/launch/launch_state" if generated else f"/processes/{idx}"
+            )
             process_config = _resolve_substitutions(
                 process_config, lambda text: self.instance.parameter_manager.resolve_substitutions(text, source=src)
             )
@@ -84,8 +114,9 @@ class EventManager:
         process_event_list = [process.event for process in self.processes]
         if len(process_event_list) == 0:
             # process configuration is not found
-            src = source_from_config(self.instance.configuration, "/processes")
-            logger.warning(f"No process found in {self.instance.name}{format_source(src)}")
+            if not self.instance.design_only:
+                src = source_from_config(self.instance.configuration, "/processes")
+                logger.warning(f"No process found in {self.instance.name}{format_source(src)}")
             return
         for process, src in zip(self.processes, sources):
             try:

@@ -85,7 +85,7 @@ class ParameterTemplateGenerator:
     def _collect_node_parameter_files_recursive_data(
         cls, instance_data: Dict[str, Any], node_data: List[Dict[str, Any]]
     ) -> None:
-        if instance_data.get("entity_type") == "node":
+        if instance_data.get("entity_type") == "node" and not instance_data.get("design_only"):
             node_path = instance_data.get("path")
 
             parameter_files_list, parameters = cls._extract_parameters_from_data(instance_data, node_path)

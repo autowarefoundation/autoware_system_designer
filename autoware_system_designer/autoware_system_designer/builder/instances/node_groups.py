@@ -100,6 +100,8 @@ def apply_node_groups(instance: "Instance") -> None:
                 if node_instance.unique_id in matched_ids:
                     continue
 
+                if node_instance.design_only:
+                    continue
                 if node_group_pattern_matches(pattern, node_instance.path):
                     matched_nodes.append(node_instance)
                     matched_ids.add(node_instance.unique_id)

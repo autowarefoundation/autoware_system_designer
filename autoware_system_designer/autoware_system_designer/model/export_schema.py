@@ -30,7 +30,9 @@ from typing import Any, Dict
 # 1.4: a compute unit in a communication domain carries `communication_domain` and, with an identifier,
 #      `domain_id`; an instance carries the `communication_domain` it runs in; metadata lists the
 #      `domain_bridges` with the topics and services each carries.
-SCHEMA_VERSION = "1.4"
+# 1.5: a design-only node carries `design_only: true` and no `launcher`; a node container launcher lists
+#      the `container_components` loaded before its members.
+SCHEMA_VERSION = "1.5"
 
 # Serialized record shapes (JSON objects), keyed as written by model.serde.
 EventData = Dict[str, Any]

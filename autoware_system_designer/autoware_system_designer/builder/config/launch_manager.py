@@ -12,12 +12,41 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from functools import lru_cache
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+import yaml
+
+from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.model.execution import LaunchConfig, LaunchState
 
 if TYPE_CHECKING:
     from autoware_system_designer.builder.instances.instances import Instance
+
+
+CONTAINER_COMPONENTS_FILE = Path(__file__).resolve().parents[2] / "config" / "container_components.yaml"
+
+
+@lru_cache(maxsize=None)
+def container_components() -> tuple:
+    """Components loaded into every node container before its members, as declared in the container components file."""
+    with open(CONTAINER_COMPONENTS_FILE) as f:
+        components = yaml.safe_load(f) or []
+    for component in components:
+        if not isinstance(component, dict) or not all(component.get(key) for key in ("package", "plugin", "name")):
+            raise ValidationError(
+                f"Entry {component!r} in {CONTAINER_COMPONENTS_FILE} needs 'package', 'plugin' and 'name'"
+            )
+    return tuple(components)
+
+
+def container_components_for(container_name: str) -> List[Dict[str, str]]:
+    """Components of one container, named after it so siblings sharing a namespace stay distinct."""
+    return [
+        {"package": c["package"], "plugin": c["plugin"], "name": f"{c['name']}_{container_name}"}
+        for c in container_components()
+    ]
 
 
 class LaunchManager:
@@ -53,9 +82,11 @@ class LaunchManager:
         return self.launch_config.package_name
 
     def get_launcher_data(self, instance: "Instance") -> Dict[str, Any]:
-        """Build full launcher dict for this node instance (for generation/serialization)."""
+        """Build full launcher dict for this node instance (for generation/serialization); empty when nothing is launched."""
 
         cfg = self.launch_config
+        if instance.design_only:
+            return {}
         resolved_args = cfg.args if cfg.launch_time_args else instance.parameter_manager.resolve_substitutions(cfg.args)
 
         launcher_data: Dict[str, Any] = {
@@ -73,6 +104,7 @@ class LaunchManager:
                     launcher_data["global_parameters"] = list(self.global_parameters)
             case LaunchState.NODE_CONTAINER:
                 launcher_data["executable"] = cfg.executable
+                launcher_data["container_components"] = container_components_for(instance.name)
             case LaunchState.COMPOSABLE_NODE:
                 launcher_data["container_target"] = cfg.container_target
                 launcher_data["plugin"] = cfg.plugin

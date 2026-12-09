@@ -38,12 +38,13 @@ Represents a single ROS 2 node.
 - `description`: (Optional) Brief explanation of the node's role.
 - `package`: Dictionary defining the ROS 2 package information.
   - `name`: ROS 2 package name.
-  - `provider`: Provider of the package (e.g., `dummy`, `tier4`, `autoware`).
+  - `provider`: Provider of the package (e.g., `dummy`, `tier4`, `autoware`). Optional for a `design_only` node (0.5.0).
 - `launch`: Dictionary defining execution details.
   - `plugin`: C++ class name (component) or script entry point.
   - `executable`: (Optional) Name of the executable.
   - `ros2_launch_file`: (Required if `executable` and `plugin` are not set) Alternative setting used for normal ros2 launcher wrapper.
   - `node_output`: (Optional) `screen`, `log`, etc.
+  - `launch_state`: (Optional, 0.5.0) `design_only` for a node that is in the graph for its ports only, served by a process started outside the design (e.g. a tool plugin running inside a visualizer). It takes no other `launch` key; the node is neither built nor launched, no per-node launch file is generated, node groups leave it out, and its package is no build target. Without `processes`, its outputs fire once and its inputs end their event chains.
 - `subscribers`: List of input ports (subscribers).
   - `name`: Port name. Can include slashes (e.g., `perception/objects`).
   - `description`: (Optional) Brief explanation of the port.
@@ -259,7 +260,8 @@ Top-level entry point defining the complete system.
   - `param_files`: Parameter files resolved at build time; the values under `/**` are applied in order.
   - `param_values`: List of `name`, `value` and optional `type`; they win over the file values.
   - A node launched from a ROS 2 launch file receives them as parameters set on the nodes that launch file starts, not as launch arguments.
-  - A mode overrides them under `override.global_parameters`: files are appended, values replace by name.
+  - A mode or variant overrides them under `override.global_parameters`: files are appended, values replace by name.
+  - A mode or variant drops them under `remove.global_parameters`: `param_files` by path as written, `param_values` by name (a string or `name:`).
 - `node_groups`: (Optional) Group nodes into a ROS 2 component container (synthetic container node).
   - `name`: Unique group name. It will be used as the component name for the container.
   - `type`: Node group execution type. select `ros2_component_container_mt` or `ros2_component_container`.

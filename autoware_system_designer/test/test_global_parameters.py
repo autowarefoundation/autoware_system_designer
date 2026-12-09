@@ -16,6 +16,7 @@ import pytest
 from pipeline_harness import run_pipeline, stage_case
 
 from autoware_system_designer.common.exceptions import ValidationError
+from autoware_system_designer.linter import lint_files
 
 
 def _nodes(entity, out=None):
@@ -65,6 +66,45 @@ def test_mode_overrides_a_global_value(run):
     assert user["use_sim_time"] is True
     assert wrapper["use_sim_time"] is True
     assert wrapper["wheel_base"] == 2.79
+
+
+def test_mode_removes_global_files_and_values(run):
+    user = {
+        p["name"]: (p["value"], p["parameter_type"])
+        for p in _nodes(run.structure("bare")["data"])["user"]["parameters"]
+    }
+
+    assert "max_steer_angle" not in user
+    assert "vehicle_code" not in user
+    assert user["wheel_base"] == (1.0, "DEFAULT")
+    assert user["use_sim_time"] == (False, "GLOBAL")
+
+
+@pytest.mark.parametrize(
+    "rule, message",
+    [
+        ("override:\n  global_parameters:\n    param_values:\n      - value: 1\n", "'name' is a required property"),
+        ("override:\n  global_parameters:\n    params: []\n", "'params' was unexpected"),
+    ],
+)
+def test_lint_checks_global_parameter_rules(tmp_path, rule, message):
+    path = tmp_path / "Variant.system.yaml"
+    path.write_text("autoware_system_design_format: 0.5.0\nname: Variant.system\nbase: Global.system\n" + rule)
+
+    (result,) = lint_files([path])
+    assert any(message in error["message"] for error in result.errors)
+
+
+def test_lint_checks_global_parameter_removal(tmp_path):
+    # The anyOf error message depends on the jsonschema version; its location does not.
+    path = tmp_path / "Variant.system.yaml"
+    path.write_text(
+        "autoware_system_design_format: 0.5.0\nname: Variant.system\nbase: Global.system\n"
+        "default:\n  remove:\n    global_parameters:\n      param_values:\n        - nam: x\n"
+    )
+
+    (result,) = lint_files([path])
+    assert any(error.get("yaml_path") == "/default/remove/global_parameters/param_values/0" for error in result.errors)
 
 
 def test_launcher_scopes_the_globals_to_the_included_launch_file(run):

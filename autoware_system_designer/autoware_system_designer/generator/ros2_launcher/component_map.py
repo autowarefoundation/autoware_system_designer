@@ -31,19 +31,20 @@ def _extract_node_data(node_instance: Dict[str, Any], namespace: str) -> Dict[st
 
 
 def collect_component_nodes(component_data: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Collect launcher node payloads from serialized component data."""
+    """Collect launcher node payloads from serialized component data; nodes with nothing to launch are left out."""
     nodes: List[Dict[str, Any]] = []
 
     def traverse(current_data: Dict[str, Any]):
         for child in current_data.get("children", []):
             if child.get("entity_type") == "node":
-                nodes.append(_extract_node_data(child, child.get("namespace")))
+                if child.get("launcher"):
+                    nodes.append(_extract_node_data(child, child.get("namespace")))
             elif child.get("entity_type") == "module":
                 traverse(child)
 
     if component_data.get("entity_type") == "module":
         traverse(component_data)
-    elif component_data.get("entity_type") == "node":
+    elif component_data.get("entity_type") == "node" and component_data.get("launcher"):
         nodes.append(_extract_node_data(component_data, component_data.get("namespace")))
 
     return nodes
@@ -58,6 +59,10 @@ def build_serialized_system_component_maps(
     component_map: Dict[Tuple[str, str], list] = {}
 
     for component in system_data.get("children", []):
+        # A component with nothing to launch gets no launcher.
+        nodes = collect_component_nodes(component)
+        if not nodes:
+            continue
         compute_unit = component.get("compute_unit", "")
         component_name = component.get("name", "")
         component_key = (compute_unit, component_name)
@@ -65,7 +70,6 @@ def build_serialized_system_component_maps(
         compute_unit_map.setdefault(compute_unit, []).append(component)
         component_map[component_key] = [component]
 
-        nodes = collect_component_nodes(component)
         component_required_args_map[component_key] = ParameterManager.collect_component_required_system_args(
             nodes, forward_args
         )
