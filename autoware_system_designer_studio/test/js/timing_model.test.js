@@ -1007,7 +1007,9 @@ test("a stream converted to another type keeps its clocks as roots", () => {
   const sensor = (name) => ({
     name,
     outputs: ["cloud"],
-    processes: [{ name: "scan", type: "periodic", frequency: 10, to: ["cloud"] }],
+    processes: [
+      { name: "scan", type: "periodic", frequency: 10, to: ["cloud"] },
+    ],
   });
   const detector = (name) => ({
     name,

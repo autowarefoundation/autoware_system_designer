@@ -686,7 +686,9 @@
         if (event?.kind !== "input" && event?.kind !== "output") return;
         const path = graph.ownerOf(id)?.path;
         const kind = event.kind === "output" ? "publish" : "take";
-        const record = timeline.byKey.get(timelineKey(path, topicOf(event), kind));
+        const record = timeline.byKey.get(
+          timelineKey(path, topicOf(event), kind),
+        );
         if (!record) return;
         at.set(
           id,
@@ -701,7 +703,11 @@
         );
       });
       if (at.size >= 2 && (!best || at.size > best.at.size)) {
-        best = { anchor: splitEndpoint(timeline.anchor), runs: timeline.runs, at };
+        best = {
+          anchor: splitEndpoint(timeline.anchor),
+          runs: timeline.runs,
+          at,
+        };
       }
     });
     return best;

@@ -459,8 +459,7 @@
           ? outs.reduce((a, b) => (b.mean < a.mean ? b : a))
           : offset(arrive, run);
         const earliest = offset(total, -run);
-        const start =
-          arrive && arrive.mean > earliest.mean ? arrive : earliest;
+        const start = arrive && arrive.mean > earliest.mean ? arrive : earliest;
         placed.set(id, { arrive: arrive ?? start, start, total });
       });
       order.forEach((id) => {
@@ -518,7 +517,11 @@
         if (feeder <= place.arrive.mean) return;
         const arrive = later(place.arrive, feeder);
         const start = later(place.start, arrive.mean);
-        placed.set(id, { arrive, start, total: later(place.total, start.mean) });
+        placed.set(id, {
+          arrive,
+          start,
+          total: later(place.total, start.mean),
+        });
       });
       let earliest = Infinity;
       placed.forEach((place) => {
@@ -559,8 +562,7 @@
         );
         if (!place || !branches.length) break;
         const at = (branch) => placed.get(branch.fromId).total.mean;
-        const latest = (pool) =>
-          pool.reduce((a, b) => (at(b) > at(a) ? b : a));
+        const latest = (pool) => pool.reduce((a, b) => (at(b) > at(a) ? b : a));
         const released = branches.filter(
           (branch) => at(branch) <= place.start.mean + 0.05,
         );
@@ -581,9 +583,7 @@
     // The times an event is drawn at: its placed times on a timeline, else
     // the solved arrival.
     placeOf(group, eventId) {
-      return (
-        group.placed?.get(eventId) || group.solution.arrivals.get(eventId)
-      );
+      return group.placed?.get(eventId) || group.solution.arrivals.get(eventId);
     }
 
     // Where a hop lands: the take of its input on a timeline, else the
@@ -1490,9 +1490,7 @@
       const y1 = this.rowY(group, hop.from);
       const y2 = this.rowY(group, hop.to);
       const x1 = fromBox.right;
-      const arrive = timed
-        ? this.xOf(this.hopArrival(group, hop))
-        : toBox.left;
+      const arrive = timed ? this.xOf(this.hopArrival(group, hop)) : toBox.left;
       const x2 = Math.max(arrive, x1 + 4);
       const same = y1 === y2;
       // A message taken before its gate runs is held there: the wire runs
@@ -1502,8 +1500,7 @@
       const xg = toBox.left;
       const bend = Math.max(10, Math.min(40, (xg - x1) / 2));
       const xs = same ? xg : Math.max(x1, xg - 2 * bend);
-      const tick = (x) =>
-        x <= xs ? `M ${x} ${y1 - 3} L ${x} ${y1 + 3} ` : "";
+      const tick = (x) => (x <= xs ? `M ${x} ${y1 - 3} L ${x} ${y1 + 3} ` : "");
 
       const path = document.createElementNS(SVG_NS, "path");
       path.setAttribute("id", hop.id);
@@ -1511,10 +1508,7 @@
         const into = same
           ? ""
           : ` C ${xs + bend / 2} ${y1}, ${xg - bend / 2} ${y2}, ${xg} ${y2}`;
-        path.setAttribute(
-          "d",
-          `${tick(x2)}M ${x1} ${y1} L ${xs} ${y1}${into}`,
-        );
+        path.setAttribute("d", `${tick(x2)}M ${x1} ${y1} L ${xs} ${y1}${into}`);
         path.classList.add("seq-hop-held");
       } else if (same) {
         path.setAttribute("d", `M ${x1} ${y1} L ${x2} ${y2}`);
@@ -3010,9 +3004,9 @@
       const anchorGate = group.gates.find(
         (gate) =>
           this.graph.ownerOf(gate.id)?.path === group.timeline.anchor.node &&
-          (window.LatencySource?.outputTopicsOf(this.graph, gate) || []).includes(
-            group.timeline.anchor.topic,
-          ),
+          (
+            window.LatencySource?.outputTopicsOf(this.graph, gate) || []
+          ).includes(group.timeline.anchor.topic),
       );
       const ids = [
         ...(anchorGate ? [anchorGate.id] : []),
