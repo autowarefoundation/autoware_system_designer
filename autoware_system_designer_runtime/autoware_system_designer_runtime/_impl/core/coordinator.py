@@ -36,7 +36,7 @@ from typing import Awaitable, Callable, Optional
 
 from ...run_log import LAUNCH_LOGS, LOG_BASE, new_run_dir
 from . import events as ev
-from .aio import cancel_and_wait
+from .aio import cancel_and_wait, first_completed
 from .config import ActorConfig
 from .regular_actor import NodeSpec, RegularNodeActor
 
@@ -115,6 +115,10 @@ class CoordinatorBuilder:
         )
         self._entries[spec.name] = entry
         return entry
+
+    def names(self) -> list[str]:
+        """Member names, in the order they were added."""
+        return list(self._entries)
 
     def add_pre_start_hook(self, hook: Callable[["Coordinator"], Awaitable[None]]) -> None:
         """Register a callback invoked before the first actor spawns."""
@@ -248,6 +252,10 @@ class Coordinator:
             except Exception:  # noqa: BLE001
                 logger.exception("post-start hook failed")
 
+        # A unit without members has started all of them.
+        if not self._entries:
+            self._mark_launch_ready()
+
         # Pump events until every regular actor reports Terminated.
         # Composable actors also emit Terminated — exclude them from the count
         # so a loaded system doesn't shut down when composables finish loading.
@@ -275,6 +283,10 @@ class Coordinator:
                         )
 
                     time_left = shutdown_deadline - loop.time()
+                    if not self._actor_tasks:
+                        # No actor sends an event: only the tasks are left to end.
+                        await asyncio.wait([t for t in self._extra_tasks if not t.done()], timeout=max(time_left, 0))
+                        break
                     timed_out = time_left <= 0
                     if not timed_out:
                         try:
@@ -290,7 +302,9 @@ class Coordinator:
                         )
                         break
                 else:
-                    event = await self._state_q.get()
+                    event = await self._next_event_or_shutdown()
+                    if event is None:
+                        continue
 
                 self._log_event(event)
                 for hook in self._state_hooks:
@@ -328,6 +342,16 @@ class Coordinator:
         return 1 if self._had_failure else 0
 
     # ---- helpers ---------------------------------------------------------
+
+    async def _next_event_or_shutdown(self):
+        """The next state event, or None once shutdown is requested: a unit whose actors send
+        nothing still sees the request."""
+        get = asyncio.ensure_future(self._state_q.get())
+        stop = asyncio.ensure_future(self._shutdown.wait())
+        done = await first_completed(get, stop)
+        if get in done:
+            return get.result()
+        return None
 
     def _extra_tasks_alive(self) -> bool:
         return any(not t.done() for t in self._extra_tasks)

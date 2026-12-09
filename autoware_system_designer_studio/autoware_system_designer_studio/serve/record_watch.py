@@ -17,7 +17,8 @@
 The runtime writes a record at the end of each measure window, whether launched by this daemon or
 from a shell; the record root is polled for it. Polling runs only while an event stream is open and
 reads one directory per ``<package>/<system>/latency/<mode>``. Records land by atomic rename, so a
-new newest name is a complete record; the first poll seeds silently.
+new newest name is a complete record; a launch's record changes again with each unit part that
+lands in it. The first poll seeds silently.
 """
 
 from __future__ import annotations
@@ -45,8 +46,8 @@ class RecordWatcher:
         self._hub = hub
         self.record_root = record_root or records.record_root()
         self._poll_s = poll_s
-        # (package, system, mode) -> name of the record last reported or seeded.
-        self._known: dict[tuple[str, str, str], str] = {}
+        # (package, system, mode) -> name and parts of the record last reported or seeded.
+        self._known: dict[tuple[str, str, str], tuple[str, tuple[str, ...]]] = {}
         self._seeded = False
 
     async def run(self) -> None:
@@ -61,7 +62,9 @@ class RecordWatcher:
             except Exception:  # noqa: BLE001 - a poll must not end the watch
                 logger.exception("record watch failed")
 
-    def scan(self, newest: Optional[dict[tuple[str, str, str], str]] = None) -> list[dict[str, Any]]:
+    def scan(
+        self, newest: Optional[dict[tuple[str, str, str], tuple[str, tuple[str, ...]]]] = None
+    ) -> list[dict[str, Any]]:
         """One poll over ``newest`` (walked now when omitted); returns the events it published."""
         if newest is None:
             newest = _newest_records(self.record_root)
@@ -78,7 +81,7 @@ class RecordWatcher:
             data = {
                 "system": f"{package}:{system}",
                 "mode": mode,
-                "record": str(records.latency_record_dir(package, system, mode, self.record_root) / current),
+                "record": str(records.latency_record_dir(package, system, mode, self.record_root) / current[0]),
             }
             self._hub.publish(TOPIC_RECORDS_CHANGED, data)
             published.append(data)
@@ -88,20 +91,30 @@ class RecordWatcher:
         return published
 
 
-def _newest_records(root: Path) -> dict[tuple[str, str, str], str]:
-    """Name of the newest record of every ``<package>/<system>/latency/<mode>`` directory."""
-    found: dict[tuple[str, str, str], str] = {}
+def _newest_records(root: Path) -> dict[tuple[str, str, str], tuple[str, tuple[str, ...]]]:
+    """Name and parts of the newest record of every ``<package>/<system>/latency/<mode>`` directory.
+
+    A file record has no parts; a launch directory lists the unit parts it holds.
+    """
+    found: dict[tuple[str, str, str], tuple[str, tuple[str, ...]]] = {}
     for package in _subdirs(root):
         for system in _subdirs(package):
             for mode in _subdirs(system / records.LATENCY_KIND):
-                newest: Optional[str] = None
+                newest: Optional[tuple[str, tuple[str, ...]]] = None
                 try:
                     with os.scandir(mode) as entries:
                         for entry in entries:
-                            if not entry.name.endswith(records.RECORD_SUFFIX) or not entry.is_file():
+                            if entry.is_dir():
+                                parts = tuple(p.name for p in records.record_parts(Path(entry.path)))
+                                if not parts:
+                                    continue
+                            elif entry.name.endswith(records.RECORD_SUFFIX) and entry.is_file():
+                                parts = ()
+                            else:
                                 continue
-                            if newest is None or entry.name > newest:
-                                newest = entry.name
+                            key = records.record_sort_key(entry.name)
+                            if newest is None or key > records.record_sort_key(newest[0]):
+                                newest = (entry.name, parts)
                 except OSError:
                     continue
                 if newest is not None:

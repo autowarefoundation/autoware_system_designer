@@ -170,17 +170,24 @@ class RuntimeCommands:
     def measure_armed(self) -> bool:
         return self._measure is not None
 
+    def measure_view(self) -> Optional[dict[str, Any]]:
+        """The measurement's state and window times; None without the tracer."""
+        return self._measure.view() if self._measure is not None else None
+
+    def subscribe_measure(self, listener: Callable[[dict[str, Any]], None]) -> Optional[Callable[[], None]]:
+        """Calls ``listener`` with the measurement's view on every change; the unsubscribe, None without one."""
+        return self._measure.subscribe(listener) if self._measure is not None else None
+
     @property
     def monitor(self) -> "Optional[RateMonitor]":
         return self._monitor
 
     def tracer_options(self) -> Optional[dict[str, bool]]:
-        """State of the tracer's size switch; None without the tracer."""
+        """State of the tracer's size and age switches; None without the tracer."""
         return self._switches.state() if self._switches is not None else None
 
-    def want_tracer_options(self, owner: object, params: dict[str, Any]) -> tuple[dict[str, bool], bool]:
-        """Sets what ``owner`` wants of the switches named in ``params``; returns the state and whether
-        it changed."""
+    def want_tracer_options(self, owner: object, params: dict[str, Any]) -> dict[str, bool]:
+        """Sets what ``owner`` wants of the switches named in ``params``; returns the state."""
         if self._switches is None:
             raise CommandError("unavailable", "tracer options need the tracer, which this launch did not preload")
         wants: dict[str, bool] = {}
@@ -189,11 +196,16 @@ class RuntimeCommands:
                 if not isinstance(params[name], bool):
                     raise CommandError("invalid_params", f"{name} must be a boolean")
                 wants[name] = params[name]
-        changed = self._switches.want(owner, wants)
-        return self._switches.state(), changed
+        self._switches.want(owner, wants)
+        return self._switches.state()
 
-    def release_tracer_options(self, owner: object) -> bool:
-        return self._switches.release(owner) if self._switches is not None else False
+    def release_tracer_options(self, owner: object) -> None:
+        if self._switches is not None:
+            self._switches.release(owner)
+
+    def subscribe_tracer_options(self, listener: Callable[[dict[str, bool]], None]) -> Optional[Callable[[], None]]:
+        """Calls ``listener`` with the switches' state on every change; the unsubscribe, None without the tracer."""
+        return self._switches.subscribe(listener) if self._switches is not None else None
 
     @property
     def resources(self) -> "ResourceMonitor":

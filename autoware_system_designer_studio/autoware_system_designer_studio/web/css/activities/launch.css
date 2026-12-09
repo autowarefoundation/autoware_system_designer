@@ -19,6 +19,23 @@
   color: var(--state-warning);
 }
 
+/* Measurement of a session: recording, analysing, its outcome */
+.launch-measure.running {
+  color: var(--state-running);
+}
+
+.launch-measure.analyzing {
+  color: var(--state-warning);
+}
+
+.launch-measure.done {
+  color: var(--state-ok);
+}
+
+.launch-measure.failed {
+  color: var(--state-failed);
+}
+
 .launch-error {
   font-size: 12px;
   color: var(--state-failed);

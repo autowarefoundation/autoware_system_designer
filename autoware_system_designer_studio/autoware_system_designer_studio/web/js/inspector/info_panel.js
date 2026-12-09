@@ -423,6 +423,15 @@
           `exec ${output.exec.min_ms} / ${output.exec.mean_ms} / ${output.exec.max_ms} ms`,
         );
       }
+      if (output.stamp_age) {
+        const age = output.stamp_age;
+        parts.push(
+          `stamp age ${age.mean_ms}${age.p99_ms === undefined ? "" : ` (p99 ${age.p99_ms})`} ms`,
+        );
+      }
+      if (output.size?.mean_bytes !== undefined) {
+        parts.push(`size ${SD.sizeLabel(output.size.mean_bytes)}`);
+      }
       return [output.topic, parts.join(" · ")];
     });
     if (record.declared_diff?.length)

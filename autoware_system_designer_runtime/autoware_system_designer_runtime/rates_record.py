@@ -19,16 +19,19 @@ last_ns)`` accumulated over the run, processes that ended included, so the rates
 the difference of two samples. ``kind`` is ``in`` (takes of a topic), ``out`` (publishes of a topic)
 or ``timer`` (fires of a timer, ``label`` its period in ns and its rank among the owner's timers of
 that period); the latency is the communication time of a take and the callback time of a publish.
-A sample also holds, per ``out`` key whose tracer measured them, two more totals: the measured
-message bytes and the publishes they were measured on. Their rates give the mean message size and
-bandwidth of a topic.
+A sample also holds, per ``in`` or ``out`` key whose tracer measured them, four more totals: the
+measured message bytes and the publishes they were measured on (``out`` only), and the sum and
+count of the stamp ages of its messages, the time of the take or publish minus the message's
+stamp. Their rates give the mean message size and bandwidth of a topic and the mean age of its
+data.
 
 ``<log-dir>/rates.jsonl`` records the samples of a run, one JSON object per line: a header
 ``{"schema", "interval_s"}``, then per sample ``{"t", "processes", "untracked", "keys"?, "c"}`` where
 ``keys`` names the keys new since the previous sample (``{id: [node, kind, label]}``) and ``c`` lists
 ``[id, count, lat_sum_ns, lat_count, last_ns]`` of the keys whose counters changed; the others keep
 their values, except those listed by id in ``d``, which the sample no longer holds; ``x`` lists
-``[id, a, b]`` of the keys whose two more totals changed. The module imports no ROS package.
+``[id, bytes, measured, age_sum_ns, age_count]`` of the keys whose more totals changed (records
+without ages list the first two only). The module imports no ROS package.
 """
 
 from __future__ import annotations
@@ -49,8 +52,9 @@ NS_PER_MS = 1_000_000
 Key = tuple[str, str, Any]
 # count, lat_sum_ns, lat_count, last_ns
 Counters = tuple[int, int, int, int]
-# out: bytes, publishes measured
-Extras = tuple[int, int]
+# bytes, publishes measured (out), age_sum_ns, age_count
+Extras = tuple[int, int, int, int]
+NO_EXTRAS: Extras = (0, 0, 0, 0)
 
 DIRECTIONS = {"in": "inputs", "out": "outputs", "timer": "timers"}
 
@@ -71,7 +75,7 @@ def rates_between(before: Sample, after: Sample) -> dict[str, Any]:
     counts from zero; a key without a message in the span carries ``silent_s``, the time since its
     last one. An output with measured sizes carries ``size_b``, the mean size over the publishes
     measured in the span (over the whole run when none was), and ``bps``, its rate times that
-    size.
+    size. An input or output with stamp ages in the span carries ``age_ms``, their mean.
     """
     interval_ns = max(after.t_ns - before.t_ns, 1)
     nodes: dict[str, dict[str, Any]] = {}
@@ -92,13 +96,17 @@ def rates_between(before: Sample, after: Sample) -> dict[str, Any]:
             record["silent_s"] = round((after.t_ns - last_ns) / NS_PER_S, 1)
         entry = nodes.setdefault(node, {"node": node, "inputs": [], "outputs": [], "timers": []})
         extra = after.extras.get(key)
+        earlier_extra = before.extras.get(key, NO_EXTRAS)
         if kind == "out" and extra is not None and extra[1] > 0:
-            earlier_extra = before.extras.get(key, (0, 0))
             measured = extra[1] - earlier_extra[1]
             total = extra[0] - earlier_extra[0]
             size = total / measured if measured > 0 and total >= 0 else extra[0] / extra[1]
             record["size_b"] = round(size, 1)
             record["bps"] = round(record["hz"] * size, 1)
+        if kind != "timer" and extra is not None:
+            aged = extra[3] - earlier_extra[3]
+            if aged > 0:
+                record["age_ms"] = round((extra[2] - earlier_extra[2]) / aged / NS_PER_MS, 3)
         entry[DIRECTIONS[kind]].append(record)
     return {
         "time_ns": after.t_ns,
@@ -108,6 +116,12 @@ def rates_between(before: Sample, after: Sample) -> dict[str, Any]:
         "untracked_endpoints": after.untracked,
         "nodes": list(nodes.values()),
     }
+
+
+def extras_of(values: list[int]) -> Extras:
+    """The more totals of a key, zeros for those a record does not hold."""
+    padded = [*values, *NO_EXTRAS][: len(NO_EXTRAS)]
+    return (padded[0], padded[1], padded[2], padded[3])
 
 
 def _period_ns(label: Any) -> int:
@@ -237,10 +251,10 @@ class RatesRecord:
                 key = self._keys.get(key_id)
                 if key is not None:
                     totals[key] = (count, lat_sum, lat_count, last_ns)
-            for key_id, first, second in line.get("x", []):
+            for key_id, *values in line.get("x", []):
                 key = self._keys.get(key_id)
                 if key is not None:
-                    extras[key] = (first, second)
+                    extras[key] = extras_of(values)
             for key_id in line.get("d", []):
                 totals.pop(self._keys.get(key_id), None)
                 extras.pop(self._keys.get(key_id), None)
@@ -317,6 +331,8 @@ def format_rates(snapshot: dict[str, Any], pattern: Optional[str] = None) -> lis
                     extra = f"  comm {row['comm_ms']:.3f} ms"
                 elif "callback_ms" in row:
                     extra = f"  callback {row['callback_ms']:.3f} ms"
+                if "age_ms" in row:
+                    extra += f"  age {row['age_ms']:.3f} ms"
                 if "size_b" in row:
                     extra += f"  {row['size_b']:.0f} B  {row['bps'] / 1000:.1f} kB/s"
                 if "silent_s" in row:

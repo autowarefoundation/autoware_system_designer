@@ -51,7 +51,10 @@ import json
 import logging
 import os
 import re
+from pathlib import Path
 from typing import Any, Dict, Iterable
+
+from autoware_system_designer_runtime.latency_merge import read_latency_record
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +93,10 @@ def _check_record(record: Any, label: str, required: Iterable[str]) -> None:
         raise ValueError(f"{label} has min_ms above max_ms")
 
 
+def _age_only(link: Dict[str, Any]) -> bool:
+    return link.get("stamp_age") is not None and link.get("mean_ms") is None
+
+
 def _check_v2(data: Dict[str, Any]) -> None:
     nodes = data.get("nodes")
     if nodes is not None:
@@ -108,7 +115,8 @@ def _check_v2(data: Dict[str, Any]) -> None:
             raise ValueError("'links' must be a list")
         for index, link in enumerate(links):
             _check_record(link, f"links[{index}]", ("topic",))
-            if not link.get("intra_process"):
+            # An intra-process link has no time; an age-only link carries its stamp age alone.
+            if not link.get("intra_process") and not _age_only(link):
                 _check_record(link, f"links[{index}]", _LINK_REQUIRED)
     _check_records(data.get("chains"), "chains", _CHAIN_REQUIRED)
 
@@ -139,7 +147,9 @@ def parse_latency_text(text: str) -> Any:
 
 
 def load_latency_file(path: str | os.PathLike) -> Dict[str, Any]:
-    """Read and validate one latency file."""
+    """Read and validate one latency file, or the record of a launch: its units' parts merged."""
+    if Path(path).is_dir():
+        return validate_latency_data(read_latency_record(Path(path)))
     with open(path, encoding="utf-8") as handle:
         return validate_latency_data(parse_latency_text(handle.read()))
 

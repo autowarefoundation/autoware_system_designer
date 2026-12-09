@@ -3,12 +3,12 @@
 // showing the selected element. Search is offered for diagrams that locate
 // entities, the component list with its depth meters for diagrams that draw
 // the hierarchy cut at a level; the two share the side panel's height by a
-// draggable divider. With a daemon, the live state of the launched
-// members overlays the canvas.
+// draggable divider. With a daemon, the mode's measurement follows the
+// launches that record it.
 (function () {
   const SD = window.SD;
   const { element, section } = SD.widgets;
-  const { diagramHost, entitySearch, depthSelector, liveOverlay } =
+  const { diagramHost, entitySearch, depthSelector, measureFollow } =
     SD.activities.explore;
 
   // Inspector view: the selected element's info cards, or a prompt when nothing is selected.
@@ -180,7 +180,7 @@
         locate(id).catch((error) => console.warn("explore:", error)),
       );
       const depth = depthSelector(config, store, select);
-      const live = liveOverlay(config, store, host, () => main.hidden);
+      measureFollow(config, store, host);
       side.classList.add("explore-side");
       const stack = element("div", "explore-side-stack");
       const foot = element("div", "explore-side-foot");
@@ -190,7 +190,7 @@
       panes.lower.classList.add("search-pane");
       panes.upper.appendChild(depth);
       panes.lower.append(search.element, search.results);
-      foot.append(live.element, imageSaver(host));
+      foot.append(imageSaver(host));
 
       function showDiagramOptions() {
         const current = store.get("diagram");
@@ -273,7 +273,6 @@
       load();
       return {
         show() {
-          live.show();
           if (stale) {
             stale = false;
             load();

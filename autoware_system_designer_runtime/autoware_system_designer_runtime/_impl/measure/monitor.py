@@ -29,8 +29,9 @@ of it leads to a publish, from then on under the node of that publish with the
 fires since. Each timer has a key of its own: its label is its period and its
 rank among the timers of that period under the same owner.
 
-A publisher's measured bytes start from zero with each endpoint; a reading sums
-them the same way, those of ended endpoints at their last reading.
+A publisher's measured bytes and an endpoint's stamp ages start from zero with
+each endpoint; a reading sums them the same way, those of ended endpoints at
+their last reading.
 
 The recorder appends a reading to the run's ``rates.jsonl`` at a fixed
 interval and once more at shutdown, so a past run's rates can be read back.
@@ -45,10 +46,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional, Union
 
-from ...rates_record import Counters, Extras, Key, RatesWriter, Sample, rates_between
+from ...rates_record import NO_EXTRAS, Counters, Extras, Key, RatesWriter, Sample, rates_between
 from ...special_topics import special_topics
 from .node_graph import NodeGraph
-from .stats_reader import SLOT_PUB, ProcessStats, SlotCounters, StatsDir, counts_since
+from .stats_reader import ProcessStats, SlotCounters, StatsDir, counts_since
 from .trace_reader import Endpoint, TimerInfo
 
 logger = logging.getLogger(__name__)
@@ -58,10 +59,12 @@ RECORD_INTERVAL_S = 10.0
 
 
 def _add_extras(totals: dict[Key, Extras], key: Key, values: Extras) -> None:
-    if values == (0, 0):
+    if values == NO_EXTRAS:
         return
     held = totals.get(key)
-    totals[key] = values if held is None else (held[0] + values[0], held[1] + values[1])
+    totals[key] = (
+        values if held is None else (held[0] + values[0], held[1] + values[1], held[2] + values[2], held[3] + values[3])
+    )
 
 
 def _add(totals: dict[Key, Counters], key: Key, count: int, lat_sum: int, lat_count: int, last_ns: int) -> None:
@@ -174,15 +177,14 @@ class RateMonitor:
             key = self._endpoint_key(entry)
             if key is not None:
                 _add(totals, key, *counts)
-                if slot.kind == SLOT_PUB:
-                    self._note_extras(state, index, entry, slot, extras, key)
+                self._note_extras(state, index, entry, slot, extras, key)
         return counters.dropped
 
     @staticmethod
     def _note_extras(
         state: _Process, index: int, entry: Any, slot: SlotCounters, extras: dict[Key, Extras], key: Key
     ) -> None:
-        values = (slot.bytes_sum, slot.bytes_count)
+        values = (slot.bytes_sum, slot.bytes_count, slot.age_sum_ns, slot.age_count)
         state.seen_extras[index] = (entry, values)
         _add_extras(extras, key, values)
 

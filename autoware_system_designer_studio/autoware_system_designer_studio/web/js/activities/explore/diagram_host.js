@@ -6,9 +6,9 @@
 // `focus` selects the entity drawn with an id; `clearSelection`
 // drops the module's selection and empties the inspector. A module that draws
 // the hierarchy cut at a level is handed the level of each component from the
-// store's `depth`, and the unlinked direct nodes to leave out. Live member
-// states set on the host reach the module shown, now and after each load,
-// where the module draws them; a measurement reload reaches it the same way.
+// store's `depth`, and the unlinked direct nodes to leave out. The label of
+// the mode's window not yet recorded, set on the host, reaches the module
+// shown, now and after each load; so does a measurement reload.
 // `saveImage` downloads the drawing of a module that exports one, and
 // `onLoad` reports each finished load.
 (function () {
@@ -63,8 +63,8 @@
     main.classList.add("canvas-view");
     main.append(container, loading);
     let module = null;
-    // Member path -> live state, as last set; applied to every module loaded.
-    let liveStates = null;
+    // Label of the mode's window not yet recorded, as last set; handed to every module loaded.
+    let measuring = null;
     const loadListeners = [];
     let gateways = new Map();
 
@@ -143,7 +143,7 @@
           onOpenPeripheral: openPeripheral,
         });
         const current = module;
-        applyLiveStates(current);
+        applyMeasuring(current);
         // The overlay stays until the first layout is drawn.
         await current.ready;
       } catch (error) {
@@ -200,21 +200,18 @@
       if (typeof module?.updateTheme === "function") module.updateTheme();
     }
 
-    // Hands the live states to `target` once it has drawn, if it draws them.
-    async function applyLiveStates(target) {
-      if (!liveStates || typeof target?.setLiveStates !== "function") return;
+    // Hands the measuring label to `target` once it has drawn, if it shows one.
+    async function applyMeasuring(target) {
+      if (typeof target?.setMeasuring !== "function") return;
       await target.ready;
-      if (target === module) target.setLiveStates(liveStates);
+      if (target === module) target.setMeasuring(measuring);
     }
 
-    function drawsLiveStates() {
-      return typeof module?.setLiveStates === "function";
-    }
-
-    function setLiveStates(states) {
-      liveStates = states;
-      applyLiveStates(module).catch((error) =>
-        console.warn("live states:", error),
+    function setMeasuring(label) {
+      if (label === measuring) return;
+      measuring = label;
+      applyMeasuring(module).catch((error) =>
+        console.warn("measuring:", error),
       );
     }
 
@@ -231,8 +228,7 @@
       focus,
       clearSelection,
       updateTheme,
-      drawsLiveStates,
-      setLiveStates,
+      setMeasuring,
       reloadMeasurement,
       canSaveImage,
       saveImage,

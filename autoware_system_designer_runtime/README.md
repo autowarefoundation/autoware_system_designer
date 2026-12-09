@@ -82,6 +82,7 @@ autoware-system-designer-launch SYSTEM.json \
     --control-policy guard \            # guard (default) | open: interlock on the operation mode
     --no-tracer \                       # no rate counters and no measurement (see Live rates)
     --trace-sizes \                     # sample message sizes for the whole run (see Live rates)
+    --trace-ages \                      # count message stamp ages for the whole run (see Live rates)
     --log-level DEBUG
 ```
 
@@ -111,7 +112,7 @@ autoware runtime [? for help] > quit
 ```
 
 Commands: `status`, `stop <name>`, `restart <name>`, `kill <name>`, `measure start|stop|status`
-(see [Latency measurement](#latency-measurement)), `rates [name]`, `trace sizes on|off` (see
+(see [Latency measurement](#latency-measurement)), `rates [name]`, `trace sizes|ages on|off` (see
 [Live rates](#live-rates)), `resources [name]` (see [Resource use](#resource-use)), `quit`, `help` / `?`.
 
 A member is named by its structural path in the design; a node without one is named
@@ -133,6 +134,8 @@ requests and gets one response each:
 → {"event":"member","path":"/sensing/lidar/driver","state":"running","detail":{"pid":4310},"time":1793930000.1,"restarts":0,"respawns":0}
 → {"event":"member.log","path":"/sensing/lidar/driver","stream":"out","lines":["[INFO] ready"]}
 → {"event":"member.activity","window":2.0,"rates":{"/sensing/lidar/driver":5120}}
+→ {"event":"measure","state":"running","message":"recording 12.0 s, ...","auto_open":true,
+   "records_from":1793930006.0,"closes_at":null,"closed_at":null,"latency_out":"...","analysis_status":null}
 → {"event":"monitor","time_ns":1793930002000000000,"interval_s":2.0,"processes":12,"untracked_endpoints":0,
    "nodes":[{"node":"/sensing/lidar/driver","inputs":[],
              "outputs":[{"topic":"/sensing/lidar/points","hz":10.0,"callback_ms":3.1}],
@@ -153,7 +156,7 @@ requests and gets one response each:
 | `monitor.sample`                                  | `interval`?         | rates over `interval` seconds (default 1), the `monitor` event's body        |
 | `monitor.follow`                                  | -                   | `{"interval_s"}`; `monitor` events every interval until unfollowed           |
 | `monitor.unfollow`                                | -                   | `{"released": bool}`                                                         |
-| `monitor.options`                                 | `sizes`?            | `{"sizes"}`, the switch this client wants on; on while any wants             |
+| `monitor.options`                                 | `sizes`?, `ages`?   | `{"sizes", "ages"}`, the switches this client wants on; on while any wants   |
 | `resources.sample`                                | `interval`?         | resource use over `interval` seconds (default 1), the `resources` body       |
 | `resources.follow`                                | -                   | `{"interval_s"}`; `resources` events every second until unfollowed           |
 | `resources.unfollow`                              | -                   | `{"released": bool}`                                                         |
@@ -275,6 +278,7 @@ log base, the manifest, the member directory name and the tail of a member file.
 | `_impl/measure/stats_reader.py`       | Reader of the tracer's counters (`<pid>.stats`)                                                         |
 | `_impl/measure/monitor.py`            | Live rates from two reads of the counters; recorder of the rates record                                 |
 | `_impl/measure/session.py`            | Measurement window: settle, record, close, analyze                                                      |
+| `_impl/measure/analysis_job.py`       | Analysis of a window closed by the shutdown, in a process of its own with a status file                 |
 | `_impl/measure/trace_reader.py`       | Reader of the tracer's event records (`<pid>.trace`) and name tables                                    |
 | `_impl/measure/clock.py`              | Mapping of wall time onto ROS time                                                                      |
 | `_impl/measure/node_graph.py`         | Nodes, ports and topic links of the design the analysis matches against                                 |
@@ -396,6 +400,8 @@ Over the control channel: `monitor.sample` once, `monitor.follow` for a `monitor
 
 Message sizes count inside the nodes and are off unless asked for: `--trace-sizes` keeps them on for the whole run, `monitor.options {"sizes": true}` switches them for one control client while it wants them (the hello's `tracer_options` and the `monitor.options` event give the state). With sizes on, an output row gains `size_b`, the mean serialized size of one sampled publish per second (computed from the message type, nothing is serialized), and `bps`, rate times size; serialized publishes always carry their size.
 
+Message stamp ages count inside the nodes too and are off the same way: `--trace-ages`, `monitor.options {"ages": true}`. With ages on, every publish and take reads its message's stamp (`header.stamp`, else a top-level `stamp`) in place, and an input or output row gains `age_ms`, the mean of the take or publish time minus the stamp, in the process's ROS time. Stamps travel along a pipeline, so the age of an output covers everything since the data was stamped, the sensor and every upstream node included; the age at a take adds the transport, measured on the host that uses the data. Ages beyond 10 s, before the stamp or across unsynchronized hosts are dropped.
+
 Every run also keeps its rates: `<log-dir>/rates.jsonl` records the counters per node and topic every 10 s and once more at shutdown, cumulative over the run (a process that ends or respawns keeps its counts), so the rates over any span of a past run are the difference of two samples. A sample line lists only the counters that changed since the previous one. `autoware_system_designer_runtime.rates_record` (no ROS import) reads it back: `RatesRecord.load(path).rates(until_ns=..., span_s=...)`, or `rates(start=..., sample=...)` between two sample numbers, the whole run by default; `density()` gives the counted events per second over each sample interval. A publish whose every matched reader is intra-process does not reach `rcl_publish`, so it is not counted; the measurement window's probe subscriptions cover that case.
 
 ## Resource use
@@ -409,16 +415,16 @@ The same tracer records one event per publish, take, timer fire and ROS time ove
 ```bash
 autoware-system-designer-launch SYSTEM.json \
     --measure --measure-duration 60      # settle 5 s, record 60 s, shut down, analyze
-    [--measure-settle S]                 # seconds after launch_ready left out of the window (default 5)
+    [--measure-settle S]                 # seconds after the window opens left out of it (default 5)
     [--measure-keep-running]             # analyze with the system still up and keep it running
     [--no-probe]                         # do not add probe subscriptions on intra-process-only topics
     [--measure-clock auto|wall|ros]      # time base of durations and rates (default auto: ros when the system runs on /clock)
     [--latency-out FILE]                 # JSON; default: a new record of the export (below), else <log-dir>/latency/<Mode>_latency.json
 ```
 
-The session logs every step under the `measure:` prefix: the window opening (with the wall-clock time it closes), a heartbeat every 10 s with the phase (`settling` / `recording x/y s`) and the trace counters, the window closing with its reason, the shutdown it requests, and the analysis start and result. With `--measure-duration` the system is shut down as soon as the window closes; the analysis reads the trace files after the actors have terminated. A shutdown from elsewhere (signal, actor failure) closes the window at that moment and analyzes what was recorded.
+The session logs every step under the `measure:` prefix: the window opening (with the wall-clock time it closes), a heartbeat every 10 s with the phase (`settling` / `recording x/y s`) and the trace counters, the window closing with its reason, the shutdown it requests, and the analysis start and result. With `--measure-duration` the system is shut down as soon as the window closes. A shutdown from elsewhere (signal, actor failure) closes the window at that moment. A window closed by the shutdown is analyzed in a detached process once the actors have terminated: it writes `analysis.json` in the trace directory (`state` `analyzing` with its `pid`, then `done` with `latency_out` or `failed`, and a `message`) and logs to `analysis.log`. A window closed by `measure stop` or with `--measure-keep-running` is analyzed in the launch. The control channel's `measure` event (also in `hello`) carries the state, the status line and the window times in epoch seconds: `records_from` (after the settle time), `closes_at` of a timed window, `closed_at`, and `analysis_status`, the status file of a detached analysis.
 
-Without `--measure-duration` the window opens at `launch_ready` and closes at shutdown or on the console verb `measure stop` (`--interactive`: `measure start | stop | status`; `status` prints the heartbeat line on demand). Without `--measure` the window opens on `measure start` (console or control channel); one window per launch. A window is 30 min at most: a longer `--measure-duration` is cut to it, and of a recording that ran longer the last 30 min are analyzed. Each process keeps its events in a ring (`ASD_TRACE_CAPACITY` records, 256 MiB by default), so a process busier than about 2300 events/s holds less than 30 min and the window starts where every process still holds its records. Trace files stay under `<log-dir>/trace/` and can be re-analyzed offline:
+With `--measure` the window opens once the system is stable: every member started (`launch_ready`), then every design node with an output published once, or no further node started publishing for 30 s, and at most 600 s after `launch_ready`; `status` says what it still waits for. While open, the window switches on event recording, message-size sampling and stamp ages, and switches the latter two back off when it closes unless `--trace-sizes` / `--trace-ages` keep them on for the run. Without `--measure-duration` the window closes at shutdown or on the console verb `measure stop` (`--interactive`: `measure start | stop | status`; `status` prints the heartbeat line on demand). Without `--measure` the window opens on `measure start` (console or control channel); one window per launch. A window is 30 min at most: a longer `--measure-duration` is cut to it, and of a recording that ran longer the last 30 min are analyzed. Each process keeps its events in a ring (`ASD_TRACE_CAPACITY` records, 256 MiB by default), so a process busier than about 2300 events/s holds less than 30 min and the window starts where every process still holds its records. Trace files stay under `<log-dir>/trace/` and can be re-analyzed offline:
 
 ```bash
 autoware-system-designer-measure-analyze <log-dir>/trace SYSTEM.json -o FILE
@@ -430,14 +436,16 @@ The unit of analysis is the node. Ports and inter-node topic links come from the
 
 A system on `/clock` (`use_sim_time`, every simulation mode) declares its rates and runs its timers in ROS time, so its durations and rates are counted there: the tracer records every ROS time override a process receives, the analysis maps wall time onto that curve, and `run.clock` names the base (`ros` with the rate against wall time and the sample count, or `wall`). Records stay ordered and matched in wall time; only durations change. A paused bag keeps publishing its frozen `/clock` value; the tracer flags the last sighting of a value held longer than twice the gap before it, the curve stays flat across it, and nothing inside the pause counts. `--measure-clock wall` measures a simulation in wall time; `auto` falls back to wall time when the trace holds no `/clock` samples.
 
-| Quantity                  | Definition                                                                                                                                                                                 |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Rates                     | takes, publishes and timer fires per second, per topic or timer                                                                                                                            |
-| Process time (`exec`)     | trigger → publish on the same thread; the trigger is the take, timer fire or (intra-process) upstream publish immediately preceding on that thread                                         |
-| Response                  | `publish − latest take of input i` on any thread of the node: the age the node adds when it samples `i` instead of being triggered by it                                                   |
-| Trigger                   | the dominant class of what preceded an output over the run: `timer(period)`, `input(topic)`, `input(topic, intra_process)`, `unknown`                                                      |
-| Communication (`links[]`) | `take − source_timestamp` per topic, publisher node and subscriber node; a take is matched to its publish by topic and a source timestamp inside the publish call                          |
-| Chain (`chains[]`)        | per instance: detected timer fire → same-thread publish → matched takes → the publishes they trigger → … → terminal publish; where a node samples, the chain continues at its next publish |
+| Quantity                       | Definition                                                                                                                                                                                      |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rates                          | takes, publishes and timer fires per second, per topic or timer                                                                                                                                 |
+| Process time (`exec`)          | trigger → publish on the same thread; the trigger is the take, timer fire or (intra-process) upstream publish immediately preceding on that thread                                              |
+| Response                       | `publish − latest take of input i` on any thread of the node: the age the node adds when it samples `i` instead of being triggered by it                                                        |
+| Trigger                        | the dominant class of what preceded an output over the run: `timer(period)`, `input(topic)`, `input(topic, intra_process)`, `unknown`                                                           |
+| Communication (`links[]`)      | `take − source_timestamp` per topic, publisher node and subscriber node; a take is matched to its publish by topic and a source timestamp inside the publish call                               |
+| Stamp age (`stamp_age`)        | with stamp ages on: `publish − stamp` per output and `take − stamp` per link, with the 99th percentile; the stamp is the message's own, so the age spans every stage since the data was stamped |
+| Chain (`chains[]`)             | per instance: detected timer fire → same-thread publish → matched takes → the publishes they trigger → … → terminal publish; where a node samples, the chain continues at its next publish      |
+| Stamp chain (`stamp_chains[]`) | with stamp ages on: from where a stamp entered (a publish of a node that did not take it, or a take from an untraced publisher, `from_take`) to each later publish of it                        |
 
 Intra-process communication stays on. rclcpp skips `rcl_publish` when every matched reader is intra-process, so the runtime's own rclpy node adds one best-effort **probe subscription** to each such topic during the window; the publish is then recorded and the hop is folded into the downstream node's process time (`links[]` marks it `intra_process`, the inter-process duplicate the subscription still receives is dropped from every statistic). Approximations are recorded, not hidden: a publish from a thread that never took or fired has an `unknown` trigger, a node that never publishes has no `exec`, dropped records are counted in `run`, design nodes without records and traced nodes outside the design are listed (`unobserved_nodes`, `unmatched_nodes`), and `summary` holds the run-level counts. Each node record also says what became of its process (`process.state`: `running`, `exited` with the exit the runtime saw inside the window, or `not_initialized` when the process created only the endpoints every node owns), and its notes separate a declared input the node never subscribed to from one it subscribed to and never received. The latency file is the only output; it is meant to be consumed by tooling (the studio, diagnostics), not read.
 
@@ -445,9 +453,10 @@ The latency file (`autoware_system_designer/latency/2`) is documented in [doc/la
 
 ```text
 <record root>/<package>/<system>/latency/<Mode>/<YYYYmmdd-HHMMSS>.json
+<record root>/<package>/<system>/latency/<Mode>/<launch id>/<compute unit>.json
 ```
 
-The record root is `$AUTOWARE_SYSTEM_DESIGNER_RECORD_DIR`, else `records/` of the config root, the user home (see [User home](#user-home)): outside the install tree, which every rebuild replaces, and outside the per-run log directories. A JSON outside an export tree writes `<log-dir>/latency/<Mode>_latency.json` instead. The studio shows the newest record of a mode, else the reference measurement the export carries (`latency/<Mode>_latency.json` beside the system definition file, copied into `exports/<system>/latency/` by the build). `autoware_system_designer_runtime.records` holds this layout for other tools.
+The record root is `$AUTOWARE_SYSTEM_DESIGNER_RECORD_DIR`, else `records/` of the config root, the user home (see [User home](#user-home)): outside the install tree, which every rebuild replaces, and outside the per-run log directories. A JSON outside an export tree writes `<log-dir>/latency/<Mode>_latency.json` instead. A run given `--launch-id` (every unit the studio launches) writes its compute unit's part into the launch's directory (`system.json` without `--compute-unit`); `autoware_system_designer_runtime.latency_merge` reads the parts back as one record, each node and link naming its `compute_unit`, with cross-unit links (`publisher_unit`) and joined stamp chains (`joined`, `units`). A unit re-measured in the same launch replaces its part. The studio shows the newest record of a mode, else the reference measurement the export carries (`latency/<Mode>_latency.json` beside the system definition file, copied into `exports/<system>/latency/` by the build). `autoware_system_designer_runtime.records` holds this layout for other tools.
 
 ## User home
 

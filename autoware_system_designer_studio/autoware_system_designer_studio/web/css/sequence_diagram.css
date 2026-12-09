@@ -14,6 +14,18 @@
   outline-offset: -4px;
 }
 
+/* The measured state without a measured chain to draw: why, in place of the chains. */
+.seq-empty {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 60%;
+  text-align: center;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
 /* Groups: one timeline per chain under its title; the active group's title
    is emphasised. */
 .seq-group-title {
@@ -143,6 +155,23 @@ text.seq-on-mean {
   opacity: 0.28;
 }
 
+/* A branch held at a join: it ran and delivered, and its message waited at
+   the join for a later input to release the run. */
+path.seq-held {
+  stroke: var(--seq-held, #5a7fa8);
+  stroke-width: 1.2px;
+}
+
+text.seq-held {
+  fill: var(--seq-held, #5a7fa8);
+  stroke: none;
+}
+
+.seq-held .seq-bar {
+  stroke: var(--seq-held, #5a7fa8);
+  stroke-width: 1.4px;
+}
+
 /* A loop end: the arc from a gate back to the one its message rejoins; the
    edge is cut from the solve. */
 .seq-loop {
@@ -226,6 +255,20 @@ path.seq-selected {
   fill-opacity: 0.04;
   stroke-dasharray: 2 2;
   stroke-opacity: 0.7;
+}
+
+/* The gate's output stamp is not its input's: newer (renewed) or older. */
+.seq-stamp-mark {
+  stroke: none;
+  pointer-events: none;
+}
+
+.seq-stamp-renewed {
+  fill: #6f42c1;
+}
+
+.seq-stamp-older {
+  fill: #b8860b;
 }
 
 /* Nothing travels this hop: its source never ran. */

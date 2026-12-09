@@ -29,6 +29,8 @@ from autoware_system_designer_runtime._impl.measure.trace_reader import read_tra
 
 from .measure_fixtures import MS, T0, S, TraceBuilder, chain_design, gid, write_chain_traces
 
+US = 1_000
+
 
 @pytest.fixture
 def analysis(tmp_path):
@@ -279,3 +281,64 @@ def test_a_foreign_timer_marker_does_not_claim_an_input_driven_output(tmp_path):
     assert {p.exec_ns for p in analysis.nodes["/d"].pubs_by_topic["/q"]} == {2 * MS}
     assert (804, 0xC9) not in analysis.timer_owner
     assert analysis.nodes["/d"].timer_handles == {}
+
+
+def test_stamped_publishes_give_output_and_link_stamp_ages(tmp_path):
+    from autoware_system_designer_runtime._impl.measure.writer import build_latency_file
+
+    a = TraceBuilder(100).timer(0xA1, 20 * MS).pub(0xA2, "/a", "/x", gid(1))
+    b = TraceBuilder(200).sub(0xB1, "/b", "/x")
+    t = T0
+    for k in range(100):
+        a.fire(t, 1, 0xA1)
+        p_in = t + 1 * MS
+        # Data stamped 40 ms before the publish, one in a hundred 90 ms before; the last without a stamp.
+        stamp = p_in - (90 if k == 0 else 40) * MS if k < 99 else 0
+        a.publish(p_in, p_in + 50 * US, 1, 0xA2, stamp=stamp)
+        b.take(p_in + 550 * US, 2, 0xB1, p_in + 20 * US, gid(1))
+        t += 20 * MS
+    a.write(tmp_path)
+    b.write(tmp_path)
+    graph = NodeGraph.from_system_structure(chain_design())
+    analysis = analyze(read_trace_dir(tmp_path), graph, T0, T0 + 2 * S)
+
+    ages = analysis.link_ages[("/x", "/a", "/b")]
+    assert len(ages) == 99 and sorted(set(ages)) == [40 * MS + 550 * US, 90 * MS + 550 * US]
+    data, _ = build_latency_file(graph, analysis, [], mode="Test", probe=False)
+    (output,) = next(n for n in data["nodes"] if n["node_path"] == "/a")["outputs"]
+    assert output["stamp_age"]["count"] == 99
+    assert output["stamp_age"]["min_ms"] == 40.0 and output["stamp_age"]["max_ms"] == 90.0
+    assert output["stamp_age"]["p99_ms"] == 90.0  # one in 99 lies above the nearest-rank 99th percentile
+    link = next(r for r in data["links"] if r["topic"] == "/x" and r["subscriber"] == "/b")
+    assert link["stamp_age"]["mean_ms"] == pytest.approx(41.055, abs=1e-3)
+    assert "p99_ms" not in link
+
+
+def test_a_take_with_its_stamp_gives_the_link_age_without_a_traced_publish(tmp_path):
+    b = TraceBuilder(200).sub(0xB1, "/b", "/x")
+    t = T0
+    for _ in range(10):
+        b.take(t + 1 * MS, 2, 0xB1, t + 500 * US, gid(1), stamp=t - 30 * MS)
+        t += 20 * MS
+    b.write(tmp_path)
+    graph = NodeGraph.from_system_structure(chain_design())
+    analysis = analyze(read_trace_dir(tmp_path), graph, T0, T0 + 1 * S)
+
+    assert analysis.link_ages[("/x", None, "/b")] == [31 * MS] * 10
+
+
+def test_a_link_without_a_valid_communication_time_keeps_its_stamp_age(tmp_path):
+    from autoware_system_designer_runtime._impl.measure.writer import build_latency_file
+
+    b = TraceBuilder(200).sub(0xB1, "/b", "/x")
+    t = T0
+    for _ in range(10):
+        b.take(t + 1 * MS, 2, 0xB1, 0, gid(1), stamp=t - 30 * MS)
+        t += 20 * MS
+    b.write(tmp_path)
+    graph = NodeGraph.from_system_structure(chain_design())
+    analysis = analyze(read_trace_dir(tmp_path), graph, T0, T0 + 1 * S)
+
+    data, _ = build_latency_file(graph, analysis, [], mode="Test", probe=False)
+    link = next(r for r in data["links"] if r["topic"] == "/x" and r["subscriber"] == "/b")
+    assert "mean_ms" not in link and link["stamp_age"]["mean_ms"] == 31.0

@@ -796,3 +796,160 @@ test("rateOf answers the rate the run observed: port, timer, or fed output", () 
   assert.equal(measurement.rateOf(g, run), null);
   assert.equal(measurement.rateOf(g, null), null);
 });
+
+// Stamp ages: take age 30 ms into /perception/b, response mean 12 ms.
+const withAges = (outMean) => {
+  const data = withResponse();
+  const age = (mean) => ({
+    count: 100,
+    min_ms: mean - 1,
+    mean_ms: mean,
+    max_ms: mean + 1,
+    sd_ms: 0.5,
+    p99_ms: mean + 1,
+  });
+  data.nodes[0].outputs[0].stamp_age = age(outMean);
+  data.links[0].stamp_age = age(30);
+  return data;
+};
+
+test("the stamp check tells a carried stamp from a renewed or older one", () => {
+  const g = graphV2();
+  const edge = g.edgeById.get(g.edgeId("b.in", "b.run"));
+  const check = (outMean) =>
+    L.fromJson(withAges(outMean)).hopInfo(
+      g,
+      edge,
+      g.events.get("b.in"),
+      g.events.get("b.run"),
+    ).stamp;
+  const carried = check(42.5);
+  assert.equal(carried.verdict, "carried");
+  assert.ok(Math.abs(carried.shift + 0.5) < 1e-9);
+  const renewed = check(0.3);
+  assert.equal(renewed.verdict, "renewed");
+  assert.ok(Math.abs(renewed.shift - 41.7) < 1e-9);
+  assert.equal(check(80).verdict, "older");
+  // Without ages there is nothing to check.
+  const plain = L.fromJson(withResponse()).hopInfo(
+    g,
+    edge,
+    g.events.get("b.in"),
+    g.events.get("b.run"),
+  );
+  assert.equal(plain.stamp, null);
+
+  const measurement = L.fromJson(withAges(42));
+  assert.equal(measurement.ageOf(g, g.events.get("b.run")).age.mean_ms, 42);
+  assert.equal(
+    measurement.ageOf(g, g.events.get("b.out")).topic,
+    "/perception/objects",
+  );
+  assert.equal(measurement.ageOf(g, g.events.get("b.in")).age.mean_ms, 30);
+  assert.equal(measurement.ageOf(g, g.events.get("a.scan")), null);
+});
+
+test("sizeOf gives an output's measured size with its observed rate", () => {
+  const g = graphV2();
+  const data = fileV2();
+  data.nodes[1].outputs[0].size = { count: 90, mean_bytes: 2048 };
+  const measurement = L.fromJson(data);
+  const hit = measurement.sizeOf(g, g.events.get("a.scan"));
+  assert.deepEqual(hit, {
+    size: { count: 90, mean_bytes: 2048 },
+    topic: "/sensing/cloud",
+    rate_hz: 10,
+  });
+  assert.equal(measurement.sizeOf(g, g.events.get("b.run")), null);
+  const link = measurement.hopInfo(
+    g,
+    g.edgeById.get(g.edgeId("a.out", "b.in")),
+    g.events.get("a.out"),
+    g.events.get("b.in"),
+  );
+  assert.equal(link.size.size.mean_bytes, 2048);
+});
+
+test("stampChainsTo lists the stamp chains into an output, the most hops first", () => {
+  const data = fileV2();
+  data.run = { units: [{ compute_unit: "main" }, { compute_unit: "side" }] };
+  data.nodes[1].compute_unit = "main";
+  data.stamp_chains = [
+    {
+      from: "/a:/raw",
+      to: "/b:/out",
+      hops: 1,
+      count: 5,
+      min_ms: 1,
+      mean_ms: 2,
+      max_ms: 3,
+    },
+    {
+      from: "/s:/x",
+      to: "/b:/out",
+      hops: 3,
+      count: 5,
+      min_ms: 4,
+      mean_ms: 5,
+      max_ms: 6,
+      joined: true,
+    },
+    { from: "/a:/raw", to: "/c:/q", hops: 1, min_ms: 1, max_ms: 1 },
+  ];
+  const measurement = L.fromJson(data);
+  const chains = measurement.stampChainsTo("/b", ["/out"]);
+  assert.deepEqual(
+    chains.map((c) => [c.from.node, c.from.topic, c.hops, c.joined]),
+    [
+      ["/s", "/x", 3, true],
+      ["/a", "/raw", 1, false],
+    ],
+  );
+  assert.equal(chains[0].summary.mean, 5);
+  assert.deepEqual(measurement.stampChainsTo("/b", []), []);
+  assert.deepEqual(measurement.units, ["main", "side"]);
+  assert.equal(measurement.unitOf(data.nodes[1].node_path), "main");
+  assert.equal(measurement.unitOf("/nowhere"), null);
+});
+
+test("timelineFor places port events at the typical offset of the anchor's runs", () => {
+  const g = graph();
+  const data = fileV2();
+  const event = (node, topic, kind, median, extra = {}) => ({
+    node,
+    topic,
+    kind,
+    count: 10,
+    min_ms: median - 1,
+    mean_ms: median - 0.5,
+    max_ms: median + 1,
+    sd_ms: 0.5,
+    median_ms: median,
+    ...extra,
+  });
+  data.timelines = [
+    {
+      anchor: "/perception/b:/out",
+      runs: 10,
+      events: [
+        event("/sensing/a", "/sensing/cloud", "publish", -8, { inferred: 2 }),
+        event("/perception/b", "/sensing/cloud", "take", -7),
+      ],
+    },
+    {
+      anchor: "/elsewhere:/x",
+      runs: 4,
+      events: [event("/sensing/a", "/sensing/cloud", "publish", -1)],
+    },
+  ];
+  const measurement = L.fromJson(data);
+  const timeline = measurement.timelineFor(g, [...g.events.keys()]);
+  assert.deepEqual(timeline.anchor, { node: "/perception/b", topic: "/out" });
+  assert.equal(timeline.runs, 10);
+  assert.equal(timeline.at.get("a.out").mean, -8);
+  assert.equal(timeline.at.get("a.out").source, "inferred");
+  assert.equal(timeline.at.get("b.in").mean, -7);
+  assert.equal(timeline.at.has("b.run"), false);
+  // A timeline placing fewer than two events of the set is no timeline.
+  assert.equal(measurement.timelineFor(g, ["a.out"]), null);
+});

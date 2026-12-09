@@ -22,10 +22,11 @@ stopped.
 A slot serves one endpoint after another: its counters run on, and each
 name-table line carries the counters its endpoint started from. The counts of an
 endpoint are the slot's counters minus that base while it holds the slot, and
-the next endpoint's base minus its own once it ended. The last two words start
+the next endpoint's base minus its own once it ended. The words after them start
 from zero with each endpoint: a publisher's measured bytes and publishes, a
-take's or timer's link to its latest publish. Version 1 files hold zeros where
-version 2 counts bytes.
+take's or timer's link to its latest publish, and the stamp-age sum and count of
+a publisher or subscription. Version 1 files hold zeros where version 2 counts
+bytes; versions 1 and 2 have 64-byte slots without ages.
 """
 
 from __future__ import annotations
@@ -44,11 +45,12 @@ from .trace_reader import Endpoint, TimerInfo, parse_name_line
 logger = logging.getLogger(__name__)
 
 STATS_MAGIC = b"ASDSTATS"
-STATS_VERSIONS = (1, 2)
 HEADER_SIZE = 64
 _HEADER = struct.Struct("<8sIIIIIIQ24s")
-_SLOT = struct.Struct("<B7sQQQQQQQ")
-SLOT_SIZE = _SLOT.size
+_SLOT_V2 = struct.Struct("<B7sQQQQQQQ")
+_SLOT_V3 = struct.Struct("<B7sQQQQQQQQQ48s")
+# Slot layout per counters version.
+_SLOTS = {1: _SLOT_V2, 2: _SLOT_V2, 3: _SLOT_V3}
 
 SLOT_PUB = 1
 SLOT_SUB = 2
@@ -68,6 +70,8 @@ class SlotCounters:
     next_slot: Optional[int]  # take/timer: slot of the latest publish this trigger led to
     bytes_sum: int = 0  # publish: measured bytes
     bytes_count: int = 0  # publish: publishes measured
+    age_sum_ns: int = 0  # publish/take: stamp ages
+    age_count: int = 0
 
 
 @dataclass
@@ -101,12 +105,14 @@ class ProcessStats:
                 raise ValueError(f"{self.path}: truncated header")
             self._map = mmap.mmap(handle.fileno(), size, prot=mmap.PROT_READ)
         magic, version, slot_size, _pid, header_size, capacity, _claimed, start_ns, _ = _HEADER.unpack_from(self._map)
-        if magic != STATS_MAGIC or version not in STATS_VERSIONS or slot_size != SLOT_SIZE:
+        layout = _SLOTS.get(version)
+        if magic != STATS_MAGIC or layout is None or slot_size != layout.size:
             self._map.close()
             raise ValueError(f"{self.path}: unsupported counters version {version} / slot size {slot_size}")
-        if header_size != HEADER_SIZE or capacity == 0 or size < header_size + capacity * SLOT_SIZE:
+        if header_size != HEADER_SIZE or capacity == 0 or size < header_size + capacity * slot_size:
             self._map.close()
             raise ValueError(f"{self.path}: incomplete header")
+        self._slot = layout
         self._header_size = header_size
         self._capacity = capacity
         self._start_ns = start_ns
@@ -119,19 +125,21 @@ class ProcessStats:
         used = min(claimed, self._capacity)
         counters = ProcessCounters(self.pid, self._start_ns, self._capacity, claimed)
         start = self._header_size
-        data = self._map[start : start + used * SLOT_SIZE]
-        for index, (kind, _pad, handle, count, last_ns, lat_sum, lat_count, word_a, word_b) in enumerate(
-            _SLOT.iter_unpack(data)
+        data = self._map[start : start + used * self._slot.size]
+        for index, (kind, _pad, handle, count, last_ns, lat_sum, lat_count, word_a, word_b, *ages) in enumerate(
+            self._slot.iter_unpack(data)
         ):
             if kind == 0:
                 continue  # claimed, not yet published
+            age_sum, age_count = (ages[0], ages[1]) if ages else (0, 0)
             if kind == SLOT_PUB:
                 counters.slots[index] = SlotCounters(
-                    kind, handle, count, last_ns, lat_sum, lat_count, None, bytes_sum=word_a, bytes_count=word_b
+                    kind, handle, count, last_ns, lat_sum, lat_count, None, word_a, word_b, age_sum, age_count
                 )
             else:
+                link = word_a - 1 if word_a else None
                 counters.slots[index] = SlotCounters(
-                    kind, handle, count, last_ns, lat_sum, lat_count, word_a - 1 if word_a else None
+                    kind, handle, count, last_ns, lat_sum, lat_count, link, 0, 0, age_sum, age_count
                 )
         return counters
 

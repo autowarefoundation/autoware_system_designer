@@ -2,7 +2,8 @@
 // (publishing and subscribing nodes, the rate and the warn and error rates
 // its output port declares) with the runtimes' counters of every compute unit
 // running the mode (publish and take rates, callback and communication times,
-// and, while the Sizes switch is on, mean message sizes and bandwidth).
+// while the Sizes & ages switch is on, mean message sizes, bandwidth and stamp
+// ages).
 // The list is one of three: the nodes in their namespace tree, the topics in
 // the topic namespace tree with the services in a group of their own, or the
 // flat topic table; each sorts by a column
@@ -50,7 +51,6 @@
     flowMarks,
     hzLabel,
     msLabel,
-    sizeLabel,
     bandwidthLabel,
     shortNode,
     timeShare,
@@ -84,6 +84,11 @@
     ],
     ["Comm", "comm", "mean take time after the DDS source timestamp"],
     [
+      "Age",
+      "age",
+      "mean data age at publish: publish time after the message's stamp (Ages switch)",
+    ],
+    [
       "Size",
       "size",
       "mean serialized message size, one sampled publish per publisher and second (Sizes switch)",
@@ -107,6 +112,7 @@
     "declared",
     "callback",
     "comm",
+    "age",
     "size",
     "bandwidth",
     "subs",
@@ -226,26 +232,26 @@
       () => undeclared,
       (v) => (undeclared = v),
     );
-    // Size sampling serializes inside the nodes: on only while this switch is
-    // on and the view shows the live sessions; never remembered.
-    let sizes = false;
-    const sizesWrapper = element("label", "topic-toggle");
-    sizesWrapper.title =
-      "Sample the serialized size of one message per publisher and second " +
+    // Size sampling and stamp ages run inside the nodes: on only while the
+    // switch is on and the view shows the live sessions; never remembered.
+    let wantProbes = false;
+    const probesWrapper = element("label", "topic-toggle");
+    probesWrapper.title =
+      "Sample message sizes and count stamp ages " +
       "(adds load inside the nodes; off when the view is left)";
-    const sizesInput = element("input");
-    sizesInput.type = "checkbox";
-    sizesInput.addEventListener("change", () => {
-      sizes = sizesInput.checked;
-      syncSizes();
+    const probesInput = element("input");
+    probesInput.type = "checkbox";
+    probesInput.addEventListener("change", () => {
+      wantProbes = probesInput.checked;
+      syncOptions();
     });
-    sizesWrapper.append(sizesInput, element("span", "", "Sizes"));
+    probesWrapper.append(probesInput, element("span", "", "Sizes & ages"));
     toolbar.append(
       element("span", "topic-toolbar-label", "List"),
       listSwitch.element,
       filter,
       undeclaredToggle.element,
-      sizesWrapper,
+      probesWrapper,
     );
     // -- past runs: the selector beside the title, and the span brushed over the run's density
     const unitsOf = launch.modeUnits(config.launchCommands);
@@ -689,26 +695,28 @@
       return request;
     }
 
-    // Units whose size sampling this view asked for.
-    const sizing = new Set();
+    // Per unit, the switches this view asked for.
+    const asked = new Map();
+    const NO_OPTIONS = { sizes: false, ages: false };
 
-    // Asks for size sampling on every followed unit while the switch is on, and
-    // releases it everywhere else.
-    function syncSizes() {
+    // Asks every followed unit for the switches that are on, and releases them
+    // everywhere else.
+    function syncOptions() {
       const offered = daemon.offers("monitor.options");
-      followed.forEach((unit) => {
-        const want = sizes && offered;
-        if (want === sizing.has(unit)) return;
-        if (want) sizing.add(unit);
-        else sizing.delete(unit);
-        monitorRpc(unit, "monitor.options", { sizes: want }).catch((error) =>
-          console.warn("topic sizes:", error),
+      const on = wantProbes && offered;
+      const want = { sizes: on, ages: on };
+      const ask = (unit, state) => {
+        const held = asked.get(unit) || NO_OPTIONS;
+        if (held.sizes === state.sizes && held.ages === state.ages) return;
+        if (state.sizes || state.ages) asked.set(unit, state);
+        else asked.delete(unit);
+        monitorRpc(unit, "monitor.options", state).catch((error) =>
+          console.warn("topic options:", error),
         );
-      });
-      sizing.forEach((unit) => {
-        if (followed.has(unit)) return;
-        sizing.delete(unit);
-        monitorRpc(unit, "monitor.options", { sizes: false }).catch(() => {});
+      };
+      followed.forEach((unit) => ask(unit, want));
+      [...asked.keys()].forEach((unit) => {
+        if (!followed.has(unit)) ask(unit, NO_OPTIONS);
       });
     }
 
@@ -743,7 +751,7 @@
         followed.delete(unit);
         monitorRpc(unit, "monitor.unfollow").catch(() => {});
       });
-      syncSizes();
+      syncOptions();
       schedule();
     }
 
@@ -802,12 +810,12 @@
       const lines = [];
       row.publishers.forEach((p) =>
         lines.push(
-          `pub ${p.node} [${p.unit}] ${hzLabel(p.hz)} Hz${p.callback_ms !== undefined ? ` · callback ${msLabel(p.callback_ms)}` : ""}`,
+          `pub ${p.node} [${p.unit}] ${hzLabel(p.hz)} Hz${p.callback_ms !== undefined ? ` · callback ${msLabel(p.callback_ms)}` : ""}${p.age_ms !== undefined ? ` · age ${msLabel(p.age_ms)}` : ""}`,
         ),
       );
       row.subscribers.forEach((s) =>
         lines.push(
-          `sub ${s.node} [${s.unit}] ${hzLabel(s.hz)} Hz${s.comm_ms !== undefined ? ` · comm ${msLabel(s.comm_ms)}` : ""}`,
+          `sub ${s.node} [${s.unit}] ${hzLabel(s.hz)} Hz${s.comm_ms !== undefined ? ` · comm ${msLabel(s.comm_ms)}` : ""}${s.age_ms !== undefined ? ` · age ${msLabel(s.age_ms)}` : ""}`,
         ),
       );
       const missing = row.designSubscribers.filter(
@@ -917,7 +925,8 @@
         declaredCell(row),
         element("td", "topic-num", msLabel(row.callbackMs)),
         element("td", "topic-num", msLabel(row.commMs)),
-        element("td", "topic-num", sizeLabel(row.sizeB)),
+        element("td", "topic-num", msLabel(row.ageMs)),
+        element("td", "topic-num", SD.sizeLabel(row.sizeB)),
         element("td", "topic-num", bandwidthLabel(row.bps)),
         pubCell,
         subsCell,
@@ -1311,7 +1320,7 @@
     SD.on("daemon.connection", ({ connected }) => {
       if (!connected) return;
       followed.clear();
-      sizing.clear();
+      asked.clear();
       syncFollows();
     });
     // An entity selected elsewhere drops the selected topic and moves the selected node.
@@ -1351,7 +1360,7 @@
         monitorRpc(unit, "monitor.unfollow").catch(() => {}),
       );
       followed.clear();
-      syncSizes();
+      syncOptions();
       if (shown) {
         loadDesign().catch((error) => console.error("topic rates:", error));
         syncFollows();

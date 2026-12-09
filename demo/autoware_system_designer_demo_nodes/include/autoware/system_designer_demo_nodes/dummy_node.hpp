@@ -25,7 +25,9 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <random>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -56,13 +58,13 @@ T number(const uint64_t count)
   }
 }
 
-inline void fill(std_msgs::msg::Header & message, const std::string & label, const uint64_t, rclcpp::Node & node, int)
+inline void fill(std_msgs::msg::Header & message, const std::string & label, const uint64_t, const rclcpp::Time & start, int)
 {
-  message.stamp = node.now();
+  message.stamp = start;
   message.frame_id = label;
 }
 
-inline void fill(std_msgs::msg::ColorRGBA & message, const std::string &, const uint64_t count, rclcpp::Node &, int)
+inline void fill(std_msgs::msg::ColorRGBA & message, const std::string &, const uint64_t count, const rclcpp::Time &, int)
 {
   message.r = count % 3 == 0 ? 1.0f : 0.0f;
   message.g = count % 3 == 1 ? 1.0f : 0.0f;
@@ -72,7 +74,7 @@ inline void fill(std_msgs::msg::ColorRGBA & message, const std::string &, const 
 
 // Messages with a `data` field: text, a number, or four numbers.
 template <typename MessageT>
-auto fill(MessageT & message, const std::string & label, const uint64_t count, rclcpp::Node &, int)
+auto fill(MessageT & message, const std::string & label, const uint64_t count, const rclcpp::Time &, int)
   -> decltype(message.data, void())
 {
   using DataT = std::decay_t<decltype(message.data)>;
@@ -89,7 +91,7 @@ auto fill(MessageT & message, const std::string & label, const uint64_t count, r
 
 // Any other message is published default-constructed.
 template <typename MessageT>
-void fill(MessageT &, const std::string &, const uint64_t, rclcpp::Node &, long)
+void fill(MessageT &, const std::string &, const uint64_t, const rclcpp::Time &, long)
 {
 }
 }  // namespace detail
@@ -108,7 +110,9 @@ inline rclcpp::QoS port_qos(const std::string & reliability, const std::string &
 }
 
 /// Node of a dummy node design: every port carries generated messages, and each process publishes
-/// its outputs when its trigger conditions fire.
+/// its outputs when its trigger conditions fire, after a run of its processing time; a header carries
+/// the time the run started. The node starts its timers after a random launch delay, and every timer
+/// ticks at a random phase of its own.
 class DummyNode : public rclcpp::Node
 {
 public:
@@ -131,6 +135,9 @@ public:
     for (const auto & parameter : get_parameters(list_parameters({}, 0).names)) {
       RCLCPP_INFO(get_logger(), "parameter %s: %s", parameter.get_name().c_str(), parameter.value_to_string().c_str());
     }
+    launch_delay_ = std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::duration<double>(std::uniform_real_distribution<double>(0.0, 1.0)(random_)));
+    RCLCPP_INFO(get_logger(), "launch delay %.1f ms", launch_delay_.count() / 1e6);
   }
 
 protected:
@@ -149,6 +156,9 @@ protected:
           for (Rule & rule : input_rules_[name]) {
             fire(rule);
           }
+          for (const auto & join : input_joins_[name]) {
+            arrive(*join, name);
+          }
         }));
     inputs_[name];
   }
@@ -157,11 +167,11 @@ protected:
   void output(const std::string & name, const rclcpp::QoS & qos)
   {
     auto publisher = create_publisher<MessageT>("~/output/" + name, qos);
-    outputs_[name] = [this, name, publisher]() {
+    outputs_[name] = [this, name, publisher](const rclcpp::Time & start) {
       Port & port = output_ports_[name];
       ++port.count;
       MessageT message;
-      detail::fill(message, std::string(get_name()) + " " + name, port.count, *this, 0);
+      detail::fill(message, std::string(get_name()) + " " + name, port.count, start, 0);
       publisher->publish(message);
       if (due(port)) {
         RCLCPP_INFO(get_logger(), "said %s #%lu: %s", name.c_str(), port.count, to_yaml(message, true).c_str());
@@ -181,26 +191,54 @@ protected:
         }));
   }
 
-  /// Process publishing `outputs` and then running the processes in `triggers`.
-  void process(const std::string & name, std::vector<std::string> outputs, std::vector<std::string> triggers)
+  /// Process publishing `outputs` after a run of about `latency_ms` (the design's expected latency,
+  /// else 1 to 5 ms by name), and then running the processes in `triggers`.
+  void process(
+    const std::string & name, std::vector<std::string> outputs, std::vector<std::string> triggers,
+    const double latency_ms)
   {
-    processes_[name] = Process{std::move(outputs), std::move(triggers), false};
+    const double mean_ms = latency_ms > 0.0 ? latency_ms : 1.0 + 4.0 * fraction(name);
+    processes_[name] = Process{std::move(outputs), std::move(triggers), mean_ms, false};
   }
 
+  /// Timer of a periodic rule; its first tick comes after the launch delay and a random phase within
+  /// the period.
   void on_timer(const double rate_hz, Rule rule)
   {
     const auto period = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(1.0 / rate_hz));
+    const auto phase = std::chrono::duration_cast<std::chrono::nanoseconds>(
+      period * std::uniform_real_distribution<double>(0.0, 1.0)(random_));
+    RCLCPP_INFO(
+      get_logger(), "timer of %s: period %.1f ms, phase %.1f ms", rule.process.c_str(), period.count() / 1e6,
+      phase.count() / 1e6);
     const auto shared = std::make_shared<Rule>(std::move(rule));
-    timers_.push_back(create_wall_timer(period, [this, shared]() { fire(*shared); }));
+    const auto index = timers_.size();
+    timers_.push_back(create_wall_timer(launch_delay_ + phase, [this, shared, period, index]() {
+      timers_[index]->cancel();
+      timers_[index] = create_wall_timer(period, [this, shared]() { fire(*shared); });
+      fire(*shared);
+    }));
   }
 
   void on_input(const std::string & name, Rule rule) { input_rules_[name].push_back(std::move(rule)); }
+
+  /// Join of `inputs` running `process` once every input that has delivered a message has a new one.
+  void on_join(const std::string & process, const std::vector<std::string> & inputs)
+  {
+    const auto join = std::make_shared<Join>();
+    join->process = process;
+    for (const auto & name : inputs) {
+      join->fresh[name] = false;
+      input_joins_[name].push_back(join);
+    }
+  }
 
   void on_start(Rule rule)
   {
     rule.once = true;
     const auto shared = std::make_shared<Rule>(std::move(rule));
-    timers_.push_back(create_wall_timer(std::chrono::milliseconds(100), [this, shared]() { fire(*shared); }));
+    timers_.push_back(
+      create_wall_timer(launch_delay_ + std::chrono::milliseconds(100), [this, shared]() { fire(*shared); }));
   }
 
 private:
@@ -210,12 +248,26 @@ private:
     std::chrono::steady_clock::time_point logged{};
   };
 
+  struct Join
+  {
+    std::string process;
+    std::map<std::string, bool> fresh;
+  };
+
   struct Process
   {
     std::vector<std::string> outputs;
     std::vector<std::string> triggers;
+    double latency_ms{0.0};
     bool running{false};
   };
+
+  /// Stable value in [0, 1) of a name within this node.
+  double fraction(const std::string & name) const
+  {
+    const auto hash = std::hash<std::string>{}(std::string(get_fully_qualified_name()) + " " + name);
+    return static_cast<double>(hash % 1000) / 1000.0;
+  }
 
   // One log line per port every five seconds.
   static bool due(Port & port)
@@ -246,6 +298,20 @@ private:
     run(rule.process);
   }
 
+  void arrive(Join & join, const std::string & name)
+  {
+    join.fresh[name] = true;
+    for (const auto & [input, fresh] : join.fresh) {
+      if (!fresh && inputs_[input].count > 0) {
+        return;
+      }
+    }
+    for (auto & [input, fresh] : join.fresh) {
+      fresh = false;
+    }
+    run(join.process);
+  }
+
   void run(const std::string & name)
   {
     Process & process = processes_[name];
@@ -253,8 +319,11 @@ private:
       return;
     }
     process.running = true;
+    const rclcpp::Time start = now();
+    std::uniform_real_distribution<double> spread(0.75, 1.25);
+    std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(process.latency_ms * spread(random_)));
     for (const auto & output : process.outputs) {
-      outputs_[output]();
+      outputs_[output](start);
     }
     for (const auto & next : process.triggers) {
       run(next);
@@ -264,12 +333,15 @@ private:
 
   std::map<std::string, Port> inputs_;
   std::map<std::string, Port> output_ports_;
-  std::map<std::string, std::function<void()>> outputs_;
+  std::map<std::string, std::function<void(const rclcpp::Time &)>> outputs_;
   std::map<std::string, Process> processes_;
   std::map<std::string, std::vector<Rule>> input_rules_;
+  std::map<std::string, std::vector<std::shared_ptr<Join>>> input_joins_;
   std::vector<rclcpp::SubscriptionBase::SharedPtr> subscriptions_;
   std::vector<rclcpp::ServiceBase::SharedPtr> services_;
   std::vector<rclcpp::TimerBase::SharedPtr> timers_;
+  std::minstd_rand random_{std::random_device{}()};
+  std::chrono::nanoseconds launch_delay_{0};
 };
 
 }  // namespace autoware::system_designer_demo_nodes

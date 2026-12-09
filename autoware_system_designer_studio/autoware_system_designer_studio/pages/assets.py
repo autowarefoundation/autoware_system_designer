@@ -114,7 +114,7 @@ ACTIVITIES = {
             "js/activities/explore/diagram_host.js",
             "js/activities/explore/entity_search.js",
             "js/activities/explore/depth_selector.js",
-            "js/activities/explore/live_overlay.js",
+            "js/activities/explore/measure_follow.js",
             "js/activities/explore/index.js",
         ),
         "styles": ("css/activities/explore.css",),

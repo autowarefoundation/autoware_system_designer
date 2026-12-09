@@ -204,6 +204,7 @@ def launch_from_json(
         )
 
     out_dir = output_dir or ensure_output_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
     logger.info("logs: %s", out_dir)
 
     # The tracer is armed on every launch: counters feed live rates, a measure window adds event records.
@@ -221,7 +222,9 @@ def launch_from_json(
         graph = NodeGraph.from_system_structure(data, ecu=ecu)
         mode = graph.mode or Path(json_path).stem
         options = measure or MeasureOptions(auto_open=False)
-        latency_out = options.latency_out or default_latency_out(mode, Path(json_path), out_dir)
+        latency_out = options.latency_out or default_latency_out(
+            mode, Path(json_path), out_dir, launch=launch_id, unit=ecu
+        )
 
     config = ActorConfig(
         respawn_enabled=respawn,
@@ -235,8 +238,15 @@ def launch_from_json(
         builder, worker = populate_builder(data["data"], ecu=ecu, config=config)
         session: Optional[MeasureSession] = None
         monitor: Optional[RateMonitor] = None
-        if arming is not None and graph is not None and latency_out is not None:
+        switches: Optional[TracerSwitches] = None
+        # A unit without members has nothing to trace, measure or rate.
+        traced = arming if builder.names() else None
+        if arming is not None and traced is None:
+            logger.info("no members on this unit: no tracer, measurement or rates")
+        if traced is not None and graph is not None and latency_out is not None:
             arming.install(builder)
+            monitor = RateMonitor(arming.trace_dir, graph)
+            switches = TracerSwitches(arming.control, arming.fixed)
             session = MeasureSession(
                 graph,
                 worker,
@@ -244,9 +254,11 @@ def launch_from_json(
                 arming=arming,
                 latency_out=latency_out,
                 mode=graph.mode or Path(json_path).stem,
+                labels={k: v for k, v in (("launch", launch_id), ("compute_unit", ecu)) if v},
+                monitor=monitor,
+                switches=switches,
             )
             session.install(builder)
-            monitor = RateMonitor(arming.trace_dir, graph)
         states = MemberStates()
         states.install(builder)
         coord = builder.build()
@@ -277,7 +289,6 @@ def launch_from_json(
             if (interactive or control is not None) and control_policy == GUARD_POLICY:
                 guard = OperationModeGuard(worker)
                 await guard.install()
-            switches = TracerSwitches(arming.control, arming.fixed) if arming is not None else None
             commands = RuntimeCommands(coord, states, measure=session, monitor=monitor, guard=guard, switches=switches)
             if control is not None:
                 channel = ControlChannel(commands, states, socket_path=control, log_dir=out_dir, policy=control_policy)
@@ -418,25 +429,32 @@ def _build_parser() -> argparse.ArgumentParser:
         "switchable while running).",
     )
     measure_group.add_argument(
+        "--trace-ages",
+        action="store_true",
+        help="Count message stamp ages (publish or take time minus header.stamp or stamp) for the whole run "
+        "(inside the nodes; off by default, switchable while running).",
+    )
+    measure_group.add_argument(
         "--measure",
         action="store_true",
-        help="Open the measurement window once every actor has started; without it the window opens "
-        "on 'measure start'.",
+        help="Open the measurement window once the system is stable (every actor started, then every design "
+        "node with an output published or no new publisher for 30 s; at most 600 s); without it the window "
+        "opens on 'measure start'. The window also records message sizes and stamp ages.",
     )
     measure_group.add_argument(
         "--measure-duration",
         type=float,
         default=None,
         metavar="S",
-        help="Close the window after S seconds (after the settle time, at most 1800), shut the system "
-        "down and analyze once the actors have terminated.",
+        help="Close the window after S seconds (after the settle time, at most 1800) and shut the system "
+        "down; the analysis runs in a process of its own once the actors have terminated.",
     )
     measure_group.add_argument(
         "--measure-settle",
         type=float,
         default=5.0,
         metavar="S",
-        help="Seconds after launch_ready excluded from the window (default: 5).",
+        help="Seconds after the window opens excluded from the analysis (default: 5).",
     )
     measure_group.add_argument(
         "--measure-keep-running",
@@ -508,6 +526,6 @@ def main() -> None:
             control_policy=args.control_policy,
             tracer=not args.no_tracer,
             launch_id=args.launch_id,
-            tracer_flags={"sizes": args.trace_sizes},
+            tracer_flags={"sizes": args.trace_sizes, "ages": args.trace_ages},
         )
     )

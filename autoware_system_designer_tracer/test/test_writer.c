@@ -65,6 +65,9 @@ static int check_stats(const char * dir)
   asd_stats_latency(slot, 5);
   asd_stats_latency(slot, -1);
   asd_stats_latency(slot, (int64_t)ASD_STATS_LATENCY_LIMIT_NS + 1);
+  asd_stats_age(slot, 7);
+  asd_stats_age(slot, -1);
+  asd_stats_age(slot, (int64_t)ASD_STATS_AGE_LIMIT_NS + 1);
   asd_stats_link(&s, &s.slots[1], slot);
   CHECK(asd_stats_register(&s, ASD_SLOT_PUB, &a) == 2);
   CHECK(asd_stats_find(&s, &a) == &s.slots[2]);
@@ -95,6 +98,7 @@ static int check_stats(const char * dir)
   CHECK(slots[0].kind == ASD_SLOT_PUB && slots[0].handle == (uint64_t)(uintptr_t)&a);
   CHECK(slots[0].count == 2 && slots[0].last_ns == 200);
   CHECK(slots[0].lat_sum_ns == 5 && slots[0].lat_count == 1);
+  CHECK(slots[0].age_sum_ns == 7 && slots[0].age_count == 1);
   CHECK(slots[1].kind == ASD_SLOT_TIMER && slots[1].handle == (uint64_t)(uintptr_t)&c);
   CHECK(slots[1].count == 1 && slots[1].last_ns == 300 && slots[1].next_slot == 0);
   CHECK(slots[2].kind == ASD_SLOT_PUB && slots[2].count == 0);

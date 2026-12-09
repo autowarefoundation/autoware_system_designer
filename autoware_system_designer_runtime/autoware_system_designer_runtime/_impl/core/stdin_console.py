@@ -36,6 +36,7 @@ from typing import Optional
 from ...control_protocol import MEMBER_ACTIONS
 from ...rates_record import format_rates
 from ..measure.resources import format_resources
+from ..measure.tracer import FLAGS
 from .aio import first_completed, resolve
 from .commands import CommandError, RuntimeCommands
 from .coordinator import Coordinator
@@ -52,7 +53,7 @@ COMMANDS = (
     ("measure start|stop|status", "control the latency measurement window"),
     ("rates   [name]", "topic and timer rates per node over one second"),
     ("resources [name]", "CPU, memory and GPU use per member over one second"),
-    ("trace sizes on|off", "message-size sampling in the nodes"),
+    ("trace sizes|ages on|off", "message-size sampling or message-stamp ages in the nodes"),
     ("quit", "request graceful shutdown"),
     ("help / ?", "show this message"),
 )
@@ -190,10 +191,10 @@ async def _dispatch(commands: RuntimeCommands, line: str) -> None:
             print("\n".join(format_rates(await commands.rates(), arg)))
         elif op == "trace":
             name, value = (parts[1:] + ["", ""])[:2]
-            if name != "sizes" or value not in ("on", "off"):
-                print("[console] trace needs sizes and on|off")
+            if name not in FLAGS or value not in ("on", "off"):
+                print(f"[console] trace needs {'|'.join(FLAGS)} and on|off")
                 return
-            state, _ = commands.want_tracer_options("console", {name: value == "on"})
+            state = commands.want_tracer_options("console", {name: value == "on"})
             print(f"[console] tracer options: {state}")
         elif op == "resources":
             print("\n".join(format_resources(await commands.resource_usage(), arg)))

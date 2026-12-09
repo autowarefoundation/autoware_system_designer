@@ -117,3 +117,22 @@ def test_clock_records_are_read_and_merged_by_wall_time(tmp_path):
     merged = trace_set.clock_samples()
     assert [(s.pid, s.ros_ns) for s in merged] == [(31, 4_000), (32, 4_000), (31, 5_000)]
     assert merged[1].handle == 0xC2
+
+
+def test_a_take_carries_its_stamp_in_the_gid_tail(tmp_path):
+    publisher = "ab" * 16 + "00" * 8  # a 16-byte gid
+    b = TraceBuilder(pid=11).sub(0x20, "/b", "/x")
+    b.take(T0 + 3 * MS, tid=6, handle=0x20, source_ts=T0 + 2 * MS, gid=publisher, stamp=T0 - 40 * MS)
+    b.take(T0 + 4 * MS, tid=6, handle=0x20, source_ts=T0 + 3 * MS, gid=publisher)
+    proc = read_trace_file(b.write(tmp_path))
+    stamped, plain = proc.takes
+    assert stamped.stamp_ns == T0 - 40 * MS and stamped.gid == publisher
+    assert plain.stamp_ns is None and plain.gid == publisher
+
+
+def test_publish_and_take_stamps_read_alike_when_negative(tmp_path):
+    a = TraceBuilder(pid=12).pub(0x30, "/a", "/x", "ab" * 16)
+    a.publish(T0, T0 + 1 * MS, tid=1, handle=0x30, stamp=-5 * MS)
+    a.sub(0x31, "/a", "/y").take(T0 + 2 * MS, tid=1, handle=0x31, source_ts=T0, gid="cd" * 16, stamp=-5 * MS)
+    proc = read_trace_file(a.write(tmp_path))
+    assert proc.publishes[0].stamp_ns == proc.takes[0].stamp_ns == -5 * MS

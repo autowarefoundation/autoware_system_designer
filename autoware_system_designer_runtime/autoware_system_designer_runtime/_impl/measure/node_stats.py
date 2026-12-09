@@ -26,6 +26,11 @@ comparable across processes under every RMW, so they only break ties.
 
 Records are ordered and matched in wall time; every duration is taken through
 the analysis clock, which is ROS time when the system ran on ``/clock``.
+
+A publish recorded with its message's stamp gives the stamp age of the output,
+the publish time in the analysis clock minus the stamp; a take recorded with its
+stamp, or matched to such a publish, gives the stamp age of the link. Stamps are ROS time, so a stamp age
+spans everything since the data was stamped, upstream nodes included.
 """
 
 from __future__ import annotations
@@ -54,6 +59,8 @@ TRIGGER_HORIZON_NS = 1 * NS_PER_S
 RESPONSE_HORIZON_NS = 5 * NS_PER_S
 # Communication values outside this range come from unrelated clocks and are dropped.
 COMM_LIMIT_NS = 10 * NS_PER_S
+# Stamp ages outside [0, limit] come from unrelated clocks or stamps that are no data time.
+AGE_LIMIT_NS = 10 * NS_PER_S
 # Records this far before the window feed thread state without being counted.
 PREROLL_NS = 1 * NS_PER_S
 # Tolerance around a publish call when placing a source timestamp inside it.
@@ -77,18 +84,23 @@ class Summary:
     mean_ms: float
     max_ms: float
     sd_ms: float
+    p99_ms: Optional[float] = None
 
     def as_dict(self) -> dict:
-        return {
+        out = {
             "count": self.count,
             "min_ms": round(self.min_ms, 4),
             "mean_ms": round(self.mean_ms, 4),
             "max_ms": round(self.max_ms, 4),
             "sd_ms": round(self.sd_ms, 4),
         }
+        if self.p99_ms is not None:
+            out["p99_ms"] = round(self.p99_ms, 4)
+        return out
 
 
-def summarize(values_ns: list[int]) -> Optional[Summary]:
+def summarize(values_ns: list[int], *, p99: bool = False) -> Optional[Summary]:
+    """Population summary in ms; with ``p99``, also the nearest-rank 99th percentile."""
     if not values_ns:
         return None
     n = len(values_ns)
@@ -100,6 +112,7 @@ def summarize(values_ns: list[int]) -> Optional[Summary]:
         mean_ms=mean / NS_PER_MS,
         max_ms=max(values_ns) / NS_PER_MS,
         sd_ms=math.sqrt(var) / NS_PER_MS,
+        p99_ms=sorted(values_ns)[math.ceil(0.99 * n) - 1] / NS_PER_MS if p99 else None,
     )
 
 
@@ -120,6 +133,7 @@ class TakeEvent:
     in_window: bool
     # The publish call this message came out of, when one was traced.
     source_pub: Optional["PubEvent"] = None
+    stamp_ns: Optional[int] = None
 
 
 @dataclass(slots=True)
@@ -165,6 +179,7 @@ class PubEvent:
     in_window: bool
     trigger: Optional[Trigger] = None
     exec_ns: Optional[int] = None
+    stamp_ns: Optional[int] = None
 
 
 Event = Union[TakeEvent, TimerEvent, PubEvent]
@@ -237,6 +252,8 @@ class Analysis:
     nodes: dict[str, NodeObs] = field(default_factory=dict)
     # (topic, publisher key or None, subscriber key) → communication values
     links: dict[tuple[str, Optional[str], str], list[int]] = field(default_factory=dict)
+    # same keys → stamp ages of the takes that carried a stamp
+    link_ages: dict[tuple[str, Optional[str], str], list[int]] = field(default_factory=dict)
     comm_invalid: int = 0
     timer_fires: dict[tuple[int, int], int] = field(default_factory=dict)
     # (pid, handle) → key of the node first seen publishing after the timer fired
@@ -424,13 +441,14 @@ def _is_duplicate(
 def _process_events(proc, analysis: Analysis, obs_for) -> list[Event]:
     t0 = analysis.window_start_ns - PREROLL_NS
     t1 = analysis.window_end_ns
+    process_topics = special_topics().process
     events: list[Event] = []
 
     for take in proc.takes:
         if take.t < t0 or take.t > t1:
             continue
         endpoint = proc.endpoint(take.handle, take.t)
-        if endpoint is None or endpoint.topic in special_topics().process:
+        if endpoint is None or endpoint.topic in process_topics:
             continue
         events.append(
             TakeEvent(
@@ -444,6 +462,7 @@ def _process_events(proc, analysis: Analysis, obs_for) -> list[Event]:
                 dup=False,
                 publisher=None,
                 in_window=take.t >= analysis.window_start_ns,
+                stamp_ns=take.stamp_ns,
             )
         )
 
@@ -469,7 +488,7 @@ def _process_events(proc, analysis: Analysis, obs_for) -> list[Event]:
         if pub.t_in < t0 or pub.t_in > t1:
             continue
         endpoint = proc.endpoint(pub.handle, pub.t_in)
-        if endpoint is None or endpoint.topic in special_topics().process:
+        if endpoint is None or endpoint.topic in process_topics:
             continue
         node = obs_for(endpoint)
         events.append(
@@ -482,6 +501,7 @@ def _process_events(proc, analysis: Analysis, obs_for) -> list[Event]:
                 topic=endpoint.topic,
                 gid=endpoint.gid,
                 in_window=pub.t_in >= analysis.window_start_ns,
+                stamp_ns=pub.stamp_ns,
             )
         )
 
@@ -609,7 +629,21 @@ def _timer_claimable(marker: TimerEvent, node: NodeObs, topic: str, analysis: An
     return node.info is None or topic in node.periodic_outputs
 
 
+def stamp_age(analysis: Analysis, t_ns: int, stamp_ns: Optional[int]) -> Optional[int]:
+    """Age of a stamp at wall time ``t_ns`` in the analysis clock; None out of range or without one."""
+    if not stamp_ns:
+        return None
+    age = analysis.clock.at(t_ns) - stamp_ns
+    return age if 0 <= age <= AGE_LIMIT_NS else None
+
+
 def _note_link(analysis: Analysis, take: TakeEvent) -> None:
+    publisher_key = take.publisher.key if take.publisher is not None else None
+    stamp = take.stamp_ns or (take.source_pub.stamp_ns if take.source_pub is not None else None)
+    if stamp:
+        age = stamp_age(analysis, take.t, stamp)
+        if age is not None:
+            analysis.link_ages.setdefault((take.topic, publisher_key, take.node.key), []).append(age)
     if take.source_ts <= 0:
         analysis.comm_invalid += 1
         return
@@ -617,7 +651,6 @@ def _note_link(analysis: Analysis, take: TakeEvent) -> None:
     if comm < -COMM_LIMIT_NS or comm > COMM_LIMIT_NS:
         analysis.comm_invalid += 1
         return
-    publisher_key = take.publisher.key if take.publisher is not None else None
     analysis.links.setdefault((take.topic, publisher_key, take.node.key), []).append(comm)
 
 

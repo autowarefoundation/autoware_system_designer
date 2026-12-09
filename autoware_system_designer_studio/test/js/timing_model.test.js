@@ -860,6 +860,41 @@ test("a dead branch of an or gate never carries the chain", () => {
   assert.equal(solution.arrivals.get("fast.run").total.dead, true);
 });
 
+test("a measured run behind untaken dead inputs makes them untraced, not dead", () => {
+  const graph = forkGraph("or");
+  const solve = (taken) =>
+    new T.ChainSolver(
+      graph,
+      T.measuredCosts(graph, {
+        exec: (event) => {
+          if (event.id === "fast.run" || event.id === "slow.run") {
+            return T.dead("output never published");
+          }
+          if (event.id === "merge.join")
+            return T.fromRecord(lat(1, 1, 1, 0), "measured");
+          return null;
+        },
+        comm: () => null,
+        untaken: () => !taken,
+      }),
+    ).solve("clock.tick");
+
+  const untraced = solve(false);
+  assert.equal(untraced.arrivals.get("merge.join").arrive.dead, false);
+  assert.ok(untraced.arrivals.get("merge.join").total.unknown > 0);
+  ["fast.run", "slow.run"].forEach((id) => {
+    const run = untraced.arrivals.get(id);
+    assert.equal(run.exec.source, "untraced");
+    assert.equal(run.exec.reason, "output never published");
+    assert.equal(run.total.dead, false);
+  });
+
+  // Inputs taken from a publisher outside the design leave the branches dead.
+  const replayed = solve(true);
+  assert.equal(replayed.arrivals.get("fast.run").exec.dead, true);
+  assert.equal(replayed.arrivals.get("merge.join").arrive.dead, true);
+});
+
 // ── Peer sources ────────────────────────────────────────────────────────────
 
 // Two lidars into one concatenation, an imu into each lidar's corrector as a
@@ -966,6 +1001,48 @@ test("clocks whose streams one gate merges are peers; side inputs and rejoined f
     sets.map((ids) => ids.sort()),
     [["imu.sample"], ["left.scan", "right.scan"]],
   );
+});
+
+test("a stream converted to another type keeps its clocks as roots", () => {
+  const sensor = (name) => ({
+    name,
+    outputs: ["cloud"],
+    processes: [
+      { name: "scan", type: "periodic", frequency: 10, to: ["cloud"] },
+    ],
+  });
+  const detector = (name) => ({
+    name,
+    inputs: ["cloud"],
+    outputs: [{ name: "objects", type: "objects" }],
+    processes: [
+      { name: "run", type: "on_input", on: ["cloud"], to: ["objects"] },
+    ],
+  });
+  const graph = build({
+    nodes: [
+      sensor("lidar"),
+      sensor("radar"),
+      detector("lidar_det"),
+      detector("radar_det"),
+      {
+        name: "tracker",
+        inputs: [
+          { name: "in1", type: "objects" },
+          { name: "in2", type: "objects" },
+        ],
+        processes: [{ name: "update", type: "or", on: ["in1", "in2"] }],
+      },
+    ],
+    links: [
+      ["lidar", "cloud", "lidar_det", "cloud"],
+      ["radar", "cloud", "radar_det", "cloud"],
+      ["lidar_det", "objects", "tracker", "in1"],
+      ["radar_det", "objects", "tracker", "in2"],
+    ],
+  });
+  assert.deepEqual([...graph.streamRoots("tracker.in.in1")], ["lidar.scan"]);
+  assert.deepEqual(graph.peerRoots(), [["lidar.scan", "radar.scan"]]);
 });
 
 test("latched inputs of one type are gated once, not merged as peers", () => {

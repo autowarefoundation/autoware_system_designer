@@ -21,7 +21,7 @@
 //   <pid>.trace  while event recording is on: a 64-byte header followed by fixed
 //                64-byte event records.
 // <dir>/control is written by the runtime and read by every traced process; it
-// switches event recording and message-size sampling. The Python readers (autoware_system_designer_runtime/
+// switches event recording, message-size sampling and message-stamp ages. The Python readers (autoware_system_designer_runtime/
 // _impl/measure/trace_reader.py, stats_reader.py) mirror these files field for field.
 
 #ifndef AUTOWARE_SYSTEM_DESIGNER_TRACER__TRACE_FORMAT_H_
@@ -38,6 +38,9 @@ extern "C" {
 #define ASD_TRACE_RECORD_SIZE 64u
 #define ASD_TRACE_HEADER_SIZE 64u
 #define ASD_TRACE_GID_SIZE 24u
+// A take flagged ASD_FLAG_STAMP holds its message's stamp in the gid's last 8 bytes,
+// which the middlewares' gids leave zero.
+#define ASD_TRACE_TAKE_STAMP_OFFSET 16u
 
 // Environment the runtime sets on traced processes.
 #define ASD_TRACE_DIR_ENV "ASD_TRACE_DIR"
@@ -59,6 +62,8 @@ enum asd_record_flags {
   ASD_FLAG_LOANED = 4,      // take/publish of a loaned message
   ASD_FLAG_NO_INFO = 8,     // take: caller passed no message_info; t2/gid/seq are unset
   ASD_FLAG_CLOCK_LAST = 16, // clock: last wall time a value was still held (a paused /clock)
+  ASD_FLAG_STAMP = 32,      // the message's stamp in ROS time ns: publish, in `seq`; take, in the
+                            // gid at ASD_TRACE_TAKE_STAMP_OFFSET
 };
 
 // The records are a ring: `count` is claimed atomically and claim i lives in slot
@@ -86,21 +91,24 @@ typedef struct asd_trace_record {
   uint64_t t_ns;   // take/timer/clock: wall time of the call; publish: entry time
   uint64_t t2_ns;  // take: source_timestamp; publish: exit time; clock: ROS time value
   uint64_t handle; // address of the rcl object; joins the name table (clock: rcl_clock_t)
-  uint8_t gid[ASD_TRACE_GID_SIZE];  // take: publisher gid
-  uint64_t seq;    // take: publication_sequence_number
+  uint8_t gid[ASD_TRACE_GID_SIZE];  // take: publisher gid, RMW_GID_STORAGE_SIZE bytes then zeros;
+                                    // ASD_FLAG_STAMP: the stamp at ASD_TRACE_TAKE_STAMP_OFFSET
+  uint64_t seq;    // take: publication_sequence_number; publish: message stamp (ASD_FLAG_STAMP)
 } asd_trace_record_t;
 
 // ---- counters ----------------------------------------------------------------
 
 #define ASD_STATS_MAGIC "ASDSTATS"
-#define ASD_STATS_VERSION 2u
+#define ASD_STATS_VERSION 3u
 #define ASD_STATS_HEADER_SIZE 64u
-#define ASD_STATS_SLOT_SIZE 64u
+#define ASD_STATS_SLOT_SIZE 128u
 #define ASD_STATS_SLOTS_ENV "ASD_STATS_SLOTS"
 #define ASD_STATS_DEFAULT_SLOTS 1024u
 #define ASD_STATS_MAX_SLOTS 65536u
 // Latency samples outside [0, limit] come from unrelated clocks or stale triggers.
 #define ASD_STATS_LATENCY_LIMIT_NS 1000000000ull
+// Stamp ages outside [0, limit] come from unrelated clocks or stamps that are no data time.
+#define ASD_STATS_AGE_LIMIT_NS 10000000000ull
 
 enum asd_slot_kind {
   ASD_SLOT_PUB = 1,
@@ -130,11 +138,14 @@ typedef struct asd_stats_header {
 // Latency: take, wall time of the take minus the source timestamp (communication);
 // publish, entry of the publish minus the thread's latest take or timer fire
 // (callback time up to the publish); timer, none.
-// The last two words differ per kind and start from zero with each endpoint:
+// The next two words differ per kind and start from zero with each endpoint:
 //   publish     serialized bytes and the publishes they were measured on, every
 //               serialized publish and, while size sampling is on, one publish
 //               per ASD_SIZE_SAMPLE_NS sized from its type's introspection;
 //   take/timer  the link to the latest publish, and zero.
+// Ages, while stamp ages are on, start from zero with each endpoint: time of the
+// publish or take minus the message's stamp (`header.stamp` or a top-level
+// `stamp`), in the process's ROS time; types without one add nothing.
 typedef struct asd_stats_slot {
   uint8_t kind;
   uint8_t reserved[7];
@@ -148,6 +159,9 @@ typedef struct asd_stats_slot {
     uint64_t bytes_sum;   // publish: sum of the measured sizes
   };
   uint64_t bytes_count;   // publish: publishes measured
+  uint64_t age_sum_ns;
+  uint64_t age_count;
+  uint64_t reserved2[6];
 } asd_stats_slot_t;
 
 // Interval between two sampled sizes of one publisher.
@@ -161,13 +175,13 @@ typedef struct asd_stats_slot {
 #define ASD_CONTROL_SIZE 64u
 
 // Without a control file in the trace directory, event recording is always on and
-// size sampling is off.
+// size sampling and stamp ages are off.
 typedef struct asd_control {
   char magic[8];
   uint32_t version;
   uint32_t events;  // nonzero: hooks append event records
   uint32_t sizes;   // nonzero: publishers' message sizes are sampled
-  uint32_t reserved0;
+  uint32_t ages;    // nonzero: message stamps are read on publish and take
   uint64_t reserved[5];
 } asd_control_t;
 

@@ -47,6 +47,9 @@ FLAG_SERIALIZED = 2
 FLAG_LOANED = 4
 FLAG_NO_INFO = 8
 FLAG_CLOCK_LAST = 16
+FLAG_STAMP = 32
+# Gid bytes of a take flagged FLAG_STAMP that hold its message's stamp.
+TAKE_STAMP_OFFSET = 16
 
 
 @dataclass(slots=True)
@@ -59,6 +62,7 @@ class Take:
     gid: str  # hex
     flags: int
     seq: int
+    stamp_ns: Optional[int] = None  # the message's stamp, recorded while stamp ages were on
 
 
 @dataclass(slots=True)
@@ -77,6 +81,7 @@ class Publish:
     pid: int
     handle: int
     flags: int
+    stamp_ns: Optional[int] = None  # the message's stamp, recorded while stamp ages were on
 
 
 @dataclass(slots=True)
@@ -232,6 +237,11 @@ class TraceSet:
         return samples
 
 
+def _signed(value: int) -> int:
+    """The int64 the tracer wrote into an unsigned 64-bit field."""
+    return value - (1 << 64) if value >= 1 << 63 else value
+
+
 def read_trace_file(path: Union[str, Path]) -> ProcessTrace:
     path = Path(path)
     # The file is sized for its capacity, a ring once claimed past it; only the claimed slots are read.
@@ -252,11 +262,15 @@ def read_trace_file(path: Union[str, Path]) -> ProcessTrace:
     view = memoryview(data)[: n * record_size]
     for kind, flags, _reserved, tid, t, t2, handle, gid, seq in _RECORD.iter_unpack(view):
         if kind == REC_TAKE:
-            proc.takes.append(Take(t, tid, pid, handle, t2, gid.hex(), flags, seq))
+            stamp = None
+            if flags & FLAG_STAMP:
+                stamp = int.from_bytes(gid[TAKE_STAMP_OFFSET:], "little", signed=True)
+                gid = gid[:TAKE_STAMP_OFFSET] + bytes(len(gid) - TAKE_STAMP_OFFSET)
+            proc.takes.append(Take(t, tid, pid, handle, t2, gid.hex(), flags, seq, stamp))
         elif kind == REC_TIMER:
             proc.timers.append(TimerFire(t, tid, pid, handle))
         elif kind == REC_PUBLISH:
-            proc.publishes.append(Publish(t, t2, tid, pid, handle, flags))
+            proc.publishes.append(Publish(t, t2, tid, pid, handle, flags, _signed(seq) if flags & FLAG_STAMP else None))
         elif kind == REC_CLOCK:
             proc.clocks.append(ClockSample(t, tid, pid, handle, t2, flags))
     proc.takes.sort(key=lambda r: r.t)

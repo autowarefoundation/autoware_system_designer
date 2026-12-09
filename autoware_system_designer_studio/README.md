@@ -109,7 +109,10 @@ Launch has three main views. Control is the treemap of the
 mode, every block coloured by its live member state and marked, before its name, with the state, a
 busy log and, on a node, its restart count. Launch and Shutdown of each compute unit (and the
 measurement window of a session whose runtime preloads the tracer) are in the unit's head bar;
-"Measure from launch" opens the window at launch. A unit served by a peer daemon shows that daemon
+"Record latency" records latency, message sizes and stamp ages; the launch option
+"Record process and system latency" starts it once every member started and every design node
+with an output published, or no new node published for 30 s (at most 600 s). The head bar shows
+the record state and times, then its analysis, which runs in its own process after a shutdown. A unit served by a peer daemon shows that daemon
 beside them, by its SSH destination or else its address, coloured by the link state and marked when
 the peer differs from this daemon; an `unreachable` unit offers no control until its daemon answers
 again, except Forget, which drops the session that daemon last reported so the system can run another
@@ -144,10 +147,10 @@ Explore diagram selects its topic (the store's `topic`) in Topics. The view foll
 keeps the last rates of a launch that ended until its unit is launched again. A selector beside the
 Topics title shows a past run of the mode instead, from the rates record in its log directory, over
 a span brushed on a strip of the run's event density (counted events per second per 10 s sample
-interval, scaled to the peak): the whole run at first, then any span between two samples. The Sizes
-switch of the Topics toolbar adds the mean message size and bandwidth columns; it asks the runtimes
-for size sampling, which runs inside the nodes, only while it is on and the view shows the
-live sessions, and is never remembered. Resources is the map sized by each process's CPU, memory or
+interval, scaled to the peak): the whole run at first, then any span between two samples. The Sizes & ages
+switch of the Topics toolbar adds the mean message size, bandwidth and stamp age columns; it asks the
+runtimes for size sampling and stamp ages, which run inside the nodes, only while it is on and the
+view shows the live sessions, and is never remembered. Resources is the map sized by each process's CPU, memory or
 GPU memory over a window of 5, 10, 30 or 60 s (CPU in cores, memory as RSS with the peak and PSS in
 the tooltip), laid out again once per window (at most every 10 s); nodes under 0.2 % of their unit
 gather in one low block per module, and a unit's head carries its host's CPU, RAM and GPU load.
@@ -210,31 +213,31 @@ starts, follows and cancels builds. Nothing else of the install tree is served.
 | `GET /api/events`  | Server-Sent Events with daemon-wide sequence numbers as event ids (topics below)                             |
 | `POST /api/rpc`    | Request envelope `{"id", "method", "params"}` for any method below                                           |
 
-| Method                                            | Params                                                                                                      | Result                                                  |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `health`                                          | -                                                                                                           | Daemon status                                           |
-| `systems.list`                                    | -                                                                                                           | Exported systems                                        |
-| `jobs.list`                                       | -                                                                                                           | `{"jobs": [job]}`                                       |
-| `jobs.get`                                        | `job`, `since` (log seq, default 0), `limit`                                                                | `{"job", "log": {"first_seq", "lines"}}`                |
-| `jobs.cancel`                                     | `job`                                                                                                       | job                                                     |
-| `build.start`                                     | `system` (`<pkg>:<name>`), `target`, `mode`, `compute_unit`                                                 | job                                                     |
-| `launch.start`                                    | `system`, `compute_unit`, `mode`, `deploy`, `args`, `policy`, `measure`, `respawn`, `launch`, `trace_sizes` | session                                                 |
-| `launch.status`                                   | `compute_unit` (optional)                                                                                   | `{"sessions": [session]}`, members included             |
-| `launch.stop`, `launch.restart`, `launch.kill`    | `compute_unit`, `pattern`, `exact` (optional: the member named `pattern` only)                              | `{"members": [path]}` acted on                          |
-| `launch.follow`                                   | `compute_unit`, `path`, `system` and `mode` (optional: the session of that mode)                            | `{"path", "out": [lines], "err": [lines]}`              |
-| `launch.unfollow`                                 | `compute_unit`, `path` (optional: every follow), `system` and `mode` (optional)                             | `{"released": [path]}`                                  |
-| `launch.runs`                                     | `system` (optional)                                                                                         | `{"runs": [run]}`, newest first                         |
-| `launch.run`                                      | `run`                                                                                                       | run with `members: [{"path", "slug"}]`                  |
-| `launch.run_tail`                                 | `run`, `member` (its directory name)                                                                        | `{"run", "member", "out", "err"}`                       |
-| `launch.run_rates`                                | `run`, `start`, `sample`, `span_s` (optional: the span between two sample numbers)                          | run with `times`, `density` and the rates over the span |
-| `launch.shutdown`                                 | `compute_unit`                                                                                              | `{"shutting_down": true}`                               |
-| `measure.start`, `measure.stop`, `measure.status` | `compute_unit`                                                                                              | `{"state", "message"}` of the window                    |
-| `monitor.follow`, `monitor.unfollow`              | `compute_unit`, `client` (optional: the caller's name)                                                      | `{"interval_s"}`, `{"released"}`                        |
-| `monitor.sample`                                  | `compute_unit`, `interval` (seconds, default 1, at most 20)                                                 | rates over the interval                                 |
-| `monitor.options`                                 | `compute_unit`, `client` (optional), `sizes` (optional boolean)                                             | `{"sizes"}` the runtime reports                         |
-| `resources.follow`, `resources.unfollow`          | `compute_unit`, `client` (optional: the caller's name)                                                      | `{"interval_s"}`, `{"released"}`                        |
-| `resources.sample`                                | `compute_unit`, `interval` (seconds, default 1, at most 20)                                                 | resource use over the interval                          |
-| `rviz.start`                                      | -                                                                                                           | job                                                     |
+| Method                                            | Params                                                                                       | Result                                                  |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `health`                                          | -                                                                                            | Daemon status                                           |
+| `systems.list`                                    | -                                                                                            | Exported systems                                        |
+| `jobs.list`                                       | -                                                                                            | `{"jobs": [job]}`                                       |
+| `jobs.get`                                        | `job`, `since` (log seq, default 0), `limit`                                                 | `{"job", "log": {"first_seq", "lines"}}`                |
+| `jobs.cancel`                                     | `job`                                                                                        | job                                                     |
+| `build.start`                                     | `system` (`<pkg>:<name>`), `target`, `mode`, `compute_unit`                                  | job                                                     |
+| `launch.start`                                    | `system`, `compute_unit`, `mode`, `deploy`, `args`, `policy`, `measure`, `respawn`, `launch` | session                                                 |
+| `launch.status`                                   | `compute_unit` (optional)                                                                    | `{"sessions": [session]}`, members included             |
+| `launch.stop`, `launch.restart`, `launch.kill`    | `compute_unit`, `pattern`, `exact` (optional: the member named `pattern` only)               | `{"members": [path]}` acted on                          |
+| `launch.follow`                                   | `compute_unit`, `path`, `system` and `mode` (optional: the session of that mode)             | `{"path", "out": [lines], "err": [lines]}`              |
+| `launch.unfollow`                                 | `compute_unit`, `path` (optional: every follow), `system` and `mode` (optional)              | `{"released": [path]}`                                  |
+| `launch.runs`                                     | `system` (optional)                                                                          | `{"runs": [run]}`, newest first                         |
+| `launch.run`                                      | `run`                                                                                        | run with `members: [{"path", "slug"}]`                  |
+| `launch.run_tail`                                 | `run`, `member` (its directory name)                                                         | `{"run", "member", "out", "err"}`                       |
+| `launch.run_rates`                                | `run`, `start`, `sample`, `span_s` (optional: the span between two sample numbers)           | run with `times`, `density` and the rates over the span |
+| `launch.shutdown`                                 | `compute_unit`                                                                               | `{"shutting_down": true}`                               |
+| `measure.start`, `measure.stop`, `measure.status` | `compute_unit`                                                                               | `{"state", "message"}` of the window                    |
+| `monitor.follow`, `monitor.unfollow`              | `compute_unit`, `client` (optional: the caller's name)                                       | `{"interval_s"}`, `{"released"}`                        |
+| `monitor.sample`                                  | `compute_unit`, `interval` (seconds, default 1, at most 20)                                  | rates over the interval                                 |
+| `monitor.options`                                 | `compute_unit`, `client` (optional), `sizes`, `ages` (optional booleans)                     | `{"sizes", "ages"}` the runtime reports                 |
+| `resources.follow`, `resources.unfollow`          | `compute_unit`, `client` (optional: the caller's name)                                       | `{"interval_s"}`, `{"released"}`                        |
+| `resources.sample`                                | `compute_unit`, `interval` (seconds, default 1, at most 20)                                  | resource use over the interval                          |
+| `rviz.start`                                      | -                                                                                            | job                                                     |
 
 | Event topic       | Data                                                                                                              |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -467,10 +470,9 @@ arrive as `monitor` events every 2 s; `monitor.unfollow` ends that client's foll
 releases them. Following twice under one name is following once, so a page follows again after its
 event stream reconnected. Every follow ends with the last event stream, and a reconnected channel is
 followed again. `resources.follow` does the same for the runtime's resource use (`resources` events
-every second). `monitor.options` sets the tracer switch a client wants (`sizes`); the daemon
+every second). `monitor.options` sets the tracer switches a client wants (`sizes`, `ages`); the daemon
 asks the runtime for the union over its clients, drops every want with the last event stream, and
-the session's `control.tracer_options` holds the state the runtime reports. `trace_sizes` of
-`launch.start` keeps it on for the whole run.
+the session's `control.tracer_options` holds the state the runtime reports. A latency record holds both on while it runs.
 
 The Logs view follows the selected node (a composable node through its container) while
 it is shown, keeps the followed log once the launcher ended and marks where it ended.
@@ -497,7 +499,9 @@ monitor shows none for a past run.
 
 A session is `starting` until the channel connects, then `running`, `stopping` once the runtime
 closed the channel for a requested shutdown, and `exited`; its view carries
-the job, `connected`, the runtime's `control` facts (pid, `policy`, `measure_armed`), its `log_dir`,
+the job, `connected`, the runtime's `control` facts (pid, `policy`, `measure_armed`, `measure`: the
+runtime's `measure` event, kept after the job exited while the daemon reads the status file of an
+analysis that outlives the launch), its `log_dir`,
 `launch_ready` and `shutting_down`. Member records are the runtime's: `state` one of `pending`, `running`,
 `stopped`, `respawning`, `failed`, `done`, `loading`, `loaded`, with a `detail` such as `pid` or
 `exit_code`; the daemon adds `restarts`, the times the member was started again within the launch,
@@ -515,11 +519,9 @@ the foot of the tree gives each mark's shape and colour.
 
 ### Live monitoring
 
-The Explore activity overlays the live state of the launched members on the sequence diagram
-while a daemon serves the page. The diagram treats the process gates of a member that is down as
-dead, so the fold rules carry the outage along the chains: an or gate keeps to its live branches,
-an and gate waiting on a dead one is dead itself. States come from the same `member` events as the
-Launch monitor, with a composable node following its container.
+The live state of the launched members is drawn by the Launch views (Control and Resources maps,
+the Logs member tree). While a window of the shown mode is not yet recorded, the sequence diagram's
+measured state names its state where it has no measured chain to draw.
 
 The daemon polls the record root while an event stream is open (one directory listing per
 `<package>/<system>/latency/<mode>`, every 2 s) and publishes `records.changed` once a new record

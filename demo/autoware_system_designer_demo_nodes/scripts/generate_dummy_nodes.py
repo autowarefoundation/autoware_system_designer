@@ -23,7 +23,10 @@ design's processes become firing rules:
 - Conditions of a list or an ``or`` fire independently.
 - In an ``and`` the periodic conditions fire, or the input conditions when there is none, once
   every other condition has received a message.
+- ``on_input`` conditions of two or more inputs fire as one join: the process runs once every
+  input that has delivered a message has a new one.
 - ``to_output`` publishes, ``to_trigger`` and ``on_trigger`` run the triggered process.
+- A run takes the process's ``expected_latency_ms``, else a processing time of the node.
 """
 
 from __future__ import annotations
@@ -151,19 +154,28 @@ def generate_class(design: dict, path: Path, headers: set) -> Tuple[str, str, st
     for process in processes:
         name = process["name"]
         outputs = [o["to_output"] for o in process.get("outcomes") or [] if isinstance(o, dict) and "to_output" in o]
+        latency = float(process.get("expected_latency_ms") or 0.0)
         body.append(
             f"process({quoted(name)}, {{{', '.join(quoted(o) for o in outputs)}}}, "
-            f"{{{', '.join(quoted(t) for t in triggers[name])}}});"
+            f"{{{', '.join(quoted(t) for t in triggers[name])}}}, {latency});"
         )
-        for condition in process.get("trigger_conditions") or []:
-            for rule in condition_rules(condition)[0]:
-                expression = rule_expression(name, rule)
-                if rule.kind == "timer":
-                    body.append(f"on_timer({rule.rate}, {expression});")
-                elif rule.kind == "input":
-                    body.append(f"on_input({quoted(rule.source)}, {expression});")
-                else:
-                    body.append(f"on_start({expression});")
+        rules = [
+            rule for condition in process.get("trigger_conditions") or [] for rule in condition_rules(condition)[0]
+        ]
+        joined = [rule.source for rule in rules if rule.kind == "input" and not rule.once and not rule.gates]
+        if len(set(joined)) > 1:
+            body.append(
+                f"on_join({quoted(name)}, {{{', '.join(quoted(source) for source in dict.fromkeys(joined))}}});"
+            )
+            rules = [rule for rule in rules if rule.source not in joined or rule.once or rule.gates]
+        for rule in rules:
+            expression = rule_expression(name, rule)
+            if rule.kind == "timer":
+                body.append(f"on_timer({rule.rate}, {expression});")
+            elif rule.kind == "input":
+                body.append(f"on_input({quoted(rule.source)}, {expression});")
+            else:
+                body.append(f"on_start({expression});")
 
     node_name = snake(design["name"].removesuffix(".node"))
     lines = "\n".join(f"    {line}" for line in body)

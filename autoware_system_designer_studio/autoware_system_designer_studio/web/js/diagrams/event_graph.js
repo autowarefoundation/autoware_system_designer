@@ -269,31 +269,44 @@
     // The clock roots at the head of a port's stream: the walk upstream that
     // stays on the port's message type, through links, the gates that publish
     // and the gates that trigger them, and stops at a periodic gate. Inputs of
-    // another type along the way are side inputs of the stream, not its
-    // sources, so the walk never enters them; that keeps it local in a cyclic
-    // graph. A latch edge carries no stream.
+    // another type at a gate that also takes the stream's type are side inputs
+    // of the stream, not its sources, so the walk never enters them. A gate
+    // triggered by inputs alone, none of that type, converts the stream: the
+    // walk goes on through all of its inputs, each on its own type. A latch
+    // edge carries no stream.
     streamRoots(portId) {
       const port = this.events.get(portId);
       const type = this.msgType(port);
       if (!port || !type) return new Set();
       const roots = new Set();
       const seen = new Set();
-      const stack = [portId];
+      const stack = [[portId, type]];
       while (stack.length) {
-        const id = stack.pop();
-        if (seen.has(id)) continue;
-        seen.add(id);
+        const [id, onType] = stack.pop();
+        if (seen.has(`${id}|${onType}`)) continue;
+        seen.add(`${id}|${onType}`);
         const event = this.events.get(id);
         if (!event) continue;
         if (event.kind === "process" && CLOCK_TYPES.has(event.type)) {
           roots.add(id);
           continue;
         }
-        (this.pred.get(id) || []).forEach((predId) => {
-          const pred = this.events.get(predId);
-          if (!pred || this.isLatchEdge(predId, id)) return;
-          if (pred.kind === "process" || this.msgType(pred) === type) {
-            stack.push(predId);
+        const preds = (this.pred.get(id) || [])
+          .filter((predId) => !this.isLatchEdge(predId, id))
+          .map((predId) => this.events.get(predId))
+          .filter(Boolean);
+        const ports = preds.filter((pred) => pred.kind !== "process");
+        const converts =
+          event.kind === "process" &&
+          ports.length === preds.length &&
+          !ports.some((pred) => this.msgType(pred) === onType);
+        preds.forEach((pred) => {
+          if (pred.kind === "process") {
+            stack.push([pred.id, onType]);
+          } else if (this.msgType(pred) === onType) {
+            stack.push([pred.id, onType]);
+          } else if (converts && this.msgType(pred)) {
+            stack.push([pred.id, this.msgType(pred)]);
           }
         });
       }

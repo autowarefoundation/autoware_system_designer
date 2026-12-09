@@ -3,15 +3,18 @@
 // process gate is a block as wide as its run, and the gaps between blocks are
 // the transport, alignment and sampling delays that separate them. Every chain
 // of the system is drawn: one group per clock root, from its periodic source
-// to the terminals it reaches, stacked down the page on a shared axis; clocks
-// whose streams one gate merges share a group and meet at that gate. Within
-// a group the chain the axis is driven by is the spine on the centre track;
-// the branches that join or leave it are packed onto the tracks above and
-// below. A queue is where a chain hands off: the filling chain ends at it and
+// to its deepest ends, stacked down the page on a shared axis; clocks whose
+// streams one gate merges share a group and meet at that gate. Within a group
+// the chain into the sink the axis is driven by is the spine; the branches
+// that join or leave it are packed onto tracks of their own, the earliest to
+// start on top. A queue is where a chain hands off: the filling chain ends at it and
 // its readers take from it on their own triggers, drawn under their blocks.
 // The chains come from the design's event graph; a loaded measurement
 // supplies the time along them: every gate's run, the wait of every input
-// before that run and the transport of every link the run observed. The page
+// before that run and the transport of every link the run observed. A
+// measured timeline of a joining gate places a group's events at their
+// offsets from that gate's runs; the axis then counts from a chosen event
+// (t₀). The page
 // is navigated like a document: the wheel scrolls it and ctrl+wheel zooms the
 // time scale; the drawing keeps its size on screen.
 
@@ -82,47 +85,28 @@
   const CHAIN_LIST_LIMIT = 40;
 
   const LEGEND = [
-    ["block", "a process running; width is its execution time"],
-    ["wait", "wait before the run: sampling delay, trigger skew"],
-    ["whisker", "±1 sd at the end of a run"],
-    ["max", "maximum chain — the critical path"],
-    ["min", "minimum chain — the sequential shortest path"],
-    ["mean", "mean chain, dashed where it leaves the other two"],
-    ["late", "late hop: the message lands after the run it feeds started"],
-    [
-      "sampled",
-      "sampled hop: measured wait from the input's arrival to the run that answered it",
-    ],
-    [
-      "loop",
-      "loop end: the chain rejoins itself; the closing edge is cut from the solve",
-    ],
-    ["end", "open end: the last message has no consumer"],
-    [
-      "queued",
-      "queued end: the message is parked in a queue for a process another chain paces",
-    ],
-    [
-      "read",
-      "queue read: the gate takes what the queue holds when its own trigger fires",
-    ],
-    [
-      "dead",
-      "a process that never fires: its node gone, never initialized or its output never published in the recorded run, or its member down in the live launch; a fold skips it",
-    ],
+    ["block", "process run"],
+    ["wait", "wait before the run"],
+    ["whisker", "±1 sd"],
+    ["max", "maximum chain"],
+    ["min", "minimum chain"],
+    ["mean", "mean chain"],
+    ["branch", "held branch: waits at a join a later input released"],
+    ["late", "late hop: lands after the run started"],
+    ["held", "held hop: arrives at the tick, held until the run"],
+    ["sampled", "sampled hop: includes the wait to the run"],
+    ["loop", "loop end"],
+    ["end", "open end"],
+    ["queued", "queued end"],
+    ["read", "queue read"],
+    ["stamp", "output stamp is not the input's"],
+    ["dead", "never fires in the run"],
   ];
 
   const LEGEND_NOTES = [
-    "one group per chain, each starting at its own source firing; all groups share the axis",
-    "clocks whose streams of one message type meet at a gate (three lidars into one concatenation) form one group and merge at that gate",
-    "in the measured state a rate is what the run observed; the design's declared rate stands beside it in the panel",
-    "the tinted track is the chain the axis is driven by; branches sit above and below",
-    "≈ marks a mean folded at an and/or gate: one branch's number, not the set's",
-    "? marks a spread that skipped hops with no sd",
-    "in the rates state a gate runs for its expected latency (declared, else a tenth of its interval); a timer-paced gate first waits for its next tick, any other gate waits out a run already under way",
-    "a faint block is a process run no measurement covers; it yields to a measured branch at an or gate",
-    "a measured chain keeps the design's events; the file supplies each gate's run, each input's wait (in→out response less the run) and each link's transport",
-    "scroll to move down the page, shift+scroll to move along the axis, ctrl+scroll (or pinch) to zoom the time scale about the pointer",
+    "≈ a mean folded at an and/or gate · ? a spread missing some sd",
+    "a faint block has no measured sample",
+    "a faded gate or hop is off every chain and held at no join",
   ];
 
   class SequenceDiagramModule extends ElkCanvas {
@@ -140,14 +124,15 @@
       this.driver = "mean";
       this.measured = null; // loaded measurement, see latency_source.js
       this.measuredFromFile = false; // the measurement was dropped in, not the mode's record
-      this.liveStates = null; // node path -> live member state, see explore/live_overlay.js
-      this.liveDeadKey = "";
+      this.measuring = null; // label of the mode's window not yet recorded, see explore/measure_follow.js
       this.pxPerMs = null;
       this.fitPxPerMs = null;
       this.legendOpen = false;
       this.selectedId = null;
       this.enumerated = null;
       this.highlightEdges = null; // edge ids of an enumerated chain on show
+      this.zeroIds = new Map(); // group key → event a timeline's time counts from
+      this.zeroPicker = null;
       this.init();
     }
 
@@ -197,24 +182,12 @@
       } else this.render();
     }
 
-    // Live member states of the nodes; a change in which members are down re-solves the chains.
-    setLiveStates(states) {
-      this.liveStates = states;
-      const key = Array.from(states || [])
-        .filter(([, state]) => state.dead)
-        .map(([path, state]) => `${path}=${state.dead}`)
-        .sort()
-        .join("\n");
-      if (key === this.liveDeadKey) return;
-      this.liveDeadKey = key;
-      if (this.groups.length) this.solveAndRender();
-    }
-
-    // Why a gate cannot fire now: its node's member is down in the live launch.
-    liveDeadReason(event) {
-      if (event.kind !== "process" || !this.liveStates?.size) return null;
-      const path = this.graph.ownerOf(event.id)?.path;
-      return (path && this.liveStates.get(path)?.dead) || null;
+    // The state of the mode's window not yet recorded, null without one; the
+    // measured state names it where it draws no chain.
+    setMeasuring(label) {
+      if (label === this.measuring) return;
+      this.measuring = label;
+      if (this.groups.length) this.render();
     }
 
     // A loaded measurement opens the measured state.
@@ -249,16 +222,30 @@
       return best?.id ?? solution.sourceId;
     }
 
+    // The ends a group draws: its sink first, then every other sink of the
+    // same rank that, like the sink, the run completed or did not.
+    topEnds(solution, sinkId) {
+      const top = solution.arrivals.get(sinkId);
+      if (!top) return [sinkId];
+      const peers = solution.sinkIds.filter((id) => {
+        const arrival = solution.arrivals.get(id);
+        return (
+          id !== sinkId &&
+          arrival.rank === top.rank &&
+          Boolean(arrival.total.dead) === Boolean(top.total.dead)
+        );
+      });
+      return [sinkId, ...peers];
+    }
+
     // ── Solve ───────────────────────────────────────────────────────────────────
 
     costs() {
-      let base;
-      if (this.state === "logical") base = T.logicalCosts();
-      else if (this.state === "measured" && this.measured) {
-        base = T.measuredCosts(this.graph, this.measured.costs(this.graph));
-      } else base = T.designCosts(this.graph);
-      if (!this.liveDeadKey) return base;
-      return T.liveCosts(base, (event) => this.liveDeadReason(event));
+      if (this.state === "logical") return T.logicalCosts();
+      if (this.state === "measured" && this.measured) {
+        return T.measuredCosts(this.graph, this.measured.costs(this.graph));
+      }
+      return T.designCosts(this.graph);
     }
 
     // One group per set of peer clock roots: the chain a periodic source
@@ -284,6 +271,7 @@
           hopLimit: this.hopLimit,
         });
         group.sinkId = this.defaultSink(group.solution);
+        group.endIds = this.topEnds(group.solution, group.sinkId);
         group.title = this.groupTitle(spec.sourceIds);
         group.rate = this.groupRate(spec.sourceIds);
         this.buildView(group);
@@ -291,6 +279,10 @@
           spec.sourceIds.map((id) => this.graph.events.get(id).ownerId),
         );
         group.trivial = group.gates.every((gate) => owners.has(gate.ownerId));
+        group.measured = group.gates.some(
+          (gate) =>
+            group.solution.arrivals.get(gate.id)?.exec?.source === "measured",
+        );
         return group;
       });
       this.groups.sort((a, b) => {
@@ -308,10 +300,11 @@
           hop.id = `sq_hop_${index}_${hopIndex}`;
         });
       });
+      const visible = this.visibleGroups();
       this.activeGroup =
-        this.groups.find((group) => group.key === activeKey) ||
-        this.visibleGroups()[0] ||
-        this.groups[0];
+        visible.find((group) => group.key === activeKey) ||
+        visible[0] ||
+        (this.state === "measured" ? null : this.groups[0]);
       this.render();
     }
 
@@ -388,21 +381,45 @@
       return `declared ${this.rateLabel(declared)} · measured ${this.rateLabel(hit.rate_hz)} (${hit.via})`;
     }
 
+    // The groups drawn: single-node ones only when asked for, and in the
+    // measured state only those with a measured run.
     visibleGroups() {
-      return this.groups.filter((group) => this.showTrivial || !group.trivial);
+      return this.groups.filter(
+        (group) =>
+          (this.showTrivial || !group.trivial) &&
+          (this.state !== "measured" || group.measured),
+      );
+    }
+
+    // Why the measured state draws no chain, null while it draws one.
+    emptyNote(groups) {
+      if (this.state !== "measured" || groups.length) return null;
+      const pending = this.measuring
+        ? `latency record: ${this.measuring}; drawn once it lands`
+        : null;
+      if (!this.measured) return pending || "No measurement loaded.";
+      const trivial = this.groups.some(
+        (group) => group.measured && group.trivial,
+      );
+      const none = trivial
+        ? `${this.measured.label} measured single-node chains only; show them with "single-node chains"`
+        : `${this.measured.label} has no measured run of this design`;
+      return pending ? `${pending}. ${none}.` : `${none}.`;
     }
 
     // ── View model ──────────────────────────────────────────────────────────────
 
-    // The events on some path from the source to the sink, the gates among
-    // them, the hops between gates with the ports folded into them, and the
-    // tracks the gates sit on. Gates are views over the graph's events, since
-    // one event may sit in several groups.
+    // The events on some path from the source to any of the group's ends, the
+    // gates among them, the hops between gates with the ports folded into
+    // them, and the tracks the gates sit on. Each component's chain runs into
+    // the sink and is the spine; its edge set holds the chains into every
+    // end. Gates are views over the graph's events, since one event may sit
+    // in several groups.
     buildView(group) {
       const { solution } = group;
       const { graph } = this;
-      const onPath = new Set([group.sinkId]);
-      const queue = [group.sinkId];
+      const onPath = new Set(group.endIds);
+      const queue = [...group.endIds];
       for (let cursor = 0; cursor < queue.length; cursor += 1) {
         const arrival = solution.arrivals.get(queue[cursor]);
         (arrival?.branches || []).forEach((branch) => {
@@ -412,11 +429,21 @@
         });
       }
       group.onPath = onPath;
+      this.placeGroup(group);
 
       group.chains = {};
+      const chainInto = (sinkId, component) =>
+        group.placed
+          ? this.placedChain(group, sinkId)
+          : T.chainTo(solution, sinkId, component);
       ["min", "mean", "max"].forEach((component) => {
-        const chain = T.chainTo(solution, group.sinkId, component);
+        const chain = chainInto(group.sinkId, component);
         chain.edgeSet = new Set(chain.edges);
+        group.endIds.slice(1).forEach((sinkId) => {
+          chainInto(sinkId, component).edges.forEach((edgeId) =>
+            chain.edgeSet.add(edgeId),
+          );
+        });
         group.chains[component] = chain;
       });
 
@@ -443,14 +470,265 @@
         });
         hop.info = this.hopInfo(hop);
       });
+      this.heldBranches(group);
+      group.stamps = this.gateStamps(group);
       this.chainEnds(group);
 
       this.assignTracks(group);
     }
 
-    // Where a group's chain stops and where it folds back. A loop-closing
+    // Where a loaded timeline puts a group's events, or null: ports at their
+    // recorded offsets from the anchor's runs, gates between their inputs and
+    // outputs, the rest composed from placed neighbours by the solved hop
+    // times. The earliest event is zero.
+    placeGroup(group) {
+      group.placed = null;
+      group.timeline = null;
+      if (this.state !== "measured" || !this.measured?.timelineFor) return;
+      const { solution } = group;
+      const { graph } = this;
+      const timeline = this.measured.timelineFor(graph, [...group.onPath]);
+      if (!timeline) return;
+      // Recorded offsets place the typical run: each at its median, the
+      // spread across runs left out.
+      const at = new Map(
+        [...timeline.at].map(([id, s]) => [
+          id,
+          T.summary({ ...s, min: s.mean, max: s.mean, sd: 0 }),
+        ]),
+      );
+      const v = (summary) => T.at(summary, this.driver);
+      const offset = (summary, ms) =>
+        T.add(summary, T.summary({ min: ms, mean: ms, max: ms }));
+      const point = (summary) => ({
+        arrive: summary,
+        start: summary,
+        total: summary,
+      });
+      const placed = new Map();
+      const order = solution.order.filter((id) => group.onPath.has(id));
+      order.forEach((id) => {
+        if (at.has(id)) placed.set(id, point(at.get(id)));
+      });
+      order.forEach((id) => {
+        const event = graph.events.get(id);
+        if (event.kind !== "process" || placed.has(id)) return;
+        const arrival = solution.arrivals.get(id);
+        const outs = (graph.succ.get(id) || [])
+          .map((next) => at.get(next))
+          .filter(Boolean);
+        const ins = arrival.branches
+          .map((branch) => at.get(branch.fromId))
+          .filter(Boolean);
+        if (!outs.length && !ins.length) return;
+        const run = arrival.exec ? v(arrival.exec) : 0;
+        const arrive = ins.length
+          ? ins.reduce((a, b) => (v(b) > v(a) ? b : a))
+          : null;
+        const total = outs.length
+          ? outs.reduce((a, b) => (v(b) < v(a) ? b : a))
+          : offset(arrive, run);
+        const earliest = offset(total, -run);
+        const start = arrive && v(arrive) > v(earliest) ? arrive : earliest;
+        placed.set(id, { arrive: arrive ?? start, start, total });
+      });
+      order.forEach((id) => {
+        if (placed.has(id)) return;
+        const arrival = solution.arrivals.get(id);
+        let arrive = null;
+        arrival.branches.forEach((branch) => {
+          const from = placed.get(branch.fromId);
+          if (!from) return;
+          const here = T.add(from.total, branch.comm);
+          if (!arrive || v(here) > v(arrive)) arrive = here;
+        });
+        if (!arrive) return;
+        const start = T.add(arrive, arrival.wait);
+        placed.set(id, { arrive, start, total: T.add(start, arrival.exec) });
+      });
+      [...order].reverse().forEach((id) => {
+        if (placed.has(id)) return;
+        let total = null;
+        (graph.succ.get(id) || []).forEach((nextId) => {
+          const next = placed.get(nextId);
+          const branch = solution.arrivals
+            .get(nextId)
+            ?.branches.find((b) => b.fromId === id);
+          if (!next || !branch) return;
+          const here = offset(next.arrive, -v(branch.comm));
+          if (!total || v(here) < v(total)) total = here;
+        });
+        if (!total) return;
+        const arrival = solution.arrivals.get(id);
+        const start = offset(total, -(arrival.exec ? v(arrival.exec) : 0));
+        placed.set(id, {
+          arrive: offset(start, -(arrival.wait ? v(arrival.wait) : 0)),
+          start,
+          total,
+        });
+      });
+      // Nothing arrives before what feeds it: an earlier event moves up to its
+      // latest feeder, its run shrinking before its end moves.
+      const later = (summary, ms) =>
+        v(summary) >= ms ? summary : offset(summary, ms - v(summary));
+      order.forEach((id) => {
+        const place = placed.get(id);
+        if (!place) return;
+        let feeder = -Infinity;
+        solution.arrivals.get(id).branches.forEach((branch) => {
+          const from = group.onPath.has(branch.fromId)
+            ? placed.get(branch.fromId)
+            : null;
+          if (from) feeder = Math.max(feeder, v(from.total));
+        });
+        if (feeder <= v(place.arrive)) return;
+        const arrive = later(place.arrive, feeder);
+        const start = later(place.start, v(arrive));
+        placed.set(id, {
+          arrive,
+          start,
+          total: later(place.total, v(start)),
+        });
+      });
+      let earliest = Infinity;
+      placed.forEach((place) => {
+        earliest = Math.min(earliest, v(place.arrive));
+      });
+      placed.forEach((place, id) => {
+        placed.set(id, {
+          arrive: offset(place.arrive, -earliest),
+          start: offset(place.start, -earliest),
+          total: offset(place.total, -earliest),
+        });
+      });
+      group.placed = placed;
+      group.timeline = {
+        anchor: timeline.anchor,
+        runs: timeline.runs,
+      };
+    }
+
+    // The chain into one end of a placed group: at every event, the latest
+    // branch placed no later than its start, else the latest. The three
+    // components share it, since a timeline places the typical run alone.
+    placedChain(group, sinkId) {
+      const { solution, placed } = group;
+      const events = [];
+      const edges = [];
+      const seen = new Set();
+      let id = sinkId;
+      while (id && !seen.has(id)) {
+        seen.add(id);
+        events.push(id);
+        const place = placed.get(id);
+        const branches = (solution.arrivals.get(id)?.branches || []).filter(
+          (branch) =>
+            group.onPath.has(branch.fromId) && placed.has(branch.fromId),
+        );
+        if (!place || !branches.length) break;
+        const at = (branch) =>
+          T.at(placed.get(branch.fromId).total, this.driver);
+        const latest = (pool) => pool.reduce((a, b) => (at(b) > at(a) ? b : a));
+        const released = branches.filter(
+          (branch) => at(branch) <= T.at(place.start, this.driver) + 0.05,
+        );
+        const branch = latest(released.length ? released : branches);
+        edges.push(branch.key);
+        id = branch.fromId;
+      }
+      events.reverse();
+      edges.reverse();
+      return {
+        component: "placed",
+        events,
+        edges,
+        total: solution.arrivals.get(sinkId)?.total || null,
+      };
+    }
+
+    // The times an event is drawn at: its placed times on a timeline, else
+    // the solved arrival.
+    placeOf(group, eventId) {
+      return group.placed?.get(eventId) || group.solution.arrivals.get(eventId);
+    }
+
+    // Where a hop lands: the take of its input on a timeline, else the
+    // arrival the solver composed over the hop.
+    hopArrival(group, hop) {
+      if (group.placed) {
+        const edge = this.graph.edgeById.get(hop.lastEdge);
+        const input = edge && group.placed.get(edge.from);
+        if (input) return input.total;
+        const gate = group.placed.get(hop.to);
+        if (gate) return gate.arrive;
+      }
+      return hop.arrival;
+    }
+
+    // The time zero of the axis while a group is active: its chosen event's
+    // start on a timeline, else the group's start.
+    zeroMs(group) {
+      const zeroId = group && this.zeroIds.get(group.key);
+      const place = zeroId && group.placed?.get(zeroId);
+      return place ? T.at(place.start, this.driver) : 0;
+    }
+
+    // Sets the event a group's time counts from; null counts from its
+    // earliest event.
+    setZero(group, eventId) {
+      if (eventId) this.zeroIds.set(group.key, eventId);
+      else this.zeroIds.delete(group.key);
+      this.render({ keepView: true });
+    }
+
+    // Branches held at a join: off every chain, delivering, and feeding a
+    // chain gate whose run their message waits for, released by a later
+    // input. The hop into the join carries how long it is held there; every
+    // gate and hop upstream of it on no chain is held at the same join. A
+    // message that lands after the run it feeds has started is not held.
+    heldBranches(group) {
+      const onChain = (hop) => hop.on.min || hop.on.mean || hop.on.max;
+      const chainGates = new Set(group.endIds);
+      group.hops.forEach((hop) => {
+        if (!onChain(hop)) return;
+        chainGates.add(hop.from);
+        chainGates.add(hop.to);
+      });
+      const delivers = (hop) =>
+        !hop.arrival?.dead &&
+        !group.solution.arrivals.get(hop.from)?.exec?.dead;
+      const timed = STATES[this.state].timed;
+      const holdMs = (hop) =>
+        timed
+          ? T.at(this.placeOf(group, hop.to).start, this.driver) -
+            T.at(this.hopArrival(group, hop), this.driver)
+          : null;
+      group.heldGates = new Map();
+      const queue = [];
+      group.hops.forEach((hop) => {
+        hop.held = null;
+        if (onChain(hop) || !delivers(hop) || !chainGates.has(hop.to)) return;
+        const ms = holdMs(hop);
+        if (ms !== null && ms < -0.05) return;
+        hop.held = { joinId: hop.to, ms: ms === null ? null : Math.max(0, ms) };
+        queue.push([hop.from, hop.to]);
+      });
+      for (let cursor = 0; cursor < queue.length; cursor += 1) {
+        const [id, joinId] = queue[cursor];
+        if (chainGates.has(id) || group.heldGates.has(id)) continue;
+        group.heldGates.set(id, joinId);
+        group.hops.forEach((hop) => {
+          if (hop.to !== id || hop.held || onChain(hop) || !delivers(hop))
+            return;
+          hop.held = { joinId, ms: null };
+          queue.push([hop.from, joinId]);
+        });
+      }
+    }
+
+    // Where a group's chains stop and where they fold back. A loop-closing
     // edge leaving an on-path gate, or a port its message reaches, is a loop
-    // exit of that gate into the gate it rejoins; the sink is a terminal
+    // exit of that gate into the gate it rejoins; every end is a terminal
     // unless a loop exit leaves it.
     chainEnds(group) {
       const { solution } = group;
@@ -498,7 +776,7 @@
               head: exit.toId,
               edgeId: exit.edgeId,
               topic: tail.kind === "process" ? null : this.topicOf(tail),
-              atSink: id === group.sinkId,
+              atSink: group.endIds.includes(id),
             });
           });
           if (depth >= 6) continue;
@@ -513,27 +791,28 @@
         }
       });
 
-      const end = T.endOf(solution, graph, group.sinkId);
-      const sink = graph.events.get(group.sinkId);
-      let terminal = null;
-      if (end.kind !== "loop") {
+      const terminals = [];
+      group.endIds.forEach((sinkId) => {
+        const end = T.endOf(solution, graph, sinkId);
+        if (end.kind === "loop") return;
+        const sink = graph.events.get(sinkId);
         const label =
           end.kind === "limit"
             ? "hop limit"
             : end.kind === "queued"
-              ? `${sink.name} ⇥ ${this.readerNames(group.sinkId)}`
+              ? `${sink.name} ⇥ ${this.readerNames(sinkId)}`
               : sink.kind === "process"
                 ? "no output"
                 : this.shortName(this.topicOf(sink), 30);
-        terminal = {
-          gate: gateBefore(group.sinkId),
+        terminals.push({
+          gate: gateBefore(sinkId),
           kind: end.kind,
-          sinkId: group.sinkId,
+          sinkId,
           readers: end.readers || [],
           label,
-        };
-      }
-      group.ends = { loops, terminal };
+        });
+      });
+      group.ends = { loops, terminals };
     }
 
     // The gates behind one gate, each with the port events between folded into
@@ -621,7 +900,14 @@
     // and the in→out response its wait was taken from.
     hopInfo(hop) {
       if (this.state !== "measured" || !this.measured?.hopInfo) return null;
-      const info = { link: null, intra: false, response: null, run: null };
+      const info = {
+        link: null,
+        intra: false,
+        response: null,
+        run: null,
+        stamp: null,
+        size: null,
+      };
       let any = false;
       hop.edges.forEach((edgeId) => {
         const edge = this.graph.edgeById.get(edgeId);
@@ -636,12 +922,58 @@
         any = true;
         if (hit.link) info.link = hit.link;
         if (hit.intra) info.intra = true;
+        if (hit.size) info.size = hit.size;
         if (hit.response) {
           info.response = hit.response;
           info.run = hit.run;
+          info.stamp = hit.stamp ?? null;
         }
       });
       return any ? info : null;
+    }
+
+    // Per gate, how its output is stamped against the inputs the chain brings
+    // it: carried when any of them passed its stamp through, else the verdict
+    // of the hop nearest a carry.
+    gateStamps(group) {
+      const stamps = new Map();
+      const rank = { carried: 0, older: 1, renewed: 2 };
+      group.hops.forEach((hop) => {
+        const stamp = hop.info?.stamp;
+        if (!stamp) return;
+        const held = stamps.get(hop.to);
+        if (!held || rank[stamp.verdict] < rank[held.verdict]) {
+          stamps.set(hop.to, stamp);
+        }
+      });
+      return stamps;
+    }
+
+    // What the stamp says about a group: the age at its sink, the last gate on
+    // the spine that did not carry its input's stamp (the age counts from
+    // there), and how many checked gates carried it.
+    groupStamp(group) {
+      if (this.state !== "measured" || !this.measured?.ageOf) return null;
+      const sinkEvent = this.graph.events.get(group.sinkId);
+      const sink = this.measured.ageOf(this.graph, sinkEvent);
+      const checks = [...(group.stamps?.values() || [])];
+      if (!sink && !checks.length) return null;
+      const component = this.spineComponent();
+      let anchor = null;
+      group.gates.forEach((gate) => {
+        const stamp = group.stamps.get(gate.id);
+        if (!stamp || stamp.verdict === "carried") return;
+        const onSpine = group.hops.some(
+          (hop) => hop.to === gate.id && hop.on[component],
+        );
+        if (onSpine) anchor = { gate, stamp };
+      });
+      return {
+        sink: sink?.age ?? null,
+        anchor,
+        carried: checks.filter((stamp) => stamp.verdict === "carried").length,
+        checked: checks.length,
+      };
     }
 
     // Where an event sits along the axis the view is driven by.
@@ -649,7 +981,7 @@
       const arrival = group.solution.arrivals.get(eventId);
       if (!arrival) return Infinity;
       if (!STATES[this.state].timed) return arrival.rank;
-      return T.at(arrival.start, this.driver);
+      return T.at(this.placeOf(group, eventId).start, this.driver);
     }
 
     // The chain the spine follows: the axis driver, the mean under a σ driver.
@@ -660,11 +992,14 @@
         : "mean";
     }
 
-    // Tracks: the spine on track 0; every other gate continues the track of
-    // the gate it feeds, or takes the nearest track beside the spine that is
-    // free over its span, sides alternating. Successors are placed before the
-    // gates that feed them, so a branch reads as one run leaving the spine.
-    // Spans are in time, so gates with no cost share a track at one instant.
+    // Tracks: the spine on track 0; the last gate before each other end opens
+    // a track of its own; every other gate continues the track of the gate it
+    // feeds, or takes the nearest track beside the spine that is free over
+    // its span, sides alternating. Successors are placed before the gates
+    // that feed them, so a branch reads as one run leaving the spine. Spans
+    // are in time, so gates with no cost share a track at one instant. On a
+    // timeline, a branch that does not continue a track opens its own. Rows
+    // run down the page in the order their tracks start.
     assignTracks(group) {
       const spans = new Map();
       group.gates.forEach((gate) =>
@@ -679,9 +1014,16 @@
         if (!occupancy.has(track)) occupancy.set(track, []);
         occupancy.get(track).push(spans.get(id));
       };
+      const own = Boolean(group.placed);
       const nearestFree = (from, dir, id) => {
         let track = from;
-        while (track === 0 || overlaps(track, spans.get(id))) track += dir;
+        while (
+          track === 0 ||
+          overlaps(track, spans.get(id)) ||
+          (own && occupancy.has(track))
+        ) {
+          track += dir;
+        }
         return track;
       };
 
@@ -704,43 +1046,62 @@
       let side = 1;
       const queue = [...spine].reverse();
       const seen = new Set(queue);
-      for (let cursor = 0; cursor < queue.length; cursor += 1) {
-        const id = queue[cursor];
-        const track = trackOf.get(id);
-        let continued = track === 0;
-        (hopsInto.get(id) || [])
-          .slice()
-          .sort(
-            (a, b) =>
-              rankHop(a) - rankHop(b) ||
-              spans.get(b.from)[1] - spans.get(a.from)[1],
-          )
-          .forEach((hop) => {
-            if (!trackOf.has(hop.from)) {
-              if (!continued && !overlaps(track, spans.get(hop.from))) {
-                claim(hop.from, track);
-                continued = true;
-              } else if (track !== 0) {
-                const dir = Math.sign(track);
-                claim(hop.from, nearestFree(track + dir, dir, hop.from));
-              } else {
-                claim(hop.from, nearestFree(side, side, hop.from));
-                side = -side;
+      const grow = () => {
+        for (let cursor = 0; cursor < queue.length; cursor += 1) {
+          const id = queue[cursor];
+          const track = trackOf.get(id);
+          let continued = track === 0;
+          (hopsInto.get(id) || [])
+            .slice()
+            .sort(
+              (a, b) =>
+                rankHop(a) - rankHop(b) ||
+                spans.get(b.from)[1] - spans.get(a.from)[1],
+            )
+            .forEach((hop) => {
+              if (!trackOf.has(hop.from)) {
+                if (!continued && !overlaps(track, spans.get(hop.from))) {
+                  claim(hop.from, track);
+                  continued = true;
+                } else if (track !== 0) {
+                  const dir = Math.sign(track);
+                  claim(hop.from, nearestFree(track + dir, dir, hop.from));
+                } else {
+                  claim(hop.from, nearestFree(side, side, hop.from));
+                  side = -side;
+                }
               }
-            }
-            if (!seen.has(hop.from)) {
-              seen.add(hop.from);
-              queue.push(hop.from);
-            }
-          });
-      }
+              if (!seen.has(hop.from)) {
+                seen.add(hop.from);
+                queue.push(hop.from);
+              }
+            });
+        }
+      };
+      grow();
+      group.ends.terminals.forEach(({ gate }) => {
+        if (!gate || trackOf.has(gate)) return;
+        claim(gate, nearestFree(side, side, gate));
+        side = -side;
+        seen.add(gate);
+        queue.push(gate);
+        grow();
+      });
       group.gates.forEach((gate) => {
         if (!trackOf.has(gate.id))
           claim(gate.id, nearestFree(side, side, gate.id));
       });
 
-      // Rows: the tracks in use, top to bottom, empty ones dropped.
-      const tracks = [...new Set(trackOf.values())].sort((a, b) => a - b);
+      // Rows: the tracks in use, the earliest to start on top, empty ones
+      // dropped.
+      const startOf = new Map();
+      trackOf.forEach((track, id) => {
+        const start = spans.get(id)[0];
+        if (!(startOf.get(track) <= start)) startOf.set(track, start);
+      });
+      const tracks = [...startOf.keys()].sort(
+        (a, b) => startOf.get(a) - startOf.get(b) || a - b,
+      );
       group.rowOf = new Map();
       group.gates.forEach((gate) => {
         group.rowOf.set(gate.id, tracks.indexOf(trackOf.get(gate.id)));
@@ -753,28 +1114,6 @@
           .filter((gate) => trackOf.get(gate.id) === track)
           .sort((a, b) => spans.get(a.id)[0] - spans.get(b.id)[0]),
       }));
-    }
-
-    componentOf(path) {
-      return `/${(path || "").split("/").filter(Boolean).slice(0, 1).join("/")}`;
-    }
-
-    // Top-level components the drawn chains pass, in order of first appearance.
-    componentsOnChain() {
-      const seen = new Map();
-      this.visibleGroups().forEach((group) => {
-        group.gates.forEach((gate) => {
-          const instance = this.graph.instances.get(gate.ownerId)?.data || {};
-          const component = this.componentOf(instance.path);
-          if (!seen.has(component)) {
-            seen.set(component, {
-              component,
-              instance: this.graph.instanceByPath.get(component) || {},
-            });
-          }
-        });
-      });
-      return [...seen.values()];
     }
 
     shortName(name, limit = VIEW.nameChars) {
@@ -799,11 +1138,11 @@
       if (this.pxPerMs === null) {
         let extent = 0;
         this.visibleGroups().forEach((group) => {
-          const sink = group.solution.arrivals.get(group.sinkId);
-          extent = Math.max(
-            extent,
-            T.at(sink.total, this.driver) + sink.total.sd,
-          );
+          const ids = group.placed ? group.placed.keys() : group.endIds;
+          [...ids].forEach((id) => {
+            const total = this.placeOf(group, id).total;
+            extent = Math.max(extent, T.at(total, this.driver) + total.sd);
+          });
         });
         const width =
           (this.container.clientWidth || VIEW.fallbackWidth) -
@@ -822,7 +1161,7 @@
     // assignment happens before the scale is known, so a unit scale stands in
     // there: spans are compared, never drawn.
     gateBox(group, gateId) {
-      const arrival = group.solution.arrivals.get(gateId);
+      const arrival = this.placeOf(group, gateId);
       if (!STATES[this.state].timed) {
         const left = VIEW.padLeft + arrival.rank * VIEW.logicalColW;
         return {
@@ -906,15 +1245,18 @@
           group.boxes.set(gate.id, box);
           right = Math.max(right, box.right + box.sdPx);
         });
-        const terminal = group.ends.terminal;
-        const leaf = terminal && group.boxes.get(terminal.gate);
-        if (leaf) right = Math.max(right, leaf.right + 2 * VIEW.endStubW);
+        group.ends.terminals.forEach((terminal) => {
+          const leaf = group.boxes.get(terminal.gate);
+          if (leaf) right = Math.max(right, leaf.right + 2 * VIEW.endStubW);
+        });
       });
       this.width = right + VIEW.padRight;
       this.height = this.layoutGroups() + VIEW.padBottom;
 
+      const note = this.emptyNote(groups);
       groups.forEach((group) => this.drawGroup(group));
-      this.drawAxis();
+      if (note) this.axisRuler = null;
+      else this.drawAxis();
       groups.forEach((group) => {
         group.hops.forEach((hop) => this.drawHop(group, hop));
         group.gates.forEach((gate) => this.drawGate(group, gate));
@@ -926,6 +1268,12 @@
 
       if (toolbar) this.container.appendChild(toolbar);
       else this.renderToolbar();
+      if (note) {
+        const box = document.createElement("div");
+        box.className = "seq-empty";
+        box.textContent = note;
+        this.container.appendChild(box);
+      }
       this.placeCanvas();
       if (keepView) this.updateTransform();
       else this.fitToScreen();
@@ -999,13 +1347,19 @@
       if (measured && STATES[this.state].timed) {
         parts.push(`measured ${T.formatSummary(measured.summary)}`);
       }
-      const { terminal } = group.ends;
+      const stamp = this.groupStamp(group);
+      if (stamp?.sink)
+        parts.push(`stamp age ${T.formatMs(stamp.sink.mean_ms)}`);
+      const terminal = group.ends.terminals.find(
+        (end) => end.sinkId === group.sinkId,
+      );
       parts.push(
         !terminal
           ? "loop end"
           : { open: "open end", queued: "queued end" }[terminal.kind] ||
               "hop limit",
       );
+      if (group.endIds.length > 1) parts.push(`${group.endIds.length} ends`);
       if (group.solution.loopEdges.size) {
         parts.push(`${group.solution.loopEdges.size} loop cut`);
       }
@@ -1017,6 +1371,19 @@
     // through the output feeding it, since chains end at publishes.
     measuredChain(group) {
       if (!this.measured?.chainFor) return null;
+      const { path: toNode, topics } = this.sinkEndpoint(group);
+      for (const sourceId of group.sources) {
+        const fromNode = this.graph.ownerOf(sourceId)?.path;
+        const hit = this.measured.chainFor(fromNode, toNode, topics[0] ?? null);
+        if (hit) return hit;
+      }
+      return null;
+    }
+
+    // The node and output topics a group's sink publishes on: an input sink
+    // through the output feeding it, a process gate through the outputs it
+    // feeds.
+    sinkEndpoint(group) {
       let sinkId = group.sinkId;
       let sink = this.graph.events.get(sinkId);
       if (sink?.kind === "input") {
@@ -1028,31 +1395,141 @@
           sink = this.graph.events.get(sinkId);
         }
       }
-      const toNode = this.graph.ownerOf(sinkId)?.path;
-      let topic = sink?.kind === "output" ? this.topicOf(sink) : null;
-      if (sink?.kind === "process" && window.LatencySource) {
-        topic =
-          window.LatencySource.outputTopicsOf(this.graph, sink)[0] ?? null;
+      let topics = [];
+      if (sink?.kind === "output") {
+        topics = [this.topicOf(sink)].filter(Boolean);
+      } else if (sink?.kind === "process" && window.LatencySource) {
+        topics = window.LatencySource.outputTopicsOf(this.graph, sink);
       }
-      for (const sourceId of group.sources) {
-        const fromNode = this.graph.ownerOf(sourceId)?.path;
-        const hit = this.measured.chainFor(fromNode, toNode, topic);
-        if (hit) return hit;
+      return { sinkId, path: this.graph.ownerOf(sinkId)?.path, topics };
+    }
+
+    // The stamp chains ending at a group's sink, each with the time the
+    // group composes over the same stretch where its origin is on the group.
+    groupStampChains(group) {
+      if (this.state !== "measured" || !this.measured?.stampChainsTo) return [];
+      const { sinkId, path, topics } = this.sinkEndpoint(group);
+      const sinkArrival = group.solution.arrivals.get(sinkId);
+      return this.measured.stampChainsTo(path, topics).map((chain) => {
+        const origin = this.endpointEvent(chain.from, chain.record.from_take);
+        const arrival = origin && group.solution.arrivals.get(origin.id);
+        const composed =
+          arrival && sinkArrival
+            ? sinkArrival.total.mean - arrival.total.mean
+            : null;
+        return { ...chain, composed };
+      });
+    }
+
+    // The output event of a node on a topic, or its input when `input`.
+    endpointEvent({ node, topic }, input = false) {
+      const kind = input ? "input" : "output";
+      for (const event of this.graph.events.values()) {
+        if (event.kind !== kind || this.topicOf(event) !== topic) continue;
+        if (this.graph.ownerOf(event.id)?.path === node) return event;
       }
       return null;
     }
 
     measuredRows(group) {
       const measured = this.measuredChain(group);
-      if (!measured) return [];
-      return [
-        {
+      const rows = [];
+      if (measured) {
+        rows.push({
           label: `measured e2e${measured.hops ? ` (${measured.hops} hops)` : ""}`,
           value: T.formatSummary(measured.summary),
           source: "measured",
           count: measured.summary.count,
-        },
+        });
+      }
+      return [
+        ...rows,
+        ...this.groupStampRows(group),
+        ...this.groupStampChainRows(group),
       ];
+    }
+
+    // The sink's stamp age and where it counts from: the last spine gate that
+    // set a stamp of its own, else the chain's source.
+    groupStampRows(group) {
+      const stamp = this.groupStamp(group);
+      if (!stamp) return [];
+      const rows = [];
+      if (stamp.sink) {
+        rows.push({
+          label: "stamp age at sink",
+          value: this.ageText(stamp.sink),
+          source: "measured",
+          count: stamp.sink.count,
+        });
+      }
+      if (stamp.anchor) {
+        const { gate, stamp: check } = stamp.anchor;
+        rows.push({
+          label: "stamp from",
+          value: `${this.graph.ownerOf(gate.id)?.path || ""}:${gate.name} (${this.stampText(check)})`,
+        });
+      } else if (stamp.sink && stamp.checked) {
+        const sink = group.solution.arrivals.get(group.sinkId);
+        const before = stamp.sink.mean_ms - (sink?.total?.mean ?? 0);
+        rows.push({
+          label: "stamp from",
+          value: `the chain's source · ${T.formatMs(before)} before it published`,
+        });
+      }
+      if (stamp.checked) {
+        rows.push({
+          label: "stamp checks",
+          value: `${stamp.carried}/${stamp.checked} gates carried the stamp`,
+        });
+      }
+      return rows;
+    }
+
+    // Stamp chains into the sink: the measured time from where the stamp
+    // entered, beside the time the group composes over that stretch.
+    groupStampChainRows(group) {
+      return this.groupStampChains(group)
+        .slice(0, 4)
+        .map((chain) => {
+          const composed =
+            chain.composed === null
+              ? ""
+              : ` · composed ${T.formatMs(chain.composed)}`;
+          const how = [`${chain.hops} hops`];
+          if (chain.joined) how.push("joined across units");
+          return {
+            label: `stamp chain (${how.join(", ")})`,
+            value: `from ${chain.from.node}:${chain.from.topic} · ${T.formatSummary(chain.summary)}${composed}`,
+            source: "measured",
+            count: chain.summary.count,
+          };
+        });
+    }
+
+    // "mean 1.2 MB · 12 MB/s": the mean size, times the observed rate.
+    sizeText(hit) {
+      const bytes = hit.size.mean_bytes;
+      const flow =
+        hit.rate_hz === null ? "" : ` · ${SD.sizeLabel(bytes * hit.rate_hz)}/s`;
+      return `mean ${SD.sizeLabel(bytes)}${flow}`;
+    }
+
+    ageText(age) {
+      const p99 =
+        typeof age.p99_ms === "number"
+          ? ` · p99 ${T.formatMs(age.p99_ms)}`
+          : "";
+      return `mean ${T.formatMs(age.mean_ms)}${p99} · max ${T.formatMs(age.max_ms)}`;
+    }
+
+    stampText(check) {
+      const shift = T.formatMs(Math.abs(check.shift));
+      return {
+        carried: "carried",
+        renewed: `renewed, ${shift} newer than the input's`,
+        older: `${shift} older than the input's`,
+      }[check.verdict];
     }
 
     // Ticks along the top: milliseconds in a timed state, ranks otherwise, each
@@ -1113,8 +1590,13 @@
       } else {
         const spanMs = spanPx / this.pxPerMs;
         const step = niceStep(spanMs / 10);
-        for (let ms = 0; ms <= spanMs + 1e-9; ms += step) {
-          tick(this.originX + ms * this.pxPerMs, T.formatMs(ms, 1));
+        const zero = this.zeroMs(this.activeGroup);
+        const first = Math.ceil(-zero / step - 1e-9) * step;
+        for (let ms = first; ms <= spanMs - zero + 1e-9; ms += step) {
+          tick(
+            this.originX + (ms + zero) * this.pxPerMs,
+            T.formatMs(Math.abs(ms) < 1e-9 ? 0 : ms, 1),
+          );
         }
       }
       const title = document.createElementNS(SVG_NS, "text");
@@ -1149,13 +1631,26 @@
       const y1 = this.rowY(group, hop.from);
       const y2 = this.rowY(group, hop.to);
       const x1 = fromBox.right;
-      const arrive = timed ? this.xOf(hop.arrival) : toBox.left;
+      const arrive = timed ? this.xOf(this.hopArrival(group, hop)) : toBox.left;
       const x2 = Math.max(arrive, x1 + 4);
       const same = y1 === y2;
+      // A message taken before its gate runs is held there: the wire runs
+      // on along its source's track and bends into the gate's start, a tick
+      // where it arrived.
+      const held = timed && x2 < toBox.left - 0.5;
+      const xg = toBox.left;
+      const bend = Math.max(10, Math.min(40, (xg - x1) / 2));
+      const xs = same ? xg : Math.max(x1, xg - 2 * bend);
+      const tick = (x) => (x <= xs ? `M ${x} ${y1 - 3} L ${x} ${y1 + 3} ` : "");
 
       const path = document.createElementNS(SVG_NS, "path");
       path.setAttribute("id", hop.id);
-      if (same) {
+      if (held) {
+        const into = same
+          ? ""
+          : ` C ${xs + bend / 2} ${y1}, ${xg - bend / 2} ${y2}, ${xg} ${y2}`;
+        path.setAttribute("d", `${tick(x2)}M ${x1} ${y1} L ${xs} ${y1}${into}`);
+      } else if (same) {
         path.setAttribute("d", `M ${x1} ${y1} L ${x2} ${y2}`);
       } else {
         const dx = Math.max(10, (x2 - x1) / 2);
@@ -1176,7 +1671,8 @@
       path.classList.add("seq-hop");
       path.setAttribute("marker-end", "url(#arrowhead-step-0)");
       hop.element = path;
-      hop.gap = [x1, x2, same];
+      // A held wire's label sits under its run along the source's track.
+      hop.gap = held ? [x1, xs, true] : [x1, x2, same];
 
       const title = document.createElementNS(SVG_NS, "title");
       title.textContent = this.describeHop(group, hop);
@@ -1199,10 +1695,11 @@
 
       if (hop.topic) {
         const label = document.createElementNS(SVG_NS, "text");
-        label.setAttribute("x", (x1 + x2) / 2);
+        const [lx1, lx2, flat] = hop.gap;
+        label.setAttribute("x", (lx1 + lx2) / 2);
         label.setAttribute(
           "y",
-          same ? y1 + VIEW.blockH / 2 + VIEW.subSize : (y1 + y2) / 2 - 3,
+          flat ? y1 + VIEW.blockH / 2 + VIEW.subSize : (y1 + y2) / 2 - 3,
         );
         label.setAttribute("text-anchor", "middle");
         label.textContent = this.shortName(hop.topic, 30);
@@ -1215,9 +1712,9 @@
 
     // A loop exit is a return wire: out of the end of its gate, down under
     // the track and back along it, up into the start of the gate it rejoins.
-    // An open terminal is a stub with an end stop after the last gate, named
-    // under the block for the message nobody takes; at the hop limit the stub
-    // trails off instead.
+    // An open terminal is a stub with an end stop after the last gate of its
+    // chain, named under the block for the message nobody takes; at the hop
+    // limit the stub trails off instead.
     drawEnds(group) {
       const dip = VIEW.loopDip;
       const hook = VIEW.endStubW;
@@ -1270,14 +1767,20 @@
         this.labelLayer.appendChild(label);
       });
 
-      const { terminal } = group.ends;
-      const box = terminal && group.boxes.get(terminal.gate);
+      group.ends.terminals.forEach((terminal, index) =>
+        this.drawTerminal(group, terminal, index),
+      );
+    }
+
+    // One terminal: its stop after the gate it leaves, and its label.
+    drawTerminal(group, terminal, index) {
+      const box = group.boxes.get(terminal.gate);
       if (!box) return;
       const y = this.rowY(group, terminal.gate);
       const x0 = Math.max(box.right, box.end + box.sdPx) + 2;
       const x1 = x0 + VIEW.endStubW;
       const stop = document.createElementNS(SVG_NS, "path");
-      terminal.id = `sq_end_${group.index}_t`;
+      terminal.id = `sq_end_${group.index}_t${index}`;
       stop.setAttribute("id", terminal.id);
       stop.classList.add("seq-end");
       if (terminal.kind === "limit") {
@@ -1389,16 +1892,29 @@
         this.themed(guide, "color", defaults.stroke),
       );
       block.classList.add("seq-bar");
-      // A placeholder run: nothing known, or the design's expectation standing
-      // in for a sample the measurement lacks.
+      // A placeholder run: nothing known, a run the trace missed, or the
+      // design's expectation standing in for a sample the measurement lacks.
       const placeholder =
         arrival.exec.source === "unmeasured" ||
+        arrival.exec.source === "untraced" ||
         (this.state === "measured" && arrival.exec.source === "expected");
       if (placeholder && STATES[this.state].timed) {
         block.classList.add("seq-unmeasured");
       }
       if (arrival.exec.dead) block.classList.add("seq-dead");
       g.appendChild(block);
+
+      // A gate whose output stamp is not its input's: the stamp age of the
+      // chain counts from here.
+      const stamp = group.stamps?.get(gate.id);
+      if (stamp && stamp.verdict !== "carried") {
+        const mark = document.createElementNS(SVG_NS, "path");
+        const top = y + VIEW.blockH / 2 + 1;
+        const x = box.left;
+        mark.setAttribute("d", `M ${x} ${top} l 3 4 l -6 0 z`);
+        mark.classList.add("seq-stamp-mark", `seq-stamp-${stamp.verdict}`);
+        g.appendChild(mark);
+      }
 
       if (box.sdPx > 0.5) {
         const whisker = document.createElementNS(SVG_NS, "path");
@@ -1436,7 +1952,7 @@
       label.classList.add("seq-gate-name");
       label.style.fontSize = `${VIEW.subSize}px`;
       const tail = STATES[this.state].timed
-        ? `@${T.formatMs(T.at(arrival.total, this.driver), 1)}`
+        ? `@${T.formatMs(T.at(this.placeOf(group, gate.id).total, this.driver) - this.zeroMs(group), 1)}`
         : this.rateLabel(gate.frequency);
       gate.label = {
         element: label,
@@ -1648,8 +2164,9 @@
       return observed ? `${declared} · measured ${observed}` : declared;
     }
 
-    // The three chains of a group at full strength, everything else dimmed; an
-    // enumerated chain on show takes the place of all three in its group.
+    // The three chains of a group at full strength, the branches held at their
+    // joins marked, everything else dimmed; an enumerated chain on show takes
+    // the place of all three in its group and dims the rest.
     applyEmphasis(group) {
       const highlight = group === this.activeGroup ? this.highlightEdges : null;
       const chainOf = (hop) => {
@@ -1669,10 +2186,15 @@
         element.classList.remove(
           ...Object.values(CHAIN_CLASS),
           "seq-dim",
+          "seq-held",
           "seq-on-mean-too",
           "seq-mean-diverges",
         );
-        hop.label?.classList.remove(...Object.values(CHAIN_CLASS), "seq-dim");
+        hop.label?.classList.remove(
+          ...Object.values(CHAIN_CLASS),
+          "seq-dim",
+          "seq-held",
+        );
         if (component) {
           element.classList.add(CHAIN_CLASS[component]);
           hop.label?.classList.add(CHAIN_CLASS[component]);
@@ -1686,8 +2208,9 @@
           onGate.set(hop.to, true);
           onGate.set(hop.from, true);
         } else {
-          element.classList.add("seq-dim");
-          hop.label?.classList.add("seq-dim");
+          const style = hop.held && !highlight ? "seq-held" : "seq-dim";
+          element.classList.add(style);
+          hop.label?.classList.add(style);
           element.setAttribute("marker-end", "url(#arrowhead-step-0)");
         }
         if (hop.on.mean && !hop.on.max && !hop.on.min && !highlight) {
@@ -1695,11 +2218,15 @@
         }
       });
       group.gates.forEach((gate) => {
+        const held =
+          !highlight && !onGate.get(gate.id) && group.heldGates.has(gate.id);
+        gate.element?.classList.toggle("seq-held", held);
         gate.element?.classList.toggle(
           "seq-dim",
-          !onGate.get(gate.id) &&
+          !held &&
+            !onGate.get(gate.id) &&
             !group.sources.has(gate.id) &&
-            gate.id !== group.sinkId,
+            !group.endIds.includes(gate.id),
         );
       });
     }
@@ -1848,6 +2375,8 @@
       } else {
         lines.push(`rank ${arrival.rank}`);
       }
+      const stamp = group.stamps?.get(gate.id);
+      if (stamp) lines.push(`stamp ${this.stampText(stamp)}`);
       lines.push(...this.readLines(gate.id));
       return lines.join("\n");
     }
@@ -1868,7 +2397,22 @@
           `response ${T.formatSummary(T.fromRecord(hop.info.response, "measured"))}`,
         );
       }
+      if (hop.info?.stamp)
+        lines.push(`stamp ${this.stampText(hop.info.stamp)}`);
+      const held = this.heldText(hop.held);
+      if (held) lines.push(held);
       return lines.join("\n");
+    }
+
+    // A held branch: the join it waits at, and how long the hop into the
+    // join is held there.
+    heldText(held) {
+      if (!held) return null;
+      const join = this.graph.events.get(held.joinId);
+      const at = `${this.graph.ownerOf(held.joinId)?.name}:${join?.name}`;
+      return held.ms === null
+        ? `held at ${at}: a later input released its run`
+        : `held ${T.formatMs(held.ms)} at ${at}: a later input released its run`;
     }
 
     // How a chain stops: the loop it closes, or what its last message met.
@@ -1926,10 +2470,11 @@
 
     findEnd(id) {
       for (const group of this.groups) {
-        const { loops, terminal } = group.ends;
-        const end = loops.find((loop) => loop.id === id);
+        const { loops, terminals } = group.ends;
+        const end =
+          loops.find((loop) => loop.id === id) ||
+          terminals.find((terminal) => terminal.id === id);
         if (end) return { group, end };
-        if (terminal?.id === id) return { group, end: terminal };
       }
       return null;
     }
@@ -1993,6 +2538,10 @@
         .forEach((el) => el.classList.remove("seq-group-active"));
       group.element?.classList.add("seq-group-active");
       this.updateCounters();
+      this.updateZeroPicker();
+      if (this.zeroMs(previous) !== this.zeroMs(group)) {
+        this.render({ keepView: true });
+      }
     }
 
     selectGroup(group) {
@@ -2074,6 +2623,12 @@
         });
       if (info.link) row("link", T.fromRecord(info.link, "measured"));
       if (info.intra) rows.push({ label: "link", value: "intra-process" });
+      if (info.link?.publisher_unit) {
+        rows.push({
+          label: "units",
+          value: `${info.link.publisher_unit} → ${info.link.compute_unit ?? "?"}`,
+        });
+      }
       if (info.response) {
         const response = T.fromRecord(info.response, "measured");
         const run = info.run ? T.fromRecord(info.run, "measured") : null;
@@ -2083,13 +2638,43 @@
           row("wait", T.sampling(response, run));
         }
       }
+      if (info.size) {
+        rows.push({
+          label: "message size",
+          value: this.sizeText(info.size),
+          source: "measured",
+          count: info.size.size.count,
+        });
+      }
+      if (info.link?.stamp_age) {
+        rows.push({
+          label: "stamp age at take",
+          value: this.ageText(info.link.stamp_age),
+          source: "measured",
+          count: info.link.stamp_age.count,
+        });
+      }
+      if (info.stamp) {
+        rows.push({
+          label: "stamp age in → out",
+          value: `${T.formatMs(info.stamp.in.mean_ms)} → ${T.formatMs(info.stamp.out.mean_ms)}`,
+          source: "measured",
+        });
+        rows.push({ label: "stamp", value: this.stampText(info.stamp) });
+      }
       return rows;
     }
 
-    // Why a gate never ran, or why nothing arrives over a hop, when the record says so.
+    // Why a gate never ran, or why nothing arrives over a hop, when the record
+    // says so; a gate seen only through the runs downstream of it ran untraced.
     stateRows(arrival, hopArrival = null) {
       const rows = [];
-      if (arrival?.exec?.dead) {
+      if (arrival?.exec?.source === "untraced") {
+        rows.push({
+          label: "state",
+          value: `ran untraced: ${arrival.exec.reason || "no run recorded"}; a gate downstream ran on it`,
+        });
+      } else if (arrival?.exec?.dead) {
         rows.push({
           label: "state",
           value: `never ran: ${arrival.exec.reason || "no run recorded"}`,
@@ -2100,6 +2685,36 @@
           value: `never arrives: ${hopArrival.reason || "upstream never ran"}`,
         });
       }
+      return rows;
+    }
+
+    // The compute unit that measured a gate's node, the size and stamp age of
+    // the output it feeds, and how the gate stamped it.
+    gateStampRows(group, gate) {
+      if (this.state !== "measured" || !this.measured?.ageOf) return [];
+      const hit = this.measured.ageOf(this.graph, gate);
+      const rows = [];
+      const unit = this.measured.unitOf?.(this.graph.ownerOf(gate.id)?.path);
+      if (unit) rows.push({ label: "compute unit", value: unit });
+      const size = this.measured.sizeOf?.(this.graph, gate);
+      if (size) {
+        rows.push({
+          label: `size (${size.topic})`,
+          value: this.sizeText(size),
+          source: "measured",
+          count: size.size.count,
+        });
+      }
+      if (hit) {
+        rows.push({
+          label: `stamp age (${hit.topic})`,
+          value: this.ageText(hit.age),
+          source: "measured",
+          count: hit.age.count,
+        });
+      }
+      const check = group.stamps?.get(gate.id);
+      if (check) rows.push({ label: "stamp", value: this.stampText(check) });
       return rows;
     }
 
@@ -2148,7 +2763,19 @@
           fold: arrival.fold,
           rows: [
             ...this.stateRows(arrival),
+            ...(group.heldGates.has(gate.id)
+              ? [
+                  {
+                    label: "held",
+                    value: this.heldText({
+                      joinId: group.heldGates.get(gate.id),
+                      ms: null,
+                    }),
+                  },
+                ]
+              : []),
             ...this.triggerRows(gate),
+            ...this.gateStampRows(group, gate),
             ...this.latencyRows(arrival),
           ],
           branches: arrival.branches.map((branch) => ({
@@ -2204,6 +2831,9 @@
           fold: arrival.fold,
           rows: [
             ...this.stateRows(arrival, hop.arrival),
+            ...(hop.held
+              ? [{ label: "held", value: this.heldText(hop.held) }]
+              : []),
             ...this.hopRateRows(hop),
             ...this.recordRows(hop),
             ...this.latencyRows(arrival, hop.comm),
@@ -2462,7 +3092,7 @@
           ...Object.entries(STATES).map(([state, spec]) =>
             button(
               state === "measured" && !this.measured
-                ? "measured (drop a latency file)"
+                ? `measured (${this.measuring ? `${this.measuring}…` : "drop a latency file"})`
                 : spec.button,
               () => this.setState(state),
               this.state === state,
@@ -2514,10 +3144,64 @@
         ),
       );
 
+      this.zeroPicker = document.createElement("select");
+      this.zeroPicker.className = "logic-select";
+      this.zeroPicker.onchange = () => {
+        if (this.activeGroup) {
+          this.setZero(this.activeGroup, this.zeroPicker.value || null);
+        }
+      };
+      this.zeroTimeline = label("");
+      bar.appendChild(row(label("t₀"), this.zeroPicker, this.zeroTimeline));
+      this.updateZeroPicker();
+
       bar.appendChild(this.buildCounters());
       bar.appendChild(this.buildLegend());
       this.container.appendChild(bar);
       this.installDropZone();
+    }
+
+    // The events the active group's time may count from: on a timeline, its
+    // sources and the anchor's gate; the row is off without a timeline.
+    updateZeroPicker() {
+      const picker = this.zeroPicker;
+      if (!picker) return;
+      const group = this.activeGroup;
+      picker.replaceChildren();
+      const option = (value, text) => {
+        const el = document.createElement("option");
+        el.value = value;
+        el.textContent = text;
+        picker.appendChild(el);
+      };
+      if (!group?.placed) {
+        option("", "earliest event (no timeline)");
+        picker.disabled = true;
+        this.zeroTimeline.textContent = "";
+        return;
+      }
+      picker.disabled = false;
+      option("", "earliest event");
+      const name = (id) =>
+        `${this.graph.ownerOf(id)?.path || ""}:${this.graph.events.get(id)?.name || id}`;
+      const anchorGate = group.gates.find(
+        (gate) =>
+          this.graph.ownerOf(gate.id)?.path === group.timeline.anchor.node &&
+          (
+            window.LatencySource?.outputTopicsOf(this.graph, gate) || []
+          ).includes(group.timeline.anchor.topic),
+      );
+      const ids = [
+        ...(anchorGate ? [anchorGate.id] : []),
+        ...[...group.sources].filter((id) => group.placed.has(id)),
+      ];
+      ids.forEach((id) =>
+        option(id, `${id === anchorGate?.id ? "joint " : ""}${name(id)}`),
+      );
+      picker.value = this.zeroIds.get(group.key) || "";
+      this.zeroTimeline.textContent =
+        `timeline of ${group.timeline.anchor.node}:${group.timeline.anchor.topic}` +
+        ` · ${group.timeline.runs} runs`;
     }
 
     buildTrivialToggle() {
@@ -2570,7 +3254,20 @@
 
     countersText() {
       const groups = this.visibleGroups();
-      const hidden = this.groups.length - groups.length;
+      const trivial = this.groups.filter(
+        (group) => group.trivial && !this.showTrivial,
+      ).length;
+      const unmeasured =
+        this.state === "measured"
+          ? this.groups.filter(
+              (group) =>
+                !group.measured && (this.showTrivial || !group.trivial),
+            ).length
+          : 0;
+      const hidden = [
+        trivial && `${trivial} single-node`,
+        unmeasured && `${unmeasured} unmeasured`,
+      ].filter(Boolean);
       const nodes = new Set();
       let gates = 0;
       let hops = 0;
@@ -2584,7 +3281,7 @@
         unknown += group.solution.unknownGates.length;
       });
       const parts = [
-        `${groups.length} chain${groups.length === 1 ? "" : "s"}${hidden ? ` (${hidden} single-node hidden)` : ""}`,
+        `${groups.length} chain${groups.length === 1 ? "" : "s"}${hidden.length ? ` (${hidden.join(", ")} hidden)` : ""}`,
         `${nodes.size} nodes`,
         `${gates} gates`,
         `${hops} hops`,
@@ -2593,11 +3290,13 @@
       if (unknown) parts.push(`${unknown} gates without a type (folded as or)`);
       if (this.activeGroup) parts.push(`active: ${this.activeGroup.title}`);
       if (this.highlightEdges) parts.push("showing one enumerated chain");
-      if (this.measured) parts.push(`measurement: ${this.measured.label}`);
-      const down = Array.from(this.liveStates?.values() || []).filter(
-        (state) => state.dead,
-      ).length;
-      if (down) parts.push(`live: ${down} member${down === 1 ? "" : "s"} down`);
+      if (this.measuring) parts.push(`latency record: ${this.measuring}`);
+      if (this.measured) {
+        const units = this.measured.units || [];
+        parts.push(
+          `measurement: ${this.measured.label}${units.length > 1 ? ` (${units.join(", ")})` : ""}`,
+        );
+      }
       return parts.join(" · ");
     }
 
@@ -2642,40 +3341,6 @@
         note.className = "logic-legend-note";
         note.textContent = text;
         details.appendChild(note);
-      });
-
-      const defaults = this.isDarkMode()
-        ? this.styleDefaults.dark
-        : this.styleDefaults.light;
-      this.componentsOnChain().forEach(({ component, instance }) => {
-        const rowEl = document.createElement("div");
-        rowEl.className = "logic-legend-row";
-        const svg = document.createElementNS(SVG_NS, "svg");
-        svg.setAttribute("width", "26");
-        svg.setAttribute("height", "14");
-        svg.setAttribute("viewBox", "0 0 26 14");
-        const rect = document.createElementNS(SVG_NS, "rect");
-        rect.setAttribute("x", 2);
-        rect.setAttribute("y", 3);
-        rect.setAttribute("width", 22);
-        rect.setAttribute("height", 8);
-        rect.setAttribute("rx", 1.5);
-        const guide = instance.vis_guide;
-        rect.setAttribute(
-          "fill",
-          this.themed(guide, "medium_color", defaults.nodeBg),
-        );
-        rect.setAttribute(
-          "stroke",
-          this.themed(guide, "color", defaults.stroke),
-        );
-        rect.classList.add("seq-bar");
-        svg.appendChild(rect);
-        rowEl.appendChild(svg);
-        const span = document.createElement("span");
-        span.textContent = component;
-        rowEl.appendChild(span);
-        details.appendChild(rowEl);
       });
       return details;
     }
@@ -2729,6 +3394,18 @@
         stop.classList.add("seq-end", "seq-end-queue");
         return stop;
       }
+      if (kind === "stamp") {
+        const mark = make("path");
+        mark.setAttribute("d", "M 13 3 l 5 8 l -10 0 z");
+        mark.classList.add("seq-stamp-mark", "seq-stamp-renewed");
+        return mark;
+      }
+      if (kind === "held") {
+        const wire = make("path");
+        wire.setAttribute("d", "M 9 4 L 9 10 M 2 7 L 24 7");
+        wire.classList.add("seq-hop");
+        return wire;
+      }
       if (kind === "read") {
         const mark = make("path");
         mark.setAttribute(
@@ -2742,6 +3419,7 @@
       line.setAttribute("d", "M 2 7 L 24 7");
       line.classList.add("seq-hop");
       if (kind === "late") line.classList.add("seq-hop-late");
+      else if (kind === "branch") line.classList.add("seq-held");
       else if (kind === "sampled") line.classList.add("seq-hop-sampled");
       else line.classList.add(CHAIN_CLASS[kind]);
       return line;

@@ -18,7 +18,12 @@ Records are keyed by node path and topic, never by process name or unique_id.
 The file is the whole result of a measurement; ``summary`` carries the counts a
 consumer needs to judge a run without walking the records. Every duration and
 rate is in the run's clock (``run.clock``): ROS time when the system ran on
-``/clock``, wall time otherwise.
+``/clock``, wall time otherwise. An output or link whose publishes carried their
+message's stamp (stamp ages on) has ``stamp_age``, with its 99th percentile;
+``stamp_chains`` are the chains those stamps identify, from the endpoint a stamp
+first appeared at to each later output that published it again. ``timelines``
+place the events behind each run of a gate joining several inputs relative to
+that run.
 
 The file is one JSON object.
 """
@@ -30,12 +35,14 @@ import os
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Optional, Sequence, Union
 
 from .chains import ChainSummary
 from .detect import NodeDiff, diff_node, observed_trigger
 from .node_graph import NodeGraph
-from .node_stats import NS_PER_MS, STATE_EXITED, STATE_NOT_INITIALIZED, Analysis, NodeObs, summarize
+from .node_stats import NS_PER_MS, STATE_EXITED, STATE_NOT_INITIALIZED, Analysis, NodeObs, stamp_age, summarize
+from .stamp_chains import StampChainSummary
+from .timelines import Timeline
 
 LATENCY_SCHEMA = "autoware_system_designer/latency/2"
 TRACER_VERSION = "0.1.0"
@@ -80,6 +87,10 @@ def _node_record(graph: NodeGraph, analysis: Analysis, node: NodeObs, diff: Node
         exec_summary = summarize([p.exec_ns for p in pubs if p.exec_ns is not None])
         if exec_summary is not None:
             record["exec"] = exec_summary.as_dict()
+        ages = [age for p in pubs if (age := stamp_age(analysis, p.t_in, p.stamp_ns)) is not None]
+        age_summary = summarize(ages, p99=True)
+        if age_summary is not None:
+            record["stamp_age"] = age_summary.as_dict()
         responses = []
         for (out_topic, in_topic), values in sorted(node.response.items()):
             if out_topic != topic:
@@ -134,18 +145,23 @@ def _process_record(analysis: Analysis, node: NodeObs) -> dict[str, Any]:
 
 
 def _link_records(graph: NodeGraph, analysis: Analysis) -> list[dict[str, Any]]:
+    """Links with their communication time and stamp age; a link without a valid communication time
+    carries its stamp age alone."""
     records: list[dict[str, Any]] = []
-    for (topic, publisher, subscriber), values in sorted(
-        analysis.links.items(), key=lambda item: (item[0][0], item[0][1] or "", item[0][2])
-    ):
-        summary = summarize(values)
-        if summary is None:
+    keys = set(analysis.links) | set(analysis.link_ages)
+    for topic, publisher, subscriber in sorted(keys, key=lambda key: (key[0], key[1] or "", key[2])):
+        summary = summarize(analysis.links.get((topic, publisher, subscriber), []))
+        age_summary = summarize(analysis.link_ages.get((topic, publisher, subscriber), []), p99=True)
+        if summary is None and age_summary is None:
             continue
         record: dict[str, Any] = {"topic": topic}
         if publisher is not None:
             record["publisher"] = _path_of(analysis, publisher)
         record["subscriber"] = _path_of(analysis, subscriber)
-        record.update(summary.as_dict())
+        if summary is not None:
+            record.update(summary.as_dict())
+        if age_summary is not None:
+            record["stamp_age"] = age_summary.as_dict()
         records.append(record)
     for link in graph.links:
         if link.intra_process:
@@ -168,6 +184,8 @@ def build_latency_file(
     mode: Optional[str],
     probe: bool,
     started_ns: Optional[int] = None,
+    stamp_chains: Sequence[StampChainSummary] = (),
+    timelines: Sequence[Timeline] = (),
 ) -> tuple[dict[str, Any], dict[str, NodeDiff]]:
     diffs = {node.key: diff_node(graph, analysis, node) for node in analysis.matched_nodes()}
     nodes = []
@@ -217,6 +235,8 @@ def build_latency_file(
         "nodes": nodes,
         "links": _link_records(graph, analysis),
         "chains": [chain.as_dict() for chain in chains],
+        "stamp_chains": [chain.as_dict() for chain in stamp_chains],
+        "timelines": [timeline.as_dict() for timeline in timelines],
         "unobserved_nodes": unobserved,
         "unmatched_nodes": unmatched,
     }

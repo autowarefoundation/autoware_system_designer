@@ -45,6 +45,14 @@
   SD.domainLabel = (name, id) =>
     Number.isInteger(id) ? `${name} (${id})` : name || "";
 
+  // Display text of a byte count in B, KB or MB; "" without one.
+  SD.sizeLabel = (bytes) => {
+    if (bytes === null || bytes === undefined) return "";
+    if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${Math.round(bytes)} B`;
+  };
+
   // Preference naming the system shown last, by id; the site opens on it.
   SD.LAST_SYSTEM_KEY = "workbench.lastSystem";
 

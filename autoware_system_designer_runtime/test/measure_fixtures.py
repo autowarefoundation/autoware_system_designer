@@ -21,6 +21,7 @@ from pathlib import Path
 
 HEADER = struct.Struct("<8sIIIIQQQ16s")
 RECORD = struct.Struct("<BBHIQQQ24sQ")
+FLAG_STAMP = 32
 
 MS = 1_000_000
 S = 1_000_000_000
@@ -49,17 +50,23 @@ class TraceBuilder:
         return self
 
     def take(
-        self, t: int, tid: int, handle: int, source_ts: int, gid: str, flags: int = 0, seq: int = 0
+        self, t: int, tid: int, handle: int, source_ts: int, gid: str, flags: int = 0, seq: int = 0, stamp: int = 0
     ) -> "TraceBuilder":
-        self.records.append(RECORD.pack(1, flags, 0, tid, t, source_ts, handle, bytes.fromhex(gid), seq))
+        raw = bytes.fromhex(gid)
+        if stamp:
+            # The stamp takes the gid's last 8 bytes, as the tracer writes it.
+            flags |= FLAG_STAMP
+            raw = raw[:16] + stamp.to_bytes(8, "little", signed=True)
+        self.records.append(RECORD.pack(1, flags, 0, tid, t, source_ts, handle, raw, seq))
         return self
 
     def fire(self, t: int, tid: int, handle: int) -> "TraceBuilder":
         self.records.append(RECORD.pack(2, 0, 0, tid, t, 0, handle, bytes(24), 0))
         return self
 
-    def publish(self, t_in: int, t_out: int, tid: int, handle: int) -> "TraceBuilder":
-        self.records.append(RECORD.pack(3, 0, 0, tid, t_in, t_out, handle, bytes(24), 0))
+    def publish(self, t_in: int, t_out: int, tid: int, handle: int, stamp: int = 0) -> "TraceBuilder":
+        flags = FLAG_STAMP if stamp else 0
+        self.records.append(RECORD.pack(3, flags, 0, tid, t_in, t_out, handle, bytes(24), stamp % (1 << 64)))
         return self
 
     def clock(self, t: int, ros_ns: int, tid: int = 9, handle: int = 0xC10C, flags: int = 0) -> "TraceBuilder":

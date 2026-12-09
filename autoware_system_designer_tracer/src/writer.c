@@ -290,6 +290,8 @@ int64_t asd_stats_register(asd_stats_t * s, uint8_t kind, const void * handle)
     target->handle = key;
     __atomic_store_n(&target->next_slot, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&target->bytes_count, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&target->age_sum_ns, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&target->age_count, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&target->kind, kind, __ATOMIC_RELEASE);
     table_put(table, s->mask, key, (uint32_t)slot);
   } else {
@@ -360,6 +362,15 @@ void asd_stats_bytes(asd_stats_slot_t * slot, uint64_t bytes)
 {
   __atomic_fetch_add(&slot->bytes_sum, bytes, __ATOMIC_RELAXED);
   __atomic_fetch_add(&slot->bytes_count, 1, __ATOMIC_RELAXED);
+}
+
+void asd_stats_age(asd_stats_slot_t * slot, int64_t age_ns)
+{
+  if (age_ns < 0 || (uint64_t)age_ns > ASD_STATS_AGE_LIMIT_NS) {
+    return;
+  }
+  __atomic_fetch_add(&slot->age_sum_ns, (uint64_t)age_ns, __ATOMIC_RELAXED);
+  __atomic_fetch_add(&slot->age_count, 1, __ATOMIC_RELAXED);
 }
 
 // ---- control --------------------------------------------------------------------------

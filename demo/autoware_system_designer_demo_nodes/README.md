@@ -6,7 +6,14 @@ that does what its design declares, with generated messages:
 - every subscriber and publisher exists with the design's message type and quality of service;
 - every process publishes its outputs when its trigger conditions fire: at the `periodic` rate,
   on each `on_input` message, on the first message of `once: <input>`, at start for `once`;
+- a process with `on_input` conditions of two or more inputs joins them: it runs once every input
+  that has delivered a message has a new one, as a concatenation waits for each of its clouds;
 - `to_trigger` and `on_trigger` run the triggered process;
+- a run lasts the process's `expected_latency_ms`, else a processing time of 1 to 5 ms fixed per
+  node and process, each run spread by ±25 %; a `Header` carries the time the run started;
+- a node starts its timers after a random launch delay of up to 1 s, and each `periodic` timer
+  first ticks after a further random phase within its period (`launch delay`, `timer of <process>`
+  in the log);
 - each port logs one message every five seconds (`said <port> #<count>`, `heard <port> #<count>`).
 
 The message types are `std_msgs` (text, numbers, arrays, `Header`, `ColorRGBA`), `tf2_msgs` for

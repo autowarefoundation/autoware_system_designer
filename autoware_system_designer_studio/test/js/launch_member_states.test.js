@@ -1,6 +1,6 @@
-// Unit tests for the live state the diagrams overlay: member states keyed by
-// node path with composables following their container, restart counts read
-// per launch, and the live cost wrapper that kills a dead member's gates.
+// Unit tests for the live member states the Launch maps draw: states keyed by
+// node path with composables following their container, and restart counts
+// read per launch.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -29,7 +29,6 @@ global.window = {
 require(path.join(JS_DIR, "widgets", "namespace_tree.js"));
 require(path.join(JS_DIR, "activities", "launch", "sessions.js"));
 require(path.join(JS_DIR, "activities", "launch", "member_tree.js"));
-const T = require(path.join(JS_DIR, "diagrams", "timing_model.js"));
 const launch = global.window.SD.activities.launch;
 const live = launch.scope("pkg:Sys", () => "default");
 
@@ -161,30 +160,6 @@ test("restart counts are read from the daemon's member record", () => {
   assert.equal(live.restartsOf("/a/alpha"), null);
 });
 
-test("the overlay switch off leaves no state for the diagrams", () => {
+test("a mode without entities has no member state", () => {
   assert.equal(launch.memberStates([], "pkg:Sys", "default").size, 0);
-});
-
-test("live costs kill the gates of dead members and leave the rest to the base", () => {
-  const base = {
-    wait: () => T.summary({ min: 1, mean: 2, max: 3 }),
-    exec: () => T.summary({ min: 4, mean: 5, max: 6 }),
-    comm: () => T.summary({ min: 7, mean: 8, max: 9 }),
-  };
-  const costs = T.liveCosts(base, (event) =>
-    event.id === "dead" ? "stopped · exit 1" : null,
-  );
-  assert.equal(costs.exec({ id: "dead" }).dead, true);
-  assert.equal(costs.exec({ id: "dead" }).reason, "stopped · exit 1");
-  assert.equal(costs.wait({ id: "dead" }).max, 0);
-  assert.equal(costs.exec({ id: "live" }).mean, 5);
-  assert.equal(costs.wait({ id: "live" }).mean, 2);
-  assert.equal(costs.comm({}, { id: "x" }, { id: "y" }).mean, 8);
-  // An or gate folds the live branch; an and gate waiting on the dead one is dead.
-  const branches = [
-    { key: "a", summary: costs.exec({ id: "dead" }) },
-    { key: "b", summary: costs.exec({ id: "live" }) },
-  ];
-  assert.equal(T.fold(branches, "min").summary.dead, false);
-  assert.equal(T.fold(branches, "max").summary.dead, true);
 });
