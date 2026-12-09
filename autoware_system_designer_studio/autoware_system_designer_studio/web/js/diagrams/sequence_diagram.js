@@ -597,7 +597,8 @@
             group.onPath.has(branch.fromId) && placed.has(branch.fromId),
         );
         if (!place || !branches.length) break;
-        const at = (branch) => T.at(placed.get(branch.fromId).total, this.driver);
+        const at = (branch) =>
+          T.at(placed.get(branch.fromId).total, this.driver);
         const latest = (pool) => pool.reduce((a, b) => (at(b) > at(a) ? b : a));
         const released = branches.filter(
           (branch) => at(branch) <= T.at(place.start, this.driver) + 0.05,
