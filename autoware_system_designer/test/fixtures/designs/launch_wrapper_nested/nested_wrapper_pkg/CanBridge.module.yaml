@@ -1,0 +1,18 @@
+autoware_system_design_format: 0.4.0
+
+name: CanBridge.module
+
+description: A launch file wrapper and its consumer inside one module.
+
+instances:
+  - name: receiver
+    entity: CanReceiver.node
+  - name: user
+    entity: CanUser.node
+
+subscribers: []
+publishers: []
+
+connections:
+  - - receiver.publisher.frames
+    - user.subscriber.frames

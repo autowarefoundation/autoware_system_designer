@@ -1,0 +1,22 @@
+autoware_system_design_format: 0.4.0
+
+name: Nested.system
+
+description: Launch file wrappers below the root, a module member and the global parameter loader.
+
+modes:
+  - name: default
+    description: Default mode
+    default: true
+
+components:
+  - name: loader
+    entity: Loader.node
+    path: /ros2_system/global_parameter_loader
+    compute_unit: main_ecu
+  - name: can
+    entity: CanBridge.module
+    path: /vehicle/can
+    compute_unit: main_ecu
+
+connections: []

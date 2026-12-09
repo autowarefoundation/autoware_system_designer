@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import os
 from functools import lru_cache
-from typing import Any, Mapping, Tuple
+from typing import Any, Mapping, Optional, Tuple
 
 import yaml
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
+from autoware_system_designer.common.naming import GLOBAL_PARAMETER_LOADER_PACKAGE
 from autoware_system_designer.common.parameter_types import (
     escape_launch_substitutions,
     is_launch_text,
@@ -84,7 +85,20 @@ def _environment(template_dirs: Tuple[str, ...]) -> Environment:
     env.filters["launch_param_value"] = _launch_param_value
     env.filters["yaml_param_value"] = _yaml_param_value
     env.filters["set_parameter_attr"] = lambda param: to_set_parameter_attr(param["value"], param.get("type"))
+    env.globals["launch_file_namespace"] = launch_file_namespace
     return env
+
+
+def launch_file_namespace(node: Mapping[str, Any]) -> Optional[str]:
+    """Namespace that a launcher pushes around an included launch file, or None for no push.
+
+    None (a subsystem: the enclosing groups give it), the root and the global parameter loader,
+    whose SetParameter actions must reach the nodes launched after it, get no push.
+    """
+    namespace = node.get("namespace")
+    if namespace in (None, "", "/") or node.get("package") == GLOBAL_PARAMETER_LOADER_PACKAGE:
+        return None
+    return namespace
 
 
 def _yaml_param_value(param: Mapping[str, Any]) -> str:

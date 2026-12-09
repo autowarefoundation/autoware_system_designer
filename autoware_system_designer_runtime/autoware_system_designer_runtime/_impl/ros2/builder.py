@@ -32,7 +32,7 @@ from .common.namespace import node_fqn, unique_node_name
 from .common.params import parameter_layers, params_dict, write_parameter_files
 from .launchers.composable import ComposableNodeActor, ComposableSpec, composable_spec, glog_spec_for
 from .launchers.container import RosWorker, container_cmdline
-from .launchers.launch_file import include_cmdline
+from .launchers.launch_file import include_cmdline, is_global_parameter_loader
 from .launchers.single_node import node_cmdline
 
 logger = logging.getLogger(__name__)
@@ -86,7 +86,7 @@ def _global_param_files(nodes: list[dict[str, Any]]) -> list[str]:
     """
     files: list[str] = []
     for n in nodes:
-        if n["launcher"].get("package") != "autoware_global_parameter_loader":
+        if not is_global_parameter_loader(n["launcher"]):
             continue
         if n["launcher"].get("launch_state") != "ros2_launch_file":
             continue
@@ -172,7 +172,7 @@ def populate_builder(
             container_entries[node_fqn(name, n.get("namespace"))] = entry
 
         elif state == "ros2_launch_file":
-            is_global_loader = n["launcher"].get("package") == "autoware_global_parameter_loader"
+            is_global_loader = is_global_parameter_loader(n["launcher"])
             extra_files = [] if is_global_loader else global_files
             cmd = include_cmdline(n, global_files=extra_files)
             member = unique_node_name(n)

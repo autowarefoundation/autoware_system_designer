@@ -32,7 +32,11 @@ Invoked as:
         --pkg <package> --file <launch_file.py> \\
         [--launch-arg key:=value ...] \\
         [--global-params-file /path/to/vehicle_info.param.yaml ...] \\
-        [--global-param name:=<JSON value> ...]
+        [--global-param name:=<JSON value> ...] \\
+        [--namespace /parent/namespace]
+
+``--namespace`` pushes the namespace of the design node around the include, as the generated
+launch files do, so the nodes of the included file run under the node's place in the design.
 """
 
 from __future__ import annotations
@@ -43,12 +47,34 @@ import logging
 import sys
 from typing import Mapping, Optional
 
+from ..common.namespace import parent_namespace
 from ..common.params import params_dict, resolve_value, scalar_text
 
 logger = logging.getLogger(__name__)
 
 
 # ---- Command-line builder ---------------------------------------------------
+
+# A launch file of this package sets global parameters for the nodes launched after it, so it
+# is never placed in a namespace group (a group would keep its SetParameter actions inside).
+GLOBAL_PARAMETER_LOADER_PACKAGE = "autoware_global_parameter_loader"
+
+
+def is_global_parameter_loader(launcher: Mapping) -> bool:
+    """Whether a ros2_launch_file member is the global parameter loader."""
+    return launcher.get("package") == GLOBAL_PARAMETER_LOADER_PACKAGE
+
+
+def launch_file_namespace(spec: Mapping) -> Optional[str]:
+    """Namespace to push around the include of a ros2_launch_file member, or None.
+
+    The namespace of the design node is its parent path, the same one the runtime gives a single
+    node with ``__ns``. A member at the root, or the global parameter loader, gets none.
+    """
+    if is_global_parameter_loader(spec.get("launcher", {})):
+        return None
+    namespace = parent_namespace(spec.get("namespace"), spec.get("name"))
+    return namespace if namespace != "/" else None
 
 
 def _launch_arg_str(value: object) -> str:
@@ -70,6 +96,9 @@ def include_cmdline(spec: Mapping, global_files: Optional[list[str]] = None) -> 
         "--file",
         launcher["ros2_launch_file"],
     ]
+    namespace = launch_file_namespace(spec)
+    if namespace:
+        cmd += ["--namespace", namespace]
     for k, v in params_dict(spec.get("parameters", [])).items():
         if v is None or v == "":
             logger.debug("skipping empty launch arg %r for %s", k, launcher["ros2_launch_file"])
@@ -125,6 +154,12 @@ def main() -> None:
         type=_parse_kv,
         help="Parameter injected as a SetParameter action before the include, value as JSON (repeatable)",
     )
+    parser.add_argument(
+        "--namespace",
+        default=None,
+        metavar="NAMESPACE",
+        help="Namespace pushed around the include (the parent path of the design node)",
+    )
     args = parser.parse_args()
 
     sys.exit(
@@ -134,27 +169,25 @@ def main() -> None:
             launch_args=dict(args.launch_arg),
             global_params_files=args.global_params_file,
             global_params={name: json.loads(value) for name, value in args.global_param},
+            namespace=args.namespace,
         )
     )
 
 
-def _run(
-    package: str,
-    launch_file: str,
+def _build_actions(
+    full_path: str,
     launch_args: dict[str, str],
     global_params_files: list[str],
     global_params: Optional[dict[str, object]] = None,
-) -> int:
-    import os
-    import signal
+    namespace: Optional[str] = None,
+) -> list:
+    """Actions of the launch description: parameters for the whole process, then the include.
 
-    from ament_index_python.packages import get_package_share_directory
-    from launch import LaunchDescription, LaunchService
-    from launch.actions import IncludeLaunchDescription
+    With a namespace the include runs in a group that pushes it, as a generated launch file does;
+    the parameter actions stay outside the group so that they reach every node of the process.
+    """
+    from launch.actions import GroupAction, IncludeLaunchDescription
     from launch.launch_description_sources import AnyLaunchDescriptionSource
-
-    pkg_share = get_package_share_directory(package)
-    full_path = os.path.normpath(os.path.join(pkg_share, "launch", launch_file))
 
     actions = []
     for params_file in global_params_files:
@@ -168,12 +201,37 @@ def _run(
     actions.extend(_undeclared_args_as_set_params(launch_args, declared))
 
     str_args = {k: str(v) for k, v in launch_args.items()}
-    actions.append(
-        IncludeLaunchDescription(
-            AnyLaunchDescriptionSource(full_path),
-            launch_arguments=str_args.items(),
-        )
+    include = IncludeLaunchDescription(
+        AnyLaunchDescriptionSource(full_path),
+        launch_arguments=str_args.items(),
     )
+    if namespace:
+        from launch_ros.actions import PushRosNamespace
+
+        actions.append(GroupAction([PushRosNamespace(namespace), include]))
+    else:
+        actions.append(include)
+    return actions
+
+
+def _run(
+    package: str,
+    launch_file: str,
+    launch_args: dict[str, str],
+    global_params_files: list[str],
+    global_params: Optional[dict[str, object]] = None,
+    namespace: Optional[str] = None,
+) -> int:
+    import os
+    import signal
+
+    from ament_index_python.packages import get_package_share_directory
+    from launch import LaunchDescription, LaunchService
+
+    pkg_share = get_package_share_directory(package)
+    full_path = os.path.normpath(os.path.join(pkg_share, "launch", launch_file))
+
+    actions = _build_actions(full_path, launch_args, global_params_files, global_params, namespace)
 
     ls = LaunchService()
     ls.include_launch_description(LaunchDescription(actions))

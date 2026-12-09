@@ -41,12 +41,18 @@
 {% for node in nodes %}
   <!-- Node: {{ node.node_path }} -->
 {% if node.launch_state == 'ros2_launch_file' %}
-{% if node.global_parameters %}
+{# The included file runs under the parent namespace of the design node, as a single node does.
+   launch_file_namespace (common/template_renderer.py) decides which includes get a push. #}
+{% set ns_group = launch_file_namespace(node) %}
+{% if node.global_parameters or ns_group %}
   <group>
-{% for param in node.global_parameters %}
+{% endif %}
+{% if ns_group %}
+    <push-ros-namespace namespace="{{ ns_group }}"/>
+{% endif %}
+{% for param in node.global_parameters or [] %}
     <set_parameter name="{{ param.name }}" value="{{ param | set_parameter_attr }}"/>
 {% endfor %}
-{% endif %}
   <include file="$(find-pkg-share {{node.package}})/launch/{{node.ros2_launch_file}}">
 {% for param_file in node.param_files %}
     <arg name="{{ param_file.name }}" value="{{ param_file.path }}"/>
@@ -79,7 +85,7 @@
 {% endif %}
 {% endfor %}
   </include>
-{% if node.global_parameters %}
+{% if node.global_parameters or ns_group %}
   </group>
 {% endif %}
 {% elif node.launch_state == 'composable_node' %}

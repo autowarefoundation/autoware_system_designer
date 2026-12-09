@@ -38,6 +38,8 @@ CASES = {
     "modes_variant": ("variant_pkg/VehicleY.system.yaml", ["default", "simulation"]),
     "parameter_sets": ("tuned_pkg/Tuned.system.yaml", ["default"]),
     "launch_wrapper": ("wrapper_pkg/Wrapped.system.yaml", ["default"]),
+    "launch_wrapper_nested": ("nested_wrapper_pkg/Nested.system.yaml", ["default"]),
+    "launch_wrapper_global": ("global_wrapper_pkg/NestedGlobal.system.yaml", ["default"]),
     "deployments_table": ("fleet_pkg/deployment/fleet.deployments.yaml", ["default"]),
     "queue_reads": ("queue_pkg/Queued.system.yaml", ["default"]),
     "compute_units": ("units_pkg/Multi.system.yaml", ["default", "solo"]),
@@ -60,6 +62,13 @@ TEXT_ARTIFACTS = {
         "launcher/{mode}/main_ecu/api/api.launch.xml",
     ],
     "launch_wrapper": ["launcher/{mode}/main_ecu/map/map.launch.xml"],
+    # A wrapper below the root runs in a group pushing its parent namespace; the loader does not.
+    "launch_wrapper_nested": [
+        "launcher/{mode}/main_ecu/can/can.launch.xml",
+        "launcher/{mode}/main_ecu/loader/loader.launch.xml",
+    ],
+    # Global parameters and the namespace push share one group around the include.
+    "launch_wrapper_global": ["launcher/{mode}/main_ecu/map/map.launch.xml"],
     "compute_units": [
         "launcher/{mode}/main_ecu/main_ecu.launch.xml",
         "launcher/{mode}/sub_ecu/sub_ecu.launch.xml",

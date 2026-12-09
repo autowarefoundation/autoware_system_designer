@@ -1,0 +1,397 @@
+{
+  "data": {
+    "children": [
+      {
+        "children": [],
+        "compute_unit": "main_ecu",
+        "entity_type": "node",
+        "events": [],
+        "in_ports": [],
+        "launcher": {
+          "args": "",
+          "launch_state": "ros2_launch_file",
+          "launch_time_param_files": [],
+          "node_output": "screen",
+          "package": "autoware_global_parameter_loader",
+          "param_files": [],
+          "param_values": [
+            {
+              "name": "vehicle_model",
+              "parameter_type": "DEFAULT",
+              "type": "string",
+              "value": "sample_vehicle"
+            }
+          ],
+          "ports": [],
+          "ros2_launch_file": "global_params.launch.py"
+        },
+        "links": [],
+        "name": "loader",
+        "namespace": "/ros2_system",
+        "out_ports": [],
+        "package": "autoware_global_parameter_loader",
+        "parameter_files_all": [],
+        "parameters": [
+          {
+            "name": "vehicle_model",
+            "parameter_type": "DEFAULT",
+            "source": {
+              "column": 5,
+              "file_path": "${workspace_root}/ws/nested_wrapper_pkg/Loader.node.yaml",
+              "line": 20,
+              "yaml_path": "/param_values/0"
+            },
+            "type": "string",
+            "value": "sample_vehicle"
+          }
+        ],
+        "path": "/ros2_system/global_parameter_loader",
+        "source_file": "${workspace_root}/ws/nested_wrapper_pkg/Loader.node.yaml",
+        "unique_id": "id_1de223ae89db3a06"
+      },
+      {
+        "children": [
+          {
+            "children": [],
+            "compute_unit": "main_ecu",
+            "entity_type": "node",
+            "events": [
+              {
+                "action_ids": [
+                  "id_1ab9ba4cff572ddb"
+                ],
+                "error_rate": null,
+                "expected_latency_ms": null,
+                "frequency": 100.0,
+                "latch_ids": [],
+                "name": "receive",
+                "process_event": true,
+                "read_ids": [],
+                "timeout": null,
+                "trigger_ids": [],
+                "type": "periodic",
+                "unique_id": "id_c886d2e492742e02",
+                "warn_rate": null
+              }
+            ],
+            "in_ports": [],
+            "launcher": {
+              "args": "",
+              "launch_state": "ros2_launch_file",
+              "launch_time_param_files": [],
+              "node_output": "screen",
+              "package": "nested_wrapper_pkg",
+              "param_files": [],
+              "param_values": [
+                {
+                  "name": "frames_topic",
+                  "parameter_type": "DEFAULT",
+                  "type": "string",
+                  "value": "~/frames"
+                }
+              ],
+              "ports": [
+                {
+                  "name": "frames",
+                  "remap_target": "~/output/frames",
+                  "topic": "/vehicle/can/receiver/frames"
+                }
+              ],
+              "ros2_launch_file": "can_receiver.launch.py"
+            },
+            "links": [],
+            "name": "receiver",
+            "namespace": "/vehicle/can",
+            "out_ports": [
+              {
+                "connected_ids": [
+                  "id_94e6462675662c6a"
+                ],
+                "event": {
+                  "action_ids": [
+                    "id_94e6462675662c6a"
+                  ],
+                  "error_rate": null,
+                  "expected_latency_ms": null,
+                  "frequency": 100.0,
+                  "latch_ids": [],
+                  "name": "output_frames",
+                  "process_event": false,
+                  "read_ids": [],
+                  "timeout": null,
+                  "trigger_ids": [
+                    "id_c886d2e492742e02"
+                  ],
+                  "type": "to_output",
+                  "unique_id": "id_1ab9ba4cff572ddb",
+                  "warn_rate": null
+                },
+                "is_global": false,
+                "is_outward": true,
+                "is_remapped": false,
+                "msg_type": "can_msgs/msg/Frame",
+                "name": "frames",
+                "namespace": [
+                  "vehicle",
+                  "can",
+                  "receiver"
+                ],
+                "port_path": "/vehicle/can/receiver/output/frames",
+                "remap_target": "~/output/frames",
+                "role": "publisher",
+                "topic": [
+                  "vehicle",
+                  "can",
+                  "receiver",
+                  "frames"
+                ],
+                "unique_id": "id_1ab9ba4cff572ddb"
+              }
+            ],
+            "package": "nested_wrapper_pkg",
+            "parameter_files_all": [],
+            "parameters": [
+              {
+                "name": "frames_topic",
+                "parameter_type": "DEFAULT",
+                "source": {
+                  "column": 5,
+                  "file_path": "${workspace_root}/ws/nested_wrapper_pkg/CanReceiver.node.yaml",
+                  "line": 23,
+                  "yaml_path": "/param_values/0"
+                },
+                "type": "string",
+                "value": "~/frames"
+              }
+            ],
+            "path": "/vehicle/can/receiver",
+            "source_file": "${workspace_root}/ws/nested_wrapper_pkg/CanReceiver.node.yaml",
+            "unique_id": "id_6a17bf72d968ee41"
+          },
+          {
+            "children": [],
+            "compute_unit": "main_ecu",
+            "entity_type": "node",
+            "events": [
+              {
+                "action_ids": [],
+                "error_rate": null,
+                "expected_latency_ms": null,
+                "frequency": 100.0,
+                "latch_ids": [],
+                "name": "consume",
+                "process_event": true,
+                "read_ids": [],
+                "timeout": null,
+                "trigger_ids": [
+                  "id_94e6462675662c6a"
+                ],
+                "type": "on_input",
+                "unique_id": "id_c8ef66d8546740ba",
+                "warn_rate": null
+              }
+            ],
+            "in_ports": [
+              {
+                "connected_ids": [
+                  "id_1ab9ba4cff572ddb"
+                ],
+                "event": {
+                  "action_ids": [
+                    "id_c8ef66d8546740ba"
+                  ],
+                  "error_rate": null,
+                  "expected_latency_ms": null,
+                  "frequency": 100.0,
+                  "latch_ids": [],
+                  "name": "input_frames",
+                  "process_event": false,
+                  "read_ids": [],
+                  "timeout": null,
+                  "trigger_ids": [
+                    "id_1ab9ba4cff572ddb"
+                  ],
+                  "type": "on_input",
+                  "unique_id": "id_94e6462675662c6a",
+                  "warn_rate": null
+                },
+                "is_global": false,
+                "is_outward": true,
+                "is_remapped": false,
+                "msg_type": "can_msgs/msg/Frame",
+                "name": "frames",
+                "namespace": [
+                  "vehicle",
+                  "can",
+                  "user"
+                ],
+                "port_path": "/vehicle/can/user/input/frames",
+                "remap_target": "~/input/frames",
+                "role": "subscriber",
+                "topic": [
+                  "vehicle",
+                  "can",
+                  "receiver",
+                  "frames"
+                ],
+                "unique_id": "id_94e6462675662c6a"
+              }
+            ],
+            "launcher": {
+              "args": "",
+              "executable": "can_user_node",
+              "launch_state": "single_node",
+              "launch_time_param_files": [],
+              "node_output": "screen",
+              "package": "nested_wrapper_pkg",
+              "param_files": [],
+              "param_values": [],
+              "ports": [
+                {
+                  "name": "frames",
+                  "remap_target": "~/input/frames",
+                  "topic": "/vehicle/can/receiver/frames"
+                }
+              ]
+            },
+            "links": [],
+            "name": "user",
+            "namespace": "/vehicle/can",
+            "out_ports": [],
+            "package": "nested_wrapper_pkg",
+            "parameter_files_all": [],
+            "parameters": [],
+            "path": "/vehicle/can/user",
+            "source_file": "${workspace_root}/ws/nested_wrapper_pkg/CanUser.node.yaml",
+            "unique_id": "id_772d939fc98fa8ec"
+          }
+        ],
+        "compute_unit": "main_ecu",
+        "entity_type": "module",
+        "events": [],
+        "in_ports": [],
+        "links": [
+          {
+            "connection_type": "INTERNAL_TO_INTERNAL",
+            "from_port": {
+              "connected_ids": [
+                "id_94e6462675662c6a"
+              ],
+              "event": {
+                "action_ids": [
+                  "id_94e6462675662c6a"
+                ],
+                "error_rate": null,
+                "expected_latency_ms": null,
+                "frequency": 100.0,
+                "latch_ids": [],
+                "name": "output_frames",
+                "process_event": false,
+                "read_ids": [],
+                "timeout": null,
+                "trigger_ids": [
+                  "id_c886d2e492742e02"
+                ],
+                "type": "to_output",
+                "unique_id": "id_1ab9ba4cff572ddb",
+                "warn_rate": null
+              },
+              "is_global": false,
+              "is_outward": false,
+              "is_remapped": false,
+              "msg_type": "can_msgs/msg/Frame",
+              "name": "frames",
+              "namespace": [
+                "vehicle",
+                "can",
+                "receiver"
+              ],
+              "port_path": "/vehicle/can/receiver/output/frames",
+              "remap_target": "~/output/frames",
+              "role": "publisher",
+              "topic": [
+                "vehicle",
+                "can",
+                "receiver",
+                "frames"
+              ],
+              "unique_id": "id_1ab9ba4cff572ddb"
+            },
+            "msg_type": "can_msgs/msg/Frame",
+            "to_port": {
+              "connected_ids": [
+                "id_1ab9ba4cff572ddb"
+              ],
+              "event": {
+                "action_ids": [
+                  "id_c8ef66d8546740ba"
+                ],
+                "error_rate": null,
+                "expected_latency_ms": null,
+                "frequency": 100.0,
+                "latch_ids": [],
+                "name": "input_frames",
+                "process_event": false,
+                "read_ids": [],
+                "timeout": null,
+                "trigger_ids": [
+                  "id_1ab9ba4cff572ddb"
+                ],
+                "type": "on_input",
+                "unique_id": "id_94e6462675662c6a",
+                "warn_rate": null
+              },
+              "is_global": false,
+              "is_outward": false,
+              "is_remapped": false,
+              "msg_type": "can_msgs/msg/Frame",
+              "name": "frames",
+              "namespace": [
+                "vehicle",
+                "can",
+                "user"
+              ],
+              "port_path": "/vehicle/can/user/input/frames",
+              "remap_target": "~/input/frames",
+              "role": "subscriber",
+              "topic": [
+                "vehicle",
+                "can",
+                "receiver",
+                "frames"
+              ],
+              "unique_id": "id_94e6462675662c6a"
+            },
+            "topic": "/vehicle/can/receiver/frames",
+            "unique_id": "id_f38de25daf179042"
+          }
+        ],
+        "name": "can",
+        "namespace": "/vehicle",
+        "out_ports": [],
+        "parameters": [],
+        "path": "/vehicle/can",
+        "source_file": "${workspace_root}/ws/nested_wrapper_pkg/CanBridge.module.yaml",
+        "unique_id": "id_e41efe8028a45bcb"
+      }
+    ],
+    "compute_unit": "",
+    "entity_type": "system",
+    "events": [],
+    "in_ports": [],
+    "links": [],
+    "name": "Nested_default",
+    "namespace": "/",
+    "out_ports": [],
+    "parameters": [],
+    "path": "/",
+    "source_file": "${workspace_root}/ws/nested_wrapper_pkg/Nested.system.yaml",
+    "unique_id": "id_6e266feadcd25a85"
+  },
+  "metadata": {
+    "compute_units": [],
+    "mode": "default",
+    "system_name": "Nested"
+  },
+  "schema_version": "1.4"
+}

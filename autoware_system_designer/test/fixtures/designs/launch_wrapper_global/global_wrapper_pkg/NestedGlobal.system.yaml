@@ -1,0 +1,32 @@
+autoware_system_design_format: 0.5.0
+
+name: NestedGlobal.system
+
+description: Launch file wrapper below the root that also takes the global parameters of the system.
+
+modes:
+  - name: default
+    description: Default mode
+    default: true
+
+global_parameters:
+  param_values:
+    - name: use_sim_time
+      type: bool
+      value: false
+    - name: vehicle_code
+      type: string
+      value: "001"
+
+components:
+  - name: map
+    entity: MapWrapper.node
+    path: /map/vector_map_loader
+    compute_unit: main_ecu
+  - name: user
+    entity: MapUser.node
+    compute_unit: main_ecu
+
+connections:
+  - - user.subscriber.vector_map
+    - map.publisher.vector_map

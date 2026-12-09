@@ -23,6 +23,7 @@ import os
 from typing import TYPE_CHECKING, Any, Dict, Iterator, List
 
 from autoware_system_designer.common.exceptions import ParameterConfigurationError, ValidationError, error_context
+from autoware_system_designer.common.naming import GLOBAL_PARAMETER_LOADER_PACKAGE
 from autoware_system_designer.common.parameter_types import coerce_numeric_value, normalize_type_name
 from autoware_system_designer.common.source_location import format_source, source_from_config
 from autoware_system_designer.model.execution import LaunchState
@@ -34,9 +35,6 @@ if TYPE_CHECKING:
     from autoware_system_designer.builder.instances.instances import Instance
 
 logger = logging.getLogger(__name__)
-
-# Package whose launch file sets global parameters outside the system design.
-GLOBAL_PARAMETER_LOADER_PACKAGE = "autoware_global_parameter_loader"
 
 
 def apply_global_parameters(instance: "Instance", config_registry: "ConfigRegistry") -> None:

@@ -1,0 +1,29 @@
+autoware_system_design_format: 0.4.0
+
+name: CanUser.node
+
+description: Dummy consumer of the wrapped CAN frames.
+
+package:
+  name: nested_wrapper_pkg
+  provider: dummy
+
+launch:
+  plugin: nested::CanUser
+  executable: can_user_node
+  node_output: screen
+
+subscribers:
+  - name: frames
+    message_type: can_msgs/msg/Frame
+
+publishers: []
+
+param_files: []
+param_values: []
+
+processes:
+  - name: consume
+    trigger_conditions:
+      - on_input: frames
+    outcomes: []
