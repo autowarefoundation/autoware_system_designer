@@ -91,6 +91,7 @@
     ["max", "maximum chain"],
     ["min", "minimum chain"],
     ["mean", "mean chain"],
+    ["branch", "held branch: waits at a join a later input released"],
     ["late", "late hop: lands after the run started"],
     ["held", "held hop: arrives at the tick, held until the run"],
     ["sampled", "sampled hop: includes the wait to the run"],
@@ -105,6 +106,7 @@
   const LEGEND_NOTES = [
     "≈ a mean folded at an and/or gate · ? a spread missing some sd",
     "a faint block has no measured sample",
+    "a faded gate or hop is off every chain and held at no join",
   ];
 
   class SequenceDiagramModule extends ElkCanvas {
@@ -468,6 +470,7 @@
         });
         hop.info = this.hopInfo(hop);
       });
+      this.heldBranches(group);
       group.stamps = this.gateStamps(group);
       this.chainEnds(group);
 
@@ -676,6 +679,51 @@
       if (eventId) this.zeroIds.set(group.key, eventId);
       else this.zeroIds.delete(group.key);
       this.render({ keepView: true });
+    }
+
+    // Branches held at a join: off every chain, delivering, and feeding a
+    // chain gate whose run their message waits for, released by a later
+    // input. The hop into the join carries how long it is held there; every
+    // gate and hop upstream of it on no chain is held at the same join. A
+    // message that lands after the run it feeds has started is not held.
+    heldBranches(group) {
+      const onChain = (hop) => hop.on.min || hop.on.mean || hop.on.max;
+      const chainGates = new Set(group.endIds);
+      group.hops.forEach((hop) => {
+        if (!onChain(hop)) return;
+        chainGates.add(hop.from);
+        chainGates.add(hop.to);
+      });
+      const delivers = (hop) =>
+        !hop.arrival?.dead &&
+        !group.solution.arrivals.get(hop.from)?.exec?.dead;
+      const timed = STATES[this.state].timed;
+      const holdMs = (hop) =>
+        timed
+          ? T.at(this.placeOf(group, hop.to).start, this.driver) -
+            T.at(this.hopArrival(group, hop), this.driver)
+          : null;
+      group.heldGates = new Map();
+      const queue = [];
+      group.hops.forEach((hop) => {
+        hop.held = null;
+        if (onChain(hop) || !delivers(hop) || !chainGates.has(hop.to)) return;
+        const ms = holdMs(hop);
+        if (ms !== null && ms < -0.05) return;
+        hop.held = { joinId: hop.to, ms: ms === null ? null : Math.max(0, ms) };
+        queue.push([hop.from, hop.to]);
+      });
+      for (let cursor = 0; cursor < queue.length; cursor += 1) {
+        const [id, joinId] = queue[cursor];
+        if (chainGates.has(id) || group.heldGates.has(id)) continue;
+        group.heldGates.set(id, joinId);
+        group.hops.forEach((hop) => {
+          if (hop.to !== id || hop.held || onChain(hop) || !delivers(hop))
+            return;
+          hop.held = { joinId, ms: null };
+          queue.push([hop.from, joinId]);
+        });
+      }
     }
 
     // Where a group's chains stop and where they fold back. A loop-closing
@@ -2116,8 +2164,9 @@
       return observed ? `${declared} · measured ${observed}` : declared;
     }
 
-    // The three chains of a group at full strength, everything else dimmed; an
-    // enumerated chain on show takes the place of all three in its group.
+    // The three chains of a group at full strength, the branches held at their
+    // joins marked, everything else dimmed; an enumerated chain on show takes
+    // the place of all three in its group and dims the rest.
     applyEmphasis(group) {
       const highlight = group === this.activeGroup ? this.highlightEdges : null;
       const chainOf = (hop) => {
@@ -2137,10 +2186,15 @@
         element.classList.remove(
           ...Object.values(CHAIN_CLASS),
           "seq-dim",
+          "seq-held",
           "seq-on-mean-too",
           "seq-mean-diverges",
         );
-        hop.label?.classList.remove(...Object.values(CHAIN_CLASS), "seq-dim");
+        hop.label?.classList.remove(
+          ...Object.values(CHAIN_CLASS),
+          "seq-dim",
+          "seq-held",
+        );
         if (component) {
           element.classList.add(CHAIN_CLASS[component]);
           hop.label?.classList.add(CHAIN_CLASS[component]);
@@ -2154,8 +2208,9 @@
           onGate.set(hop.to, true);
           onGate.set(hop.from, true);
         } else {
-          element.classList.add("seq-dim");
-          hop.label?.classList.add("seq-dim");
+          const style = hop.held && !highlight ? "seq-held" : "seq-dim";
+          element.classList.add(style);
+          hop.label?.classList.add(style);
           element.setAttribute("marker-end", "url(#arrowhead-step-0)");
         }
         if (hop.on.mean && !hop.on.max && !hop.on.min && !highlight) {
@@ -2163,9 +2218,13 @@
         }
       });
       group.gates.forEach((gate) => {
+        const held =
+          !highlight && !onGate.get(gate.id) && group.heldGates.has(gate.id);
+        gate.element?.classList.toggle("seq-held", held);
         gate.element?.classList.toggle(
           "seq-dim",
-          !onGate.get(gate.id) &&
+          !held &&
+            !onGate.get(gate.id) &&
             !group.sources.has(gate.id) &&
             !group.endIds.includes(gate.id),
         );
@@ -2340,7 +2399,20 @@
       }
       if (hop.info?.stamp)
         lines.push(`stamp ${this.stampText(hop.info.stamp)}`);
+      const held = this.heldText(hop.held);
+      if (held) lines.push(held);
       return lines.join("\n");
+    }
+
+    // A held branch: the join it waits at, and how long the hop into the
+    // join is held there.
+    heldText(held) {
+      if (!held) return null;
+      const join = this.graph.events.get(held.joinId);
+      const at = `${this.graph.ownerOf(held.joinId)?.name}:${join?.name}`;
+      return held.ms === null
+        ? `held at ${at}: a later input released its run`
+        : `held ${T.formatMs(held.ms)} at ${at}: a later input released its run`;
     }
 
     // How a chain stops: the loop it closes, or what its last message met.
@@ -2691,6 +2763,17 @@
           fold: arrival.fold,
           rows: [
             ...this.stateRows(arrival),
+            ...(group.heldGates.has(gate.id)
+              ? [
+                  {
+                    label: "held",
+                    value: this.heldText({
+                      joinId: group.heldGates.get(gate.id),
+                      ms: null,
+                    }),
+                  },
+                ]
+              : []),
             ...this.triggerRows(gate),
             ...this.gateStampRows(group, gate),
             ...this.latencyRows(arrival),
@@ -2748,6 +2831,9 @@
           fold: arrival.fold,
           rows: [
             ...this.stateRows(arrival, hop.arrival),
+            ...(hop.held
+              ? [{ label: "held", value: this.heldText(hop.held) }]
+              : []),
             ...this.hopRateRows(hop),
             ...this.recordRows(hop),
             ...this.latencyRows(arrival, hop.comm),
@@ -3333,6 +3419,7 @@
       line.setAttribute("d", "M 2 7 L 24 7");
       line.classList.add("seq-hop");
       if (kind === "late") line.classList.add("seq-hop-late");
+      else if (kind === "branch") line.classList.add("seq-held");
       else if (kind === "sampled") line.classList.add("seq-hop-sampled");
       else line.classList.add(CHAIN_CLASS[kind]);
       return line;

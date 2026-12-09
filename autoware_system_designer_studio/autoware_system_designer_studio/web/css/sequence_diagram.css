@@ -155,6 +155,23 @@ text.seq-on-mean {
   opacity: 0.28;
 }
 
+/* A branch held at a join: it ran and delivered, and its message waited at
+   the join for a later input to release the run. */
+path.seq-held {
+  stroke: var(--seq-held, #5a7fa8);
+  stroke-width: 1.2px;
+}
+
+text.seq-held {
+  fill: var(--seq-held, #5a7fa8);
+  stroke: none;
+}
+
+.seq-held .seq-bar {
+  stroke: var(--seq-held, #5a7fa8);
+  stroke-width: 1.4px;
+}
+
 /* A loop end: the arc from a gate back to the one its message rejoins; the
    edge is cut from the solve. */
 .seq-loop {
