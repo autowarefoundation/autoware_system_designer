@@ -1,6 +1,6 @@
-// Unit tests for the live state the diagrams overlay: member states keyed by
-// node path with composables following their container, restart counts read
-// per launch, and the live cost wrapper that kills a dead member's gates.
+// Unit tests for the live member states the Launch maps draw: states keyed by
+// node path with composables following their container, and restart counts
+// read per launch.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -160,6 +160,6 @@ test("restart counts are read from the daemon's member record", () => {
   assert.equal(live.restartsOf("/a/alpha"), null);
 });
 
-test("the overlay switch off leaves no state for the diagrams", () => {
+test("a mode without entities has no member state", () => {
   assert.equal(launch.memberStates([], "pkg:Sys", "default").size, 0);
 });

@@ -524,11 +524,10 @@ the foot of the tree gives each mark's shape and colour.
 
 ### Live monitoring
 
-The Explore activity overlays the live state of the launched members on the sequence diagram
-while a daemon serves the page. The diagram treats the process gates of a member that is down as
-dead, so the fold rules carry the outage along the chains: an or gate keeps to its live branches,
-an and gate waiting on a dead one is dead itself. States come from the same `member` events as the
-Launch monitor, with a composable node following its container.
+The live state of the launched members is drawn by the Launch views (Control and Resources maps,
+the Logs member tree). While a window of the shown mode is not yet recorded (waiting for a stable
+system, recording, closed or analyzing), Explore hands its state to the sequence diagram, whose
+measured state names it in place of the chains when it has no measured chain to draw.
 
 The daemon polls the record root while an event stream is open (one directory listing per
 `<package>/<system>/latency/<mode>`, every 2 s) and publishes `records.changed` once a new record

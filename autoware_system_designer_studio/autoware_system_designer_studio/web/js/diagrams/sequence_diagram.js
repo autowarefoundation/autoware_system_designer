@@ -122,6 +122,7 @@
       this.driver = "mean";
       this.measured = null; // loaded measurement, see latency_source.js
       this.measuredFromFile = false; // the measurement was dropped in, not the mode's record
+      this.measuring = null; // label of the mode's window not yet recorded, see explore/measure_follow.js
       this.pxPerMs = null;
       this.fitPxPerMs = null;
       this.legendOpen = false;
@@ -177,6 +178,14 @@
         this.pxPerMs = null;
         this.solveAndRender();
       } else this.render();
+    }
+
+    // The state of the mode's window not yet recorded, null without one; the
+    // measured state names it where it draws no chain.
+    setMeasuring(label) {
+      if (label === this.measuring) return;
+      this.measuring = label;
+      if (this.groups.length) this.render();
     }
 
     // A loaded measurement opens the measured state.
@@ -251,6 +260,10 @@
           spec.sourceIds.map((id) => this.graph.events.get(id).ownerId),
         );
         group.trivial = group.gates.every((gate) => owners.has(gate.ownerId));
+        group.measured = group.gates.some(
+          (gate) =>
+            group.solution.arrivals.get(gate.id)?.exec?.source === "measured",
+        );
         return group;
       });
       this.groups.sort((a, b) => {
@@ -268,10 +281,11 @@
           hop.id = `sq_hop_${index}_${hopIndex}`;
         });
       });
+      const visible = this.visibleGroups();
       this.activeGroup =
-        this.groups.find((group) => group.key === activeKey) ||
-        this.visibleGroups()[0] ||
-        this.groups[0];
+        visible.find((group) => group.key === activeKey) ||
+        visible[0] ||
+        (this.state === "measured" ? null : this.groups[0]);
       this.render();
     }
 
@@ -348,8 +362,30 @@
       return `declared ${this.rateLabel(declared)} · measured ${this.rateLabel(hit.rate_hz)} (${hit.via})`;
     }
 
+    // The groups drawn: single-node ones only when asked for, and in the
+    // measured state only those with a measured run.
     visibleGroups() {
-      return this.groups.filter((group) => this.showTrivial || !group.trivial);
+      return this.groups.filter(
+        (group) =>
+          (this.showTrivial || !group.trivial) &&
+          (this.state !== "measured" || group.measured),
+      );
+    }
+
+    // Why the measured state draws no chain, null while it draws one.
+    emptyNote(groups) {
+      if (this.state !== "measured" || groups.length) return null;
+      const pending = this.measuring
+        ? `measure: ${this.measuring}; the measured view opens once its record lands`
+        : null;
+      if (!this.measured) return pending || "No measurement loaded.";
+      const trivial = this.groups.some(
+        (group) => group.measured && group.trivial,
+      );
+      const none = trivial
+        ? `${this.measured.label} measured single-node chains only; show them with "single-node chains"`
+        : `${this.measured.label} has no measured run of this design`;
+      return pending ? `${pending}. ${none}.` : `${none}.`;
     }
 
     // ── View model ──────────────────────────────────────────────────────────────
@@ -1121,8 +1157,10 @@
       this.width = right + VIEW.padRight;
       this.height = this.layoutGroups() + VIEW.padBottom;
 
+      const note = this.emptyNote(groups);
       groups.forEach((group) => this.drawGroup(group));
-      this.drawAxis();
+      if (note) this.axisRuler = null;
+      else this.drawAxis();
       groups.forEach((group) => {
         group.hops.forEach((hop) => this.drawHop(group, hop));
         group.gates.forEach((gate) => this.drawGate(group, gate));
@@ -1134,6 +1172,12 @@
 
       if (toolbar) this.container.appendChild(toolbar);
       else this.renderToolbar();
+      if (note) {
+        const box = document.createElement("div");
+        box.className = "seq-empty";
+        box.textContent = note;
+        this.container.appendChild(box);
+      }
       this.placeCanvas();
       if (keepView) this.updateTransform();
       else this.fitToScreen();
@@ -2909,7 +2953,7 @@
           ...Object.entries(STATES).map(([state, spec]) =>
             button(
               state === "measured" && !this.measured
-                ? "measured (drop a latency file)"
+                ? `measured (${this.measuring ? `${this.measuring}…` : "drop a latency file"})`
                 : spec.button,
               () => this.setState(state),
               this.state === state,
@@ -3071,7 +3115,20 @@
 
     countersText() {
       const groups = this.visibleGroups();
-      const hidden = this.groups.length - groups.length;
+      const trivial = this.groups.filter(
+        (group) => group.trivial && !this.showTrivial,
+      ).length;
+      const unmeasured =
+        this.state === "measured"
+          ? this.groups.filter(
+              (group) =>
+                !group.measured && (this.showTrivial || !group.trivial),
+            ).length
+          : 0;
+      const hidden = [
+        trivial && `${trivial} single-node`,
+        unmeasured && `${unmeasured} unmeasured`,
+      ].filter(Boolean);
       const nodes = new Set();
       let gates = 0;
       let hops = 0;
@@ -3085,7 +3142,7 @@
         unknown += group.solution.unknownGates.length;
       });
       const parts = [
-        `${groups.length} chain${groups.length === 1 ? "" : "s"}${hidden ? ` (${hidden} single-node hidden)` : ""}`,
+        `${groups.length} chain${groups.length === 1 ? "" : "s"}${hidden.length ? ` (${hidden.join(", ")} hidden)` : ""}`,
         `${nodes.size} nodes`,
         `${gates} gates`,
         `${hops} hops`,
@@ -3094,6 +3151,7 @@
       if (unknown) parts.push(`${unknown} gates without a type (folded as or)`);
       if (this.activeGroup) parts.push(`active: ${this.activeGroup.title}`);
       if (this.highlightEdges) parts.push("showing one enumerated chain");
+      if (this.measuring) parts.push(`measure: ${this.measuring}`);
       if (this.measured) {
         const units = this.measured.units || [];
         parts.push(
