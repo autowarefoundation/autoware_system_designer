@@ -98,13 +98,16 @@ peripherals:
       - name: can_interface
         value: host_interface
 
+parameter_sets: [VehicleInfo.parameter_set]
+
 global_parameters:
-  param_files:
-    - $(find-pkg-share autoware_system_designer_demo_systems)/config/vehicle_info.param.yaml
   param_values:
     - name: use_sim_time
       type: bool
       value: false
+    - name: use_hardware_timestamp
+      type: bool
+      value: true
 
 components:
   - name: sensing
@@ -209,6 +212,10 @@ connections:
 
 # mode configuration
 simulation:
+  remove:
+    global_parameters:
+      param_values:
+        - use_hardware_timestamp
   override:
     global_parameters:
       param_values:
