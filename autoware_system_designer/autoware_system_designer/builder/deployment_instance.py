@@ -15,7 +15,19 @@
 import logging
 from typing import Callable, Dict
 
-from autoware_system_designer.builder.compute_units import check_component_compute_units
+from autoware_system_designer.builder.compute_units import (
+    apply_default_communication_domain,
+    check_communication_domains,
+    check_component_compute_units,
+)
+from autoware_system_designer.builder.domain_bridges import (
+    DomainBridgeCarriage,
+    apply_bridge_names,
+    apply_domain_bridges,
+    carry_domain_bridges,
+    check_domain_bridges,
+    scope_instances_by_domain,
+)
 from autoware_system_designer.builder.instances.instance_tree import set_instances
 from autoware_system_designer.builder.instances.instances import Instance
 from autoware_system_designer.builder.parameters.parameter_resolver import ParameterResolver
@@ -38,6 +50,10 @@ class DeploymentInstance(Instance):
 
     def __init__(self, name: str):
         super().__init__(name)
+        # Compute units placed in the default communication domain, with that domain.
+        self.defaulted_compute_units: Dict[str, str] = {}
+        # What the domain bridges carry; empty until the connections are set.
+        self.domain_bridges = DomainBridgeCarriage()
 
     def set_system(
         self,
@@ -45,8 +61,12 @@ class DeploymentInstance(Instance):
         config_registry,
         package_paths: Dict[str, str],
         snapshot_callback: Callable[[str, Exception | None], None] | None = None,
+        domain_bridge_config_dir: str = "",
     ) -> None:
-        """Set system for this deployment instance."""
+        """Set system for this deployment instance.
+
+        *domain_bridge_config_dir* is where a launched domain bridge finds its generated configuration.
+        """
 
         def _snapshot(step: str, error: Exception | None = None) -> None:
             if snapshot_callback:
@@ -83,8 +103,13 @@ class DeploymentInstance(Instance):
 
             # 1. set component instances
             check_component_compute_units(system_config)
+            check_communication_domains(system_config)
+            self.defaulted_compute_units = apply_default_communication_domain(system_config)
+            check_domain_bridges(system_config)
             logger.info(f"Instance '{self.name}': setting component instances")
             set_instances(self, system_config.full_name, config_registry)
+            apply_domain_bridges(self, domain_bridge_config_dir)
+            scope_instances_by_domain(self)
             self.check_duplicate_node_path()
             _snapshot("1_parse")
 
@@ -95,8 +120,10 @@ class DeploymentInstance(Instance):
             current_step = "connections"
             logger.info(f"Instance '{self.name}': setting connections")
             self.link_manager.set_links()
+            apply_bridge_names(self)
             self.check_duplicate_port_path()
             self.check_ports()
+            self.domain_bridges = carry_domain_bridges(self)
             _snapshot("2_connections")
 
             # 3. finalize parameters (resolve substitutions); the topology reads the effective values
@@ -113,18 +140,18 @@ class DeploymentInstance(Instance):
             raise
 
     def check_duplicate_node_path(self) -> None:
-        """Check for duplicate normalized (namespace + name) node paths.
+        """Check for duplicate normalized (namespace + name) node paths within a communication domain.
 
-        Components/modules may share namespaces. Node instances must have unique
+        Components/modules may share namespaces. Node instances of one domain must have unique
         normalized paths generated from namespace + node name.
         """
-        node_path_map: Dict[str, Instance] = {}
+        node_path_map: Dict[tuple, Instance] = {}
         for inst in self.iter_tree():
             if inst.entity_type != "node":
                 continue
             node_path = Namespace(list(Namespace.from_path(inst.namespace)) + ([inst.name] if inst.name else []))
             normalized_path = node_path.to_string()
-            other = node_path_map.setdefault(normalized_path, inst)
+            other = node_path_map.setdefault((inst.communication_domain, normalized_path), inst)
             if other is not inst:
                 raise ValidationError(
                     f"Duplicate node path found: '{normalized_path}'. "
@@ -133,7 +160,7 @@ class DeploymentInstance(Instance):
                 )
 
     def check_duplicate_port_path(self) -> None:
-        """Every port of the tree has its own path; ids and default topics derive from it.
+        """Every port of a communication domain has its own path; ids and default topics derive from it.
 
         Two instances placed on one path collide here when they define a port of the same name.
         """
@@ -141,7 +168,7 @@ class DeploymentInstance(Instance):
         for inst in self.iter_tree():
             manager = inst.link_manager
             for port in (*manager.in_ports.values(), *manager.out_ports.values()):
-                key = (isinstance(port, InPort), tuple(port.namespace), port.name)
+                key = (inst.communication_domain, isinstance(port, InPort), tuple(port.namespace), port.name)
                 other = owners.setdefault(key, inst)
                 if other is not inst:
                     raise ValidationError(

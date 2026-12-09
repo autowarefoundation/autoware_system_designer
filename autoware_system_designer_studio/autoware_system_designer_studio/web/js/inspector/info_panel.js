@@ -28,6 +28,8 @@
     "latency",
     "chains",
     "measurement",
+    // Shown with communication_domain.
+    "domain_id",
   ]);
 
   // Parameter source -> badge label; the matching colors live in css/inspector.css.
@@ -69,11 +71,12 @@
 
   // ── Cards ───────────────────────────────────────────────────────────────────
 
-  function topicCard(topic) {
+  // A topic name is unique within its communication domain.
+  function topicCard(topic, domain) {
     const row = element("div", "info-row");
     const value = Array.isArray(topic) ? "/" + topic.join("/") : topic;
     row.appendChild(element("span", "info-value info-value-full", value));
-    return card("Topic", row);
+    return card(domain ? `Topic in ${domain}` : "Topic", row);
   }
 
   function infoCard(data) {
@@ -82,7 +85,11 @@
       .map(([key, value]) => {
         const row = element("div", "info-row");
         row.appendChild(element("span", "info-label", `${key}:`));
-        row.appendChild(element("span", "info-value", scalarText(value)));
+        const text =
+          key === "communication_domain"
+            ? SD.domainLabel(value, data.domain_id)
+            : scalarText(value);
+        row.appendChild(element("span", "info-value", text));
         return row;
       });
     return rows.length ? card("Info", ...rows) : null;
@@ -525,7 +532,13 @@
     panel.innerHTML = "";
 
     const cards = [
-      data.topic ? topicCard(data.topic) : null,
+      data.topic
+        ? topicCard(
+            data.topic,
+            data.communication_domain &&
+              SD.domainLabel(data.communication_domain, data.domain_id),
+          )
+        : null,
       data.global_topic ? globalTopicCard(data.global_topic) : null,
       data.event ? eventCard(data.event) : null,
       data.latency ? latencyCard(data.latency) : null,

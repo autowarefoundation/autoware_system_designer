@@ -27,7 +27,10 @@ from typing import Any, Dict
 # 1.1: parameter types are canonical ROS 2 names; presentation data (vis_guide) is not exported.
 # 1.2: metadata carries the declared compute units of the mode.
 # 1.3: parameter values keep their native type; a null parameter type marks text typed at launch.
-SCHEMA_VERSION = "1.3"
+# 1.4: a compute unit in a communication domain carries `communication_domain` and, with an identifier,
+#      `domain_id`; an instance carries the `communication_domain` it runs in; metadata lists the
+#      `domain_bridges` with the topics and services each carries.
+SCHEMA_VERSION = "1.4"
 
 # Serialized record shapes (JSON objects), keyed as written by model.serde.
 EventData = Dict[str, Any]

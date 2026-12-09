@@ -17,10 +17,10 @@
 import pytest
 from pipeline_harness import run_pipeline, stage_case
 
-from autoware_system_designer.builder.compute_units import check_component_compute_units
+from autoware_system_designer.builder.compute_units import check_communication_domains, check_component_compute_units
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.deploy import load_build_artifacts
-from autoware_system_designer.model.config import ComputeUnit
+from autoware_system_designer.model.config import CommunicationDomain, ComputeUnit
 from autoware_system_designer.parser.data_parser import ConfigParser
 from autoware_system_designer.schema.yaml_schema import get_semantic_checks
 
@@ -300,3 +300,113 @@ def test_export_carries_the_reference_latency_and_no_visualization(tmp_path):
     assert sorted(p.name for p in exported.iterdir()) == ["default_latency.json"]
     assert (exported / "default_latency.json").read_text() == (latency_dir / "default_latency.json").read_text()
     assert not (run.exports_dir / "visualization").exists()
+
+
+DOMAIN_SYSTEM = """\
+autoware_system_design_format: 0.5.0
+
+name: Probe.system
+
+communication_domains:
+  - name: main
+    id: {main_id}
+  - name: mrm
+    id: {mrm_id}
+  - name: free
+
+compute_units:
+  - name: main_ecu
+    communication_domain: {unit_domain}
+
+components:
+  - name: a
+    entity: A.node
+    compute_unit: main_ecu
+
+connections: []
+"""
+
+
+def _domain_system(tmp_path, main_id="1", mrm_id="3", unit_domain="main"):
+    path = tmp_path / "Probe.system.yaml"
+    path.write_text(DOMAIN_SYSTEM.format(main_id=main_id, mrm_id=mrm_id, unit_domain=unit_domain))
+    return path
+
+
+def test_parser_builds_typed_communication_domains(tmp_path):
+    config = ConfigParser().parse_entity_file(str(_domain_system(tmp_path)))
+    assert config.communication_domains == [
+        CommunicationDomain(name="main", id=1),
+        CommunicationDomain(name="mrm", id=3),
+        CommunicationDomain(name="free"),
+    ]
+    assert config.compute_units == [ComputeUnit(name="main_ecu", communication_domain="main")]
+    check_communication_domains(config)
+
+
+@pytest.mark.parametrize("value", ["-1", "1.5", "true", '"1"'])
+def test_invalid_domain_id_is_rejected_by_schema(tmp_path, value):
+    with pytest.raises(ValidationError) as excinfo:
+        ConfigParser().parse_entity_file(str(_domain_system(tmp_path, main_id=value)))
+    assert "/communication_domains/0/id" in str(excinfo.value)
+
+
+def test_undeclared_domain_of_a_unit_is_an_issue(tmp_path):
+    text = DOMAIN_SYSTEM.format(main_id=1, mrm_id=3, unit_domain="ghost")
+    issues = _system_issues(text)
+    assert [issue.yaml_path for issue in issues] == ["/compute_units/0/communication_domain"]
+    assert "ghost" in issues[0].message
+
+
+def test_resolved_check_rejects_shared_identifiers_and_undeclared_domains(tmp_path):
+    config = ConfigParser().parse_entity_file(str(_domain_system(tmp_path)))
+    config.compute_units.append(ComputeUnit(name="late_ecu", communication_domain="ghost"))
+    with pytest.raises(ValidationError) as excinfo:
+        check_communication_domains(config)
+    assert "late_ecu" in str(excinfo.value) and "ghost" in str(excinfo.value)
+
+    config = ConfigParser().parse_entity_file(str(_domain_system(tmp_path)))
+    config.communication_domains[1].id = 1
+    with pytest.raises(ValidationError) as excinfo:
+        check_communication_domains(config)
+    assert "'main' and 'mrm'" in str(excinfo.value)
+
+
+def _stage_multi_with_domains(tmp_path, sub_id=2):
+    workspace = stage_case("compute_units", tmp_path)
+    system = workspace / "units_pkg" / "Multi.system.yaml"
+    text = system.read_text()
+    text = text.replace(
+        "compute_units:\n",
+        f"communication_domains:\n  - name: sub\n    id: {sub_id}\n  - name: free\n\ncompute_units:\n",
+    )
+    text = text.replace("  - name: sub_ecu\n", "  - name: sub_ecu\n    communication_domain: sub\n")
+    text = text.replace("  - name: remote_ecu\n", "  - name: remote_ecu\n    communication_domain: free\n")
+    system.write_text(text)
+    return workspace
+
+
+def test_unit_launcher_sets_the_identifier_of_the_unit_domain(tmp_path):
+    workspace = _stage_multi_with_domains(tmp_path)
+    run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
+
+    artifacts = load_build_artifacts(str(run.out_root), run.system_name)
+    # A unit declaring no domain takes the default one; a domain without an identifier exports none.
+    assert [unit.get("communication_domain") for unit in artifacts.compute_units] == ["sub", "sub", "free"]
+    assert [unit.get("domain_id") for unit in artifacts.compute_units] == [2, 2, None]
+    assert "domain_id" not in artifacts.compute_units[2]
+
+    for mode in ("default", "solo"):
+        units = {unit["name"]: unit for unit in run.structure(mode)["metadata"]["compute_units"]}
+        assert units["sub_ecu"]["communication_domain"] == "sub" and units["sub_ecu"]["domain_id"] == 2
+        assert units["main_ecu"]["communication_domain"] == "sub"
+        for unit in ("sub_ecu", "main_ecu"):
+            launcher = (run.launcher_dir(mode) / unit / f"{unit}.launch.xml").read_text()
+            assert '<set_env name="ROS_DOMAIN_ID" value="2"/>' in launcher
+
+
+def test_launcher_rejects_an_identifier_that_is_no_ros_domain(tmp_path):
+    workspace = _stage_multi_with_domains(tmp_path, sub_id=233)
+    with pytest.raises(Exception) as excinfo:
+        run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
+    assert "identifier 233 is no ROS domain" in str(excinfo.value)

@@ -40,6 +40,11 @@
     },
   };
 
+  // Display text of a communication domain: "main (1)" with an identifier,
+  // "main" without one.
+  SD.domainLabel = (name, id) =>
+    Number.isInteger(id) ? `${name} (${id})` : name || "";
+
   // Preference naming the system shown last, by id; the site opens on it.
   SD.LAST_SYSTEM_KEY = "workbench.lastSystem";
 

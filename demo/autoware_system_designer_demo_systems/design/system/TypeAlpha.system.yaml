@@ -2,7 +2,7 @@ autoware_system_design_format: 0.5.0
 
 name: TypeAlpha.system
 
-description: Demo system Type Alpha - dummy sensing, map, localization, perception, planning, control, vehicle and system components spread over four onboard ECUs, with a simulation mode that swaps the perception module.
+description: Demo system Type Alpha - dummy sensing, map, localization, perception, planning, control, vehicle and system components spread over four onboard ECUs, a minimal risk maneuver unit in a communication domain of its own bridged to the main one, and a simulation mode that swaps the perception module.
 
 arguments:
   - name: vehicle_id
@@ -24,15 +24,38 @@ modes:
   - name: simulation
     description: Simulation mode
 
+communication_domains:
+  - name: main
+    description: Driving stack.
+    id: 1
+    prefix: /main
+  - name: mrm
+    description: Minimal risk maneuver, joined to the main domain by the mrm bridge.
+    id: 3
+    prefix: /mrm
+
 compute_units:
   - name: sensing_perception
     description: Sensing and perception.
+    communication_domain: main
   - name: map_localization
     description: Map and localization.
+    communication_domain: main
   - name: planning_control
     description: Planning and control.
+    communication_domain: main
   - name: vehicle_system
     description: Vehicle interface and system monitoring.
+    communication_domain: main
+  - name: mrm
+    description: Minimal risk maneuver and the bridge to the main domain.
+    communication_domain: mrm
+
+domain_bridges:
+  - name: mrm_bridge
+    type: ros2_domain_bridge
+    compute_unit: mrm
+    domains: [main, mrm]
 
 peripherals:
   - name: lidar_top
@@ -120,6 +143,9 @@ components:
   - name: robot_state_publisher
     entity: RobotStatePublisherDummy.node
     compute_unit: sensing_perception
+  - name: mrm
+    entity: MrmDummy.node
+    compute_unit: mrm
 
 node_groups:
   - name: pointcloud_container
@@ -173,6 +199,13 @@ connections:
     - system.subscriber.control_cmd
   - - system.publisher.emergency_control_cmd
     - control.subscriber.emergency_control_cmd
+  # the minimal risk maneuver hears the main domain and answers into it; the mrm bridge carries these
+  - - localization.publisher.kinematic_state
+    - mrm.subscriber.kinematics
+  - - system.publisher.emergency_control_cmd
+    - mrm.subscriber.emergency_control_cmd
+  - - mrm.publisher.control_cmd
+    - control.subscriber.mrm_control_cmd
 
 # mode configuration
 simulation:

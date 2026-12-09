@@ -174,8 +174,8 @@ def _format_version_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
             message=result.message,
             yaml_path="/autoware_system_design_format",
         )
-    # minor_newer is intentionally not emitted here; SchemaIssues are
-    # treated as hard errors by validate_all().  The minor-version
+    # newer is intentionally not emitted here; SchemaIssues are
+    # treated as hard errors by validate_all().  The newer-version
     # warning is handled at the config_registry and linter layers.
 
 
@@ -233,6 +233,98 @@ def _system_compute_unit_semantics(config: Dict[str, Any]) -> Iterable[SchemaIss
             issue = _component_compute_unit_issue(component, names, f"{base_path}/{idx}/compute_unit")
             if issue is not None:
                 issues.append(issue)
+    return issues
+
+
+def _system_communication_domain_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
+    """Declared communication domains are unique and every compute unit's domain is a declared one.
+
+    A variant file inherits the declarations from its base and is checked on the resolved system at build time.
+    """
+    if "base" in config:
+        return []
+    domains = config.get("communication_domains")
+    domains = domains if isinstance(domains, list) else []
+    issues: List[SchemaIssue] = []
+    names: List[str] = []
+    for idx, domain in enumerate(domains):
+        if not isinstance(domain, dict):
+            continue
+        name = domain.get("name")
+        if name in names:
+            issues.append(
+                SchemaIssue(
+                    message=f"Duplicate communication domain '{name}'", yaml_path=f"/communication_domains/{idx}/name"
+                )
+            )
+        names.append(name)
+    units = config.get("compute_units")
+    for idx, unit in enumerate(units if isinstance(units, list) else []):
+        domain = unit.get("communication_domain") if isinstance(unit, dict) else None
+        if domain is not None and domain not in names:
+            issues.append(
+                SchemaIssue(
+                    message=(
+                        f"Compute unit '{unit.get('name')}' references undeclared communication domain '{domain}'; "
+                        f"declared communication domains: {names}"
+                    ),
+                    yaml_path=f"/compute_units/{idx}/communication_domain",
+                )
+            )
+    return issues
+
+
+def _system_domain_bridge_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
+    """Declared domain bridges are unique, join declared domains and run on a declared compute unit.
+
+    A variant file inherits the declarations from its base and is checked on the resolved system at build time.
+    """
+    if "base" in config:
+        return []
+    bridges = config.get("domain_bridges")
+    if not isinstance(bridges, list):
+        return []
+
+    def declared(field: str) -> List[Any]:
+        entries = config.get(field)
+        return [entry.get("name") for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
+
+    domains = declared("communication_domains")
+    units = declared("compute_units")
+    issues: List[SchemaIssue] = []
+    names: List[Any] = []
+    for idx, bridge in enumerate(bridges):
+        if not isinstance(bridge, dict):
+            continue
+        name = bridge.get("name")
+        if name in names:
+            issues.append(
+                SchemaIssue(message=f"Duplicate domain bridge '{name}'", yaml_path=f"/domain_bridges/{idx}/name")
+            )
+        names.append(name)
+        bridge_domains = bridge.get("domains")
+        for domain in bridge_domains if isinstance(bridge_domains, list) else []:
+            if domain not in domains:
+                issues.append(
+                    SchemaIssue(
+                        message=(
+                            f"Domain bridge '{name}' references undeclared communication domain '{domain}'; "
+                            f"declared communication domains: {domains}"
+                        ),
+                        yaml_path=f"/domain_bridges/{idx}/domains",
+                    )
+                )
+        unit = bridge.get("compute_unit")
+        if unit is not None and unit not in units:
+            issues.append(
+                SchemaIssue(
+                    message=(
+                        f"Domain bridge '{name}' references undeclared compute unit '{unit}'; "
+                        f"declared compute units: {units}"
+                    ),
+                    yaml_path=f"/domain_bridges/{idx}/compute_unit",
+                )
+            )
     return issues
 
 
@@ -312,11 +404,15 @@ def get_semantic_checks(
         return (
             _format_version_semantics,
             _system_compute_unit_semantics,
+            _system_communication_domain_semantics,
+            _system_domain_bridge_semantics,
             _variant_forbidden_root_fields_semantics(
                 forbidden_fields=(
                     "modes",
                     "parameter_sets",
+                    "communication_domains",
                     "compute_units",
+                    "domain_bridges",
                     "peripherals",
                     "components",
                     "connections",

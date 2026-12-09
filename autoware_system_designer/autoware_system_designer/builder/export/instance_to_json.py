@@ -23,6 +23,7 @@ instance's managers.
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict
 
+from autoware_system_designer.builder.compute_units import compute_unit_records
 from autoware_system_designer.builder.ee_architecture import peripheral_nodes
 from autoware_system_designer.model.export_schema import (
     SCHEMA_VERSION,
@@ -81,6 +82,9 @@ def collect_instance_data(instance: "Instance") -> InstanceData:
         "events": _collect_events(instance),
         "parameters": _collect_parameters(instance),
     }
+    # Names of the instance and of its ports are unique within this communication domain.
+    if instance.communication_domain:
+        data["communication_domain"] = instance.communication_domain
 
     if instance.entity_type == "node":
         data["package"] = instance.launch_manager.package_name
@@ -140,7 +144,7 @@ def _collect_parameter_files(instance: "Instance") -> list[ParameterFileData]:
 def _collect_compute_units(instance: "Instance") -> list[Dict[str, Any]]:
     """Compute units declared by the system config in effect for this mode."""
     configuration = getattr(instance, "configuration", None)
-    return dump(getattr(configuration, "compute_units", None) or [])
+    return compute_unit_records(configuration) if getattr(configuration, "compute_units", None) else []
 
 
 def _node_paths(instance: "Instance", paths: set) -> set:
@@ -177,6 +181,10 @@ def collect_system_structure(instance: "Instance", system_name: str, mode: str) 
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "compute_units": _collect_compute_units(instance),
     }
+    # A deployment instance holds what its bridges carry once its connections are set.
+    carriage = getattr(instance, "domain_bridges", None)
+    if carriage is not None and carriage.records:
+        metadata["domain_bridges"] = carriage.records
     peripherals = _collect_peripherals(instance)
     if peripherals:
         metadata["peripherals"] = peripherals

@@ -24,6 +24,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import re
 import sys
 from pathlib import Path
@@ -34,6 +35,7 @@ from ._impl.core.commands import MemberStates, RuntimeCommands
 from ._impl.core.config import ActorConfig
 from ._impl.core.control_channel import ControlChannel
 from ._impl.core.coordinator import ensure_output_dir
+from ._impl.core.domain import apply_domain_id, launch_domain
 from ._impl.core.stdin_console import COMMANDS as CONSOLE_COMMANDS
 from ._impl.core.stdin_console import run_console
 from ._impl.measure.clock import CLOCK_AUTO, CLOCK_CHOICES
@@ -41,6 +43,7 @@ from ._impl.measure.monitor import RateMonitor, RatesRecorder
 from ._impl.measure.node_graph import NodeGraph
 from ._impl.measure.session import TRACE_SUBDIR, MeasureOptions, MeasureSession, default_latency_out
 from ._impl.measure.tracer import TracerArming, TracerSwitches, locate_tracer
+from ._impl.replay.middleware import replay_middleware
 from ._impl.ros2.builder import populate_builder
 from ._impl.ros2.common.substitutions import bind_variables, resolve_argument_values, unresolved_var_names
 from ._impl.ros2.launching_side import add_launching_side
@@ -185,6 +188,21 @@ def launch_from_json(
     data = bind_deploy_arguments(data, json_path, deploy=deploy, overrides=arguments or {})
     bind_launching_side(data["data"], json_path, deploy=deploy, overrides=arguments or {})
 
+    # The runtime's own endpoints read the process environment, the members inherit it.
+    domain = launch_domain(data, ecu)
+    domain_variable = replay_middleware().domain_id_variable
+    replaced = apply_domain_id(domain, os.environ, domain_variable)
+    if domain.name is not None:
+        logger.info(
+            "communication domain %s%s",
+            domain.name,
+            (
+                ""
+                if domain.id is None or not domain_variable
+                else f": {domain_variable}={domain.id}" + (f" (the environment had {replaced})" if replaced else "")
+            ),
+        )
+
     out_dir = output_dir or ensure_output_dir()
     logger.info("logs: %s", out_dir)
 
@@ -241,6 +259,8 @@ def launch_from_json(
                 deploy=deploy,
                 members=coord.names(),
                 launch=launch_id,
+                communication_domain=domain.name,
+                domain_id=domain.id,
             )
         except OSError as exc:
             logger.warning("cannot write %s: %s", out_dir / RUN_MANIFEST, exc)

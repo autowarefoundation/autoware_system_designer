@@ -62,13 +62,17 @@ def generate_unique_id(namespace: list[str], *components: str) -> str:
     then computing a SHA256 hash and taking the first 16 characters prefixed with 'id_'.
 
     Args:
-        namespace: Ordered list of namespace segments (already split, no leading slash).
+        namespace: Ordered list of namespace segments (already split, no leading slash); a
+            ``Namespace`` adds its communication domain, so equal paths of two domains differ.
         *components: Optional additional name parts to append for specificity.
 
     Returns:
         A sanitized unique identifier string stable across nodes.
     """
     parts: list[str] = []
+    domain = getattr(namespace, "domain", "")
+    if domain:
+        parts.append(f"domain:{domain}")
     if namespace:
         parts.extend(namespace)
     for comp in components:

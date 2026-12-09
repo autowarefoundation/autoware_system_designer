@@ -65,14 +65,22 @@
 
   const isDirectNode = (instance) => !instance?.children?.length;
 
-  // Direct nodes of `root` with no port on a link.
+  // Direct nodes of `root` with no port on a link. A domain bridge that
+  // carries a topic or service counts as linked: the node diagram routes the
+  // links it carries through it.
   function unlinkedNodes(root) {
     const linked = new Set();
     (root?.links || []).forEach((link) => {
       linked.add(String(link.from_port?.unique_id));
       linked.add(String(link.to_port?.unique_id));
     });
+    const bridges = new Set(
+      (root?.domain_bridges || [])
+        .filter((bridge) => bridge.topics?.length || bridge.services?.length)
+        .map((bridge) => bridge.node),
+    );
     const isLinked = (node) =>
+      bridges.has(node.path) ||
       [...(node.in_ports || []), ...(node.out_ports || [])].some((port) =>
         linked.has(String(port.unique_id)),
       );
@@ -170,7 +178,6 @@
   // runs on a click on a step.
   function depthMeter(levels, onSelect) {
     const meter = element("div", "depth-meter");
-    meter.style.setProperty("--steps", levels);
     const steps = Array.from({ length: levels }, (_, index) => {
       const step = element("button", "depth-step");
       step.type = "button";

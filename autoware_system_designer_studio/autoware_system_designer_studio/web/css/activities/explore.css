@@ -45,106 +45,106 @@
   border-top: none;
 }
 
-/* Panes run to the panel's edges, their scrollbars on the right edge */
-.component-pane {
-  padding: 8px 0 10px;
-}
-
-.component-pane .panel-section-title,
-.search-pane > .panel-group,
-.search-pane > .search-results,
-.component-body {
-  padding-left: 16px;
-  padding-right: 16px;
-}
-
-.component-pane > .panel-group {
-  flex: 1;
-  min-height: 0;
-}
-
+/* Panes run to the panel's edges: the heads are inset, the bodies scroll
+   with a thin scrollbar in a gutter kept inside the right inset */
+.component-pane,
 .search-pane {
   gap: 8px;
   padding: 8px 0 0;
 }
 
+.component-pane .panel-section-title,
+.search-pane > .panel-group {
+  padding: 0 16px;
+}
+
+.component-pane > .panel-group,
+.component-body,
 .search-pane > .search-results {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  padding-bottom: 10px;
 }
 
-/* Component body: the toggles and the list, scrolling under the title */
+.component-body,
+.search-pane > .search-results {
+  padding: 0 10px 10px 16px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+/* Component body: the toggles over the list of compute units */
 .component-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
+  --depth-step: 14px;
 }
 
-/* Component list: the top-level entities under their compute unit */
+.component-body,
 .component-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.component-group {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 0 6px 4px;
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-}
-
-.component-unit {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 -6px 2px;
-  padding: 4px 6px;
-  background: var(--bg-tertiary);
-  border-bottom: 1px solid var(--border-color);
-  border-radius: 3px 3px 0 0;
-}
-
-.component-unit-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
+/* Rows: a name on the left, its control on the right */
+.component-list-head,
+.component-unit,
 .component-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 0 6px;
 }
 
-.component-row[hidden] {
-  display: none;
-}
-
+.component-unit-name,
 .component-name {
   min-width: 0;
-  padding: 2px 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
+  color: var(--text-primary);
+}
+
+/* Toggles over the whole list, in line with the rows inside the unit borders */
+.component-list-head {
+  margin: 0 1px;
+}
+
+.component-list-head .panel-check {
+  flex: none;
+}
+
+.component-list-head .panel-check:last-child {
+  margin-left: auto;
+}
+
+/* Compute unit: a bordered box of its top-level entities under a head */
+.component-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-bottom: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  overflow: clip;
+}
+
+.component-unit {
+  margin-bottom: 2px;
+  padding-block: 4px;
+  background: var(--bg-tertiary);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.component-unit-name {
+  font-weight: 700;
+}
+
+.component-name {
+  padding: 2px 0;
   text-align: left;
   background: none;
   border: none;
-  color: var(--text-primary);
   cursor: pointer;
 }
 
@@ -152,48 +152,22 @@
   color: var(--border-active);
 }
 
-/* Toggles over the whole component list */
-.component-list-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 7px;
-}
-
-.component-list-head [hidden] {
-  display: none;
-}
-
-.component-list-head .panel-check {
-  flex: none;
-}
-
-.component-list-head .panel-check + .panel-check {
-  margin-left: auto;
-}
-
 /* Depth column: as wide as the deepest component, level 1 on its left edge */
-.depth-head {
+.depth-head,
+.depth-meter {
   flex: none;
   width: calc(var(--depth-steps, 3) * var(--depth-step));
+}
+
+.depth-head {
   font-size: 11px;
   color: var(--text-muted);
 }
 
 /* Depth meter: one step per level of the component, filled up to the drawn
    level; a hovered step previews its level */
-.component-list-head,
-.component-list {
-  --depth-step: 14px;
-}
-
 .depth-meter {
   display: flex;
-  flex: none;
-  margin-right: calc(
-    (var(--depth-steps, 3) - var(--steps)) * var(--depth-step)
-  );
 }
 
 .depth-step {

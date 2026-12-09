@@ -2,7 +2,7 @@ autoware_system_design_format: 0.4.1
 
 name: ControlDummy.node
 
-description: Dummy control node that generates vehicle control, gear, hazard-light and turn-indicator commands from the planned route, reading queued kinematics.
+description: Dummy control node that generates vehicle control, gear, hazard-light and turn-indicator commands from the planned route, reading queued kinematics and the queued control command of the minimal risk maneuver.
 
 package:
   name: autoware_system_designer_demo_nodes
@@ -21,6 +21,8 @@ subscribers:
     message_type: std_msgs/msg/Float64
   - name: emergency_control_cmd
     message_type: std_msgs/msg/Bool
+  - name: mrm_control_cmd
+    message_type: std_msgs/msg/Float32
 
 publishers:
   - name: command/control_cmd
@@ -42,11 +44,17 @@ processes:
       - on_input: kinematics
     outcomes:
       - to_queue: kinematics
+  - name: queue_mrm_control_cmd
+    trigger_conditions:
+      - on_input: mrm_control_cmd
+    outcomes:
+      - to_queue: mrm_control_cmd
   - name: vehicle_control
     trigger_conditions:
       - and:
           - on_input: mission_planning/route
     reads:
       - from_queue: kinematics
+      - from_queue: mrm_control_cmd
     outcomes:
       - to_output: command/control_cmd

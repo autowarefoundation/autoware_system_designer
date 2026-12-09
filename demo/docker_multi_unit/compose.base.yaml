@@ -28,7 +28,7 @@ services:
     init: true
     stop_grace_period: 20s
     environment:
-      ROS_DOMAIN_ID: ${ASD_ROS_DOMAIN_ID:-87}
+      ROS_DOMAIN_ID: ${ASD_ROS_DOMAIN_ID:-1}
       ASD_RMW_IMPLEMENTATION: ${ASD_RMW_IMPLEMENTATION:-}
       ASD_SSHD_PORT: ${ASD_SSHD_PORT:-2222}
     volumes:

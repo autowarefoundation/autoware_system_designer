@@ -1,111 +1,38 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$base": "0.4.0",
   "title": "System Entity Schema 0.5.0",
-  "description": "Schema for autoware_system_design_format system entities",
-  "type": "object",
-  "required": ["name"],
   "properties": {
-    "autoware_system_design_format": {
-      "type": "string"
-    },
-    "name": {
-      "type": "string"
-    },
-    "description": {
-      "type": "string"
-    },
-    "base": {
-      "type": "string"
-    },
-    "override": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "remove": {
-      "type": "object",
-      "additionalProperties": true
-    },
-    "arguments": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["name"],
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": true
-      }
-    },
-    "variables": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["name"],
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "value": {
-            "type": ["string", "number", "boolean", "array"]
-          },
-          "description": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      }
-    },
-    "variable_files": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["name", "value"],
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "value": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      }
-    },
-    "modes": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["name"],
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "default": {
-            "type": "boolean"
-          }
-        },
-        "additionalProperties": false
-      }
-    },
-    "parameter_sets": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
-    },
     "peripherals": {
       "description": "Experimental (E/E architecture): hardware outside the compute units that components talk to, by logical name; an E/E architecture binds each name to a device. Entries are not checked against a schema"
+    },
+    "communication_domains": {
+      "type": "array",
+      "description": "Communication domains of the system. Compute units of one domain exchange topics directly; units of different domains do not",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "Lowercase letters, digits and underscores, starting with a letter; referenced by compute_units[].communication_domain"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Identifier the middleware knows the domain by; the launcher and the runtime hand it to the nodes of the domain's units. Without it the domain is the one of the environment its units are launched in"
+          },
+          "prefix": {
+            "type": "string",
+            "pattern": "^(/[a-z][a-z0-9_]*)+$",
+            "description": "Name prefix the topics and services of this domain take in another domain, across a domain bridge; distinct per domain, required on a bridged domain"
+          }
+        },
+        "additionalProperties": false
+      }
     },
     "compute_units": {
       "type": "array",
@@ -128,96 +55,81 @@
           },
           "requires": {
             "description": "Experimental (E/E architecture): capabilities the unit's execution environment has to provide (e.g. gpu); not checked against a schema"
+          },
+          "communication_domain": {
+            "type": "string",
+            "description": "Name of the declared communication domain the unit's nodes run in; without it the unit runs in the default domain, the declared one of the lowest id"
           }
         },
         "additionalProperties": false
       }
     },
-    "components": {
+    "domain_bridges": {
       "type": "array",
+      "description": "Bridges between communication domains. A bridge carries every connection whose ends lie in its two domains, in either direction",
       "items": {
         "type": "object",
-        "required": ["name", "entity"],
+        "required": ["name", "type", "compute_unit", "domains"],
         "properties": {
           "name": {
-            "type": "string"
-          },
-          "entity": {
-            "type": "string"
-          },
-          "compute_unit": {
-            "type": "string"
-          },
-          "path": {
-            "type": "string"
-          },
-          "parameter_set": {
-            "oneOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            ]
-          },
-          "arguments": {
-            "type": "object",
-            "additionalProperties": true
-          },
-          "description": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      }
-    },
-    "connections": {
-      "type": "array",
-      "items": {
-        "oneOf": [
-          {
-            "type": "array",
-            "minItems": 2,
-            "maxItems": 2,
-            "items": {
-              "type": "string"
-            }
-          },
-          {
-            "type": "object",
-            "minProperties": 2,
-            "maxProperties": 2,
-            "additionalProperties": {
-              "type": "string"
-            }
-          }
-        ]
-      }
-    },
-    "node_groups": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["name", "type", "nodes"],
-        "properties": {
-          "name": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "Lowercase letters, digits and underscores, starting with a letter; the bridge process takes it as its name"
           },
           "type": {
-            "type": "string"
+            "type": "string",
+            "description": "Bridge process, one of the types the designer declares in config/domain_bridge_types.yaml"
           },
-          "nodes": {
+          "compute_unit": {
+            "type": "string",
+            "description": "Declared compute unit the bridge process runs on"
+          },
+          "domains": {
             "type": "array",
+            "description": "The two declared communication domains the bridge joins; both need an id",
             "items": {
               "type": "string"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "uniqueItems": true
+          },
+          "shared_names": {
+            "type": "array",
+            "description": "Topics and services the bridge carries under one name in both domains; every other one takes the prefix of its domain on the far side",
+            "items": {
+              "type": "string",
+              "pattern": "^/"
+            },
+            "uniqueItems": true
+          },
+          "renames": {
+            "type": "array",
+            "description": "Topics and services the bridge carries under a declared name in the other domain, out of the prefix rule",
+            "items": {
+              "type": "object",
+              "required": ["from", "name", "as"],
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "description": "Communication domain the topic or service starts in: the publisher's or the server's"
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^/",
+                  "description": "Name in the domain it starts in"
+                },
+                "as": {
+                  "type": "string",
+                  "pattern": "^/",
+                  "description": "Name in the other domain of the bridge"
+                }
+              },
+              "additionalProperties": false
             }
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       }
     },
     "global_parameters": {
@@ -227,7 +139,9 @@
         "param_files": {
           "type": "array",
           "description": "Parameter files resolved at build time; their '/**' values are applied in order",
-          "items": { "type": "string" }
+          "items": {
+            "type": "string"
+          }
         },
         "param_values": {
           "type": "array",
@@ -235,8 +149,12 @@
             "type": "object",
             "required": ["name", "value"],
             "properties": {
-              "name": { "type": "string" },
-              "type": { "type": "string" },
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
               "value": {}
             },
             "additionalProperties": false
@@ -244,48 +162,6 @@
         }
       },
       "additionalProperties": false
-    },
-    "remaps": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["source", "topic"],
-        "properties": {
-          "source": {
-            "type": "string",
-            "description": "Port identifier: '{instance}.{port_type}.{port_name}' (port_type: publisher|subscriber|server|client)"
-          },
-          "topic": {
-            "type": "string",
-            "description": "Absolute ROS topic name (e.g. /api/autoware/get/engage)"
-          },
-          "description": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      }
     }
-  },
-  "additionalProperties": {
-    "description": "Mode-specific override section keyed by mode name",
-    "type": "object",
-    "properties": {
-      "override": {
-        "type": "object"
-      },
-      "remove": {
-        "type": "object"
-      }
-    },
-    "additionalProperties": false
-  },
-  "if": {
-    "not": {
-      "required": ["base"]
-    }
-  },
-  "then": {
-    "required": ["components", "connections"]
   }
 }

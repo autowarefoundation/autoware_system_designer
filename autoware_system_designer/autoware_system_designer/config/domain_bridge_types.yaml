@@ -1,0 +1,11 @@
+# Bridge process of each domain bridge type.
+#   package, executable: the bridge executable
+#   topic_name, service_name: name a topic or service of one domain takes in the other domain,
+#     out of the bridge's shared names and renames. Placeholders: {prefix} of the origin domain,
+#     {prefix_name} the prefix without its leading slash, {name} the name in the origin domain.
+
+ros2_domain_bridge:
+  package: domain_bridge
+  executable: domain_bridge
+  topic_name: "{prefix}{name}"
+  service_name: /to_{prefix_name}{name}

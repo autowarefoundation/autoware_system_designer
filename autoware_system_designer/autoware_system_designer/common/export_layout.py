@@ -56,6 +56,15 @@ class ExportLayout:
         return os.path.join(self.output_root_dir, self.config_dir_in_package)
 
     @property
+    def domain_bridge_dir_in_package(self) -> str:
+        """Generated domain bridge configurations per mode, relative to the package share directory."""
+        return f"exports/{self.system_name}/domain_bridge"
+
+    @property
+    def domain_bridge_dir(self) -> str:
+        return os.path.join(self.output_root_dir, self.domain_bridge_dir_in_package)
+
+    @property
     def parameter_set_dir(self) -> str:
         return os.path.join(self.exports_dir, "parameter_set/")
 

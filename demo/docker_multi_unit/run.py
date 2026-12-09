@@ -62,7 +62,7 @@ SUFFIX = ".ee_architecture.yaml"
 BASE_FILE = HERE / "compose.base.yaml"
 BUILD_PROJECT = "asd-multi-unit-build"
 ROS_DISTRO = os.environ.get("ASD_ROS_DISTRO") or "humble"
-ROS_DOMAIN_ID = os.environ.get("ASD_ROS_DOMAIN_ID") or "87"
+ROS_DOMAIN_ID = os.environ.get("ASD_ROS_DOMAIN_ID") or "1"
 
 # Mounted read-only into every environment: authorized_keys and the key a daemon reaches its peers with.
 SITE_DIR = STATE_DIR / "site"

@@ -14,7 +14,7 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, TypedDict, Union
+from typing import Any, Dict, List, Optional, Tuple, TypedDict, Union
 
 from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
 
@@ -38,6 +38,73 @@ COMPUTE_UNIT_NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
 
 
 @dataclass
+class CommunicationDomain:
+    """A communication domain declared by the system; compute units join one by name.
+
+    Units of one domain exchange topics directly; units of different domains do not.
+    ``id`` is the identifier the middleware knows the domain by; None leaves it
+    to the environment. ``prefix`` is the name prefix the domain's topics and
+    services take in another domain, across a domain bridge.
+    """
+
+    name: str
+    description: str = ""
+    id: Optional[int] = field(default=None, metadata={"omit_default": True})
+    prefix: Optional[str] = field(default=None, metadata={"omit_default": True})
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "CommunicationDomain":
+        return cls(name=d["name"], description=d.get("description", ""), id=d.get("id"), prefix=d.get("prefix"))
+
+
+@dataclass
+class DomainBridge:
+    """A bridge declared by the system between two of its communication domains.
+
+    The bridge carries every connection whose ends lie in its two domains, in
+    either direction. ``type`` names the bridge process, which runs as a member
+    of ``compute_unit``. A topic or service of ``shared_names`` keeps its name in
+    both domains; one of ``renames`` takes the declared name on the far side;
+    every other one takes the prefix of its domain on the far side.
+    """
+
+    name: str
+    type: str
+    compute_unit: str
+    domains: List[str]
+    shared_names: List[str] = field(default_factory=list, metadata={"omit_default": True})
+    renames: List["BridgeRename"] = field(default_factory=list, metadata={"omit_default": True})
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "DomainBridge":
+        return cls(
+            name=d["name"],
+            type=d.get("type", ""),
+            compute_unit=d.get("compute_unit", ""),
+            domains=list(d.get("domains") or []),
+            shared_names=list(d.get("shared_names") or []),
+            renames=[BridgeRename.from_dict(entry) for entry in d.get("renames") or []],
+        )
+
+    def far_names(self) -> Dict[Tuple[str, str], str]:
+        """Declared far-side name of each (origin domain, name) pair."""
+        return {(entry.origin, entry.name): entry.far_name for entry in self.renames}
+
+
+@dataclass
+class BridgeRename:
+    """A topic or service of domain ``origin`` named ``far_name`` in the other domain of its bridge."""
+
+    origin: str = field(metadata={"alias": "from"})
+    name: str
+    far_name: str = field(metadata={"alias": "as"})
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "BridgeRename":
+        return cls(origin=d.get("from", ""), name=d.get("name", ""), far_name=d.get("as", ""))
+
+
+@dataclass
 class ComputeUnit:
     """A compute unit declared by the system; components bind to one by name.
 
@@ -51,12 +118,17 @@ class ComputeUnit:
 
     ``requires`` names the capabilities (e.g. ``gpu``) the unit's execution
     environment has to provide, whatever hardware that turns out to be.
+
+    ``communication_domain`` names the declared communication domain the unit's
+    nodes run in; None takes the default domain, the declared one of the lowest
+    identifier, and without declared domains leaves it to the environment.
     """
 
     name: str
     kind: str = "onboard"  # one of COMPUTE_UNIT_KINDS
     description: str = ""
     requires: List[str] = field(default_factory=list)
+    communication_domain: Optional[str] = field(default=None, metadata={"omit_default": True})
 
     @classmethod
     def from_dict(cls, d: dict) -> "ComputeUnit":
@@ -71,6 +143,7 @@ class ComputeUnit:
             kind=d.get("kind", "onboard"),
             description=d.get("description", ""),
             requires=list(requires),
+            communication_domain=d.get("communication_domain"),
         )
 
 
@@ -235,7 +308,9 @@ class SystemConfig(Config):
     modes: Optional[List[ModeDict]] = None
     mode_configs: Optional[Dict[str, Dict[str, Any]]] = None  # Mode-specific overrides/removals
     parameter_sets: Optional[List[str]] = None  # System-level parameter sets
+    communication_domains: Optional[List[CommunicationDomain]] = None  # Declared domains; None without any
     compute_units: Optional[List[ComputeUnit]] = None  # Declared units; None when the system declares none
+    domain_bridges: Optional[List[DomainBridge]] = None  # Bridges between declared domains; None without any
     peripherals: Optional[List[Dict[str, Any]]] = None  # Hardware a component talks to, by logical name
     components: Optional[List[ComponentDict]] = None
     connections: Optional[List[Any]] = None

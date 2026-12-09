@@ -285,11 +285,13 @@ class Site:
         inject_vis_guides(data)
         # Declared compute units travel with each mode's tree; the node diagram groups components by them.
         # A subsystem carries the one unit it launches as.
+        # Domain bridges name the cross-domain links they carry.
         # Peripherals mark their gateway nodes, the nodes that talk to the hardware.
         declared_units = export.compute_units() if export.kind == TARGET_SUBSYSTEM else metadata.get("compute_units")
         view = {
             **data,
             "compute_units": declared_units or [],
+            "domain_bridges": metadata.get("domain_bridges") or [],
             "peripherals": metadata.get("peripherals") or [],
             "mode": mode,
         }
