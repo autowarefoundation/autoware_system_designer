@@ -100,8 +100,11 @@ The switches and buses between devices stand beside them and the peripheral hard
 hardware traffic on the left and the topics between units on the right. A peripheral lies level
 with the port it reaches the devices by, the peripherals bound to one device are rows of that
 device's box with one line per interface they send by, and a peripheral's flow ends on the gateway
-port of the node that drives it. An interface of a peripheral's device sends its rate once, to
-every unit that takes it: its line and a bus carry that rate once, however many flows share it.
+port of the node that drives it. A peripheral that reaches a unit by several interfaces has a row
+and a line per interface, each at the rate of that interface. An interface of a peripheral's device
+sends its rate once, to every unit that takes it: its line and a bus carry that rate once, however
+many flows share it. The peripheral focused in the Explore activity (`?peripheral=`) stays marked,
+and lights its flows while nothing else is selected.
 Every stretch of a flow's way (a link, a tap of a bus, the way inside a device or through a
 switch) is one line per direction with its arrow and rate. The diagram reads as a Sankey diagram:
 a line is as wide as the bit rates of its sources together, so the lines that merge at a point add
@@ -111,8 +114,9 @@ line between two points of one edge (the ways through a switch with its ports on
 between two ports of the device column, the dashed line between units of one device) turns in a
 channel of its own, so lines cross only at right angles. The side panel selects the scale of the
 width of a source and shows its legend: a linear scale, the share of the busiest line with a least
-width, or with `?scale=log` a decade per step from 10 kbit/s to 10 Gbit/s. A line without a known rate is pale, one at 70 % of the capacity of its connection or over
-it is marked, and units of one device are joined by a dashed line. A flow without a route on the
+width, or with `?scale=log` a decade per step from 10 kbit/s to 10 Gbit/s. A line without a known rate is pale and units of one device are joined by a dashed line. A link
+is marked from 70 % of its capacity in one direction, and the taps of a bus from 70 % of its
+capacity by all its senders together. A flow without a route on the
 wiring joins its ends directly. Selecting a flow (`?flow=`, listed busiest first in the side
 panel), a unit, a device, a switch, a port of a device, a peripheral, a gateway port, a bus or a
 line lights the flows concerned: each line they go over turns pale at its full width and the share
@@ -120,9 +124,10 @@ those flows take of it is filled, the label giving their rate over the total, wh
 width stands for the rate alone. The fill is coloured by direction, one colour for the flows away
 from the selection and another for those towards it: the flows from and to a unit or a device, the
 way of each flow up to a switch or a bus and on from it, the flows out of and into the device of a
-port. A line names its two directions from its unit, else its device port, else its peripheral;
+port. Of a flow with several routes, a switch, bus, port or line lights the routes it is on. A line names its two directions from its unit, else its device port, else its peripheral;
 the inspector shows what each colour stands for. Escape drops the selection. The
-inspector of a line lists per direction its rate, utilization and flows with the share of each,
+inspector of a line lists per direction its rate, utilization (of a tap, that of its bus) and flows
+with the share of each,
 that of a flow its topics with their frequency (bit rate only when measured), and that of a unit
 its flows in and out. The mode's newest system measurement
 rates the topics between units: each takes the load its publishing nodes on the sending unit put out over the measurement's
@@ -135,8 +140,8 @@ reading of the rates and of the width scale in their tooltips.
 The node diagram draws the same loads on request (`?loads=1`, "Loads of the system measurement" in
 the Explore side panel, offered while the mode's measurement holds message sizes): each link takes
 the width of the bit rate of the output published into it, or of its topic where it leaves a
-module, on the scale of the flows diagram; a link without a measured rate is pale, and a highlight
-changes its colour only. The diagram is fed the rates beside the system structure, as a map of
+module, on a log scale of a step per decade from 10 kbit/s to 10 Gbit/s; a link without a measured
+rate is pale, and a highlight changes its colour only. The diagram is fed the rates beside the system structure, as a map of
 `<node path>|<topic>` to bit/s (`SD.linkLoad`); the structure data is not changed.
 
 The launch bar is the Launch activity's part of the top bar, shown on every activity: its drawer

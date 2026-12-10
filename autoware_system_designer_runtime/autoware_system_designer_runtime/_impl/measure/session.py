@@ -478,7 +478,7 @@ class MeasureSession:
             if self._reader is not None:
                 self._reader.cancel()
                 self._reader = None
-            self._read_counters()
+            self._read_counters(closing=True)
             if self._switches is not None:
                 self._switches.release(self)
             self._state = "closed"
@@ -625,7 +625,9 @@ class MeasureSession:
 
     # ---- sizes ------------------------------------------------------------------
 
-    def _read_counters(self) -> None:
+    def _read_counters(self, closing: bool = False) -> None:
+        """Takes a counter reading; the closing one ends a span shorter than ``LOAD_READING_S``, which
+        sets no peak."""
         if self._monitor is None:
             return
         try:
@@ -635,7 +637,7 @@ class MeasureSession:
             return
         if self._opening is None:
             self._opening = sample
-        else:
+        elif not closing:
             for key, load in interval_loads(self._latest, sample).items():
                 if load > self._peaks.get(key, 0.0):
                     self._peaks[key] = load
@@ -651,7 +653,7 @@ class MeasureSession:
 
     def _window_sizes(self) -> dict[tuple[str, str], dict[str, Any]]:
         """Mean message size and load per output over the window, sized from the publishes whose size
-        was measured, with the peak load of a window of several spans."""
+        was measured, with the peak load of a window of several whole spans."""
         if self._opening is None or self._latest is self._opening:
             return {}
         sizes = window_sizes(self._opening, self._latest)

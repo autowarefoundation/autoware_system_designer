@@ -1,21 +1,23 @@
-// Units diagram: the flows of a mode over the wiring they take. The compute
+// Flows diagram: the flows of a mode over the wiring they take. The compute
 // units sit inside the devices they are bound to, each device with the ports
 // (interfaces) its flows leave and enter by on its edges and the switches it
 // holds; the switches and buses between devices stand beside them, the
-// peripheral hardware beyond, one box per device with a row for each peripheral
-// bound to it when several are and one line per interface they send by, on the left for hardware traffic and on the
-// right for the topics between units. Every stretch of a flow's way is a line per direction with
-// its arrow: a link, a tap of a bus, the way inside a device or through a
-// switch. The diagram reads as a Sankey diagram: a line is the bundle of its
-// sources, each as wide as its bit rate on the linear or the log scale, so the
-// lines that merge at a point add up to the line that leaves it. The ends of
-// the lines at a point stack side by side in the order of their far ends. A
-// line between two columns is a band of its width in height; a line between
-// two points of one edge turns in a channel of its own beside the edge. The flows of
-// the selection fill their share of each line they go over, the rest dims. A
-// line without a known rate is pale, one near or over the capacity of its
-// connection is marked. A peripheral none of whose gateway nodes is in the
-// mode is drawn disconnected.
+// peripheral hardware beyond, on the left for hardware traffic and on the
+// right for the topics between units. A peripheral's device is one box, with
+// a row per peripheral and interface it sends by when it has several, and one
+// line per interface. Every stretch of a flow's way is a line per direction
+// with its arrow: a link, a tap of a bus, the way inside a device or through
+// a switch. The diagram reads as a Sankey diagram: a line is the bundle of
+// its sources, each as wide as its bit rate on the linear or the log scale,
+// so the lines that merge at a point add up to the line that leaves it. The
+// ends of the lines at a point stack side by side in the order of their far
+// ends. A line between two columns is a band of its width in height; a line
+// between two points of one edge turns in a channel of its own beside the
+// edge. The flows of the selection fill their share of each line they go
+// over, the rest dims. A line without a known rate is pale; a link near or
+// over its capacity in one direction is marked, and so are the taps of a bus
+// whose senders together are. A peripheral none of whose gateway nodes is in
+// the mode is drawn disconnected.
 (function () {
   const SD = window.SD;
   const wiring = (SD.wiring ||= {});
@@ -212,33 +214,53 @@
     return { ab: first ? "out" : "in", ba: first ? "in" : "out" };
   }
 
-  // Tones of the flows a selection lights, per flow key one for each step of its way:
-  // `out`, away from the selection, or `in`, towards it. A flow of a unit, a peripheral,
-  // a gateway node or a device with units keeps the tone of the end it has there. A flow
-  // through a switch or over a bus comes in up to it and goes out from it. A flow through
-  // a port keeps the tone of its direction there, into or out of the device, and a flow
-  // over a segment or a link that of its direction there, named from the reference end.
+  // Tones of the flows a selection lights, per flow key one for each step of its path:
+  // `out`, away from the selection, `in`, towards it, or null on a way the selection is
+  // not on. A flow of a unit, a peripheral, a gateway node or a device with units keeps
+  // the tone of the end it has there. A flow through a switch or over a bus comes in up
+  // to it and goes out from it. A flow through a port keeps the tone of its direction
+  // there, into or out of the device, and a flow over a segment or a link that of its
+  // direction there, named from the reference end.
   function flowTones(topology, selection) {
     const tones = new Map();
     if (!selection) return tones;
     const { nodes, segments, paths, flows } = topology;
     const { type, id } = selection;
     const whole = (path, tone) => path.map(() => tone);
-    const through = (node) => (flow, path) => {
-      const arrival = path.findIndex(
-        (step) => step.to.node === node && step.from.node !== node,
-      );
-      return arrival < 0
-        ? null
-        : path.map((_, index) => (index <= arrival ? "in" : "out"));
+    // Tones of a path from those `toned` gives the steps of each of its ways.
+    const byWay = (path, toned) => {
+      const ways = new Map();
+      path.forEach((step, index) => {
+        if (!ways.has(step.way)) ways.set(step.way, []);
+        ways.get(step.way).push(index);
+      });
+      const found = path.map(() => null);
+      ways.forEach((indexes) => {
+        const steps = toned(indexes.map((index) => path[index]));
+        if (steps) indexes.forEach((index, at) => (found[index] = steps[at]));
+      });
+      return found.some(Boolean) && found;
     };
-    const over = (chosen) => (flow, path) => {
-      const step = path.find((item) => chosen(segments.get(item.segment)));
-      return (
-        step &&
-        whole(path, laneTones(topology, segments.get(step.segment))[step.lane])
-      );
-    };
+    const through = (node) => (flow, path) =>
+      byWay(path, (steps) => {
+        const arrival = steps.findIndex(
+          (step) => step.to.node === node && step.from.node !== node,
+        );
+        return arrival < 0
+          ? null
+          : steps.map((_, index) => (index <= arrival ? "in" : "out"));
+      });
+    const over = (chosen) => (flow, path) =>
+      byWay(path, (steps) => {
+        const step = steps.find((item) => chosen(segments.get(item.segment)));
+        return (
+          step &&
+          whole(
+            steps,
+            laneTones(topology, segments.get(step.segment))[step.lane],
+          )
+        );
+      });
     // Device of a flow's end; a gateway node is on the device of the point before it.
     const deviceAt = (anchor, before) => {
       const node = nodes.get(anchor.node);
@@ -277,14 +299,15 @@
         ? through(`bus:${id}`)
         : over((segment) => segment.connection === id),
       segment: over((segment) => segment.id === id),
-      port: (flow, path) => {
-        const step = path.find(
-          (item) =>
-            OUTSIDE.has(segments.get(item.segment).kind) &&
-            [item.from.node, item.to.node].includes(id),
-        );
-        return step && whole(path, step.to.node === id ? "in" : "out");
-      },
+      port: (flow, path) =>
+        byWay(path, (steps) => {
+          const step = steps.find(
+            (item) =>
+              OUTSIDE.has(segments.get(item.segment).kind) &&
+              [item.from.node, item.to.node].includes(id),
+          );
+          return step && whole(steps, step.to.node === id ? "in" : "out");
+        }),
     }[type];
     if (!rule) return tones;
     paths.forEach((path, key) => {
@@ -331,88 +354,63 @@
     return null;
   }
 
-  // Flows a selection lights.
-  function litFlows(topology, selection) {
-    return new Set(flowTones(topology, selection).keys());
+  // Flows of each tone on each line (`<segment>|<lane>`) the tones light.
+  function litLanes(topology, tones) {
+    const lanes = new Map();
+    tones.forEach((steps, key) =>
+      topology.paths.get(key).forEach((step, index) => {
+        if (!steps[index]) return;
+        const id = `${step.segment}|${step.lane}`;
+        if (!lanes.has(id)) lanes.set(id, { in: new Set(), out: new Set() });
+        lanes.get(id)[steps[index]].add(key);
+      }),
+    );
+    return lanes;
   }
 
-  // Rates of the sources of some flows of a line, each source once; null for a source
-  // none of whose flows is rated.
-  function sourceRates(topology, flows) {
+  // Direction of a segment a line id (`<segment>|<lane>`) names.
+  function laneOf(topology, id) {
+    const cut = id.lastIndexOf("|");
+    return topology.segments.get(id.slice(0, cut)).lanes[id.slice(cut + 1)];
+  }
+
+  // Rates of the sources the flows `keys` carry on a line, each source once; null for a
+  // source without a rate.
+  function sourceRates(lane, keys) {
     const sent = new Map();
-    flows.forEach((flow) => {
-      const source = topology.sources.get(wiring.flowKey(flow));
-      const rate = sent.get(source) ?? null;
-      sent.set(
-        source,
-        flow.bitrate === null ? rate : Math.max(rate ?? 0, flow.bitrate),
-      );
+    lane.carried.forEach((sources, key) => {
+      if (!keys.has(key)) return;
+      sources.forEach((rate, source) => {
+        const held = sent.get(source) ?? null;
+        sent.set(source, rate === null ? held : Math.max(held ?? 0, rate));
+      });
     });
     return [...sent.values()];
   }
 
-  // Rates of the sources of the lit flows on each line (`<segment>|<lane>`).
-  function litSources(topology, keys) {
-    const sources = new Map();
-    topology.segments.forEach((segment) =>
-      ["ab", "ba"].forEach((lane) => {
-        const lit = segment.lanes[lane].flows.filter((flow) =>
-          keys.has(wiring.flowKey(flow)),
-        );
-        if (lit.length)
-          sources.set(`${segment.id}|${lane}`, sourceRates(topology, lit));
-      }),
-    );
-    return sources;
-  }
-
-  // Rate of the lit flows on each line; null where none of them is rated.
-  function litRates(topology, keys) {
+  // Rate of the lit flows on each line; null where none of their sources is rated.
+  function litRates(topology, tones) {
     const rates = new Map();
-    litSources(topology, keys).forEach((sent, lane) => {
-      const known = sent.filter((rate) => rate !== null);
+    litLanes(topology, tones).forEach((keys, id) => {
+      const known = sourceRates(
+        laneOf(topology, id),
+        new Set([...keys.in, ...keys.out]),
+      ).filter((rate) => rate !== null);
       rates.set(
-        lane,
+        id,
         known.length ? known.reduce((sum, value) => sum + value, 0) : null,
       );
     });
     return rates;
   }
 
-  // Width the lit flows take of each line: that of their sources on the scale.
-  function litWidths(topology, keys, scale) {
-    const widths = new Map();
-    litSources(topology, keys).forEach((sent, lane) =>
-      widths.set(lane, scale.line(sent)),
-    );
-    return widths;
-  }
-
-  // Width the lit flows of each tone take of each line.
+  // Width the lit flows of each tone take of each line: that of their sources on the scale.
   function toneWidths(topology, tones, scale) {
-    const lanes = new Map();
-    tones.forEach((steps, key) =>
-      topology.paths.get(key).forEach((step, index) => {
-        const id = `${step.segment}|${step.lane}`;
-        if (!lanes.has(id)) lanes.set(id, { in: new Set(), out: new Set() });
-        lanes.get(id)[steps[index]].add(key);
-      }),
-    );
     const widths = new Map();
-    lanes.forEach((keys, id) => {
-      const cut = id.lastIndexOf("|");
-      const held = topology.segments.get(id.slice(0, cut)).lanes[
-        id.slice(cut + 1)
-      ].flows;
+    litLanes(topology, tones).forEach((keys, id) => {
+      const lane = laneOf(topology, id);
       const width = (lit) =>
-        lit.size
-          ? scale.line(
-              sourceRates(
-                topology,
-                held.filter((flow) => lit.has(wiring.flowKey(flow))),
-              ),
-            )
-          : 0;
+        lit.size ? scale.line(sourceRates(lane, lit)) : 0;
       widths.set(id, { in: width(keys.in), out: width(keys.out) });
     });
     return widths;
@@ -553,9 +551,10 @@
       }),
     );
     // Per anchor on a device, the lowest rank its flows end at in that device, and the
-    // peripherals that reach the devices through it first.
+    // peripherals, each with the interface it sends by, that reach the devices through it first.
     const reach = new Map();
     const leaves = new Map();
+    const sentBy = (name, senderId) => `${name}|${senderId ?? ""}`;
     const columnOf = (anchor) => {
       const node = nodes.get(anchor.node);
       if (node.kind === "port") return node.device;
@@ -584,14 +583,18 @@
           );
           reach.set(key(anchor), best);
         });
-      const source = nodes.get(path[0].from.node);
-      if (source.kind !== "peripheral") return;
       const name = topology.flows.get(flowId).source.name;
-      const first = path.map((step) => step.to).find(columnOf);
-      if (!first) return;
-      if (!leaves.has(key(first))) leaves.set(key(first), []);
-      if (!leaves.get(key(first)).includes(name))
-        leaves.get(key(first)).push(name);
+      new Set(path.map((step) => step.way)).forEach((way) => {
+        const steps = path.filter((step) => step.way === way);
+        const source = nodes.get(steps[0].from.node);
+        if (source.kind !== "peripheral") return;
+        const first = steps.map((step) => step.to).find(columnOf);
+        if (!first) return;
+        const sent = sentBy(name, source.id);
+        if (!leaves.has(key(first))) leaves.set(key(first), []);
+        if (!leaves.get(key(first)).includes(sent))
+          leaves.get(key(first)).push(sent);
+      });
     });
     const slots = (anchorId) =>
       Math.max(
@@ -710,15 +713,32 @@
         : fan(side) + (holds(side) ? partW + G.partLink : 0);
 
     // Columns from the left: peripherals, switches and buses, devices, and the same mirrored.
-    const peripheralNames = model.peripherals.filter((p) => p.name);
+    // Each peripheral with an interface of its device it sends by; with none for one without a flow.
+    const senders = new Map();
+    nodes.forEach((node) =>
+      (node.peripherals || []).forEach((name) => {
+        if (!senders.has(name)) senders.set(name, []);
+        senders.get(name).push(node);
+      }),
+    );
+    const sending = model.peripherals
+      .filter((p) => p.name)
+      .flatMap((peripheral) =>
+        (senders.get(peripheral.name) || [null]).map((sender) => ({
+          peripheral,
+          sender,
+          key: sentBy(peripheral.name, sender?.id),
+          interface: peripheral.interface || sender?.interface || "",
+        })),
+      );
     const peripheralW = Math.max(
       110,
-      ...peripheralNames.map(
-        (p) =>
+      ...sending.map(
+        ({ peripheral: p, interface: name }) =>
           Math.max(
             textW(p.name) + 8,
             textW(p.device) + 4,
-            textW(`${p.name} · ${p.interface || ""}`),
+            textW(`${p.name} · ${name}`),
           ) + 20,
       ),
     );
@@ -883,32 +903,27 @@
     });
     const devicesBottom = y - G.deviceGap;
 
-    // One box per hardware device: a peripheral alone on its device level with the
-    // anchor it reaches the devices by, the peripherals sharing a device as rows of
-    // one box at the highest of theirs; boxes keep clear of each other, the rest below.
-    const byName = new Map(peripheralNames.map((p) => [p.name, p]));
+    // One box per hardware device: a peripheral alone on its device, sending by one
+    // interface, level with the anchor it reaches the devices by; the peripherals and
+    // interfaces sharing a device as rows of one box at the highest of theirs; boxes keep
+    // clear of each other, the rest below.
     const wanted = new Map();
-    leaves.forEach((names, anchorId) => {
+    leaves.forEach((sent, anchorId) => {
       const point = at.get(anchorId);
       if (!point) return;
-      names.forEach((name, index) => {
-        if (wanted.has(name) || !byName.has(name)) return;
-        wanted.set(name, point.y + (index - (names.length - 1) / 2) * G.slot);
+      sent.forEach((entry, index) => {
+        if (wanted.has(entry)) return;
+        wanted.set(entry, point.y + (index - (sent.length - 1) / 2) * G.slot);
       });
     });
     const hardware = new Map();
-    // Interface of its device each peripheral with a flow sends by.
-    const sender = new Map();
-    nodes.forEach((node) =>
-      (node.peripherals || []).forEach((name) => sender.set(name, node)),
-    );
-    peripheralNames.forEach((peripheral) => {
-      const node = sender.get(peripheral.name);
-      const side = node ? sideOf(node.id) : LEFT;
+    sending.forEach((entry) => {
+      const { peripheral, sender } = entry;
+      const side = sender ? sideOf(sender.id) : LEFT;
       const id = `${side}|${peripheral.device || peripheral.name}`;
       if (!hardware.has(id))
         hardware.set(id, { device: peripheral.device, side, members: [] });
-      hardware.get(id).members.push(peripheral);
+      hardware.get(id).members.push(entry);
     });
     const placed = [];
     const senderY = new Map();
@@ -917,14 +932,13 @@
     [...hardware.values()]
       .map((group) => {
         const centres = group.members
-          .map((p) => wanted.get(p.name))
+          .map((entry) => wanted.get(entry.key))
           .filter((v) => v !== undefined);
         const shared = group.members.length > 1;
         // Rows of each interface, which together hold the stack of its lines.
         const sent = new Map();
-        group.members.forEach((p) => {
-          const id = sender.get(p.name)?.id;
-          if (id) sent.set(id, (sent.get(id) ?? 0) + 1);
+        group.members.forEach(({ sender }) => {
+          if (sender) sent.set(sender.id, (sent.get(sender.id) ?? 0) + 1);
         });
         const row = Math.max(
           G.peripheralRow,
@@ -954,25 +968,22 @@
         if (group.want === null) bottom += group.h;
         else lowest[group.side] = top + group.h;
         // Rows in the order of the anchors they reach, those of one interface together.
-        const level = (p) => wanted.get(p.name) ?? Infinity;
+        const level = (entry) => wanted.get(entry.key) ?? Infinity;
         const first = new Map();
-        group.members.forEach((p) => {
-          const id = sender.get(p.name)?.id || p.name;
-          first.set(id, Math.min(first.get(id) ?? Infinity, level(p)));
+        group.members.forEach((entry) => {
+          const id = entry.sender?.id || entry.key;
+          first.set(id, Math.min(first.get(id) ?? Infinity, level(entry)));
         });
-        const lead = (p) => first.get(sender.get(p.name)?.id || p.name);
+        const lead = (entry) => first.get(entry.sender?.id || entry.key);
         const members = [...group.members].sort(
           (a, b) => lead(a) - lead(b) || level(a) - level(b),
         );
         const [only] = members;
-        const rows = members.map((peripheral, index) => ({
-          id: peripheral.name,
-          interface:
-            peripheral.interface ||
-            sender.get(peripheral.name)?.interface ||
-            "",
-          sender: sender.get(peripheral.name)?.id || null,
-          disconnected: disconnected.has(peripheral.name),
+        const rows = members.map((entry, index) => ({
+          id: entry.peripheral.name,
+          interface: entry.interface,
+          sender: entry.sender?.id || null,
+          disconnected: disconnected.has(entry.peripheral.name),
           y: group.shared
             ? top + G.peripheralHead + (index + 0.5) * group.row
             : top + group.h / 2,
@@ -988,12 +999,12 @@
         spans.forEach((span, id) => senderY.set(id, (span.y1 + span.y2) / 2));
         placed.push({
           senders: [...spans].map(([id, span]) => ({ id, ...span })),
-          id: group.shared ? group.device : only.name,
+          id: group.shared ? group.device : only.peripheral.name,
           device: group.shared
             ? group.device
-            : only.interface
-              ? `${only.device}.${only.interface}`
-              : only.device,
+            : only.peripheral.interface
+              ? `${only.peripheral.device}.${only.peripheral.interface}`
+              : only.peripheral.device,
           shared: group.shared,
           disconnected: rows.every((row) => row.disconnected),
           rows,
@@ -1335,15 +1346,8 @@
           }
         : { turn: false, x1: from.x, y1: from.y, x2, y2: to.y };
       const capacity = capacityOf.get(segment.connection);
-      const bus =
-        nodes.get(segment.a.node).kind === "bus" ||
-        nodes.get(segment.b.node).kind === "bus";
-      const total = ["ab", "ba"].reduce(
-        (sum, l) => sum + (segment.lanes[l].rate || 0),
-        0,
-      );
-      const utilization =
-        capacity && total ? (bus ? total : data.rate || 0) / capacity : null;
+      const load = wiring.laneLoad(topology, segment, lane);
+      const utilization = capacity && load ? load / capacity : null;
       lines.push({
         id: segment.id,
         lane,
@@ -1731,7 +1735,7 @@
         // A turn is its centre line stroked at its width, a band its outline filled.
         const form = line.shape.turn ? "turn" : "band";
         const cls = `ee-flow-lane ${form} kind-${line.kind}${line.unrated ? " unrated" : ""}`;
-        const path = svg("path", { d: line.d }, cls);
+        const path = svg("path", {}, cls);
         trace(path, line.shape, line.width);
         path.dataset.lane = `${line.id}|${line.lane}`;
         path.dataset.segment = line.id;
@@ -1816,7 +1820,7 @@
       let tones = flowTones(shape.topology, selection);
       if (!tones.size && focus)
         tones = flowTones(shape.topology, { type: "peripheral", id: focus });
-      const rates = litRates(shape.topology, new Set(tones.keys()));
+      const rates = litRates(shape.topology, tones);
       const widths = toneWidths(shape.topology, tones, shape.scale);
       const lineOf = new Map(
         shape.lines.map((line) => [`${line.id}|${line.lane}`, line]),
@@ -1910,9 +1914,7 @@
   wiring.unitLineScale = { base: LINE_BASE, step: LINE_STEP };
   wiring.rateLabel = rateLabel;
   wiring.anchorName = anchorName;
-  wiring.litFlows = litFlows;
   wiring.litRates = litRates;
-  wiring.litWidths = litWidths;
   wiring.flowTones = flowTones;
   wiring.toneNames = toneNames;
   wiring.laneTones = laneTones;

@@ -1,13 +1,14 @@
 // E/E activity: the wiring of an E/E architecture the system is declared for.
-// Its rail items are two diagrams: the wiring, the connections with on request
-// those of a network or of a time sync domain lit, and the
-// units, the compute units with the flows of the mode over the ports, switches
-// and buses they take. The side panel picks the architecture and what the
-// wiring lights, and lists the environments with their compute units. The mode's system measurement rates
-// the topic flows by the load of their topics. The inspector shows the
-// selected device, connection, network, flow, unit, stretch of the flows' way,
-// peripheral or gateway node. The focused peripheral is shared with the Explore activity,
-// whose gateway nodes open here and whose node graph a gateway node opens.
+// Its rail items are two diagrams: the wiring, the connections with on
+// request those of a network or of a time sync domain lit, and the flows, the
+// compute units with the flows of the mode over the ports, switches and buses
+// they take. The side panel picks the architecture and what the wiring
+// lights, and lists the environments with their compute units. The mode's
+// system measurement rates the topic flows by the load of their topics. The
+// inspector shows the selected device, connection, network, flow, unit, port,
+// stretch of the flows' way, peripheral or gateway node. The focused
+// peripheral is shared with the Explore activity, whose gateway nodes open
+// here and whose node graph a gateway node opens.
 (function () {
   const SD = window.SD;
   const { element, field, section, boundSelect, segmented, list } = SD.widgets;
@@ -41,12 +42,12 @@
   ];
   // View a selection of each type is drawn in alone.
   const HOME_VIEW = {
-    unit: "units",
-    segment: "units",
-    port: "units",
-    gateway: "units",
+    unit: "flows",
+    segment: "flows",
+    port: "flows",
+    gateway: "flows",
     network: "networks",
-    flow: "units",
+    flow: "flows",
   };
   const ZOOM_STEP = 1.25;
 
@@ -148,8 +149,7 @@
     );
   }
 
-  // `showFlow(flow)`, when given, lights the flow on the flows diagram.
-  function flowCard(model, flow, showFlow) {
+  function flowCard(model, flow) {
     const rows = [
       row("Rate", flowRate(flow)),
       flow.nodes.length && row("Gateway", flow.nodes.join(", ")),
@@ -183,7 +183,6 @@
       );
       box.appendChild(group);
     });
-    if (showFlow) box.appendChild(flowLink(flow, showFlow, "Show the flow"));
     return box;
   }
 
@@ -289,7 +288,7 @@
     const tones = wiring.flowTones(topology, { type: "port", id });
     const listed = (title, tone) => {
       const flows = (model.analysis.get(mode)?.flows || []).filter(
-        (flow) => tones.get(wiring.flowKey(flow))?.[0] === tone,
+        (flow) => tones.get(wiring.flowKey(flow))?.find(Boolean) === tone,
       );
       return (
         flows.length &&
@@ -359,9 +358,11 @@
       ["ab", segment.a, segment.b],
       ["ba", segment.b, segment.a],
     ].forEach(([lane, from, to]) => {
-      const { rate, unrated, flows } = segment.lanes[lane];
+      const { rate, unrated, flows, carried } = segment.lanes[lane];
       if (!flows.length) return;
       const tone = wiring.laneTones(topology, segment)[lane];
+      // A tap is loaded by every sender of its bus.
+      const load = wiring.laneLoad(topology, segment, lane);
       const box = toned(
         card(
           `${name(from)} → ${name(to)}`,
@@ -370,20 +371,32 @@
             wiring.rateLabel({ rate, unrated }) + (rate ? "bit/s" : ""),
           ),
           connection?.bitrate &&
-            rate !== null &&
-            row("Utilization", percent(rate / connection.bitrate)),
+            load !== null &&
+            row(
+              segment.kind === "tap" ? "Bus utilization" : "Utilization",
+              percent(load / connection.bitrate),
+            ),
         ),
         tone,
       );
+      // Sources a flow carries on the line with their rates, and their known sum.
+      const sent = (flow) => carried.get(wiring.flowKey(flow));
+      const sentRate = (flow) => {
+        const known = [...sent(flow).values()].filter((v) => v !== null);
+        return known.length ? known.reduce((sum, v) => sum + v, 0) : null;
+      };
       // Flows of one source carry the same data, sent once.
-      const sourceOf = (flow) => topology.sources.get(wiring.flowKey(flow));
       const sharing = (flow) =>
-        flows.filter((other) => sourceOf(other) === sourceOf(flow)).length > 1;
+        flows.some(
+          (other) =>
+            other !== flow &&
+            [...sent(other).keys()].some((source) => sent(flow).has(source)),
+        );
       [...flows]
-        .sort((a, b) => (b.bitrate ?? -1) - (a.bitrate ?? -1))
+        .sort((a, b) => (sentRate(b) ?? -1) - (sentRate(a) ?? -1))
         .forEach((flow) => {
           const share =
-            rate && flow.bitrate !== null ? flow.bitrate / rate : null;
+            rate && sentRate(flow) !== null ? sentRate(flow) / rate : null;
           const group = element("div", "info-group");
           const bar = element("div", "ee-share-bar");
           const fill = element("div", `ee-share-fill tone-${tone}`);
@@ -680,7 +693,12 @@
       load &&
         card(
           `Load in ${mode}`,
-          row("Busiest direction", capacityLabel(load.load)),
+          row(
+            connection.kind === wiring.KIND_BUS
+              ? "All senders"
+              : "Busiest direction",
+            capacityLabel(load.load),
+          ),
           row("Utilization", percent(load.utilization)),
           ...carried.map((flow) => {
             const group = element("div", "info-group");
@@ -717,10 +735,10 @@
       );
       store.define("highlight", "", (v) => HIGHLIGHTS.some(([id]) => id === v));
       store.define("scale", "", (v) => SCALES.some(([id]) => id === v));
-      // View drawn: the units, or the wiring plain or with its highlight.
+      // View drawn: the flows, or the wiring plain or with its highlight.
       const viewOf = () =>
         store.get("ee") === "flows"
-          ? "units"
+          ? "flows"
           : store.get("highlight") || "connections";
       store.define("domain", "");
       store.define("peripheral", "");
@@ -737,7 +755,7 @@
       const empty = element(
         "p",
         "panel-empty",
-        "Select a device or a connection.",
+        "Select an element of the diagram.",
       );
       const details = element("div", "info-panel");
       details.hidden = true;
@@ -751,8 +769,8 @@
       const measurements = new Map();
       const measureSeq = new Map();
       const diagram = wiring.diagram(frame.body, { onSelect: select });
-      const unitsDiagram = wiring.unitDiagram(frame.body, { onSelect: select });
-      const shown = () => (viewOf() === "units" ? unitsDiagram : diagram);
+      const flowsDiagram = wiring.unitDiagram(frame.body, { onSelect: select });
+      const shown = () => (viewOf() === "flows" ? flowsDiagram : diagram);
       [
         ["−", "Zoom out", () => shown().zoomBy(1 / ZOOM_STEP)],
         ["+", "Zoom in", () => shown().zoomBy(ZOOM_STEP)],
@@ -797,7 +815,7 @@
         if (target?.type === "peripheral") store.set("peripheral", target.id);
         if (target?.type === "gateway")
           store.set("peripheral", target.peripheral);
-        // The connections view draws a peripheral as its device.
+        // The wiring diagram draws a peripheral as its device.
         const name =
           target?.type === "gateway" ? target.peripheral : target?.id;
         const peripheral = ["peripheral", "gateway"].includes(target?.type)
@@ -811,7 +829,7 @@
               ? target
               : null,
         );
-        unitsDiagram.select(target);
+        flowsDiagram.select(target);
         const mode = store.get("mode");
         const device =
           target?.type === "device" ? model.byId.get(target.id) : null;
@@ -828,7 +846,7 @@
         else if (target?.type === "segment")
           cards = segmentCards(
             model,
-            unitsDiagram.topology(),
+            flowsDiagram.topology(),
             target.id,
             showFlow,
           );
@@ -836,7 +854,7 @@
           cards = portCards(
             model,
             mode,
-            unitsDiagram.topology(),
+            flowsDiagram.topology(),
             target.id,
             showFlow,
           );
@@ -852,9 +870,9 @@
           cards = peripheralCards(model, mode, target.peripheral, openNode);
         // The colours of the lit flows, for a selection whose cards do not name them.
         const legend =
-          viewOf() === "units" &&
+          viewOf() === "flows" &&
           !["unit", "segment", "port"].includes(target?.type) &&
-          toneCard(unitsDiagram.topology(), target);
+          toneCard(flowsDiagram.topology(), target);
         if (legend) cards.splice(1, 0, legend);
         details.replaceChildren(...cards);
         details.hidden = !cards.length;
@@ -891,7 +909,7 @@
       // Width scale of the flows diagram, its reading in the tooltip.
       const widths = element("div", "ee-legend");
       widths.title =
-        "The diagram reads as a Sankey diagram. Each direction of a stretch is a line with its arrow, as wide as the bit rates of its sources together, so the lines that merge at a port add up to the line that leaves it. A source takes its share of the busiest line on the linear scale, with a least width, or a step per decade on the log scale. +n? counts flows without a known rate; a pale line has none, a dashed line stays inside one device. Hardware traffic is on the left, topics between units on the right. A selection fills the share its flows take of every line they go over, in one colour for the flows away from it and another for those towards it; a link names its directions from its unit, else its device port.";
+        "The diagram reads as a Sankey diagram. Each direction of a stretch is a line with its arrow, as wide as the bit rates of its sources together, so the lines that merge at a port add up to the line that leaves it. A source takes its share of the busiest line on the linear scale, with a least width, or a step per decade on the log scale. +n? counts flows without a known rate; a pale line has none, a dashed line stays inside one device. Hardware traffic is on the left, topics between units on the right. A selection fills the share its flows take of every line they go over, in one colour for the flows away from it and another for those towards it; a line names its directions from its unit, else its device port, else its peripheral.";
       const scales = segmented(SCALES, (value) =>
         store.navigate({ scale: value }),
       );
@@ -901,7 +919,7 @@
 
       // Sample lines of the scale the flows diagram is drawn at.
       function showScale() {
-        const scale = unitsDiagram.scale();
+        const scale = flowsDiagram.scale();
         scales.mark(store.get("scale"));
         if (!scale) return;
         const { base, step } = wiring.unitLineScale;
@@ -977,7 +995,7 @@
                   .join(" · "),
               ]),
           },
-          units: {
+          flows: {
             key: "flow",
             title: "Flows",
             none: "The mode has no flow on this architecture.",
@@ -1036,8 +1054,8 @@
             if (seq !== measureSeq.get(mode)) return;
             if (measured)
               measurements.set(mode, {
-                bitrates: wiring.outputBitrates(measured),
-                peaks: wiring.outputPeaks(measured),
+                bitrates: SD.linkLoad.outputBitrates(measured),
+                peaks: SD.linkLoad.outputPeaks(measured),
               });
             else measurements.delete(mode);
             if (mode === store.get("mode")) showView();
@@ -1062,7 +1080,7 @@
         model = rated
           ? { ...base, analysis: new Map(base.analysis).set(mode, rated) }
           : base;
-        measureCheck.hidden = !measurement || view !== "units";
+        measureCheck.hidden = !measurement || view !== "flows";
         measureCount.textContent = rated
           ? `${rated.measured.rated}/${rated.measured.topics} topics`
           : "";
@@ -1070,31 +1088,35 @@
           measurementNote(rated) ||
           "Rates the topics between units by the mode's newest system measurement";
         highlights.mark(store.get("highlight"));
-        highlightField.hidden = view === "units";
+        highlightField.hidden = view === "flows";
         showChoices();
-        diagram.element.hidden = view === "units";
-        unitsDiagram.element.hidden = view !== "units";
-        capacityCheck.hidden = view === "units";
-        widths.hidden = view !== "units";
+        diagram.element.hidden = view === "flows";
+        flowsDiagram.element.hidden = view !== "flows";
+        capacityCheck.hidden = view === "flows";
+        widths.hidden = view !== "flows";
         diagram.setView({
           mode: view,
           domain: store.get("domain"),
           network: store.get("network"),
         });
-        if (view === "units") {
-          unitsDiagram.show(model, mode, { scale: store.get("scale") });
+        if (view === "flows") {
+          flowsDiagram.show(model, mode, { scale: store.get("scale") });
           showScale();
         }
-        unitsDiagram.focus(store.get("peripheral"));
-        // A selection drawn in one view alone leaves with it, a connection with the wiring.
+        flowsDiagram.focus(store.get("peripheral"));
+        // A selection drawn in one view alone leaves with it, a connection that
+        // is no bus of the flows with the wiring.
         const home = HOME_VIEW[selected?.type];
+        const bus =
+          selected?.type === "connection" &&
+          !!flowsDiagram.topology()?.nodes.has(`bus:${selected.id}`);
         const kept =
           !selected ||
           (home
             ? home === view
-            : selected.type !== "connection" || view !== "units");
+            : selected.type !== "connection" || view !== "flows" || bus);
         // The network or flow lit alone is the selection of its view.
-        const key = { networks: "network", units: "flow" }[view];
+        const key = { networks: "network", flows: "flow" }[view];
         const lit =
           key && store.get(key) ? { type: key, id: store.get(key) } : null;
         const chosen = lit && (!kept || !selected || selected.type === key);

@@ -223,16 +223,6 @@ def _unit_of_port(children: List[Dict[str, Any]]) -> Callable[[str], Optional[st
     return unit_of
 
 
-def _node_of_port(port_path: str, nodes: Set[str]) -> Optional[str]:
-    """Path of the node holding a port, None for a port of no node."""
-    path = port_path
-    while path and path != "/":
-        if path in nodes:
-            return path
-        path = path.rsplit("/", 1)[0]
-    return None
-
-
 def _publish_rates(instance: Dict[str, Any], rates: Dict[str, float]) -> Dict[str, float]:
     """Rate of each topic, from the output event of the node port that publishes it."""
     if instance.get("entity_type") == "node":
@@ -243,6 +233,17 @@ def _publish_rates(instance: Dict[str, Any], rates: Dict[str, float]) -> Dict[st
     for child in instance.get("children") or []:
         _publish_rates(child, rates)
     return rates
+
+
+def _publishers(instance: Dict[str, Any], nodes: Dict[str, List[str]]) -> Dict[str, List[str]]:
+    """Paths of the nodes that publish each topic, from their output ports."""
+    if instance.get("entity_type") == "node" and instance.get("path"):
+        for port in instance.get("out_ports") or []:
+            if port.get("topic"):
+                nodes.setdefault("/" + "/".join(port["topic"]), []).append(instance["path"])
+    for child in instance.get("children") or []:
+        _publishers(child, nodes)
+    return nodes
 
 
 def _node_paths(instance: Dict[str, Any], paths: Set[str]) -> Set[str]:
@@ -258,11 +259,11 @@ def topic_flows(structure: Dict[str, Any]) -> Dict[Tuple[str, str], List[Dict[st
     """Topics of one mode's system structure published on one compute unit and subscribed on another.
 
     Keyed by (publishing unit, subscribing unit); a topic counts once per pair however many nodes subscribe,
-    with ``publishers``, the nodes of the publishing unit that send it to the other.
+    with ``publishers``, the nodes of the publishing unit that publish it.
     """
     unit_of = _unit_of_port(structure.get("children") or [])
     rates = _publish_rates(structure, {})
-    nodes = _node_paths(structure, set())
+    publishing = _publishers(structure, {})
     flows: Dict[Tuple[str, str], Dict[str, Dict[str, Any]]] = {}
     for link in structure.get("links") or []:
         source, target = link.get("from_port") or {}, link.get("to_port") or {}
@@ -273,22 +274,16 @@ def topic_flows(structure: Dict[str, Any]) -> Dict[Tuple[str, str], List[Dict[st
             continue
         topic = link.get("topic") or ""
         frequency = rates.get(topic) or (source.get("event") or {}).get("frequency")
-        entry = flows.setdefault(pair, {}).setdefault(
+        flows.setdefault(pair, {}).setdefault(
             topic,
             {
                 "topic": topic,
                 "msg_type": link.get("msg_type"),
                 "frequency": frequency or None,
                 "bitrate": None,  # known only from measurement
-                "publishers": [],
+                "publishers": sorted({node for node in publishing.get(topic, []) if unit_of(node) == pair[0]}),
             },
         )
-        publisher = _node_of_port(source.get("port_path", ""), nodes)
-        if publisher is not None and publisher not in entry["publishers"]:
-            entry["publishers"].append(publisher)
-    for topics in flows.values():
-        for entry in topics.values():
-            entry["publishers"].sort()
     return {pair: list(topics.values()) for pair, topics in flows.items()}
 
 
@@ -384,8 +379,9 @@ class _Resolver:
                 raise self.fail(f"{where} has invalid vlan '{vlan}'; at most {MAX_VLAN}")
             gateway = network.get("gateway")
             if gateway is not None:
+                address = ipaddress.ip_address(self._address(gateway, where))
                 subnet = self.networks[network["name"]]
-                if subnet is not None and ipaddress.ip_address(self._address(gateway, where)) not in subnet:
+                if subnet is not None and address not in subnet:
                     raise self.fail(f"{where} has gateway {gateway} outside {subnet}")
 
     # ---- devices
@@ -1006,11 +1002,12 @@ class _Resolver:
 
     def _topic_interfaces(self, device: str) -> List[List[Node]]:
         """Connected interfaces of a device that carry topics, the preferred group first: those with a priority,
-        highest first, or every interface of a device that sets none."""
-        connected = [i for i in self.devices[device]["interfaces"] if (device, i["name"]) in self.connections_of]
-        ranked = [i for i in connected if i["priority"] is not None]
-        if not ranked:
+        highest first, or every interface of a device that sets none on any interface."""
+        interfaces = self.devices[device]["interfaces"]
+        connected = [i for i in interfaces if (device, i["name"]) in self.connections_of]
+        if all(i["priority"] is None for i in interfaces):
             return [[(device, i["name"]) for i in connected]]
+        ranked = [i for i in connected if i["priority"] is not None]
         levels = sorted({i["priority"] for i in ranked}, reverse=True)
         return [[(device, i["name"]) for i in ranked if i["priority"] == level] for level in levels]
 
@@ -1072,6 +1069,7 @@ class _Resolver:
                 for unit in units:
                     hosts = by_unit.get(unit, [])
                     rates = [host["data_rate"] for host in hosts if host["data_rate"]]
+                    routed = [host for host in hosts if host["path"] is not None]
                     flows.append(
                         {
                             "id": f"f{len(flows)}",
@@ -1081,7 +1079,8 @@ class _Resolver:
                             "nodes": gateways.get(unit, []),
                             "bitrate": sum(rates) if rates else None,
                             "unrated": 0 if rates else 1,
-                            "routes": [host["path"] for host in hosts if host["path"] is not None],
+                            "routes": [host["path"] for host in routed],
+                            "route_rates": [host["data_rate"] for host in routed],
                         }
                     )
                     carriers.append(

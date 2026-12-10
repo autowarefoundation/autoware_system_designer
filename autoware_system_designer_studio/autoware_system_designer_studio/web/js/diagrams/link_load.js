@@ -1,9 +1,10 @@
 // Link load: the bit rates a system measurement gives the outputs of a mode,
-// and the one scale every diagram draws a bit rate with. The load feed is a
-// Map of output key (`<node path>|<topic>`, the keys of the measurement
-// record) to bit/s; a diagram takes it beside the system structure, which
-// stays as exported. Line width stands for the bit rate alone, on a log
-// scale; an unknown rate has no width of its own.
+// and the log width scale and legends diagrams draw a bit rate with. The load
+// feed is a Map of output key (`<node path>|<topic>`, as `LatencySource` keys
+// the outputs of a measurement) to bit/s; a diagram takes it beside the
+// system structure, which stays as exported. On the log scale a diagram gives
+// its own least width and step per decade; an unknown rate has no width of
+// its own.
 (function () {
   const SD = window.SD;
   const NS = "http://www.w3.org/2000/svg";
@@ -49,7 +50,7 @@
   }
 
   // Peak bit rate of each output whose record holds one: its highest load
-  // over one reading span of the window.
+  // over one second of the window.
   function outputPeaks(measurement) {
     const peaks = new Map();
     measurement.sizes.forEach((size, key) => {

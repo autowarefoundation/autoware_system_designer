@@ -24,8 +24,8 @@ Plain Python with no ROS import.
 # Schema id of the record, its last segment the major version.
 # latency/1: ``processes[]`` keyed by node path and process name, ``links[]``.
 # latency/2: ``nodes[]`` with inputs, timers and outputs keyed by topic, ``links[]``, ``chains[]``.
-#   Optional fields added since: ``stamp_age`` of outputs and links, ``stamp_chains``, ``timelines``,
-#   ``size`` of outputs with ``bytes_per_s`` and ``peak_bytes_per_s``, ``compute_unit`` of nodes and
+#   Optional fields: ``stamp_age`` of outputs and links, ``stamp_chains``, ``timelines``, ``size`` of
+#   outputs with ``bytes_per_s`` and ``peak_bytes_per_s``, ``compute_unit`` of nodes and
 #   ``publisher_unit`` of links in a merged record.
 LATENCY_SCHEMA_V1 = "autoware_system_designer/latency/1"
 LATENCY_SCHEMA = "autoware_system_designer/latency/2"

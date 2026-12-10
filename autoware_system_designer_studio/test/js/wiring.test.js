@@ -583,7 +583,7 @@ const MEASURED = {
 };
 
 test("the bit rate of an output is its load in a measurement", () => {
-  const bitrates = wiring.outputBitrates({
+  const bitrates = linkLoad.outputBitrates({
     sizes: new Map([
       ["/a|/cloud", { count: 20, mean_bytes: 100, bytes_per_s: 1000 }],
       ["/b|/cloud", { count: 5, mean_bytes: 50, bytes_per_s: 250.4 }],
@@ -604,7 +604,7 @@ test("the bit rate of an output is its load in a measurement", () => {
 });
 
 test("the peak of an output is the peak load of its record", () => {
-  const peaks = wiring.outputPeaks({
+  const peaks = linkLoad.outputPeaks({
     sizes: new Map([
       [
         "/a|/cloud",
@@ -879,6 +879,180 @@ test("a flow goes over the ports, switches and buses of its route", () => {
   assert.equal(held.topics, undefined);
 });
 
+// The routed record with its flows replaced, and extra devices, connections and peripherals.
+const rerouted = ({ flows, devices = [], connections = [], peripherals }) =>
+  wiring.model({
+    ...ROUTED,
+    wiring: {
+      ...RECORD.wiring,
+      devices: [...RECORD.wiring.devices, ...devices],
+      connections: [
+        ...RECORD.wiring.connections.map(
+          (c) => connections.find((changed) => changed.id === c.id) || c,
+        ),
+        ...connections.filter(
+          (added) => !RECORD.wiring.connections.some((c) => c.id === added.id),
+        ),
+      ],
+    },
+    peripherals: peripherals || ROUTED.peripherals,
+    analysis: { default: { flows, loads: [], disconnected: [] } },
+  });
+const peripheralFlow = (id, name, target, extra) => ({
+  id,
+  kind: "peripheral",
+  source: { kind: "peripheral", name },
+  target: { kind: "compute_unit", name: target },
+  nodes: [],
+  ...extra,
+});
+
+test("a peripheral flow goes each of its routes at the rate of the interface sending on it", () => {
+  const model = rerouted({
+    peripherals: [{ name: "vcu", device: "vcu", nodes: [], hosts: [] }],
+    flows: [
+      peripheralFlow("f0", "vcu", "vehicle_ecu", {
+        bitrate: 4e5,
+        routes: [["c34"], ["c35"]],
+        route_rates: [1e5, 3e5],
+      }),
+    ],
+  });
+  const shape = wiring.unitLayout(model, "default");
+  const { topology } = shape;
+  const tapOf = (name) =>
+    [...topology.segments.values()].find(
+      (segment) =>
+        segment.kind === "tap" &&
+        [segment.a.node, segment.b.node].includes(`peripheral:vcu.${name}`),
+    );
+  const sent = (tap) =>
+    ["ab", "ba"].map((lane) => tap.lanes[lane].rate).find((rate) => rate);
+  assert.equal(sent(tapOf("can1")), 1e5);
+  assert.equal(sent(tapOf("can2")), 3e5);
+  assert.deepEqual(
+    way(topology, "p:vcu>vehicle_ecu").filter((step) => step.startsWith("tap")),
+    ["tap:vcu_can_1", "tap:ecu_1.can10", "tap:vcu_can_2", "tap:ecu_1.can20"],
+  );
+  // Each interface is a row of the device's box with a line of its own.
+  const box = shape.peripherals.find((item) => item.id === "vcu");
+  assert.deepEqual(box.rows.map((row) => `${row.id}.${row.interface}`).sort(), [
+    "vcu.can1",
+    "vcu.can2",
+  ]);
+  ["can1", "can2"].forEach((name) =>
+    assert.equal(
+      shape.lines.filter((line) => line.id === tapOf(name).id).length,
+      1,
+    ),
+  );
+  // A bus lights the way over it alone.
+  const tones = wiring.flowTones(topology, { type: "connection", id: "c34" });
+  const steps = topology.paths.get("p:vcu>vehicle_ecu");
+  assert.deepEqual(
+    tones.get("p:vcu>vehicle_ecu").map((tone) => tone !== null),
+    steps.map((step) => step.way === 0),
+  );
+  const lit = [...wiring.litRates(topology, tones).keys()];
+  assert.equal(
+    lit.some((lane) => lane.startsWith(tapOf("can1").id)),
+    true,
+  );
+  assert.equal(
+    lit.some((lane) => lane.startsWith(tapOf("can2").id)),
+    false,
+  );
+});
+
+test("the taps of a bus are marked by the load of all its senders", () => {
+  const model = rerouted({
+    devices: [
+      {
+        id: "brake",
+        name: "brake",
+        role: "actuator",
+        interfaces: [{ name: "can", type: "can" }],
+        environments: [],
+      },
+    ],
+    connections: [
+      {
+        ...RECORD.wiring.connections.find((c) => c.id === "c34"),
+        endpoints: [
+          { device: "ecu_1", interface: "can10" },
+          { device: "vcu", interface: "can1" },
+          { device: "brake", interface: "can" },
+        ],
+      },
+    ],
+    peripherals: [
+      { name: "vcu", device: "vcu", interface: "can1", nodes: [], hosts: [] },
+      { name: "brake", device: "brake", nodes: [], hosts: [] },
+    ],
+    flows: [
+      peripheralFlow("f0", "vcu", "vehicle_ecu", {
+        bitrate: 3e5,
+        routes: [["c34"]],
+      }),
+      peripheralFlow("f1", "brake", "main_ecu", {
+        bitrate: 3e5,
+        routes: [["c34"]],
+      }),
+    ],
+  });
+  const shape = wiring.unitLayout(model, "default");
+  // Each sender is at 0.6 of the bus, the two together over it.
+  assert.equal(shape.topology.busLoads.get("c34"), 6e5);
+  const taps = shape.lines.filter((line) => line.kind === "tap");
+  assert.equal(taps.length, 3);
+  assert.deepEqual([...new Set(taps.map((line) => line.load))], ["over"]);
+});
+
+test("a peripheral on a part of its unit's device sends from the part", () => {
+  const model = rerouted({
+    devices: [
+      {
+        id: "ecu_1.imu",
+        name: "imu",
+        parent: "ecu_1",
+        role: "sensor",
+        interfaces: [{ name: "eth" }],
+        environments: [],
+      },
+    ],
+    connections: [
+      {
+        id: "c90",
+        kind: "link",
+        type: "ethernet",
+        endpoints: [
+          { device: "ecu_1.switch", interface: "p6" },
+          { device: "ecu_1.imu", interface: "eth" },
+        ],
+      },
+    ],
+    peripherals: [{ name: "imu", device: "ecu_1.imu", nodes: [], hosts: [] }],
+    flows: [
+      peripheralFlow("f0", "imu", "main_ecu", {
+        bitrate: 1e6,
+        routes: [["c0", "c90"]],
+      }),
+    ],
+  });
+  const flows = model.analysis.get("default").flows;
+  const topology = wiring.flowTopology(model, flows);
+  assert.equal(
+    topology.paths.get("p:imu>main_ecu")[0].from.node,
+    "peripheral:ecu_1.imu.eth",
+  );
+  assert.deepEqual(way(topology, "p:imu>main_ecu"), [
+    "link:ecu_1.switch.p6",
+    "through:ecu_1.switch.cpu0",
+    "link:ecu_1.eth4",
+    "inside:main_ecu",
+  ]);
+});
+
 test("a segment sums the flows of each direction", () => {
   const { topology } = routed();
   const link = [...topology.segments.values()].find(
@@ -894,14 +1068,14 @@ test("a segment sums the flows of each direction", () => {
   assert.equal(link.lanes[back].rate, null);
   assert.equal(link.lanes[back].unrated, 1);
   // The flows of a selection and the rate they take of each line.
-  const one = wiring.litFlows(topology, {
+  const one = wiring.flowTones(topology, {
     type: "flow",
     id: "u:vehicle_ecu>camera_ecu_1",
   });
   assert.equal(wiring.litRates(topology, one).get(`${link.id}|${out}`), 1e6);
   assert.equal(wiring.litRates(topology, one).has(`${link.id}|${back}`), false);
-  const unit = wiring.litFlows(topology, { type: "unit", id: "camera_ecu_1" });
-  assert.deepEqual([...unit].sort(), [
+  const unit = wiring.flowTones(topology, { type: "unit", id: "camera_ecu_1" });
+  assert.deepEqual([...unit.keys()].sort(), [
     "u:camera_ecu_1>main_ecu",
     "u:main_ecu>camera_ecu_1",
     "u:vehicle_ecu>camera_ecu_1",
@@ -909,10 +1083,10 @@ test("a segment sums the flows of each direction", () => {
   const rates = wiring.litRates(topology, unit);
   assert.equal(rates.get(`${link.id}|${out}`), 4e6);
   assert.equal(rates.get(`${link.id}|${back}`), null);
-  const carried = wiring.litFlows(topology, { type: "connection", id: "c34" });
-  assert.deepEqual([...carried], ["p:vcu>vehicle_ecu"]);
+  const carried = wiring.flowTones(topology, { type: "connection", id: "c34" });
+  assert.deepEqual([...carried.keys()], ["p:vcu>vehicle_ecu"]);
   assert.equal(
-    wiring.litFlows(topology, { type: "segment", id: link.id }).size,
+    wiring.flowTones(topology, { type: "segment", id: link.id }).size,
     3,
   );
 });
@@ -1011,21 +1185,25 @@ test("the share of a line is the width of the sources of its lit flows", () => {
     lines.find((line) => line.id === link.id && line.lane === lane).width;
   const out = ["ab", "ba"].find((lane) => link.lanes[lane].rate === 4e6);
   const back = out === "ab" ? "ba" : "ab";
-  const one = wiring.litFlows(topology, {
+  const one = wiring.flowTones(topology, {
     type: "flow",
     id: "u:vehicle_ecu>camera_ecu_1",
   });
-  const share = wiring.litWidths(topology, one, scale).get(`${link.id}|${out}`);
+  const total = (widths, lane) => {
+    const held = widths.get(`${link.id}|${lane}`);
+    return held.in + held.out;
+  };
+  const share = total(wiring.toneWidths(topology, one, scale), out);
   assert.equal(share, scale.width(1e6));
   assert.ok(share < widthOf(out));
   // All flows of a line take its whole width, an unrated one the least.
-  const all = wiring.litFlows(topology, { type: "segment", id: link.id });
-  const widths = wiring.litWidths(topology, all, scale);
-  assert.equal(widths.get(`${link.id}|${out}`), widthOf(out));
-  assert.equal(widths.get(`${link.id}|${back}`), scale.width(null));
+  const all = wiring.flowTones(topology, { type: "segment", id: link.id });
+  const widths = wiring.toneWidths(topology, all, scale);
+  assert.equal(total(widths, out), widthOf(out));
+  assert.equal(total(widths, back), scale.width(null));
 });
 
-test("units view: devices hold their units, ports and switches, with the switches and buses between them beside", () => {
+test("flows diagram: devices hold their units, ports and switches, with the switches and buses between them beside", () => {
   const { model } = routed();
   const shape = wiring.unitLayout(model, "default");
   const main = shape.devices.find((d) => d.id === "ecu_1");
@@ -1069,7 +1247,7 @@ test("units view: devices hold their units, ports and switches, with the switche
   shape.lines.forEach((line) => assert.doesNotMatch(line.d, /NaN|undefined/));
 });
 
-test("units view: peripherals bound to one device are rows of its box, with one line per interface", () => {
+test("flows diagram: peripherals bound to one device are rows of its box, with one line per interface", () => {
   const extra = (id, name, connection, target) => ({
     id,
     kind: "peripheral",
@@ -1124,7 +1302,7 @@ test("units view: peripherals bound to one device are rows of its box, with one 
   const lane = ["ab", "ba"].find((l) => tap.lanes[l].flows.length);
   assert.equal(tap.lanes[lane].flows.length, 2);
   assert.equal(tap.lanes[lane].rate, 2e5);
-  const both = wiring.litFlows(topology, { type: "segment", id: tap.id });
+  const both = wiring.flowTones(topology, { type: "segment", id: tap.id });
   assert.equal(wiring.litRates(topology, both).get(`${tap.id}|${lane}`), 2e5);
   assert.equal(shape.lines.filter((line) => line.id === tap.id).length, 1);
   assert.ok(
@@ -1140,7 +1318,7 @@ test("units view: peripherals bound to one device are rows of its box, with one 
     );
 });
 
-test("units view: a line per direction with its width from the rate and its load from the capacity", () => {
+test("flows diagram: a line per direction with its width from the rate and its load from the capacity", () => {
   const { model, topology } = routed();
   const shape = wiring.unitLayout(model, "default");
   const link = [...topology.segments.values()].find(
@@ -1187,7 +1365,7 @@ test("units view: a line per direction with its width from the rate and its load
   );
 });
 
-test("units view: the widths of merging lines add up, on the linear scale to their rates", () => {
+test("flows diagram: the widths of merging lines add up, on the linear scale to their rates", () => {
   const { model, topology } = routed();
   const shape = wiring.unitLayout(model, "default");
   assert.equal(shape.scale.kind, "linear");
@@ -1218,7 +1396,7 @@ test("units view: the widths of merging lines add up, on the linear scale to the
   assert.deepEqual(linkLoad.roundRates(0, 4), []);
 });
 
-test("units view: the ends of the lines at a point stack side by side and turns keep their own channels", () => {
+test("flows diagram: the ends of the lines at a point stack side by side and turns keep their own channels", () => {
   const { model } = routed();
   ["linear", "log"].forEach((scale) => {
     const { lines } = wiring.unitLayout(model, "default", { scale });
@@ -1263,7 +1441,7 @@ test("units view: the ends of the lines at a point stack side by side and turns 
   });
 });
 
-test("units view: a flow without a route joins its ends by ports without a name", () => {
+test("flows diagram: a flow without a route joins its ends by ports without a name", () => {
   const model = wiring.model(ANALYSED);
   const shape = wiring.unitLayout(model, "default");
   assert.deepEqual(
@@ -1318,11 +1496,9 @@ test("a mode without analysis draws the units and no line", () => {
   assert.equal(shape.lines.length, 0);
 });
 
-test("a flow is keyed by its ends and names the connections of its hops", () => {
+test("a flow is keyed by its kind and its ends", () => {
   const model = wiring.model(MEASURED);
   const [peripheral, topics] = model.analysis.get("default").flows;
   assert.equal(wiring.flowKey(peripheral), "p:lidar>main");
   assert.equal(wiring.flowKey(topics), "u:main>sub");
-  assert.deepEqual(wiring.flowConnections(peripheral), ["c0"]);
-  assert.deepEqual(wiring.flowConnections(topics), ["c0", "c1"]);
 });

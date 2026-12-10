@@ -657,6 +657,20 @@ test("loadBundled resolves null when the file is absent", async () => {
   }
 });
 
+test("loadBundled rejects a fetched record it cannot read", async () => {
+  const saved = global.document;
+  global.document = fakeDocument((script) => {
+    window.latencyData = { Broken: { schema: "other/1" } };
+    script.onload();
+  });
+  try {
+    await assert.rejects(L.loadBundled("Broken"), /schema/);
+  } finally {
+    global.document = saved;
+    delete window.latencyData;
+  }
+});
+
 test("labels say when a run counted ROS time", () => {
   assert.equal(L.clockNote({ clock: { base: "wall" } }), "");
   assert.equal(L.clockNote(null), "");

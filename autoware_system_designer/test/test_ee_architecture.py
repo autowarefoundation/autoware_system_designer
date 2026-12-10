@@ -767,8 +767,12 @@ def test_peripheral_parameter_rules(tmp_path, peripherals, expected):
 def _structure(nodes=("/talker", "/listener")) -> dict:
     """System structure of one mode: the talker on main_ecu publishing to the listener on sub_ecu."""
     units = {"/talker": "main_ecu", "/listener": "sub_ecu"}
+    outputs = {"/talker": [{"port_path": "/talker/output/chatter", "topic": ["chatter"]}]}
     return {
-        "children": [{"path": path, "entity_type": "node", "compute_unit": units[path]} for path in nodes],
+        "children": [
+            {"path": path, "entity_type": "node", "compute_unit": units[path], "out_ports": outputs.get(path, [])}
+            for path in nodes
+        ],
         "links": [
             {
                 "topic": "/chatter",
@@ -814,6 +818,44 @@ def test_topic_flows_take_the_unit_of_the_component_holding_the_port_among_compo
     flows = topic_flows(structure)
     assert [t["topic"] for t in flows[("perception_ecu_1", "main_ecu")]] == ["/sensing/camera/camera0/image"]
     assert [t["topic"] for t in flows[("perception_ecu_2", "main_ecu")]] == ["/sensing/camera/camera4/image"]
+
+
+def test_topic_flows_name_the_publishing_nodes_behind_a_module_port():
+    # The link out of a module leaves by the module's port; the node inside publishes the topic.
+    driver = {
+        "path": "/sensing/lidar/driver",
+        "entity_type": "node",
+        "compute_unit": "sub_ecu",
+        "out_ports": [{"port_path": "/sensing/lidar/driver/output/points", "topic": ["sensing", "lidar", "points"]}],
+    }
+    relay = {
+        "path": "/relay",
+        "entity_type": "node",
+        "compute_unit": "main_ecu",
+        "out_ports": [{"port_path": "/relay/output/points", "topic": ["sensing", "lidar", "points"]}],
+    }
+    structure = {
+        "children": [
+            {
+                "path": "/sensing/lidar",
+                "entity_type": "module",
+                "compute_unit": "sub_ecu",
+                "out_ports": [{"port_path": "/sensing/lidar/output/points"}],
+                "children": [driver],
+            },
+            relay,
+        ],
+        "links": [
+            {
+                "topic": "/sensing/lidar/points",
+                "from_port": {"role": "publisher", "port_path": "/sensing/lidar/output/points"},
+                "to_port": {"role": "subscriber", "port_path": "/relay/input/points"},
+            }
+        ],
+    }
+    [topic] = topic_flows(structure)[("sub_ecu", "main_ecu")]
+    # A publisher of the topic on the receiving unit sends nothing over the wiring.
+    assert topic["publishers"] == ["/sensing/lidar/driver"]
 
 
 def _analysed(tmp_path: Path, lidar_rate: str) -> dict:
@@ -898,6 +940,25 @@ def test_peripheral_bound_to_one_interface_is_reached_by_that_interface_only(tmp
     assert "interface 'ghost', which device 'vcu' does not have" in _wired_rejected(
         tmp_path, ghost, GATEWAY_PERIPHERALS
     )
+
+    # Each route of a flow carries the rate of the interface that sends on it.
+    rated = two_channels.replace("{name: can, type: can}", "{name: can, type: can, data_rate: 100k}").replace(
+        "{name: diag, type: can}", "{name: diag, type: can, data_rate: 300k}"
+    )
+    record = resolve_ee_architecture(
+        _architecture(tmp_path, rated),
+        _system_with_peripherals(tmp_path, GATEWAY_PERIPHERALS),
+        _device_lookup(tmp_path),
+        {"default": _structure()},
+    )
+    analysis = record["analysis"]["default"]
+    flow = next(f for f in analysis["flows"] if (f["source"]["name"], f["target"]["name"]) == ("vcu", "sub_ecu"))
+    names = {c["id"]: c["name"] for c in record["wiring"]["connections"]}
+    assert flow["bitrate"] == 4 * 10**5
+    assert sorted(zip(([names[c] for c in route] for route in flow["routes"]), flow["route_rates"])) == [
+        (["diag_can"], 3 * 10**5),
+        (["vehicle_can"], 10**5),
+    ]
 
 
 def test_bus_carries_the_rate_of_a_device_interface_once_for_all_its_units(tmp_path):
@@ -1268,6 +1329,22 @@ def test_topic_flows_leave_by_the_preferred_interface(tmp_path):
     assert route(lone) == {"hub_slow"}
 
 
+def test_topic_flows_have_no_route_by_interfaces_without_a_priority_on_a_device_that_sets_one(tmp_path):
+    # ecu_a prefers an interface that is not wired; its other interfaces carry no topics.
+    text = (
+        DESCRIBED.replace(", priority: 0", "")
+        .replace(", priority: 1", "")
+        .replace(
+            "      - {name: eth1, network: fast, address: 10.0.1.1, bitrate: 10G, mtu: 9000}\n",
+            "      - {name: eth1, network: fast, address: 10.0.1.1, bitrate: 10G, mtu: 9000}\n"
+            "      - {name: eth2, priority: 5}\n",
+        )
+    )
+    assert "eth2" in text
+    flow = next(f for f in _described(tmp_path, text)["analysis"]["default"]["flows"] if f["kind"] == "topics")
+    assert (flow["routes"], flow["hops"], flow["local"]) == ([], [], False)
+
+
 @pytest.mark.parametrize(
     "old, new, expected",
     [
@@ -1275,6 +1352,7 @@ def test_topic_flows_leave_by_the_preferred_interface(tmp_path):
         ("priority: 1}", "priority: high}", "invalid priority"),
         ("vlan: 500", "vlan: 5000", "invalid vlan"),
         ("gateway: 10.0.2.254", "gateway: 10.0.9.1", "outside"),
+        ("subnet: 10.0.2.0/24, vlan: 500, gateway: 10.0.2.254", "gateway: not-an-address", "invalid address"),
         ("cores: 24", "cores: many", "invalid cores"),
         ("gpu: RTX", "graphics: RTX", "invalid compute"),
     ],

@@ -18,7 +18,7 @@
   const list = (value) => (Array.isArray(value) ? value : []);
   const text = (value) => (typeof value === "string" ? value : "");
 
-  const { formatBitrate, outputBitrates, outputPeaks, outputKey } = SD.linkLoad;
+  const { formatBitrate, outputKey } = SD.linkLoad;
 
   const rate = (value) =>
     typeof value === "number" && value >= 0 ? value : null;
@@ -277,6 +277,7 @@
       unrated: typeof raw.unrated === "number" ? raw.unrated : 0,
       local: raw.local === true,
       routes: list(raw.routes).filter(Array.isArray),
+      routeRates: list(raw.route_rates).map(rate),
       hops: list(raw.hops)
         .filter((h) => h && typeof h.connection === "string")
         .map((h) => ({ connection: h.connection, from: text(h.from) || null })),
@@ -423,28 +424,6 @@
     return `${flow.kind === "peripheral" ? "p" : "u"}:${flow.source.name}>${flow.target.name}`;
   }
 
-  // Connections a flow goes over, in order: its hops, else its routes.
-  function flowConnections(flow) {
-    const ids = flow.hops.length
-      ? flow.hops.map((hop) => hop.connection)
-      : flow.routes.flat();
-    return [...new Set(ids)];
-  }
-
-  // Top-level device a flow's end sits on: the device of a unit's environment or of a peripheral.
-  function endDevice(wiringModel, end) {
-    if (end.kind === "peripheral") {
-      const peripheral = wiringModel.peripherals.find(
-        (p) => p.name === end.name,
-      );
-      return peripheral?.device ? wiringModel.owner(peripheral.device) : null;
-    }
-    const environment = [...wiringModel.environments.values()].find((e) =>
-      list(e.compute_units).includes(end.name),
-    );
-    return environment?.device ? wiringModel.owner(environment.device) : null;
-  }
-
   // Networks a connection carries: those its endpoint interfaces are attached to.
   function connectionNetworks(wiringModel, connection) {
     const names = new Set();
@@ -485,13 +464,16 @@
   // tap of a bus, the way inside a device between a port and a unit, the way
   // through a switch between two ports, the way between units of one device
   // (local), or between the ends of a flow without a route (direct), which
-  // gets a port without a name on each device. Each segment holds, per
-  // direction (`ab`, `ba`), the flows on it with the sum of the known bit rates
-  // of their sources, the interface of a peripheral's device sending its rate
-  // once to every unit, and the count of sources without a rate. `paths` lists
-  // per flow key its segments in travel order, `sources` its source and `flows`
-  // the flow. A node
-  // with `topics` carries topics between units.
+  // gets a port without a name on each device. A peripheral flow goes one way
+  // per route, each from the interface that sends on it at the rate of that
+  // interface. Each segment holds, per direction (`ab`, `ba`), the flows on it,
+  // per flow key the sources it carries there with their rates (`carried`),
+  // the sum of the known bit rates of the sources, the interface of a
+  // peripheral's device sending its rate once to every unit, and the count of
+  // sources without a rate. `paths` lists per flow key its segments in travel
+  // order, each with the `way` it belongs to, `flows` the flow, and `busLoads`
+  // per bus the rates its taps bring onto it together. A node with `topics`
+  // carries topics between units.
   function flowTopology(wiringModel, flows) {
     const { owner } = wiringModel;
     const connections = new Map(wiringModel.connections.map((c) => [c.id, c]));
@@ -563,18 +545,15 @@
       };
     }
 
-    // Connections of a flow from its source, with the endpoints it enters and leaves each by.
-    function walk(flow, peripheral, start, goal) {
-      const ids = flow.hops.length
-        ? flow.hops.map((hop) => hop.connection)
-        : flow.routes[0] || [];
-      const chain = ids.map((id) => connections.get(id));
+    // Connections of a route from the flow's source, with the endpoints it enters and leaves each by.
+    function walk(route, peripheral, start, goal) {
+      const chain = route.map((id) => connections.get(id));
       if (!chain.length || chain.some((c) => !c)) return null;
       const at = (connection, device) =>
         connection.endpoints.find((e) => e.device === device) ||
         connection.endpoints.find((e) => same(e.device, device));
       // The route of a peripheral is listed from its host.
-      if (!at(chain[0], start)) chain.reverse();
+      if (peripheral) chain.reverse();
       const steps = [];
       let here = start;
       for (let index = 0; index < chain.length; index += 1) {
@@ -611,7 +590,26 @@
       return same(here, goal) ? steps : null;
     }
 
-    function stepsOf(flow) {
+    // Ways of a flow with the rate on each: a peripheral flow of several routes
+    // with their rates goes each at the rate of its interface, any other flow
+    // one way at its own rate.
+    function waysOf(flow) {
+      const several =
+        flow.kind === "peripheral" &&
+        flow.routes.length > 1 &&
+        flow.routeRates.length === flow.routes.length;
+      if (several)
+        return flow.routes.map((route, index) => ({
+          route,
+          rate: flow.routeRates[index],
+        }));
+      const route = flow.hops.length
+        ? flow.hops.map((hop) => hop.connection)
+        : flow.routes[0] || [];
+      return [{ route, rate: flow.bitrate }];
+    }
+
+    function stepsOf(flow, route) {
       const peripheral =
         flow.kind === "peripheral"
           ? wiringModel.peripherals.find((p) => p.name === flow.source.name)
@@ -623,7 +621,7 @@
       if (!start || !goal || (flow.kind === "peripheral" && !peripheral))
         return [];
       let steps =
-        peripheral || !flow.local ? walk(flow, peripheral, start, goal) : null;
+        peripheral || !flow.local ? walk(route, peripheral, start, goal) : null;
       const source = !peripheral
         ? unitNode(flow.source.name)
         : steps
@@ -679,41 +677,44 @@
       ];
     }
 
-    const sources = new Map();
     const routed = new Map();
     flows.forEach((flow) => {
       const travelled = [];
-      const steps = stepsOf(flow);
-      // What puts the flow's data out: the interface of a peripheral's device, else the flow itself.
-      const source = flow.kind === "peripheral" ? steps[0]?.a.node : flow.id;
-      steps.forEach((step) => {
-        const forward = anchorKey(step.a) <= anchorKey(step.b);
-        const [a, b] = forward ? [step.a, step.b] : [step.b, step.a];
-        const id = `${anchorKey(a)}~${anchorKey(b)}~${step.connection?.id || step.kind}`;
-        if (!segments.has(id)) {
-          const lane = () => ({
-            rate: null,
-            unrated: 0,
-            flows: [],
-            sources: new Map(),
-          });
-          segments.set(id, {
-            id,
-            kind: step.kind,
-            connection: step.connection?.id || null,
-            a,
-            b,
-            lanes: { ab: lane(), ba: lane() },
-          });
-        }
-        const lane = forward ? "ab" : "ba";
-        const held = segments.get(id).lanes[lane];
-        if (!held.flows.includes(flow)) {
-          held.flows.push(flow);
+      waysOf(flow).forEach(({ route, rate }, way) => {
+        const steps = stepsOf(flow, route);
+        // What puts the data out: the interface of a peripheral's device, else the flow itself.
+        const source = flow.kind === "peripheral" ? steps[0]?.a.node : flow.id;
+        steps.forEach((step) => {
+          const forward = anchorKey(step.a) <= anchorKey(step.b);
+          const [a, b] = forward ? [step.a, step.b] : [step.b, step.a];
+          const id = `${anchorKey(a)}~${anchorKey(b)}~${step.connection?.id || step.kind}`;
+          if (!segments.has(id)) {
+            const lane = () => ({
+              rate: null,
+              unrated: 0,
+              flows: [],
+              carried: new Map(),
+              sources: new Map(),
+            });
+            segments.set(id, {
+              id,
+              kind: step.kind,
+              connection: step.connection?.id || null,
+              a,
+              b,
+              lanes: { ab: lane(), ba: lane() },
+            });
+          }
+          const lane = forward ? "ab" : "ba";
+          const held = segments.get(id).lanes[lane];
+          if (!held.flows.includes(flow)) held.flows.push(flow);
+          const key = flowKey(flow);
+          if (!held.carried.has(key)) held.carried.set(key, new Map());
+          held.carried.get(key).set(source, rate);
           const sent = held.sources.get(source) ?? null;
           held.sources.set(
             source,
-            flow.bitrate === null ? sent : Math.max(sent ?? 0, flow.bitrate),
+            rate === null ? sent : Math.max(sent ?? 0, rate),
           );
           const rates = [...held.sources.values()];
           const known = rates.filter((value) => value !== null);
@@ -721,17 +722,35 @@
           held.rate = known.length
             ? known.reduce((sum, value) => sum + value, 0)
             : null;
-        }
-        if (flow.kind === "topics")
-          [a, b].forEach((anchor) => (nodes.get(anchor.node).topics = true));
-        travelled.push({ segment: id, lane, from: step.a, to: step.b });
+          if (flow.kind === "topics")
+            [a, b].forEach((anchor) => (nodes.get(anchor.node).topics = true));
+          travelled.push({ segment: id, lane, way, from: step.a, to: step.b });
+        });
       });
       if (!travelled.length) return;
       paths.set(flowKey(flow), travelled);
-      sources.set(flowKey(flow), source);
       routed.set(flowKey(flow), flow);
     });
-    return { nodes, segments, paths, sources, flows: routed };
+    const busLoads = new Map();
+    segments.forEach((segment) => {
+      if (segment.kind !== "tap") return;
+      const onto = nodes.get(segment.b.node).kind === "bus" ? "ab" : "ba";
+      const sent = segment.lanes[onto].rate;
+      if (sent !== null)
+        busLoads.set(
+          segment.connection,
+          (busLoads.get(segment.connection) ?? 0) + sent,
+        );
+    });
+    return { nodes, segments, paths, flows: routed, busLoads };
+  }
+
+  // Load a direction of a segment puts on its connection: every sender of
+  // the bus for a tap, else the rate of the direction; null when unknown.
+  function laneLoad(topology, segment, lane) {
+    return segment.kind === "tap"
+      ? (topology.busLoads.get(segment.connection) ?? null)
+      : segment.lanes[lane].rate;
   }
 
   // Flows into and out of one compute unit.
@@ -788,16 +807,13 @@
   wiring.KIND_BUS = KIND_BUS;
   wiring.KIND_NETWORK = KIND_NETWORK;
   wiring.formatBitrate = formatBitrate;
-  wiring.outputBitrates = outputBitrates;
-  wiring.outputPeaks = outputPeaks;
   wiring.measuredAnalysis = measuredAnalysis;
   wiring.flowKey = flowKey;
-  wiring.flowConnections = flowConnections;
-  wiring.endDevice = endDevice;
   wiring.connectionNetworks = connectionNetworks;
   wiring.networkMembers = networkMembers;
   wiring.anchorKey = anchorKey;
   wiring.flowTopology = flowTopology;
+  wiring.laneLoad = laneLoad;
   wiring.unitFlows = unitFlows;
   wiring.peripheralsOfNode = peripheralsOfNode;
   wiring.shortNode = shortNode;

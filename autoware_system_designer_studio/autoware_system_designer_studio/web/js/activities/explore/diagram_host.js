@@ -70,10 +70,9 @@
     let measuring = null;
     const loadListeners = [];
     let gateways = new Map();
-    // Whether link loads are drawn, and what the last feed rated.
+    // Whether link loads are drawn.
     let loadsOn = false;
-    let loadState = { supported: false, measured: false, drawn: 0, rated: 0 };
-    const loadListenersOf = [];
+    const linkLoadListeners = [];
 
     function showLoading(text) {
       loading.hidden = !text;
@@ -153,7 +152,7 @@
         applyMeasuring(current);
         // The overlay stays until the first layout is drawn.
         await current.ready;
-        await feedLoads();
+        feedLoads().catch((error) => console.warn("link loads:", error));
       } catch (error) {
         console.error("Error loading diagram:", error);
         container.replaceChildren(
@@ -226,39 +225,45 @@
     // Reloads the mode's measurement on a module that shows one.
     async function reloadMeasurement() {
       const target = module;
-      if (typeof target?.setLinkLoads === "function") await feedLoads(true);
+      await feedLoads(true);
       if (typeof target?.reloadMeasurement !== "function") return;
       await target.ready;
       if (target === module) await target.reloadMeasurement();
     }
 
     // Hands the shown module the bit rates of the mode's system measurement,
-    // or none while loads are off; `fresh` reads past the measurement held.
+    // or none while loads are off, and reports whether the module draws loads,
+    // whether the measurement holds sizes and the links drawn and rated;
+    // `fresh` reads past the measurement held. A measurement that does not
+    // load counts as none: the diagram is drawn from the structure alone.
     async function feedLoads(fresh = false) {
       const target = module;
       const supported = typeof target?.setLinkLoads === "function";
       const mode = store.get("mode");
-      let bitrates = null;
-      let peaks = null;
-      let measured = false;
+      let measurement = null;
       if (supported && config.latencyModes.includes(mode)) {
-        const measurement = await window.LatencySource.loadBundled(
-          mode,
-          config.dataBase,
-          { fresh },
-        );
-        if (target !== module) return;
-        measured = !!measurement?.sizes.size;
-        if (measured && loadsOn) {
-          bitrates = SD.linkLoad.outputBitrates(measurement);
-          peaks = SD.linkLoad.outputPeaks(measurement);
+        try {
+          measurement = await window.LatencySource.loadBundled(
+            mode,
+            config.dataBase,
+            { fresh },
+          );
+        } catch (error) {
+          console.warn("link loads:", error);
         }
+        if (target !== module) return;
       }
+      const measured = !!measurement?.sizes.size;
+      const rated = measured && loadsOn;
       const count = supported
-        ? target.setLinkLoads(bitrates, peaks)
+        ? target.setLinkLoads(
+            rated ? SD.linkLoad.outputBitrates(measurement) : null,
+            rated ? SD.linkLoad.outputPeaks(measurement) : null,
+          )
         : { drawn: 0, rated: 0 };
-      loadState = { supported, measured, ...count };
-      loadListenersOf.forEach((listener) => listener(loadState));
+      linkLoadListeners.forEach((listener) =>
+        listener({ supported, measured, ...count }),
+      );
     }
 
     function setLinkLoads(on) {
@@ -274,7 +279,7 @@
       setMeasuring,
       reloadMeasurement,
       setLinkLoads,
-      onLinkLoads: (listener) => loadListenersOf.push(listener),
+      onLinkLoads: (listener) => linkLoadListeners.push(listener),
       canSaveImage,
       saveImage,
       onLoad: (listener) => loadListeners.push(listener),

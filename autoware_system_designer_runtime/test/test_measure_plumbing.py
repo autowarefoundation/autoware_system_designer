@@ -697,6 +697,43 @@ def test_the_window_reads_the_counters_periodically_for_the_peak_load(tmp_path, 
     assert size["bytes_per_s"] == round(100 * (spans + 19) / spans, 1)
 
 
+def test_the_closing_reading_of_the_window_sets_no_peak(tmp_path, monkeypatch):
+    monkeypatch.setattr(session_module, "LOAD_READING_S", 0.01)
+    key = ("/a", "out", "/t")
+
+    class Closing:
+        """One publish of 100 bytes per reading of a second; the closing reading, 10 ms after the last,
+        holds two."""
+
+        def __init__(self):
+            self.reads = 0
+            self.published = 0
+            self.t_ns = 0
+            self.closing = False
+
+        def read(self):
+            self.reads += 1
+            self.published += 2 if self.closing else 1
+            self.t_ns += 10_000_000 if self.closing else 1_000_000_000
+            total = self.published
+            return Sample(t_ns=self.t_ns, totals={key: (total, 0, 0, 0)}, extras={key: (100 * total, total, 0, 0)})
+
+    monitor = Closing()
+    session, _worker = _session(tmp_path, monkeypatch, monitor=monitor, settle=0.0)
+
+    async def run():
+        await session.start()
+        while monitor.reads < 4:
+            await asyncio.sleep(0.01)
+        monitor.closing = True
+        await session.close("console stop")
+
+    asyncio.run(run())
+    size = session._window_sizes()[("/a", "/t")]
+    # The two publishes of the closing 10 ms count in the window's load, not as a peak of 20 kB/s.
+    assert size["peak_bytes_per_s"] == size["bytes_per_s"] < 200.0
+
+
 def test_interval_loads_size_a_span_without_a_measured_publish_by_the_mean_of_the_run():
     from autoware_system_designer_runtime._impl.measure.session import interval_loads
 

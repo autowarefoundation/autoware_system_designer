@@ -204,9 +204,7 @@
             `wiring-capacity${wire.label.name ? " named" : ""}`,
           );
           label.dataset.connection = wire.id;
-          // An unknown capacity keeps its place for the rate shown there.
-          label.dataset.capacity = wire.label.text || "–";
-          label.textContent = label.dataset.capacity;
+          label.textContent = wire.label.text || "–";
           layers.texts.appendChild(label);
         }
       });

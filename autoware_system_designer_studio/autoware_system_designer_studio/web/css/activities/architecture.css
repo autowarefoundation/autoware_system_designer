@@ -231,7 +231,7 @@
   stroke: var(--border-active);
 }
 
-/* Units view: compute units in their devices and the flows over the ports,
+/* Flows diagram: compute units in their devices and the flows over the ports,
    switches and buses they take */
 .unit-box {
   fill: var(--bg-primary);
@@ -471,7 +471,7 @@
   grid-template-columns: repeat(2, 1fr);
 }
 
-/* Side panel: width scale of the units view and the count of measured topics */
+/* Side panel: width scale of the flows diagram and the count of measured topics */
 .ee-legend {
   display: flex;
   flex-direction: column;
@@ -484,12 +484,9 @@
 }
 
 .ee-measured {
+  margin-left: 6px;
   color: var(--text-muted);
   font-size: 11px;
-}
-
-.ee-measured {
-  margin-left: 6px;
 }
 
 .wiring-text.disconnected {
