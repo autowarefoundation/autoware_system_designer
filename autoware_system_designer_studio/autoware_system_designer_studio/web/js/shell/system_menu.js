@@ -1,6 +1,6 @@
 // System selector of the top bar: the shown system as a button, and the site's
 // systems grouped by package in its popover, subsystems tagged. A system opens on
-// the activity shown here. While a launch holds the selection, only the
+// the rail item shown here. While a launch holds the selection, only the
 // launched system opens, on its launched mode. With a daemon, the systems of its
 // workspace that the site does not export follow; their package opens its build command.
 (function () {
@@ -21,7 +21,8 @@
   let held = null;
 
   function renderLinks() {
-    const activity = encodeURIComponent(SD.store.get("activity"));
+    const page = new URLSearchParams(SD.workbench.shownPage());
+    if (held) page.set("mode", held.mode);
     const launchedName =
       held &&
       (links.find(([, s]) => s.id === held.system)?.[1].name || held.system);
@@ -35,8 +36,7 @@
         return;
       }
       link.title = "";
-      const mode = held ? `&mode=${encodeURIComponent(held.mode)}` : "";
-      link.href = `${siteRoot}${system.page}?activity=${activity}${mode}`;
+      link.href = `${siteRoot}${system.page}?${page}`;
     });
   }
 

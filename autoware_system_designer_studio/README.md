@@ -66,7 +66,7 @@ side panel, its content in the main area and, when it selects elements, the insp
 lists the main views of every activity in captioned groups: Analyze, Launch, Monitor, Test, Experimental. The top bar holds the system
 selector, the mode, which every activity reads, and the launch bar; other selections
 live in the activity that uses them, as store keys mirrored in the URL. The system selector lists
-the systems of the site by package, each with its icon.
+the systems of the site by package, each with its icon; a system opens on the rail item shown.
 
 | Activity | Rail items                                                   | Side panel                                                                                    | Main area                                                     |
 | -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |

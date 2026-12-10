@@ -229,7 +229,7 @@
           name.classList.add("other");
           name.title = `${system.id} is launched; ${config.deploymentName} launches once it has shut down.`;
           if (page)
-            name.href = `${config.siteRoot}${page}?activity=${encodeURIComponent(store.get("activity"))}`;
+            name.href = `${config.siteRoot}${page}?${new URLSearchParams(SD.workbench.shownPage())}`;
         } else name.title = system.id;
         line.appendChild(name);
       }
