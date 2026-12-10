@@ -900,6 +900,24 @@ def test_peripheral_bound_to_one_interface_is_reached_by_that_interface_only(tmp
     )
 
 
+def test_bus_carries_the_rate_of_a_device_interface_once_for_all_its_units(tmp_path):
+    text = WIRED.replace("      - {name: can, type: can}\n", "      - {name: can, type: can, data_rate: 100k}\n")
+    assert text != WIRED
+    record = resolve_ee_architecture(
+        _architecture(tmp_path, text),
+        _system_with_peripherals(tmp_path, GATEWAY_PERIPHERALS),
+        _device_lookup(tmp_path),
+        {"default": _structure()},
+    )
+    analysis = record["analysis"]["default"]
+    flows = [f for f in analysis["flows"] if f["source"]["name"] == "vcu"]
+    assert sorted((f["target"]["name"], f["bitrate"]) for f in flows) == [("main_ecu", 10**5), ("sub_ecu", 10**5)]
+    bus = next(c["id"] for c in record["wiring"]["connections"] if c["kind"] == "bus")
+    load = next(entry for entry in analysis["loads"] if entry["connection"] == bus)
+    assert load["load"] == 10**5
+    assert sorted(load["flows"]) == sorted(f["id"] for f in flows)
+
+
 def test_peripheral_naming_a_node_twice_warns(tmp_path):
     peripherals = GATEWAY_PERIPHERALS.replace("[/talker, /listener]", "[/talker, /talker]")
     with _warnings() as messages:

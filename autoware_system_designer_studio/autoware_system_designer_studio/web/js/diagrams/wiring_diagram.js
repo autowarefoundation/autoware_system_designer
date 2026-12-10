@@ -1,8 +1,6 @@
 // Wiring diagram: a wiring layout drawn as SVG, with the wires of a time sync
-// domain or of a network lit over the dimmed rest, the load of a mode's flows
-// on each connection, and the clicked device or connection reported to its
-// host. With loads, a connection is a band whose width grows with its
-// capacity, holding a line that fills the share of the capacity carried.
+// domain or of a network lit over the dimmed rest, and the clicked device or
+// connection reported to its host.
 (function () {
   const SD = window.SD;
   const wiring = (SD.wiring ||= {});
@@ -13,28 +11,6 @@
   const ARROW = 5;
   const MIN_ZOOM = 0.3;
   const MAX_ZOOM = 2;
-  // Utilization from which a loaded connection is marked busy.
-  const BUSY = 0.7;
-
-  // Load class and label of a connection: load over capacity, or the capacity alone; a
-  // named label keeps its text and takes the load after it.
-  function loadOf(capacityText, entry, named = false) {
-    if (!entry || !entry.load) return { cls: "", text: capacityText };
-    const load = wiring.formatBitrate(entry.load);
-    const cls =
-      entry.utilization > 1
-        ? "over"
-        : entry.utilization >= BUSY
-          ? "busy"
-          : "used";
-    return {
-      cls,
-      text: named
-        ? `${capacityText} · ${load} used`
-        : `${load}/${capacityText}`,
-    };
-  }
-
   function svg(tag, attributes = {}, className = "") {
     const node = document.createElementNS(NS, tag);
     if (className) node.setAttribute("class", className);
@@ -108,22 +84,6 @@
     return overlay;
   }
 
-  // Band of a connection: its width from the capacity on the load scale, and
-  // the width of the line inside from the share of the capacity carried.
-  const BAND = { base: 2, step: 1.2, least: 1 };
-
-  function bandWidth(capacity) {
-    return typeof capacity === "number"
-      ? SD.linkLoad.width(capacity, BAND.base, BAND.step)
-      : null;
-  }
-
-  function carriedWidth(rate, capacity) {
-    const band = bandWidth(capacity);
-    if (typeof rate !== "number" || band === null) return BAND.least;
-    return Math.max(BAND.least, Math.min(1, rate / capacity) * band);
-  }
-
   function wiringDiagram(container, { onSelect } = {}) {
     const scroller = document.createElement("div");
     scroller.className = "wiring-scroll";
@@ -138,7 +98,6 @@
       domain: "",
       network: "",
       capacity: true,
-      loads: null,
     };
 
     function applyZoom() {
@@ -161,19 +120,12 @@
       );
       root.addEventListener("click", () => onSelect?.(null));
       const layers = {};
-      [
-        "boxes",
-        "runs",
-        "halos",
-        "stubs",
-        "carried",
-        "hits",
-        "texts",
-        "overlay",
-      ].forEach((name) => {
-        layers[name] = svg("g", {}, `wiring-layer-${name}`);
-        root.appendChild(layers[name]);
-      });
+      ["boxes", "runs", "halos", "stubs", "hits", "texts", "overlay"].forEach(
+        (name) => {
+          layers[name] = svg("g", {}, `wiring-layer-${name}`);
+          root.appendChild(layers[name]);
+        },
+      );
 
       layout.devices.forEach((box) => {
         const rect = svg(
@@ -234,10 +186,6 @@
           const line = svg("line", attributes, `${cls}${s.run ? " run" : ""}`);
           line.dataset.connection = wire.id;
           (vertical ? layers.runs : layers.stubs).appendChild(line);
-          // Line of the rate carried, drawn inside the band of the capacity.
-          const carried = svg("line", attributes, "wiring-carried");
-          carried.dataset.carried = wire.id;
-          layers.carried.appendChild(carried);
           const hit = svg("line", attributes, "wiring-hit");
           hit.addEventListener("click", (e) => pick("connection", wire.id, e));
           const tip = svg("title");
@@ -298,47 +246,6 @@
         overlay = networkOverlay(model, view.network);
       root.classList.toggle("dimmed", !!overlay);
       root.classList.toggle("no-capacity", !view.capacity);
-      const loads = view.loads;
-      root
-        .querySelectorAll(".wiring-capacity[data-connection]")
-        .forEach((label) => {
-          const id = label.dataset.connection;
-          const shown = loadOf(
-            label.dataset.capacity,
-            loads?.get(id),
-            label.classList.contains("named"),
-          );
-          label.textContent = shown.text;
-          label.classList.toggle("loaded", !!shown.cls);
-        });
-      const banded = !!loads;
-      root.classList.toggle("banded", banded);
-      const capacityOf = new Map(
-        (model?.connections || []).map((c) => [c.id, c.bitrate]),
-      );
-      root.querySelectorAll(".wiring-wire[data-connection]").forEach((line) => {
-        const capacity = capacityOf.get(line.dataset.connection);
-        line.style.strokeWidth = (banded && bandWidth(capacity)) || "";
-      });
-      root.querySelectorAll("[data-carried]").forEach((line) => {
-        const id = line.dataset.carried;
-        const rate = banded ? loads.get(id)?.load : undefined;
-        const capacity = capacityOf.get(id);
-        line.style.display = rate === undefined ? "none" : "";
-        if (rate === undefined) return;
-        const known = typeof rate === "number";
-        line.style.strokeWidth = carriedWidth(rate, capacity);
-        line.classList.toggle("unrated", !known);
-        const cls = loadOf("", loads.get(id)).cls;
-        if (cls) line.dataset.load = cls;
-        else delete line.dataset.load;
-      });
-      root.querySelectorAll(".wiring-wire[data-connection]").forEach((line) => {
-        const entry = view.loads?.get(line.dataset.connection);
-        const shown = loadOf("", entry);
-        if (shown.cls) line.dataset.load = shown.cls;
-        else delete line.dataset.load;
-      });
       root.querySelectorAll(".wiring-wire[data-connection]").forEach((line) => {
         const colour = overlay?.lit.get(line.dataset.connection);
         line.classList.toggle("lit", colour !== undefined);
@@ -443,10 +350,7 @@
     };
   }
 
-  wiring.loadOf = loadOf;
   wiring.syncOverlay = syncOverlay;
   wiring.networkOverlay = networkOverlay;
-  wiring.bandWidth = bandWidth;
-  wiring.carriedWidth = carriedWidth;
   wiring.diagram = wiringDiagram;
 })();

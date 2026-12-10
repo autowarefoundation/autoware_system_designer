@@ -73,7 +73,7 @@ the systems of the site by package, each with its icon.
 | Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | component list with depth per component, entity search, link loads, image download (PNG, SVG) | diagram canvas; inspector shows the selected element          |
 | Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                                                                          | the view of the mode                                          |
 | Replay   | Replay                                                       | scope tree (`?scope=`)                                                                        | boundary, bag match, configuration, run (daemon)              |
-| E/E      | Wiring, Units (`?ee=`)                                       | architecture, highlight, load, flows, environments                                            | wiring or units diagram; inspector shows the selected element |
+| E/E      | Wiring, Flows (`?ee=`)                                       | architecture, highlight, flows, environments                                                  | wiring or flows diagram; inspector shows the selected element |
 | Build    | Build                                                        | target, compute unit, start; job list (daemon)                                                | log of the selected job (`?job=`)                             |
 
 The E/E activity draws an E/E architecture the system is declared for (`?architecture=`) from the
@@ -90,21 +90,23 @@ interfaces are attached to it (`?network=` for one, with its subnet, VLAN, traff
 interfaces in the inspector); the inspector of a connection names its networks.
 Compute units are listed per environment in the side panel and in the inspector of a device. An
 architecture without connections is drawn with its devices joined by their networks. With the
-analysis of the top bar's mode, each connection is a band that widens with its capacity, holding a
-line that fills the share carried, marked when busy or over it; the inspector of a connection
-lists the flows on it, each a link to the flow on the units view.
+analysis of the top bar's mode, the inspector of a connection gives its load and lists the flows
+on it, each a link to the flow on the flows diagram.
 
-The Units diagram (`?ee=units`) draws the flows of the mode over the wiring they take. The compute units sit
+The Flows diagram (`?ee=flows`) draws the flows of the mode over the wiring they take. The compute units sit
 inside their devices; each device carries on its edges the ports (interfaces) its flows leave and
 enter by and the switches it holds, with the device's own port to such a switch before the units.
 The switches and buses between devices stand beside them and the peripheral hardware beyond,
 hardware traffic on the left and the topics between units on the right. A peripheral lies level
 with the port it reaches the devices by, the peripherals bound to one device are rows of that
-device's box, and a peripheral's flow ends on the gateway port of the node that drives it.
+device's box with one line per interface they send by, and a peripheral's flow ends on the gateway
+port of the node that drives it. An interface of a peripheral's device sends its rate once, to
+every unit that takes it: its line and a bus carry that rate once, however many flows share it.
 Every stretch of a flow's way (a link, a tap of a bus, the way inside a device or through a
 switch) is one line per direction with its arrow and rate, its width the bit rate of all flows on
-it on a log scale, a decade per step from 10 kbit/s to 10 Gbit/s, with its legend in the side
-panel. A line without a known rate is pale, one at 70 % of the capacity of its connection or over
+it. The side panel selects the scale of the width and shows its legend: a log scale, a decade per
+step from 10 kbit/s to 10 Gbit/s, or with `?scale=linear` the share of the busiest line, where
+the widths of merging lines add up and a line keeps a least width. A line without a known rate is pale, one at 70 % of the capacity of its connection or over
 it is marked, and units of one device are joined by a dashed line. A flow without a route on the
 wiring joins its ends directly. Selecting a flow (`?flow=`, listed busiest first in the side
 panel), a unit, a peripheral, a gateway port, a bus or a line lights the flows concerned: each
@@ -123,7 +125,7 @@ reading of the rates and of the width scale in their tooltips.
 The node diagram draws the same loads on request (`?loads=1`, "Loads of the system measurement" in
 the Explore side panel, offered while the mode's measurement holds message sizes): each link takes
 the width of the bit rate of the output published into it, or of its topic where it leaves a
-module, on the scale of the units view; a link without a measured rate is pale, and a highlight
+module, on the scale of the flows diagram; a link without a measured rate is pale, and a highlight
 changes its colour only. The diagram is fed the rates beside the system structure, as a map of
 `<node path>|<topic>` to bit/s (`SD.linkLoad`); the structure data is not changed.
 

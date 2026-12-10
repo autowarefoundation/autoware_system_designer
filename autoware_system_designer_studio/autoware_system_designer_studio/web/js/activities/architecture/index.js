@@ -1,6 +1,6 @@
 // E/E activity: the wiring of an E/E architecture the system is declared for.
-// Its rail items are two diagrams: the wiring, the connections with their load
-// and on request those of a network or of a time sync domain lit, and the
+// Its rail items are two diagrams: the wiring, the connections with on request
+// those of a network or of a time sync domain lit, and the
 // units, the compute units with the flows of the mode over the ports, switches
 // and buses they take. The side panel picks the architecture and what the
 // wiring lights, and lists the environments with their compute units. The mode's system measurement rates
@@ -19,14 +19,19 @@
       value: "wiring",
       label: "Wiring",
       title: "E/E wiring",
-      icon: "M3 3h5v4H3zM12 3h5v4h-5zM7.5 13h5v4h-5zM5.5 7v3h9V7M10 10v3",
+      icon: "M3.5 2v16M3.5 4.5H9M3.5 10H9M3.5 15.5H9M9 2.75h8v3.5H9zM9 8.25h8v3.5H9zM9 13.75h8v3.5H9z",
     },
     {
-      value: "units",
-      label: "Units",
-      title: "E/E units",
-      icon: "M3 4h5v5H3zM12 11h5v5h-5zM8 6.5h3.5a3 3 0 0 1 3 3V11M12 13.5H8.5a3 3 0 0 1-3-3V9",
+      value: "flows",
+      label: "Flows",
+      title: "E/E flows",
+      icon: "M2 3.25C6 3.25 7 7.75 11 7.75h2V5.5l5.5 4.5-5.5 4.5v-2.25h-2C7 12.25 6 16.75 2 16.75v-1.5C5.5 15.25 6.5 10.75 9 10.75H2v-1.5h7C6.5 9.25 5.5 4.75 2 4.75z",
     },
+  ];
+  // Scales of the line width of the flows diagram.
+  const SCALES = [
+    ["", "Log"],
+    ["linear", "Linear"],
   ];
   // What the wiring diagram lights.
   const HIGHLIGHTS = [
@@ -116,7 +121,7 @@
     );
   }
 
-  // `showFlow(flow)`, when given, lights the flow on the units view.
+  // `showFlow(flow)`, when given, lights the flow on the flows diagram.
   function flowCard(model, flow, showFlow) {
     const rows = [
       row("Rate", flowRate(flow)),
@@ -155,7 +160,7 @@
     return box;
   }
 
-  // Button that lights a flow on the units view.
+  // Button that lights a flow on the flows diagram.
   function flowLink(flow, showFlow, label) {
     const button = element(
       "button",
@@ -163,7 +168,7 @@
       label || `${endLabel(flow.source)} → ${endLabel(flow.target)}`,
     );
     button.type = "button";
-    button.title = "Light the flow on the units view";
+    button.title = "Light the flow on the flows diagram";
     button.addEventListener("click", () => showFlow(flow));
     return button;
   }
@@ -293,6 +298,10 @@
           rate !== null &&
           row("Utilization", percent(rate / connection.bitrate)),
       );
+      // Flows of one source carry the same data, sent once.
+      const sourceOf = (flow) => topology.sources.get(wiring.flowKey(flow));
+      const sharing = (flow) =>
+        flows.filter((other) => sourceOf(other) === sourceOf(flow)).length > 1;
       [...flows]
         .sort((a, b) => (b.bitrate ?? -1) - (a.bitrate ?? -1))
         .forEach((flow) => {
@@ -307,7 +316,11 @@
             flowLink(flow, showFlow),
             row(
               "Rate",
-              [flowRate(flow), share !== null && percent(share)]
+              [
+                flowRate(flow),
+                share !== null && percent(share),
+                sharing(flow) && "same data, sent once",
+              ]
                 .filter(Boolean)
                 .join(" · "),
             ),
@@ -626,9 +639,10 @@
         (v) => names.includes(v),
       );
       store.define("highlight", "", (v) => HIGHLIGHTS.some(([id]) => id === v));
+      store.define("scale", "", (v) => SCALES.some(([id]) => id === v));
       // View drawn: the units, or the wiring plain or with its highlight.
       const viewOf = () =>
-        store.get("ee") === "units"
+        store.get("ee") === "flows"
           ? "units"
           : store.get("highlight") || "connections";
       store.define("domain", "");
@@ -691,11 +705,11 @@
         });
       }
 
-      // Lights a flow on the units view.
+      // Lights a flow on the flows diagram.
       function showFlow(flow) {
         const key = wiring.flowKey(flow);
         selected = { type: "flow", id: key };
-        store.navigate({ ee: "units", flow: key });
+        store.navigate({ ee: "flows", flow: key });
         select(selected);
       }
 
@@ -759,6 +773,7 @@
       const highlights = segmented(HIGHLIGHTS, (value) =>
         store.navigate({ highlight: value }),
       );
+      highlights.element.classList.add("ee-highlights");
       const highlightField = field("Highlight", highlights.element);
       const capacity = document.createElement("input");
       capacity.type = "checkbox";
@@ -768,25 +783,33 @@
       capacity.addEventListener("change", () =>
         diagram.setView({ capacity: capacity.checked }),
       );
-      const loadToggle = document.createElement("input");
-      loadToggle.type = "checkbox";
-      loadToggle.checked = true;
-      const loadCheck = element("label", "panel-check");
-      loadCheck.append(loadToggle, "Load of the mode's flows");
-      loadCheck.title =
-        "A connection is a band that widens with its capacity; the line inside fills the share of the capacity carried.";
-      loadToggle.addEventListener("change", showView);
-      // Width scale of the units view, its reading in the tooltip.
+      // Width scale of the flows diagram, its reading in the tooltip.
       const widths = element("div", "ee-legend");
       widths.title =
-        "Each direction of a stretch is a line with its arrow, its width the bit rate of all flows on it. +n? counts flows without a known rate; a pale line has none, a dashed line stays inside one device. Hardware traffic is on the left, topics between units on the right. A selection fills the share its flows take of every line they go over.";
-      widths.append(
-        element("span", "ee-legend-title", "Line width: bit rate"),
-        SD.linkLoad.legend(
-          wiring.unitLineScale.base,
-          wiring.unitLineScale.step,
-        ),
+        "Each direction of a stretch is a line with its arrow, its width the bit rate of all flows on it: a step per decade on the log scale, the share of the busiest line on the linear one, where merging lines add up and a line keeps a least width. +n? counts flows without a known rate; a pale line has none, a dashed line stays inside one device. Hardware traffic is on the left, topics between units on the right. A selection fills the share its flows take of every line they go over.";
+      const scales = segmented(SCALES, (value) =>
+        store.navigate({ scale: value }),
       );
+      scales.element.classList.add("ee-scales");
+      const samples = element("div", "ee-legend-samples");
+      widths.append(field("Line width: bit rate", scales.element), samples);
+
+      // Sample lines of the scale the flows diagram is drawn at.
+      function showScale() {
+        const scale = unitsDiagram.scale();
+        scales.mark(store.get("scale"));
+        if (!scale) return;
+        const { base, step } = wiring.unitLineScale;
+        samples.replaceChildren(
+          scale.kind === "linear"
+            ? SD.linkLoad.legendOf(
+                SD.linkLoad
+                  .roundRates(scale.most, 4)
+                  .map((rate) => [rate, scale.width(rate)]),
+              )
+            : SD.linkLoad.legend(base, step),
+        );
+      }
       const note = element("p", "panel-note");
       const measureToggle = document.createElement("input");
       measureToggle.type = "checkbox";
@@ -808,7 +831,6 @@
         ),
         highlightField,
         capacityCheck,
-        loadCheck,
         measureCheck,
         widths,
         note,
@@ -934,14 +956,13 @@
         model = rated
           ? { ...base, analysis: new Map(base.analysis).set(mode, rated) }
           : base;
-        measureCheck.hidden = !measurement;
+        measureCheck.hidden = !measurement || view !== "units";
         measureCount.textContent = rated
           ? `${rated.measured.rated}/${rated.measured.topics} topics`
           : "";
         measureCheck.title =
           measurementNote(rated) ||
           "Rates the topics between units by the mode's newest system measurement";
-        const analysis = model.analysis.get(mode);
         highlights.mark(store.get("highlight"));
         highlightField.hidden = view === "units";
         showChoices();
@@ -949,14 +970,15 @@
         unitsDiagram.element.hidden = view !== "units";
         capacityCheck.hidden = view === "units";
         widths.hidden = view !== "units";
-        loadCheck.hidden = view === "units" || !analysis;
         diagram.setView({
           mode: view,
           domain: store.get("domain"),
           network: store.get("network"),
-          loads: loadToggle.checked && analysis ? analysis.loads : null,
         });
-        if (view === "units") unitsDiagram.show(model, store.get("mode"));
+        if (view === "units") {
+          unitsDiagram.show(model, mode, { scale: store.get("scale") });
+          showScale();
+        }
         unitsDiagram.focus(store.get("peripheral"));
         // A selection drawn in one view alone leaves with it, a connection with the wiring.
         const home = HOME_VIEW[selected?.type];
@@ -1018,6 +1040,7 @@
       [
         "ee",
         "highlight",
+        "scale",
         "domain",
         "peripheral",
         "network",

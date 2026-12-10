@@ -477,7 +477,8 @@
   const anchorKey = (anchor) => `${anchor.node}#${anchor.port ?? ""}`;
 
   // Flows over the wiring as a graph. Nodes are the compute units, the
-  // gateway nodes of a peripheral on a unit, the peripherals, the interfaces
+  // gateway nodes of a peripheral on a unit, the interfaces of the peripherals'
+  // devices (one node for all peripherals bound to it), the interfaces
   // (ports) of the devices hosting units, the devices passed through
   // (switches, `inside` the hosting device they are a part of) and the buses.
   // A segment joins two anchors, a node and for a switch its port: a link, a
@@ -485,8 +486,11 @@
   // through a switch between two ports, the way between units of one device
   // (local), or between the ends of a flow without a route (direct), which
   // gets a port without a name on each device. Each segment holds, per
-  // direction (`ab`, `ba`), the flows on it with the sum of their known bit
-  // rates. `paths` lists per flow key its segments in travel order. A node
+  // direction (`ab`, `ba`), the flows on it with the sum of the known bit rates
+  // of their sources, the interface of a peripheral's device sending its rate
+  // once to every unit, and the count of sources without a rate. `paths` lists
+  // per flow key its segments in travel order, `sources` its source and `flows`
+  // the flow. A node
   // with `topics` carries topics between units.
   function flowTopology(wiringModel, flows) {
     const { owner } = wiringModel;
@@ -523,16 +527,26 @@
         name: virtual ? "" : name,
         virtual,
       });
+    // Interface of a peripheral's device, one node for all peripherals bound to it.
+    const hardwareNode = (peripheral, name) => {
+      const anchor = node({
+        id: `peripheral:${peripheral.device}.${name || ""}`,
+        kind: "peripheral",
+        name: name ? `${peripheral.device}.${name}` : peripheral.device,
+        device: peripheral.device,
+        interface: name || null,
+        peripherals: [],
+      });
+      const bound = nodes.get(anchor.node).peripherals;
+      if (!bound.includes(peripheral.name)) bound.push(peripheral.name);
+      return anchor;
+    };
     const same = (a, b) => a === b || owner(a) === owner(b);
 
     function anchorOf(endpoint, connection, peripheral) {
       const device = endpoint.device;
       if (peripheral && device === peripheral.device)
-        return node({
-          id: `peripheral:${peripheral.name}`,
-          kind: "peripheral",
-          name: peripheral.name,
-        });
+        return hardwareNode(peripheral, endpoint.interface);
       if (hosting.has(device))
         return portNode(device, endpoint.interface || connection.id);
       const top = owner(device);
@@ -608,13 +622,13 @@
       const goal = unitDevice.get(flow.target.name);
       if (!start || !goal || (flow.kind === "peripheral" && !peripheral))
         return [];
-      const source = peripheral
-        ? node({
-            id: `peripheral:${peripheral.name}`,
-            kind: "peripheral",
-            name: peripheral.name,
-          })
-        : unitNode(flow.source.name);
+      let steps =
+        peripheral || !flow.local ? walk(flow, peripheral, start, goal) : null;
+      const source = !peripheral
+        ? unitNode(flow.source.name)
+        : steps
+          ? steps[0].a
+          : hardwareNode(peripheral, peripheral.interface);
       const unit = flow.target.name;
       const targets = flow.nodes.length
         ? flow.nodes.map((path) =>
@@ -632,7 +646,6 @@
         (flow.local || (!flow.hops.length && same(start, goal)))
       )
         return [{ a: source, b: targets[0], kind: "local" }];
-      let steps = walk(flow, peripheral, start, goal);
       if (!steps) {
         const far = peripheral ? `~${peripheral.name}` : `~${owner(start)}`;
         const arrive = portNode(goal, far, true);
@@ -666,14 +679,24 @@
       ];
     }
 
+    const sources = new Map();
+    const routed = new Map();
     flows.forEach((flow) => {
       const travelled = [];
-      stepsOf(flow).forEach((step) => {
+      const steps = stepsOf(flow);
+      // What puts the flow's data out: the interface of a peripheral's device, else the flow itself.
+      const source = flow.kind === "peripheral" ? steps[0]?.a.node : flow.id;
+      steps.forEach((step) => {
         const forward = anchorKey(step.a) <= anchorKey(step.b);
         const [a, b] = forward ? [step.a, step.b] : [step.b, step.a];
         const id = `${anchorKey(a)}~${anchorKey(b)}~${step.connection?.id || step.kind}`;
         if (!segments.has(id)) {
-          const lane = () => ({ rate: null, unrated: 0, flows: [] });
+          const lane = () => ({
+            rate: null,
+            unrated: 0,
+            flows: [],
+            sources: new Map(),
+          });
           segments.set(id, {
             id,
             kind: step.kind,
@@ -687,16 +710,28 @@
         const held = segments.get(id).lanes[lane];
         if (!held.flows.includes(flow)) {
           held.flows.push(flow);
-          if (flow.bitrate === null) held.unrated += 1;
-          else held.rate = (held.rate || 0) + flow.bitrate;
+          const sent = held.sources.get(source) ?? null;
+          held.sources.set(
+            source,
+            flow.bitrate === null ? sent : Math.max(sent ?? 0, flow.bitrate),
+          );
+          const rates = [...held.sources.values()];
+          const known = rates.filter((value) => value !== null);
+          held.unrated = rates.length - known.length;
+          held.rate = known.length
+            ? known.reduce((sum, value) => sum + value, 0)
+            : null;
         }
         if (flow.kind === "topics")
           [a, b].forEach((anchor) => (nodes.get(anchor.node).topics = true));
         travelled.push({ segment: id, lane, from: step.a, to: step.b });
       });
-      if (travelled.length) paths.set(flowKey(flow), travelled);
+      if (!travelled.length) return;
+      paths.set(flowKey(flow), travelled);
+      sources.set(flowKey(flow), source);
+      routed.set(flowKey(flow), flow);
     });
-    return { nodes, segments, paths };
+    return { nodes, segments, paths, sources, flows: routed };
   }
 
   // Flows into and out of one compute unit.

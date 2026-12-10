@@ -151,7 +151,7 @@
         store.navigate({
           peripheral: name,
           activity: "architecture",
-          ee: "units",
+          ee: "flows",
         });
       }
       const host = diagramHost(

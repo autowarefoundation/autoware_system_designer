@@ -81,22 +81,29 @@
     return base + (level(bitrate) || 0) * step;
   }
 
-  // Legend of the width scale: one sample line per decade with its bit rate.
-  function legend(base, step) {
-    const rowH = 14;
+  // Legend of sample lines, each a bit rate with the width it is drawn at.
+  function legendOf(rows) {
     const lineW = 34;
+    const heights = rows.map(([, lineWidth]) => Math.max(14, lineWidth + 4));
     const root = document.createElementNS(NS, "svg");
     root.setAttribute("class", "load-legend");
     root.setAttribute("width", 150);
-    root.setAttribute("height", LEGEND_RATES.length * rowH);
-    LEGEND_RATES.forEach((bitrate, index) => {
-      const y = index * rowH + rowH / 2;
+    root.setAttribute(
+      "height",
+      heights.reduce((sum, h) => sum + h, 0),
+    );
+    let top = 0;
+    rows.forEach(([bitrate, lineWidth], index) => {
+      const y = top + heights[index] / 2;
+      top += heights[index];
       const line = document.createElementNS(NS, "line");
-      line.setAttribute("x1", 2);
-      line.setAttribute("x2", lineW);
+      // The round caps of a wide line stay inside the sample's length.
+      const cap = Math.min(lineWidth, lineW - 2) / 2;
+      line.setAttribute("x1", 2 + cap);
+      line.setAttribute("x2", Math.max(2 + cap, lineW - cap));
       line.setAttribute("y1", y);
       line.setAttribute("y2", y);
-      line.setAttribute("stroke-width", width(bitrate, base, step));
+      line.setAttribute("stroke-width", lineWidth);
       line.setAttribute("class", "load-legend-line");
       const label = document.createElementNS(NS, "text");
       label.setAttribute("x", lineW + 8);
@@ -108,6 +115,29 @@
     return root;
   }
 
+  // Legend of the log width scale: one sample line per decade with its bit rate.
+  function legend(base, step) {
+    return legendOf(
+      LEGEND_RATES.map((bitrate) => [bitrate, width(bitrate, base, step)]),
+    );
+  }
+
+  // Round bit rates under `most`, the highest first: 5, 2 and 1 of each decade.
+  function roundRates(most, count) {
+    const rates = [];
+    if (!(most > 0)) return rates;
+    for (
+      let decade = 10 ** Math.floor(Math.log10(most));
+      rates.length < count && decade >= 1;
+      decade /= 10
+    )
+      [5, 2, 1].forEach((digit) => {
+        if (digit * decade <= most && rates.length < count)
+          rates.push(digit * decade);
+      });
+    return rates;
+  }
+
   SD.linkLoad = {
     outputKey,
     formatBitrate,
@@ -117,5 +147,7 @@
     level,
     width,
     legend,
+    legendOf,
+    roundRates,
   };
 })();

@@ -363,23 +363,6 @@ test("a gateway node label keeps the last path segments that fit", () => {
   );
 });
 
-test("a loaded connection shows its load over its capacity and is marked by utilization", () => {
-  assert.deepEqual(wiring.loadOf("1G", { load: 6.4e8, utilization: 0.64 }), {
-    cls: "used",
-    text: "640M/1G",
-  });
-  assert.equal(
-    wiring.loadOf("1G", { load: 8e8, utilization: 0.8 }).cls,
-    "busy",
-  );
-  assert.equal(wiring.loadOf("1G", { load: 2e9, utilization: 2 }).cls, "over");
-  assert.deepEqual(
-    wiring.loadOf("can · 500k", { load: 2e5, utilization: 0.4 }, true).text,
-    "can · 500k · 200k used",
-  );
-  assert.deepEqual(wiring.loadOf("1G", undefined), { cls: "", text: "1G" });
-});
-
 const device = (id, role, extra = {}) => ({
   id,
   name: id,
@@ -751,18 +734,6 @@ test("a connection carries the networks of its endpoint interfaces", () => {
   );
 });
 
-test("a band widens with the capacity and its line fills the share carried", () => {
-  assert.ok(wiring.bandWidth(1e10) > wiring.bandWidth(1e9));
-  assert.equal(wiring.bandWidth(undefined), null);
-  const band = wiring.bandWidth(1e9);
-  assert.equal(wiring.carriedWidth(5e8, 1e9), band / 2);
-  assert.equal(wiring.carriedWidth(2e9, 1e9), band);
-  // A small, unknown or unbounded rate keeps a visible line.
-  assert.equal(wiring.carriedWidth(1e3, 1e9), 1);
-  assert.equal(wiring.carriedWidth(null, 1e9), 1);
-  assert.equal(wiring.carriedWidth(1e6, undefined), 1);
-});
-
 // Flows over the vehicle's wiring: a LiDAR behind the switches of two ECUs, a
 // radar behind a gateway, a controller on a bus, and topics both ways over a hub.
 const ROUTED = {
@@ -999,27 +970,32 @@ test("units view: devices hold their units, ports and switches, with the switche
   shape.lines.forEach((line) => assert.doesNotMatch(line.d, /NaN|undefined/));
 });
 
-test("units view: peripherals bound to one device are rows of its box", () => {
+test("units view: peripherals bound to one device are rows of its box, with one line per interface", () => {
+  const extra = (id, name, connection, target) => ({
+    id,
+    kind: "peripheral",
+    source: { kind: "peripheral", name },
+    target: { kind: "compute_unit", name: target },
+    nodes: [],
+    bitrate: 2e5,
+    routes: [[connection]],
+  });
   const model = wiring.model({
     ...ROUTED,
     peripherals: [
       ...ROUTED.peripherals,
       { name: "vcu_backup", device: "vcu", interface: "can2", nodes: [] },
+      { name: "vcu_mirror", device: "vcu", interface: "can1", nodes: [] },
     ],
     analysis: {
       default: {
         ...ROUTED.analysis.default,
         flows: [
-          ...ROUTED.analysis.default.flows,
-          {
-            id: "f7",
-            kind: "peripheral",
-            source: { kind: "peripheral", name: "vcu_backup" },
-            target: { kind: "compute_unit", name: "vehicle_ecu" },
-            nodes: [],
-            bitrate: null,
-            routes: [["c35"]],
-          },
+          ...ROUTED.analysis.default.flows.map((flow) =>
+            flow.id === "f2" ? { ...flow, bitrate: 2e5 } : flow,
+          ),
+          extra("f7", "vcu_backup", "c35", "vehicle_ecu"),
+          extra("f8", "vcu_mirror", "c34", "main_ecu"),
         ],
       },
     },
@@ -1029,8 +1005,29 @@ test("units view: peripherals bound to one device are rows of its box", () => {
   assert.equal(shared.shared, true);
   assert.deepEqual(
     shared.rows.map((row) => `${row.id}.${row.interface}`).sort(),
-    ["vcu.can1", "vcu_backup.can2"],
+    ["vcu.can1", "vcu_backup.can2", "vcu_mirror.can1"],
   );
+  // The interface two peripherals send by is one node with one line, its rate counted once.
+  const { topology } = shape;
+  assert.deepEqual(topology.nodes.get("peripheral:vcu.can1").peripherals, [
+    "vcu",
+    "vcu_mirror",
+  ]);
+  assert.deepEqual(shared.senders.map((span) => span.id).sort(), [
+    "peripheral:vcu.can1",
+    "peripheral:vcu.can2",
+  ]);
+  const tap = [...topology.segments.values()].find(
+    (segment) =>
+      segment.kind === "tap" &&
+      [segment.a.node, segment.b.node].includes("peripheral:vcu.can1"),
+  );
+  const lane = ["ab", "ba"].find((l) => tap.lanes[l].flows.length);
+  assert.equal(tap.lanes[lane].flows.length, 2);
+  assert.equal(tap.lanes[lane].rate, 2e5);
+  const both = wiring.litFlows(topology, { type: "segment", id: tap.id });
+  assert.equal(wiring.litRates(topology, both).get(`${tap.id}|${lane}`), 2e5);
+  assert.equal(shape.lines.filter((line) => line.id === tap.id).length, 1);
   assert.ok(
     shared.rows.every((row) => row.y > shared.y && row.y < shared.y + shared.h),
   );
@@ -1089,6 +1086,29 @@ test("units view: a line per direction with its width from the rate and its load
     taps.map((line) => line.load),
     ["busy", "busy"],
   );
+});
+
+test("units view: on the linear scale the widths of merging lines add up", () => {
+  const { model, topology } = routed();
+  const shape = wiring.unitLayout(model, "default", { scale: "linear" });
+  assert.equal(shape.scale.kind, "linear");
+  // The busiest line carries the LiDAR and the radar into the device's own port.
+  assert.equal(shape.scale.most, 2.01e8);
+  const widthOf = (test) => {
+    const segment = [...topology.segments.values()].find(test);
+    return shape.lines.find((line) => line.id === segment.id).width;
+  };
+  const lidar = widthOf((segment) => segment.connection === "c18");
+  const radar = widthOf((segment) => segment.connection === "c27");
+  const merged = widthOf((segment) => segment.connection === "c0");
+  assert.ok(Math.abs(lidar - (2e8 / 2.01e8) * merged) < 1e-9);
+  assert.equal(merged, shape.scale.width(2.01e8));
+  // A small or unknown rate keeps a least width.
+  assert.equal(radar, shape.scale.width(null));
+  assert.ok(radar > (1e6 / 2.01e8) * merged);
+  assert.equal(wiring.unitLayout(model, "default").scale.kind, "log");
+  assert.deepEqual(linkLoad.roundRates(2.57e9, 4), [2e9, 1e9, 5e8, 2e8]);
+  assert.deepEqual(linkLoad.roundRates(0, 4), []);
 });
 
 test("units view: a flow without a route joins its ends by ports without a name", () => {

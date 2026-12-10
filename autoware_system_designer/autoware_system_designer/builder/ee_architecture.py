@@ -1041,13 +1041,15 @@ class _Resolver:
         A peripheral none of whose gateway nodes is in the mode is disconnected in it and carries no flow.
 
         A link carries each direction on its own, so its load is that of its busiest direction; a bus shares
-        its capacity among all senders.
+        its capacity among all senders. The interface of a peripheral's device sends its rate once on a
+        connection, to every unit that takes it from there.
         """
         analysis: Dict[str, Any] = {}
         for mode, structure in structures.items():
             flows: List[Dict[str, Any]] = []
-            # Per flow, the routes that carry data with the rate on each.
-            carriers: List[List[Tuple[List[Tuple[int, str]], int]]] = []
+            # Per flow, the routes that carry data with the rate on each and the source that puts it out: the
+            # interface of a peripheral's device, or the flow itself for topics.
+            carriers: List[List[Tuple[List[Tuple[int, str]], int, Tuple[str, ...]]]] = []
             unit_of = _unit_of_port(structure.get("children") or [])
             present = _node_paths(structure, set())
             disconnected: List[str] = []
@@ -1083,7 +1085,11 @@ class _Resolver:
                         }
                     )
                     carriers.append(
-                        [(host["hops"], host["data_rate"]) for host in hosts if host["data_rate"] and host["hops"]]
+                        [
+                            (host["hops"], host["data_rate"], (peripheral["device"], host["peer_interface"]))
+                            for host in hosts
+                            if host["data_rate"] and host["hops"]
+                        ]
                     )
             for (first, second), topics in sorted(topic_flows(structure).items()):
                 if first not in self.environment_of or second not in self.environment_of:
@@ -1104,18 +1110,23 @@ class _Resolver:
                         "local": route is not None and not route[0],
                     }
                 )
-                carriers.append([(route[1], sum(rates))] if route and rates else [])
+                carriers.append([(route[1], sum(rates), (flows[-1]["id"],))] if route and rates else [])
 
-            load: Dict[int, Dict[Optional[str], int]] = {}
+            # A source puts its rate on a connection once, however many flows take it from there.
+            sources: Dict[int, Dict[Optional[str], Dict[Tuple[str, ...], int]]] = {}
             carried: Dict[int, List[str]] = {}
             for flow, routes in zip(flows, carriers):
-                for hops, rate in routes:
+                for hops, rate, source in routes:
                     for index, sender in hops:
                         key = None if self.connections[index]["kind"] == KIND_BUS else sender
-                        directions = load.setdefault(index, {})
-                        directions[key] = directions.get(key, 0) + rate
+                        sent = sources.setdefault(index, {}).setdefault(key, {})
+                        sent[source] = max(sent.get(source, 0), rate)
                         if flow["id"] not in carried.setdefault(index, []):
                             carried[index].append(flow["id"])
+            load: Dict[int, Dict[Optional[str], int]] = {
+                index: {key: sum(sent.values()) for key, sent in directions.items()}
+                for index, directions in sources.items()
+            }
             loads = []
             for index in sorted(load):
                 connection = self.connections[index]

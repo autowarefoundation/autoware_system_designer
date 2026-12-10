@@ -3,10 +3,11 @@
 // (interfaces) its flows leave and enter by on its edges and the switches it
 // holds; the switches and buses between devices stand beside them, the
 // peripheral hardware beyond, one box per device with a row for each peripheral
-// bound to it when several are, on the left for hardware traffic and on the
+// bound to it when several are and one line per interface they send by, on the left for hardware traffic and on the
 // right for the topics between units. Every stretch of a flow's way is a line per direction with
 // its arrow: a link, a tap of a bus, the way inside a device or through a
-// switch. The width of a line is the bit rate of all flows on it. The flows of
+// switch. The width of a line is the bit rate of all flows on it, on a log
+// scale or on a linear one where merging lines add up. The flows of
 // the selection fill their share of each line they go over, the rest dims. A
 // line without a known rate is pale, one near or over the capacity of its
 // connection is marked. A peripheral none of whose gateway nodes is in the
@@ -64,6 +65,9 @@
   // Width of a line at the floor of the load scale, and its growth per decade of bit rate.
   const LINE_BASE = 1.5;
   const LINE_STEP = 1.5;
+  // Linear scale: the width of the busiest line, and the least width a line keeps.
+  const LINEAR_MOST = 24;
+  const LINEAR_LEAST = 1.5;
   // Utilization from which a line is marked busy.
   const BUSY = 0.7;
   const MIN_ZOOM = 0.3;
@@ -93,7 +97,21 @@
   }
 
   // Stroke width of a bit rate on the load scale.
-  const weight = (rate) => SD.linkLoad.width(rate, LINE_BASE, LINE_STEP);
+  // Width scale of a diagram: `log`, a step per decade of bit rate, or `linear`, the
+  // share of the highest rate `most` on a line, so the widths of merging lines add up.
+  function widthScale(kind, most) {
+    const linear = kind === "linear";
+    return {
+      kind: linear ? "linear" : "log",
+      most,
+      width: (rate) =>
+        !linear
+          ? SD.linkLoad.width(rate, LINE_BASE, LINE_STEP)
+          : typeof rate === "number" && most
+            ? Math.max(LINEAR_LEAST, (rate / most) * LINEAR_MOST)
+            : LINEAR_LEAST,
+    };
+  }
 
   // Name of a segment's end: a unit, a gateway node, a peripheral, a port or a bus.
   function anchorName(topology, anchor) {
@@ -142,7 +160,8 @@
     return keys;
   }
 
-  // Rate of the lit flows on each line (`<segment>|<lane>`), null where none of them is rated.
+  // Rate of the lit flows on each line (`<segment>|<lane>`), each source counted once; null
+  // where none of them is rated.
   function litRates(topology, keys) {
     const rates = new Map();
     topology.segments.forEach((segment) =>
@@ -151,11 +170,17 @@
           keys.has(wiring.flowKey(flow)),
         );
         if (!lit.length) return;
-        const rated = lit.filter((flow) => flow.bitrate !== null);
+        const sent = new Map();
+        lit
+          .filter((flow) => flow.bitrate !== null)
+          .forEach((flow) => {
+            const source = topology.sources.get(wiring.flowKey(flow));
+            sent.set(source, Math.max(sent.get(source) ?? 0, flow.bitrate));
+          });
         rates.set(
           `${segment.id}|${lane}`,
-          rated.length
-            ? rated.reduce((sum, flow) => sum + flow.bitrate, 0)
+          sent.size
+            ? [...sent.values()].reduce((sum, value) => sum + value, 0)
             : null,
         );
       }),
@@ -169,7 +194,7 @@
     return Math.max(1, Math.min(1, rate / total) * width);
   }
 
-  function layout(model, mode) {
+  function layout(model, mode, { scale: scaleKind } = {}) {
     const analysis = model.analysis.get(mode) || {
       flows: [],
       loads: new Map(),
@@ -268,7 +293,7 @@
       if (node.kind === "port") return node.device;
       return node.kind === "switch" ? node.inside : null;
     };
-    paths.forEach((path) => {
+    paths.forEach((path, flowId) => {
       const ends = [path[0].from, ...path.slice(-1).map((step) => step.to)];
       const forks = path.filter((step) => rank.has(step.to.node));
       const ranks = [...ends, ...forks.map((step) => step.to)]
@@ -293,11 +318,12 @@
         });
       const source = nodes.get(path[0].from.node);
       if (source.kind !== "peripheral") return;
+      const name = topology.flows.get(flowId).source.name;
       const first = path.map((step) => step.to).find(columnOf);
       if (!first) return;
       if (!leaves.has(key(first))) leaves.set(key(first), []);
-      if (!leaves.get(key(first)).includes(source.name))
-        leaves.get(key(first)).push(source.name);
+      if (!leaves.get(key(first)).includes(name))
+        leaves.get(key(first)).push(name);
     });
     const slots = (anchorId) =>
       G.slot * Math.max(1, (leaves.get(anchorId) || []).length);
@@ -559,8 +585,13 @@
       });
     });
     const hardware = new Map();
+    // Interface of its device each peripheral with a flow sends by.
+    const sender = new Map();
+    nodes.forEach((node) =>
+      (node.peripherals || []).forEach((name) => sender.set(name, node)),
+    );
     peripheralNames.forEach((peripheral) => {
-      const node = nodes.get(`peripheral:${peripheral.name}`);
+      const node = sender.get(peripheral.name);
       const side = node ? sideOf(node.id) : LEFT;
       const id = `${side}|${peripheral.device || peripheral.name}`;
       if (!hardware.has(id))
@@ -568,7 +599,7 @@
       hardware.get(id).members.push(peripheral);
     });
     const placed = [];
-    const rowY = new Map();
+    const senderY = new Map();
     let bottom = devicesBottom + G.deviceGap - G.peripheralGap;
     const lowest = { [LEFT]: -Infinity, [RIGHT]: -Infinity };
     [...hardware.values()]
@@ -598,21 +629,41 @@
             : Math.max(group.want, lowest[group.side] + G.peripheralGap);
         if (group.want === null) bottom += group.h;
         else lowest[group.side] = top + group.h;
+        // Rows in the order of the anchors they reach, those of one interface together.
+        const level = (p) => wanted.get(p.name) ?? Infinity;
+        const first = new Map();
+        group.members.forEach((p) => {
+          const id = sender.get(p.name)?.id || p.name;
+          first.set(id, Math.min(first.get(id) ?? Infinity, level(p)));
+        });
+        const lead = (p) => first.get(sender.get(p.name)?.id || p.name);
         const members = [...group.members].sort(
-          (a, b) =>
-            (wanted.get(a.name) ?? Infinity) - (wanted.get(b.name) ?? Infinity),
+          (a, b) => lead(a) - lead(b) || level(a) - level(b),
         );
         const [only] = members;
         const rows = members.map((peripheral, index) => ({
           id: peripheral.name,
-          interface: peripheral.interface || "",
+          interface:
+            peripheral.interface ||
+            sender.get(peripheral.name)?.interface ||
+            "",
+          sender: sender.get(peripheral.name)?.id || null,
           disconnected: disconnected.has(peripheral.name),
           y: group.shared
             ? top + G.peripheralHead + (index + 0.5) * G.peripheralRow
             : top + group.h / 2,
         }));
-        rows.forEach((row) => rowY.set(row.id, row.y));
+        // An interface sends from the middle of the rows of its peripherals.
+        const spans = new Map();
+        rows
+          .filter((row) => row.sender)
+          .forEach((row) => {
+            const span = spans.get(row.sender) || { y1: row.y, y2: row.y };
+            spans.set(row.sender, { y1: span.y1, y2: row.y });
+          });
+        spans.forEach((span, id) => senderY.set(id, (span.y1 + span.y2) / 2));
         placed.push({
+          senders: [...spans].map(([id, span]) => ({ id, ...span })),
           id: group.shared ? group.device : only.name,
           device: group.shared
             ? group.device
@@ -636,7 +687,7 @@
     // first column of their side that is free there.
     const farY = (anchor) => {
       const node = nodes.get(anchor.node);
-      if (node.kind === "peripheral") return rowY.get(node.name) ?? null;
+      if (node.kind === "peripheral") return senderY.get(node.id) ?? null;
       return at.get(key(anchor))?.y ?? null;
     };
     const shapes = { [LEFT]: [], [RIGHT]: [] };
@@ -768,10 +819,10 @@
       : rightX + G.zoneGap;
     placed.forEach((box) => {
       box.x = box.side === LEFT ? farLeft - peripheralW : farRight;
-      box.rows.forEach((row) =>
-        at.set(key({ node: `peripheral:${row.id}`, port: null }), {
+      box.senders.forEach((span) =>
+        at.set(key({ node: span.id, port: null }), {
           x: box.side === LEFT ? box.x + box.w : box.x,
-          y: row.y,
+          y: (span.y1 + span.y2) / 2,
           inward: box.side,
         }),
       );
@@ -798,6 +849,15 @@
       model.connections.find((c) => c.id === id)?.name || id;
     // Box of each switch, the room of the ways through it.
     const roomOf = new Map([...parts, ...infra].map((box) => [box.node, box]));
+    const scale = widthScale(
+      scaleKind,
+      Math.max(
+        0,
+        ...[...segments.values()].flatMap((segment) =>
+          ["ab", "ba"].map((lane) => segment.lanes[lane].rate || 0),
+        ),
+      ),
+    );
     const lines = [];
     const labels = [];
     segments.forEach((segment) => {
@@ -818,7 +878,7 @@
         : 0;
       const used = ["ab", "ba"].filter((l) => segment.lanes[l].flows.length);
       const widths = new Map(
-        used.map((l) => [l, weight(segment.lanes[l].rate)]),
+        used.map((l) => [l, scale.width(segment.lanes[l].rate)]),
       );
       const capacity = capacityOf.get(segment.connection);
       const bus =
@@ -914,6 +974,7 @@
 
     return {
       topology,
+      scale,
       devices,
       units: [...units.values()],
       parts,
@@ -1149,6 +1210,24 @@
         box(boxes, item, cls, { type: "device", id: item.id }).dataset.device =
           item.id;
         text(texts, item.x + 8, item.y + 14, item.device, "name");
+        // An interface several peripherals send by joins their rows on the edge its line leaves.
+        item.senders
+          .filter((span) => span.y2 > span.y1)
+          .forEach((span) => {
+            const x = item.side === LEFT ? item.x + item.w : item.x;
+            layers.marks.appendChild(
+              svg(
+                "line",
+                {
+                  x1: x,
+                  x2: x,
+                  y1: span.y1 - G.peripheralRow / 2 + 2,
+                  y2: span.y2 + G.peripheralRow / 2 - 2,
+                },
+                "ee-sender",
+              ),
+            );
+          });
         item.rows.forEach((row) => {
           const hit = svg(
             "rect",
@@ -1199,7 +1278,7 @@
         layers.shares.appendChild(share);
         if (line.arrow) {
           const { x, y, sign } = line.arrow;
-          const half = Math.max(3, line.width * 0.8);
+          const half = Math.max(3, line.width / 2 + 1.5);
           const head = svg(
             "path",
             { d: `M${x} ${y} l${sign * G.arrow} ${-half} v${2 * half} z` },
@@ -1299,8 +1378,8 @@
     }
 
     return {
-      show(model, mode) {
-        shape = layout(model, mode);
+      show(model, mode, options) {
+        shape = layout(model, mode, options);
         draw();
       },
       select(next) {
@@ -1325,6 +1404,7 @@
         applyZoom();
       },
       topology: () => shape?.topology || null,
+      scale: () => shape?.scale || null,
       element: scroller,
     };
   }

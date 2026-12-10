@@ -227,64 +227,6 @@
   stroke: var(--border-active);
 }
 
-/* Bands: a connection widened by its capacity, the line inside filling the
-   share carried */
-.wiring-diagram.banded .wiring-wire,
-.wiring-diagram.banded .wiring-wire.lit,
-.wiring-diagram.banded .wiring-wire[data-load] {
-  stroke: var(--border-color);
-  stroke-dasharray: none;
-  stroke-linecap: butt;
-}
-
-.wiring-carried {
-  fill: none;
-  stroke: var(--text-secondary);
-  stroke-linecap: butt;
-  pointer-events: none;
-}
-
-.wiring-carried[data-load="busy"] {
-  stroke: var(--wiring-can);
-}
-
-.wiring-carried[data-load="over"] {
-  stroke: var(--wiring-lit-3);
-}
-
-.wiring-carried.unrated {
-  stroke: var(--border-hover);
-  stroke-dasharray: 3 3;
-}
-
-.wiring-diagram.banded.dimmed .wiring-wire:not(.lit) {
-  opacity: 0.5;
-}
-
-/* The loads stay readable beside the lit flows. */
-.wiring-diagram.banded.dimmed .wiring-capacity.loaded {
-  opacity: 1;
-}
-
-.wiring-diagram.banded .wiring-wire.selected {
-  stroke: var(--border-active);
-}
-
-/* Load of a mode's flows on the connections */
-.wiring-capacity.loaded {
-  fill: var(--text-secondary);
-}
-
-.wiring-wire[data-load="busy"] {
-  stroke: var(--wiring-can);
-  stroke-width: 2.5;
-}
-
-.wiring-wire[data-load="over"] {
-  stroke: var(--wiring-lit-3);
-  stroke-width: 3;
-}
-
 /* Units view: compute units in their devices and the flows over the ports,
    switches and buses they take */
 .unit-box {
@@ -460,6 +402,24 @@
   opacity: 0.55;
 }
 
+/* Interface of a device several peripherals send by */
+.ee-sender {
+  stroke: var(--text-secondary);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+/* Selectors of the wiring's highlight and of the flows' width scale, over the width of the panel */
+.segmented.ee-highlights {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.segmented.ee-scales {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+}
+
 /* Side panel: width scale of the units view and the count of measured topics */
 .ee-legend {
   display: flex;
@@ -472,7 +432,6 @@
   display: none;
 }
 
-.ee-legend-title,
 .ee-measured {
   color: var(--text-muted);
   font-size: 11px;
