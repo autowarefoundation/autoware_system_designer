@@ -44,9 +44,7 @@ autoware_system_design_format: 0.5.0
 name: Bench.ee_architecture
 """
 
-TWO_DEVICES = (
-    HEAD
-    + """
+TWO_DEVICES = HEAD + """
 networks:
   - name: control
     subnet: 10.0.1.0/24
@@ -72,11 +70,8 @@ bindings:
   - {compute_unit: main_ecu, environment: ecu_a/host}
   - {compute_unit: sub_ecu, environment: ecu_b/host}
 """
-)
 
-ONE_DEVICE = (
-    HEAD
-    + """
+ONE_DEVICE = HEAD + """
 devices:
   - name: ecu
     environments:
@@ -89,7 +84,6 @@ bindings:
   - {compute_unit: main_ecu, environment: ecu/main}
   - {compute_unit: sub_ecu, environment: ecu/sub}
 """
-)
 
 
 def _system():
@@ -192,9 +186,7 @@ def test_remote_environment_needs_an_address(tmp_path):
 
 
 def test_one_environment_needs_no_daemon_port_or_main(tmp_path):
-    text = (
-        HEAD
-        + """
+    text = HEAD + """
 devices:
   - name: pc
     environments:
@@ -204,7 +196,6 @@ bindings:
   - {compute_unit: main_ecu, environment: pc/host}
   - {compute_unit: sub_ecu, environment: pc/host}
 """
-    )
     record = _resolve(tmp_path, text)
     assert record["main_environment"] is None
     assert record["environments"][0]["compute_units"] == ["main_ecu", "sub_ecu"]
@@ -396,20 +387,15 @@ def test_binding_needs_an_environment_providing_what_the_unit_requires(tmp_path)
 
 DEVICE_HEAD = "autoware_system_design_format: 0.5.0\n\nname: %s.device\n"
 
-SWITCH_DEVICE = (
-    DEVICE_HEAD % "Switch"
-    + """
+SWITCH_DEVICE = DEVICE_HEAD % "Switch" + """
 role: switch
 interfaces:
   - {name: p0, bitrate: 10G}
   - {name: p1, bitrate: 10G}
   - {name: p2, bitrate: 10G}
 """
-)
 
-BOARD_DEVICE = (
-    DEVICE_HEAD % "Board"
-    + """
+BOARD_DEVICE = DEVICE_HEAD % "Board" + """
 role: ecu
 hardware: x86_64
 interfaces:
@@ -422,11 +408,8 @@ parts:
 connections:
   - link: [eth0, switch.p0]
 """
-)
 
-WIRED = (
-    HEAD
-    + """
+WIRED = HEAD + """
 networks:
   - {name: control, subnet: 10.0.1.0/24, carries: [daemon]}
   - {name: sensor, subnet: 10.0.3.0/24}
@@ -479,7 +462,6 @@ bindings:
   - {peripheral: lidar_front, device: lidar}
   - {peripheral: vcu, device: vcu}
 """
-)
 
 PERIPHERALS = """
 peripherals:
@@ -1198,9 +1180,7 @@ def test_suffixed_rates_are_rounded_to_whole_bits():
     assert parse_bitrate("2.01k") == 2010
 
 
-DESCRIBED = (
-    HEAD
-    + """
+DESCRIBED = HEAD + """
 networks:
   - {name: fast, subnet: 10.0.1.0/24, carries: [daemon]}
   - {name: slow, subnet: 10.0.2.0/24, vlan: 500, gateway: 10.0.2.254}
@@ -1234,7 +1214,6 @@ bindings:
   - {compute_unit: main_ecu, environment: ecu_a/host}
   - {compute_unit: sub_ecu, environment: ecu_b/host}
 """
-)
 
 
 def _described(tmp_path: Path, text: str = DESCRIBED) -> dict:
