@@ -135,8 +135,9 @@ def read_untyped_text(text: str) -> Tuple[Any, Optional[str]]:
     """Value and type of a string without a declared type, as launch reads it.
 
     A bool or number is returned as such, a float also in the exponent notation YAML
-    reads as text, and text that YAML reads as itself or as null is a string. Text holding a substitution, or reading as a sequence or
-    mapping, has no type until launch.
+    reads as text, and text that YAML reads as itself, as null or as a mapping is a
+    string. Text holding a substitution, or reading as a sequence, has no type until
+    launch.
     """
     if has_substitution(text):
         return text, None
@@ -152,7 +153,7 @@ def read_untyped_text(text: str) -> Tuple[Any, Optional[str]]:
         return parsed, "double"
     if isinstance(parsed, str) and EXPONENT_FLOAT.match(parsed.strip()):
         return float(parsed), "double"
-    if parsed is None or parsed == text:
+    if parsed is None or parsed == text or isinstance(parsed, dict):
         return text, "string"
     return text, None
 

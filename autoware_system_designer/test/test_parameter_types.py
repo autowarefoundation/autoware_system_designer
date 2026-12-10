@@ -90,6 +90,7 @@ def test_launch_arg_text():
         ("$(var x)", "$(var x)", None),
         ("${input a}", "${input a}", None),
         ("[a, b]", "[a, b]", None),
+        ('{a: ""}', '{a: ""}', "string"),
     ],
 )
 def test_untyped_text_is_read_as_launch_reads_it(text, value, data_type):
@@ -108,6 +109,7 @@ def test_param_value_filter_marks_text():
     render = TemplateRenderer().env.from_string("<param {{ p | launch_param_value }}/>", globals={}).render
     assert render(p={"value": "012", "type": "string"}) == '<param value="012" type="str"/>'
     assert render(p={"value": "base_link", "type": "string"}) == '<param value="base_link"/>'
+    assert render(p={"value": "{a: 1}", "type": "string"}) == '<param value="{a: 1}" type="str"/>'
     assert render(p={"value": "$(var x)", "type": None}) == '<param value="$(var x)"/>'
     assert render(p={"value": 0.5, "type": "double"}) == '<param value="0.5"/>'
 
