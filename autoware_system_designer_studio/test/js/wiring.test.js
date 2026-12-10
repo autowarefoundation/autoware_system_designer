@@ -1,4 +1,4 @@
-// Unit tests for the wiring model, layout and overlays of the E/E activity,
+// Unit tests for the wiring model, layout, overlays and flow topology of the E/E activity,
 // over the exported record of a vehicle with composite ECUs, switches, buses,
 // hung sensors and chained time sync domains, and over records without wiring.
 
@@ -236,15 +236,6 @@ test("a time sync domain lights its paths and points at its members", () => {
   );
 });
 
-test("a peripheral lights the paths to its hosts and marks both ends", () => {
-  const model = wiring.model(RECORD);
-  const one = wiring.peripheralOverlay(model, "lidar_rear_upper");
-  assert.deepEqual([...one.lit.keys()].sort(), ["c0", "c19"]);
-  assert.deepEqual([...one.devices].sort(), ["ecu_1", "lidar_rear_upper"]);
-  const all = wiring.peripheralOverlay(model, "");
-  assert.equal(all.devices.size > 2, true);
-});
-
 // Record of two ECUs with the analysis of one mode: a LiDAR feeding the main unit and
 // topics both ways between the units, one of them without a rate.
 const ANALYSED = {
@@ -357,92 +348,6 @@ const ANALYSED = {
   },
 };
 
-test("units view: one line per peripheral and unit and per pair of units, an arc per direction", () => {
-  const model = wiring.model(ANALYSED);
-  const lines = wiring.unitLines(model.analysis.get("default").flows);
-  assert.deepEqual(
-    lines.map((l) => [l.id, l.forward?.id, l.backward?.id ?? null]),
-    [
-      ["p:lidar|main", "f0", null],
-      ["u:main|sub", "f1", "f2"],
-    ],
-  );
-  const flows = wiring.unitFlows(model.analysis.get("default").flows, "main");
-  assert.deepEqual(
-    flows.inputs.map((f) => f.id),
-    ["f0", "f2"],
-  );
-  assert.deepEqual(
-    flows.outputs.map((f) => f.id),
-    ["f1"],
-  );
-
-  const shape = wiring.unitLayout(model, "default");
-  assert.deepEqual(
-    shape.units.map((u) => [u.id, u.device]),
-    [
-      ["main", "ecu_a"],
-      ["sub", "ecu_b"],
-    ],
-  );
-  // The arc down inside the arc up, each with its own width and arrow.
-  const [down, up] = shape.lines.filter((l) => l.id === "u:main|sub");
-  assert.deepEqual(down.label.lines, []);
-  assert.deepEqual(up.label.lines, ["↓ 640M", "↑ +1?"]);
-  assert.deepEqual([down.unrated, up.unrated], [false, true]);
-  assert.ok(down.width > up.width);
-  assert.ok(down.arrow.y > up.arrow.y);
-  // The peripheral sits beside the gateway port of the node that talks to it.
-  const lidar = shape.peripherals.find((p) => p.id === "lidar");
-  const main = shape.units[0];
-  assert.deepEqual(
-    main.ports.map((p) => [p.peripheral, p.node]),
-    [["lidar", "/sensing/lidar"]],
-  );
-  assert.equal(lidar.y + lidar.h / 2, main.ports[0].y);
-  assert.ok(main.h > shape.units[1].h);
-  const line = shape.lines.find((l) => l.id === "p:lidar|main");
-  assert.equal(line.arrow.y, main.ports[0].y);
-  assert.ok(line.arrow.x < main.x);
-});
-
-test("units view: a peripheral line forks to each gateway port and one with none in the mode is disconnected", () => {
-  const model = wiring.model(ANALYSED);
-  assert.equal(model.peripherals[1].interface, "can1");
-  assert.deepEqual(
-    model.peripherals[1].nodes.map((g) => [g.node, g.computeUnits]),
-    [
-      ["/vehicle/can/receiver", ["sub"]],
-      ["/vehicle/can/sender", ["sub"]],
-    ],
-  );
-  const shape = wiring.unitLayout(model, "can");
-  const sub = shape.units.find((u) => u.id === "sub");
-  assert.deepEqual(
-    sub.ports.map((p) => p.node),
-    ["/vehicle/can/receiver", "/vehicle/can/sender"],
-  );
-  const forks = shape.lines.filter((l) => l.id === "p:vcu|sub");
-  assert.equal(forks.length, 2);
-  assert.deepEqual(
-    forks.map((l) => l.label.lines.length),
-    [1, 0],
-  );
-  assert.deepEqual(
-    shape.peripherals.map((p) => [p.id, p.device, p.disconnected]),
-    [
-      ["vcu", "vcu.can1", false],
-      ["lidar", "lidar", true],
-    ],
-  );
-  assert.deepEqual(
-    wiring
-      .peripheralsOfNode(model.peripherals, "/vehicle/can/sender")
-      .map((p) => p.name),
-    ["vcu"],
-  );
-});
-
 test("a gateway node label keeps the last path segments that fit", () => {
   assert.equal(
     wiring.shortNode("/vehicle/j6/brake_can/socket_can_sender", 32),
@@ -456,12 +361,6 @@ test("a gateway node label keeps the last path segments that fit", () => {
     wiring.shortNode("/a/very_long_node_name_here", 10),
     "…name_here",
   );
-});
-
-test("a mode without analysis draws the units and no line", () => {
-  const shape = wiring.unitLayout(wiring.model(ANALYSED), "simulation");
-  assert.equal(shape.units.length, 2);
-  assert.equal(shape.lines.length, 0);
 });
 
 test("a loaded connection shows its load over its capacity and is marked by utilization", () => {
@@ -809,7 +708,7 @@ test("the width of a line grows by the decade of its bit rate", () => {
   assert.equal(linkLoad.width(0, 1.2, 1), 1.2);
   assert.equal(linkLoad.width(1e4, 1.2, 1), 1.2);
   assert.equal(linkLoad.width(1e6, 1.2, 1), 3.2);
-  assert.equal(linkLoad.width(1e12, 1.2, 1), 6.2);
+  assert.equal(linkLoad.width(1e12, 1.2, 1), 7.2);
   assert.equal(linkLoad.level(null), null);
   assert.equal(linkLoad.level(500), 0);
 });
@@ -831,49 +730,6 @@ test("the bit rate of a topic is the sum of its outputs", () => {
   );
 });
 
-test("a line of the units view without a known rate is marked unrated", () => {
-  const model = wiring.model({
-    ...MEASURED,
-    analysis: {
-      default: {
-        ...MEASURED.analysis.default,
-        flows: MEASURED.analysis.default.flows.map((flow) => ({
-          ...flow,
-          source: {
-            ...flow.source,
-            name: flow.source.name === "main" ? "main_ecu" : flow.source.name,
-          },
-          target: {
-            ...flow.target,
-            name: { main: "main_ecu", sub: "camera_ecu_1" }[flow.target.name],
-          },
-        })),
-      },
-    },
-  });
-  const layout = wiring.unitLayout(model, "default");
-  const arc = layout.lines.find((line) => line.line.kind === "topics");
-  assert.equal(arc.unrated, true);
-  assert.equal(arc.width, wiring.unitLineScale.base);
-  assert.match(arc.title, /main_ecu → camera_ecu_1: \+2\?, via c0 → c1/);
-});
-
-test("a flow is keyed by its ends and lights the connections of its hops", () => {
-  const model = wiring.model(MEASURED);
-  const [peripheral, topics] = model.analysis.get("default").flows;
-  assert.equal(wiring.flowKey(peripheral), "p:lidar>main");
-  assert.equal(wiring.flowKey(topics), "u:main>sub");
-  assert.deepEqual(wiring.flowConnections(peripheral), ["c0"]);
-  assert.deepEqual(wiring.flowConnections(topics), ["c0", "c1"]);
-  const layout = wiring.layout(model);
-  const flows = model.analysis.get("default").flows;
-  const one = wiring.flowOverlay(model, layout, flows, "u:main>sub");
-  assert.deepEqual([...one.lit.keys()], ["c0", "c1"]);
-  const all = wiring.flowOverlay(model, layout, flows, "");
-  assert.deepEqual([...all.lit.keys()], ["c0", "c1"]);
-  assert.equal(all.arrows.length, 0);
-});
-
 test("a connection carries the networks of its endpoint interfaces", () => {
   const model = wiring.model(RECORD);
   const carried = model.connections
@@ -893,4 +749,363 @@ test("a connection carries the networks of its endpoint interfaces", () => {
   carried.forEach(([connection]) =>
     assert.equal(all.lit.has(connection), true),
   );
+});
+
+test("a band widens with the capacity and its line fills the share carried", () => {
+  assert.ok(wiring.bandWidth(1e10) > wiring.bandWidth(1e9));
+  assert.equal(wiring.bandWidth(undefined), null);
+  const band = wiring.bandWidth(1e9);
+  assert.equal(wiring.carriedWidth(5e8, 1e9), band / 2);
+  assert.equal(wiring.carriedWidth(2e9, 1e9), band);
+  // A small, unknown or unbounded rate keeps a visible line.
+  assert.equal(wiring.carriedWidth(1e3, 1e9), 1);
+  assert.equal(wiring.carriedWidth(null, 1e9), 1);
+  assert.equal(wiring.carriedWidth(1e6, undefined), 1);
+});
+
+// Flows over the vehicle's wiring: a LiDAR behind the switches of two ECUs, a
+// radar behind a gateway, a controller on a bus, and topics both ways over a hub.
+const ROUTED = {
+  ...RECORD,
+  peripherals: [
+    { name: "lidar", device: "lidar_front_upper", nodes: [], hosts: [] },
+    { name: "radar", device: "radar_front_left", nodes: [], hosts: [] },
+    { name: "vcu", device: "vcu", interface: "can1", nodes: [], hosts: [] },
+  ],
+  analysis: {
+    default: {
+      flows: [
+        {
+          id: "f0",
+          kind: "peripheral",
+          source: { kind: "peripheral", name: "lidar" },
+          target: { kind: "compute_unit", name: "main_ecu" },
+          nodes: ["/sensing/lidar"],
+          bitrate: 2e8,
+          routes: [["c0", "c18", "c23"]],
+        },
+        {
+          id: "f1",
+          kind: "peripheral",
+          source: { kind: "peripheral", name: "radar" },
+          target: { kind: "compute_unit", name: "main_ecu" },
+          nodes: ["/sensing/radar"],
+          bitrate: 1e6,
+          routes: [["c0", "c27", "c29"]],
+        },
+        {
+          id: "f2",
+          kind: "peripheral",
+          source: { kind: "peripheral", name: "vcu" },
+          target: { kind: "compute_unit", name: "vehicle_ecu" },
+          nodes: ["/vehicle/receiver", "/vehicle/sender"],
+          bitrate: null,
+          routes: [["c34"]],
+        },
+        {
+          id: "f3",
+          kind: "topics",
+          source: { kind: "compute_unit", name: "main_ecu" },
+          target: { kind: "compute_unit", name: "camera_ecu_1" },
+          bitrate: 3e6,
+          hops: [
+            { connection: "c4", from: "ecu_1" },
+            { connection: "c6", from: "hub_10g" },
+          ],
+          topics: [],
+        },
+        {
+          id: "f4",
+          kind: "topics",
+          source: { kind: "compute_unit", name: "vehicle_ecu" },
+          target: { kind: "compute_unit", name: "camera_ecu_1" },
+          bitrate: 1e6,
+          hops: [
+            { connection: "c4", from: "ecu_1" },
+            { connection: "c6", from: "hub_10g" },
+          ],
+          topics: [],
+        },
+        {
+          id: "f5",
+          kind: "topics",
+          source: { kind: "compute_unit", name: "camera_ecu_1" },
+          target: { kind: "compute_unit", name: "main_ecu" },
+          bitrate: null,
+          hops: [
+            { connection: "c6", from: "ecu_3" },
+            { connection: "c4", from: "hub_10g" },
+          ],
+          topics: [],
+        },
+        {
+          id: "f6",
+          kind: "topics",
+          source: { kind: "compute_unit", name: "main_ecu" },
+          target: { kind: "compute_unit", name: "vehicle_ecu" },
+          bitrate: 5e5,
+          local: true,
+          routes: [[]],
+          topics: [],
+        },
+      ],
+      loads: [],
+      disconnected: [],
+    },
+  },
+};
+
+const routed = () => {
+  const model = wiring.model(ROUTED);
+  const flows = model.analysis.get("default").flows;
+  return { model, flows, topology: wiring.flowTopology(model, flows) };
+};
+const way = (topology, key) =>
+  topology.paths
+    .get(key)
+    .map(
+      (step) =>
+        `${topology.segments.get(step.segment).kind}:${wiring.anchorName(topology, step.to)}`,
+    );
+
+test("a flow goes over the ports, switches and buses of its route", () => {
+  const { topology } = routed();
+  // A peripheral's route is listed from its host and walked from the peripheral.
+  assert.deepEqual(way(topology, "p:lidar>main_ecu"), [
+    "link:ecu_2.switch.p1",
+    "through:ecu_2.switch.link",
+    "link:ecu_1.switch.link",
+    "through:ecu_1.switch.cpu0",
+    "link:ecu_1.eth4",
+    "inside:/sensing/lidar",
+  ]);
+  assert.deepEqual(way(topology, "p:radar>main_ecu").slice(0, 3), [
+    "link:radar_gateway",
+    "through:radar_gateway",
+    "link:ecu_1.switch.p5",
+  ]);
+  // A bus is met by a tap each side, and the flow forks to its gateway nodes.
+  assert.deepEqual(way(topology, "p:vcu>vehicle_ecu"), [
+    "tap:vcu_can_1",
+    "tap:ecu_1.can10",
+    "inside:/vehicle/receiver",
+    "inside:/vehicle/sender",
+  ]);
+  assert.deepEqual(way(topology, "u:main_ecu>camera_ecu_1"), [
+    "inside:ecu_1.eth6",
+    "link:hub_10g",
+    "through:hub_10g",
+    "link:ecu_3.eth11",
+    "inside:camera_ecu_1",
+  ]);
+  assert.deepEqual(way(topology, "u:main_ecu>vehicle_ecu"), [
+    "local:vehicle_ecu",
+  ]);
+  const held = topology.nodes.get("switch:ecu_1.switch");
+  assert.equal(held.inside, "ecu_1");
+  assert.equal(topology.nodes.get("switch:hub_10g").inside, null);
+  assert.equal(topology.nodes.get("switch:hub_10g").topics, true);
+  assert.equal(held.topics, undefined);
+});
+
+test("a segment sums the flows of each direction", () => {
+  const { topology } = routed();
+  const link = [...topology.segments.values()].find(
+    (segment) => segment.connection === "c4",
+  );
+  const out = link.a.node === "port:ecu_1.eth6" ? "ab" : "ba";
+  const back = out === "ab" ? "ba" : "ab";
+  assert.equal(link.lanes[out].rate, 4e6);
+  assert.deepEqual(
+    link.lanes[out].flows.map((flow) => flow.id),
+    ["f3", "f4"],
+  );
+  assert.equal(link.lanes[back].rate, null);
+  assert.equal(link.lanes[back].unrated, 1);
+  // The flows of a selection and the rate they take of each line.
+  const one = wiring.litFlows(topology, {
+    type: "flow",
+    id: "u:vehicle_ecu>camera_ecu_1",
+  });
+  assert.equal(wiring.litRates(topology, one).get(`${link.id}|${out}`), 1e6);
+  assert.equal(wiring.litRates(topology, one).has(`${link.id}|${back}`), false);
+  const unit = wiring.litFlows(topology, { type: "unit", id: "camera_ecu_1" });
+  assert.deepEqual([...unit].sort(), [
+    "u:camera_ecu_1>main_ecu",
+    "u:main_ecu>camera_ecu_1",
+    "u:vehicle_ecu>camera_ecu_1",
+  ]);
+  const rates = wiring.litRates(topology, unit);
+  assert.equal(rates.get(`${link.id}|${out}`), 4e6);
+  assert.equal(rates.get(`${link.id}|${back}`), null);
+  const carried = wiring.litFlows(topology, { type: "connection", id: "c34" });
+  assert.deepEqual([...carried], ["p:vcu>vehicle_ecu"]);
+  assert.equal(
+    wiring.litFlows(topology, { type: "segment", id: link.id }).size,
+    3,
+  );
+});
+
+test("the share of a line is the part of its width the rate takes", () => {
+  assert.equal(wiring.shareWidth(1e6, 4e6, 8), 2);
+  assert.equal(wiring.shareWidth(4e6, 4e6, 8), 8);
+  // A small or unknown share keeps a visible line.
+  assert.equal(wiring.shareWidth(1, 4e6, 8), 1);
+  assert.equal(wiring.shareWidth(null, 4e6, 8), 1);
+  assert.equal(wiring.shareWidth(1e6, null, 8), 1);
+});
+
+test("units view: devices hold their units, ports and switches, with the switches and buses between them beside", () => {
+  const { model } = routed();
+  const shape = wiring.unitLayout(model, "default");
+  const main = shape.devices.find((d) => d.id === "ecu_1");
+  const unit = shape.units.find((u) => u.id === "main_ecu");
+  assert.deepEqual(
+    unit.ports.map((p) => p.node),
+    ["/sensing/lidar", "/sensing/radar"],
+  );
+  // Hardware traffic enters on the left edge, topics leave on the right.
+  const port = (id) => shape.ports.find((p) => p.id === id);
+  assert.equal(port("port:ecu_1.can10").x, main.x);
+  assert.equal(port("port:ecu_1.eth6").x, main.x + main.w);
+  const held = shape.parts.find((p) => p.id === "ecu_1.switch");
+  assert.equal(held.x, main.x);
+  assert.deepEqual(held.ports.map((p) => p.name).sort(), [
+    "cpu0",
+    "link",
+    "p5",
+  ]);
+  // The device's own port to its switch lies between the switch and the units.
+  const inner = port("port:ecu_1.eth4");
+  assert.ok(inner.x > held.x + held.w && inner.x < unit.x);
+  const node = (label) => shape.infra.find((i) => i.label === label);
+  assert.ok(node("radar_gateway").x + node("radar_gateway").w < main.x);
+  assert.ok(node("vcu_can_1").x < main.x);
+  assert.equal(node("vcu_can_1").kind, "bus");
+  assert.ok(node("hub_10g").x > main.x + main.w);
+  // A peripheral lies level with the port it reaches the devices by.
+  const box = (id) => shape.peripherals.find((p) => p.id === id);
+  assert.equal(box("vcu").y + box("vcu").h / 2, port("port:ecu_1.can10").y);
+  // The switch of a device without units stands between the devices as any other.
+  assert.ok(node("ecu_2.switch").x + node("ecu_2.switch").w < main.x);
+  const link = held.ports.find((p) => p.name === "link");
+  assert.equal(box("lidar").y + box("lidar").h / 2, link.y);
+  [...shape.devices, ...shape.units, ...shape.parts, ...shape.infra].forEach(
+    (item) =>
+      [item.x, item.y, item.w, item.h].forEach((value) =>
+        assert.ok(Number.isFinite(value)),
+      ),
+  );
+  shape.lines.forEach((line) => assert.doesNotMatch(line.d, /NaN|undefined/));
+});
+
+test("units view: a line per direction with its width from the rate and its load from the capacity", () => {
+  const { model, topology } = routed();
+  const shape = wiring.unitLayout(model, "default");
+  const link = [...topology.segments.values()].find(
+    (segment) => segment.connection === "c4",
+  );
+  const lanes = shape.lines.filter((line) => line.id === link.id);
+  assert.equal(lanes.length, 2);
+  const rated = lanes.find((line) => !line.unrated);
+  const unrated = lanes.find((line) => line.unrated);
+  assert.equal(rated.rate, 4e6);
+  assert.equal(unrated.width, wiring.unitLineScale.base);
+  assert.ok(rated.width > unrated.width);
+  assert.notEqual(rated.arrow.y, unrated.arrow.y);
+  assert.match(
+    rated.title,
+    /^ecu_1\.eth6 → hub_10g: 4M\n.*capacity 10G\n2 flows$/,
+  );
+  // The way through a switch has no arrow of its own.
+  const through = shape.lines.find((line) => line.kind === "through");
+  assert.equal(through.arrow, null);
+  const label = shape.labels.find((item) => item.id === link.id);
+  assert.deepEqual(
+    label.parts.map((part) => `${part.arrow} ${part.text}`).sort(),
+    ["← +1?", "→ 4M"],
+  );
+  // A bus near its capacity marks the lines of its taps.
+  const busy = wiring.model({
+    ...ROUTED,
+    analysis: {
+      default: {
+        ...ROUTED.analysis.default,
+        flows: ROUTED.analysis.default.flows.map((flow) =>
+          flow.id === "f2" ? { ...flow, bitrate: 4e5 } : flow,
+        ),
+      },
+    },
+  });
+  const taps = wiring
+    .unitLayout(busy, "default")
+    .lines.filter((line) => line.kind === "tap");
+  assert.deepEqual(
+    taps.map((line) => line.load),
+    ["busy", "busy"],
+  );
+});
+
+test("units view: a flow without a route joins its ends by ports without a name", () => {
+  const model = wiring.model(ANALYSED);
+  const shape = wiring.unitLayout(model, "default");
+  assert.deepEqual(
+    shape.units.map((u) => [u.id, u.device]),
+    [
+      ["main", "ecu_a"],
+      ["sub", "ecu_b"],
+    ],
+  );
+  assert.deepEqual(way(shape.topology, "p:lidar>main"), [
+    "direct:ecu_a",
+    "inside:/sensing/lidar",
+  ]);
+  assert.deepEqual(way(shape.topology, "u:main>sub"), [
+    "inside:ecu_a",
+    "direct:ecu_b",
+    "inside:sub",
+  ]);
+  assert.ok(shape.ports.every((port) => port.virtual));
+  assert.deepEqual(
+    shape.peripherals.map((p) => [p.id, p.disconnected]),
+    [
+      ["lidar", false],
+      ["vcu", true],
+    ],
+  );
+  // A flow to several gateway nodes forks to each.
+  const can = wiring.unitLayout(model, "can");
+  const sub = can.units.find((u) => u.id === "sub");
+  assert.deepEqual(
+    sub.ports.map((p) => p.node),
+    ["/vehicle/can/receiver", "/vehicle/can/sender"],
+  );
+  assert.deepEqual(
+    can.peripherals.map((p) => [p.id, p.device, p.disconnected]),
+    [
+      ["vcu", "vcu.can1", false],
+      ["lidar", "lidar", true],
+    ],
+  );
+  assert.deepEqual(
+    wiring
+      .peripheralsOfNode(model.peripherals, "/vehicle/can/sender")
+      .map((p) => p.name),
+    ["vcu"],
+  );
+});
+
+test("a mode without analysis draws the units and no line", () => {
+  const shape = wiring.unitLayout(wiring.model(ANALYSED), "simulation");
+  assert.equal(shape.units.length, 2);
+  assert.equal(shape.lines.length, 0);
+});
+
+test("a flow is keyed by its ends and names the connections of its hops", () => {
+  const model = wiring.model(MEASURED);
+  const [peripheral, topics] = model.analysis.get("default").flows;
+  assert.equal(wiring.flowKey(peripheral), "p:lidar>main");
+  assert.equal(wiring.flowKey(topics), "u:main>sub");
+  assert.deepEqual(wiring.flowConnections(peripheral), ["c0"]);
+  assert.deepEqual(wiring.flowConnections(topics), ["c0", "c1"]);
 });

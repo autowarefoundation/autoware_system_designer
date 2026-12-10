@@ -28,6 +28,8 @@
     headH: 36,
     railLabel: 18,
     railStep: 36,
+    // Room between the last rail and the core column for the load labels.
+    railRoom: 124,
     laneGap: 22,
     busHead: 22,
     busTail: 12,
@@ -36,7 +38,7 @@
     partBox: 24,
     partEdge: 20,
     portStep: 14,
-    labelRoom: 44,
+    labelRoom: 110,
   };
 
   const ROW_CORE = "core";
@@ -397,7 +399,7 @@
       return { device, x, top: railTop(i), ys: [] };
     });
     const railOf = new Map(rails.map((rail) => [rail.device.id, rail]));
-    if (rails.length) x += G.railStep;
+    if (rails.length) x += G.railRoom;
 
     const core = inRow(ROW_CORE);
     const coreX = x;

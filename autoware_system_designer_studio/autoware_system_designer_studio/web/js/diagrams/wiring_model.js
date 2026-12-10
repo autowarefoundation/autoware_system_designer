@@ -3,7 +3,8 @@
 // layout and the E/E activity read. A record without connections gets one
 // logical connection per network, joining the interfaces attached to it.
 // The analysis of each mode holds the flows into and out of the compute
-// units and the load they put on each connection.
+// units and the load they put on each connection; the flow topology is the
+// graph of ports, switches and buses those flows go over.
 (function () {
   const SD = window.SD;
   const wiring = (SD.wiring ||= {});
@@ -473,32 +474,229 @@
     );
   }
 
-  // Lines of the units view: one per peripheral and unit, one per unordered pair of
-  // units with both directions on it; a line of units on one device is local.
-  function unitLines(flows) {
-    const lines = new Map();
-    flows.forEach((flow) => {
-      const peripheral = flow.kind === "peripheral";
-      const ends = peripheral
-        ? [flow.source.name, flow.target.name]
-        : [flow.source.name, flow.target.name].sort();
-      const key = `${peripheral ? "p" : "u"}:${ends.join("|")}`;
-      if (!lines.has(key)) {
-        lines.set(key, {
-          id: key,
-          kind: flow.kind,
-          ends,
-          forward: null,
-          backward: null,
-          local: true,
+  const anchorKey = (anchor) => `${anchor.node}#${anchor.port ?? ""}`;
+
+  // Flows over the wiring as a graph. Nodes are the compute units, the
+  // gateway nodes of a peripheral on a unit, the peripherals, the interfaces
+  // (ports) of the devices hosting units, the devices passed through
+  // (switches, `inside` the hosting device they are a part of) and the buses.
+  // A segment joins two anchors, a node and for a switch its port: a link, a
+  // tap of a bus, the way inside a device between a port and a unit, the way
+  // through a switch between two ports, the way between units of one device
+  // (local), or between the ends of a flow without a route (direct), which
+  // gets a port without a name on each device. Each segment holds, per
+  // direction (`ab`, `ba`), the flows on it with the sum of their known bit
+  // rates. `paths` lists per flow key its segments in travel order. A node
+  // with `topics` carries topics between units.
+  function flowTopology(wiringModel, flows) {
+    const { owner } = wiringModel;
+    const connections = new Map(wiringModel.connections.map((c) => [c.id, c]));
+    const unitDevice = new Map();
+    wiringModel.environments.forEach((environment) =>
+      list(environment.compute_units).forEach((unit) =>
+        unitDevice.set(unit, environment.device),
+      ),
+    );
+    const hosting = new Set(unitDevice.values());
+    const hostingTops = new Set([...hosting].map(owner));
+    const nodes = new Map();
+    const segments = new Map();
+    const paths = new Map();
+
+    const node = (record) => {
+      if (!nodes.has(record.id)) nodes.set(record.id, record);
+      return { node: record.id, port: null };
+    };
+    const unitNode = (name) =>
+      node({
+        id: `unit:${name}`,
+        kind: "unit",
+        name,
+        device: owner(unitDevice.get(name)),
+      });
+    const portNode = (device, name, virtual = false) =>
+      node({
+        id: `port:${device}.${name}`,
+        kind: "port",
+        device: owner(device),
+        holder: device,
+        name: virtual ? "" : name,
+        virtual,
+      });
+    const same = (a, b) => a === b || owner(a) === owner(b);
+
+    function anchorOf(endpoint, connection, peripheral) {
+      const device = endpoint.device;
+      if (peripheral && device === peripheral.device)
+        return node({
+          id: `peripheral:${peripheral.name}`,
+          kind: "peripheral",
+          name: peripheral.name,
         });
+      if (hosting.has(device))
+        return portNode(device, endpoint.interface || connection.id);
+      const top = owner(device);
+      node({
+        id: `switch:${device}`,
+        kind: "switch",
+        name: device,
+        device,
+        inside: top !== device && hostingTops.has(top) ? top : null,
+      });
+      return {
+        node: `switch:${device}`,
+        port: endpoint.interface || `@${connection.id}`,
+      };
+    }
+
+    // Connections of a flow from its source, with the endpoints it enters and leaves each by.
+    function walk(flow, peripheral, start, goal) {
+      const ids = flow.hops.length
+        ? flow.hops.map((hop) => hop.connection)
+        : flow.routes[0] || [];
+      const chain = ids.map((id) => connections.get(id));
+      if (!chain.length || chain.some((c) => !c)) return null;
+      const at = (connection, device) =>
+        connection.endpoints.find((e) => e.device === device) ||
+        connection.endpoints.find((e) => same(e.device, device));
+      // The route of a peripheral is listed from its host.
+      if (!at(chain[0], start)) chain.reverse();
+      const steps = [];
+      let here = start;
+      for (let index = 0; index < chain.length; index += 1) {
+        const connection = chain[index];
+        const entry = at(connection, here);
+        if (!entry) return null;
+        const others = connection.endpoints.filter((e) => e !== entry);
+        const next = chain[index + 1];
+        const exit =
+          others.length === 1
+            ? others[0]
+            : others.find((e) =>
+                next ? at(next, e.device) : same(e.device, goal),
+              );
+        if (!exit) return null;
+        const from = anchorOf(entry, connection, peripheral);
+        const to = anchorOf(exit, connection, peripheral);
+        if (connection.kind === KIND_LINK) {
+          steps.push({ a: from, b: to, kind: "link", connection });
+        } else {
+          const bus = node({
+            id: `bus:${connection.id}`,
+            kind: "bus",
+            name: connection.name || connection.id,
+            connection: connection.id,
+          });
+          steps.push(
+            { a: from, b: bus, kind: "tap", connection },
+            { a: bus, b: to, kind: "tap", connection },
+          );
+        }
+        here = exit.device;
       }
-      const line = lines.get(key);
-      const forward = peripheral || flow.source.name === ends[0];
-      line[forward ? "forward" : "backward"] = flow;
-      line.local = line.local && (peripheral ? false : flow.local);
+      return same(here, goal) ? steps : null;
+    }
+
+    function stepsOf(flow) {
+      const peripheral =
+        flow.kind === "peripheral"
+          ? wiringModel.peripherals.find((p) => p.name === flow.source.name)
+          : null;
+      const start = peripheral
+        ? peripheral.device
+        : unitDevice.get(flow.source.name);
+      const goal = unitDevice.get(flow.target.name);
+      if (!start || !goal || (flow.kind === "peripheral" && !peripheral))
+        return [];
+      const source = peripheral
+        ? node({
+            id: `peripheral:${peripheral.name}`,
+            kind: "peripheral",
+            name: peripheral.name,
+          })
+        : unitNode(flow.source.name);
+      const unit = flow.target.name;
+      const targets = flow.nodes.length
+        ? flow.nodes.map((path) =>
+            node({
+              id: `gateway:${unit}|${path}|${flow.source.name}`,
+              kind: "gateway",
+              name: path,
+              unit,
+              peripheral: flow.source.name,
+            }),
+          )
+        : [unitNode(unit)];
+      if (
+        !peripheral &&
+        (flow.local || (!flow.hops.length && same(start, goal)))
+      )
+        return [{ a: source, b: targets[0], kind: "local" }];
+      let steps = walk(flow, peripheral, start, goal);
+      if (!steps) {
+        const far = peripheral ? `~${peripheral.name}` : `~${owner(start)}`;
+        const arrive = portNode(goal, far, true);
+        steps = [
+          {
+            a: peripheral ? source : portNode(start, `~${owner(goal)}`, true),
+            b: arrive,
+            kind: "direct",
+          },
+        ];
+      }
+      const path = [];
+      const join = (from, to) => {
+        if (anchorKey(from) === anchorKey(to)) return;
+        path.push({
+          a: from,
+          b: to,
+          kind: from.node === to.node ? "through" : "inside",
+        });
+      };
+      join(source, steps[0].a);
+      steps.forEach((step, index) => {
+        if (index) join(steps[index - 1].b, step.a);
+        path.push(step);
+      });
+      const last = steps[steps.length - 1].b;
+      // A flow to several gateway nodes forks to each after its first.
+      return [
+        ...path,
+        ...targets.map((target) => ({ a: last, b: target, kind: "inside" })),
+      ];
+    }
+
+    flows.forEach((flow) => {
+      const travelled = [];
+      stepsOf(flow).forEach((step) => {
+        const forward = anchorKey(step.a) <= anchorKey(step.b);
+        const [a, b] = forward ? [step.a, step.b] : [step.b, step.a];
+        const id = `${anchorKey(a)}~${anchorKey(b)}~${step.connection?.id || step.kind}`;
+        if (!segments.has(id)) {
+          const lane = () => ({ rate: null, unrated: 0, flows: [] });
+          segments.set(id, {
+            id,
+            kind: step.kind,
+            connection: step.connection?.id || null,
+            a,
+            b,
+            lanes: { ab: lane(), ba: lane() },
+          });
+        }
+        const lane = forward ? "ab" : "ba";
+        const held = segments.get(id).lanes[lane];
+        if (!held.flows.includes(flow)) {
+          held.flows.push(flow);
+          if (flow.bitrate === null) held.unrated += 1;
+          else held.rate = (held.rate || 0) + flow.bitrate;
+        }
+        if (flow.kind === "topics")
+          [a, b].forEach((anchor) => (nodes.get(anchor.node).topics = true));
+        travelled.push({ segment: id, lane, from: step.a, to: step.b });
+      });
+      if (travelled.length) paths.set(flowKey(flow), travelled);
     });
-    return [...lines.values()];
+    return { nodes, segments, paths };
   }
 
   // Flows into and out of one compute unit.
@@ -563,7 +761,8 @@
   wiring.endDevice = endDevice;
   wiring.connectionNetworks = connectionNetworks;
   wiring.networkMembers = networkMembers;
-  wiring.unitLines = unitLines;
+  wiring.anchorKey = anchorKey;
+  wiring.flowTopology = flowTopology;
   wiring.unitFlows = unitFlows;
   wiring.peripheralsOfNode = peripheralsOfNode;
   wiring.shortNode = shortNode;

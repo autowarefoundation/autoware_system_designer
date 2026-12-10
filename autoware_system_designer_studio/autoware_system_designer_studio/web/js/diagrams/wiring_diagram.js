@@ -1,7 +1,8 @@
 // Wiring diagram: a wiring layout drawn as SVG, with the wires of a time sync
-// domain, of a peripheral's hosts, of a network or of a flow's route lit over
-// the dimmed rest, the load of a mode's flows on each connection, and the
-// clicked device or connection reported to its host.
+// domain or of a network lit over the dimmed rest, the load of a mode's flows
+// on each connection, and the clicked device or connection reported to its
+// host. With loads, a connection is a band whose width grows with its
+// capacity, holding a line that fills the share of the capacity carried.
 (function () {
   const SD = window.SD;
   const wiring = (SD.wiring ||= {});
@@ -82,24 +83,6 @@
     return overlay;
   }
 
-  function peripheralOverlay(model, peripheralName) {
-    const overlay = {
-      lit: new Map(),
-      arrows: [],
-      badges: new Map(),
-      devices: new Set(),
-    };
-    model.peripherals.forEach((peripheral) => {
-      if (peripheralName && peripheral.name !== peripheralName) return;
-      overlay.devices.add(model.owner(peripheral.device));
-      peripheral.hosts.forEach((host) => {
-        if (host.device) overlay.devices.add(model.owner(host.device));
-        (host.path || []).forEach((id) => overlay.lit.set(id, 0));
-      });
-    });
-    return overlay;
-  }
-
   // Connections each network is carried by, one colour per network.
   function networkOverlay(model, networkName) {
     const overlay = {
@@ -125,33 +108,20 @@
     return overlay;
   }
 
-  // Connections the flows go over, with an arrow into each flow's target device.
-  function flowOverlay(model, layout, flows, key) {
-    const overlay = {
-      lit: new Map(),
-      arrows: [],
-      badges: new Map(),
-      devices: new Set(),
-    };
-    const wires = new Map(layout.wires.map((wire) => [wire.id, wire]));
-    flows.forEach((flow) => {
-      if (key && wiring.flowKey(flow) !== key) return;
-      const colour = flow.kind === "peripheral" ? 2 : 0;
-      const [source, target] = [flow.source, flow.target].map((end) =>
-        wiring.endDevice(model, end),
-      );
-      [source, target].filter(Boolean).forEach((id) => overlay.devices.add(id));
-      const path = wiring.flowConnections(flow);
-      path.forEach((id) => {
-        if (!overlay.lit.has(id)) overlay.lit.set(id, colour);
-      });
-      if (!key) return;
-      const end = wires
-        .get(path[path.length - 1])
-        ?.ends.find((e) => e.owner === target);
-      if (end) overlay.arrows.push({ ...end, colour });
-    });
-    return overlay;
+  // Band of a connection: its width from the capacity on the load scale, and
+  // the width of the line inside from the share of the capacity carried.
+  const BAND = { base: 2, step: 1.2, least: 1 };
+
+  function bandWidth(capacity) {
+    return typeof capacity === "number"
+      ? SD.linkLoad.width(capacity, BAND.base, BAND.step)
+      : null;
+  }
+
+  function carriedWidth(rate, capacity) {
+    const band = bandWidth(capacity);
+    if (typeof rate !== "number" || band === null) return BAND.least;
+    return Math.max(BAND.least, Math.min(1, rate / capacity) * band);
   }
 
   function wiringDiagram(container, { onSelect } = {}) {
@@ -166,10 +136,7 @@
     let view = {
       mode: "connections",
       domain: "",
-      peripheral: "",
       network: "",
-      flow: "",
-      flows: [],
       capacity: true,
       loads: null,
     };
@@ -194,12 +161,19 @@
       );
       root.addEventListener("click", () => onSelect?.(null));
       const layers = {};
-      ["boxes", "runs", "halos", "stubs", "hits", "texts", "overlay"].forEach(
-        (name) => {
-          layers[name] = svg("g", {}, `wiring-layer-${name}`);
-          root.appendChild(layers[name]);
-        },
-      );
+      [
+        "boxes",
+        "runs",
+        "halos",
+        "stubs",
+        "carried",
+        "hits",
+        "texts",
+        "overlay",
+      ].forEach((name) => {
+        layers[name] = svg("g", {}, `wiring-layer-${name}`);
+        root.appendChild(layers[name]);
+      });
 
       layout.devices.forEach((box) => {
         const rect = svg(
@@ -260,6 +234,10 @@
           const line = svg("line", attributes, `${cls}${s.run ? " run" : ""}`);
           line.dataset.connection = wire.id;
           (vertical ? layers.runs : layers.stubs).appendChild(line);
+          // Line of the rate carried, drawn inside the band of the capacity.
+          const carried = svg("line", attributes, "wiring-carried");
+          carried.dataset.carried = wire.id;
+          layers.carried.appendChild(carried);
           const hit = svg("line", attributes, "wiring-hit");
           hit.addEventListener("click", (e) => pick("connection", wire.id, e));
           const tip = svg("title");
@@ -316,25 +294,45 @@
       let overlay = null;
       if (view.mode === "sync")
         overlay = syncOverlay(model, layout, view.domain);
-      if (view.mode === "peripherals")
-        overlay = peripheralOverlay(model, view.peripheral);
       if (view.mode === "networks")
         overlay = networkOverlay(model, view.network);
-      if (view.mode === "flows")
-        overlay = flowOverlay(model, layout, view.flows, view.flow);
       root.classList.toggle("dimmed", !!overlay);
       root.classList.toggle("no-capacity", !view.capacity);
+      const loads = view.loads;
       root
         .querySelectorAll(".wiring-capacity[data-connection]")
         .forEach((label) => {
+          const id = label.dataset.connection;
           const shown = loadOf(
             label.dataset.capacity,
-            view.loads?.get(label.dataset.connection),
+            loads?.get(id),
             label.classList.contains("named"),
           );
           label.textContent = shown.text;
           label.classList.toggle("loaded", !!shown.cls);
         });
+      const banded = !!loads;
+      root.classList.toggle("banded", banded);
+      const capacityOf = new Map(
+        (model?.connections || []).map((c) => [c.id, c.bitrate]),
+      );
+      root.querySelectorAll(".wiring-wire[data-connection]").forEach((line) => {
+        const capacity = capacityOf.get(line.dataset.connection);
+        line.style.strokeWidth = (banded && bandWidth(capacity)) || "";
+      });
+      root.querySelectorAll("[data-carried]").forEach((line) => {
+        const id = line.dataset.carried;
+        const rate = banded ? loads.get(id)?.load : undefined;
+        const capacity = capacityOf.get(id);
+        line.style.display = rate === undefined ? "none" : "";
+        if (rate === undefined) return;
+        const known = typeof rate === "number";
+        line.style.strokeWidth = carriedWidth(rate, capacity);
+        line.classList.toggle("unrated", !known);
+        const cls = loadOf("", loads.get(id)).cls;
+        if (cls) line.dataset.load = cls;
+        else delete line.dataset.load;
+      });
       root.querySelectorAll(".wiring-wire[data-connection]").forEach((line) => {
         const entry = view.loads?.get(line.dataset.connection);
         const shown = loadOf("", entry);
@@ -447,8 +445,8 @@
 
   wiring.loadOf = loadOf;
   wiring.syncOverlay = syncOverlay;
-  wiring.peripheralOverlay = peripheralOverlay;
   wiring.networkOverlay = networkOverlay;
-  wiring.flowOverlay = flowOverlay;
+  wiring.bandWidth = bandWidth;
+  wiring.carriedWidth = carriedWidth;
   wiring.diagram = wiringDiagram;
 })();

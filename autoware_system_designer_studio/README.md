@@ -83,25 +83,34 @@ of parts shows them inside. A switch or router joining several of them is a rail
 with the devices reached only through it over the rails. Buses and links between the hosting
 devices run under the row, and every other device hangs below the device it is wired to. Each
 connection carries its capacity, a dash where the description gives none. `?wiring=sync` lights
-the paths of the time sync domains from each grandmaster to its members (`?domain=` for one),
-`?wiring=peripherals` the paths from each peripheral to the hosts of its nodes (`?peripheral=`).
-`?wiring=networks` lights the connections each network is carried by, those whose endpoint
+the paths of the time sync domains from each grandmaster to its members (`?domain=` for one), and
+`?wiring=networks` the connections each network is carried by, those whose endpoint
 interfaces are attached to it (`?network=` for one, with its subnet, VLAN, traffic and attached
-interfaces in the inspector), and `?wiring=flows` the connections the flows of the mode go over
-(`?flow=` for one, with an arrow into its target device); the inspector of a connection names its
-networks and links each flow it carries to that route.
+interfaces in the inspector); the inspector of a connection names its networks.
 Compute units are listed per environment in the side panel and in the inspector of a device. An
 architecture without connections is drawn with its devices joined by their networks. With the
-analysis of the top bar's mode, each connection shows its load over its capacity, marked when
-busy or over it; the inspector of a connection lists the flows on it. `?wiring=units` draws the
-compute units inside their devices, the peripherals beside the unit whose node drives them, and
-one line per peripheral and unit and per pair of units exchanging topics, an arc with its arrow
-and rate each way;
-the inspector of a line lists its topics with their frequency (bit rate only when measured) and
-links to the route of each direction on the wiring, and of a unit its flows in and out. The width
-of an arc is the bit rate of its direction on a log scale, a decade per step from
-10 kbit/s to 1 Gbit/s, with its legend in the side panel; a line without a known rate is pale, and
-a selected line changes colour while the others dim, so width stands for the rate alone. The mode's newest system measurement
+analysis of the top bar's mode, each connection is a band that widens with its capacity, holding a
+line that fills the share carried, marked when busy or over it; the inspector of a connection
+lists the flows on it, each a link to the flow on the units view.
+
+`?wiring=units` draws the flows of the mode over the wiring they take. The compute units sit
+inside their devices; each device carries on its edges the ports (interfaces) its flows leave and
+enter by and the switches it holds, with the device's own port to such a switch before the units.
+The switches and buses between devices stand beside them and the peripherals beyond, hardware
+traffic on the left and the topics between units on the right; a peripheral lies level with the
+port it reaches the devices by, and its flow ends on the gateway port of the node that drives it.
+Every stretch of a flow's way (a link, a tap of a bus, the way inside a device or through a
+switch) is one line per direction with its arrow and rate, its width the bit rate of all flows on
+it on a log scale, a decade per step from 10 kbit/s to 10 Gbit/s, with its legend in the side
+panel. A line without a known rate is pale, one at 70 % of the capacity of its connection or over
+it is marked, and units of one device are joined by a dashed line. A flow without a route on the
+wiring joins its ends directly. Selecting a flow (`?flow=`, listed busiest first in the side
+panel), a unit, a peripheral, a gateway port, a bus or a line lights the flows concerned: each
+line they go over turns pale at its full width and the share those flows take of it is filled, the
+label giving their rate over the total, while the rest dims; width stands for the rate alone. The
+inspector of a line lists per direction its rate, utilization and flows with the share of each,
+that of a flow its topics with their frequency (bit rate only when measured), and that of a unit
+its flows in and out. The mode's newest system measurement
 rates the topics between units: each takes the load its publishing nodes on the sending unit put out over the measurement's
 window, message bytes without protocol overhead, and the connections add those flows to their load;
 a record with peak loads adds the peak of each topic, and to a flow the sum of its topics' peaks, a

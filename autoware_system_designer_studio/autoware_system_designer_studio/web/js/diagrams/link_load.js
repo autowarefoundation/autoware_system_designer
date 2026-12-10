@@ -10,9 +10,9 @@
 
   // Bit rates at the ends of the width scale, and the levels between them.
   const FLOOR = 1e4;
-  const LEVELS = 5;
+  const LEVELS = 6;
   // Bit rates the legend draws, one per level above the floor.
-  const LEGEND_RATES = [1e5, 1e6, 1e7, 1e8, 1e9];
+  const LEGEND_RATES = [1e5, 1e6, 1e7, 1e8, 1e9, 1e10];
 
   const rate = (value) =>
     typeof value === "number" && value >= 0 ? value : null;

@@ -1,11 +1,11 @@
 // E/E activity: the wiring of an E/E architecture the system is declared for.
 // The side panel picks the architecture, the mode whose flows are analysed and
 // what the main view shows: the connections with their load, the connections
-// of a network, a time sync domain, a peripheral's hosts or the route of a
-// flow, or the compute units with one line per flow into and out of them; it
-// lists the environments with their compute units. The mode's system
-// measurement rates the topic flows by the load of their topics. The
-// inspector shows the selected device, connection, network, flow, unit, line,
+// of a network or of a time sync domain, or the compute units with the flows
+// of the mode over the ports, switches and buses they take; it lists the
+// environments with their compute units. The mode's system measurement rates
+// the topic flows by the load of their topics. The inspector shows the
+// selected device, connection, network, flow, unit, stretch of the flows' way,
 // peripheral or gateway node. The focused peripheral is shared with the Explore activity,
 // whose gateway nodes open here and whose node graph a gateway node opens.
 (function () {
@@ -18,17 +18,15 @@
     ["connections", "Connections"],
     ["networks", "Networks"],
     ["sync", "Time sync"],
-    ["peripherals", "Peripherals"],
-    ["flows", "Flows"],
     ["units", "Units"],
   ];
   // View a selection of each type is drawn in alone.
   const HOME_VIEW = {
     unit: "units",
-    line: "units",
+    segment: "units",
     gateway: "units",
     network: "networks",
-    flow: "flows",
+    flow: "units",
   };
   const ZOOM_STEP = 1.25;
 
@@ -104,8 +102,8 @@
     );
   }
 
-  // `showRoute(flow)`, when given, opens the flow's route on the wiring.
-  function flowCard(model, flow, showRoute) {
+  // `showFlow(flow)`, when given, lights the flow on the units view.
+  function flowCard(model, flow, showFlow) {
     const rows = [
       row("Rate", flowRate(flow)),
       flow.nodes.length && row("Gateway", flow.nodes.join(", ")),
@@ -139,14 +137,21 @@
       );
       box.appendChild(group);
     });
-    if (showRoute && !flow.local && wiring.flowConnections(flow).length) {
-      const button = element("button", "link-button", "Show the route");
-      button.type = "button";
-      button.title = "Light the connections of the flow on the wiring";
-      button.addEventListener("click", () => showRoute(flow));
-      box.appendChild(button);
-    }
+    if (showFlow) box.appendChild(flowLink(flow, showFlow, "Show the flow"));
     return box;
+  }
+
+  // Button that lights a flow on the units view.
+  function flowLink(flow, showFlow, label) {
+    const button = element(
+      "button",
+      "link-button",
+      label || `${endLabel(flow.source)} → ${endLabel(flow.target)}`,
+    );
+    button.type = "button";
+    button.title = "Light the flow on the units view";
+    button.addEventListener("click", () => showFlow(flow));
+    return button;
   }
 
   function networkCards(model, name) {
@@ -196,7 +201,7 @@
     return connection?.name || id;
   }
 
-  function unitCards(model, mode, unit) {
+  function unitCards(model, mode, unit, showFlow) {
     const environment = [...model.environments.values()].find((e) =>
       (e.compute_units || []).includes(unit),
     );
@@ -208,7 +213,7 @@
           ? items.map((flow) => {
               const group = element("div", "info-group");
               group.append(
-                element("div", "info-subtitle", endLabel(flow[end])),
+                flowLink(flow, showFlow, endLabel(flow[end])),
                 row("Rate", flowRate(flow)),
               );
               return group;
@@ -228,26 +233,76 @@
     ];
   }
 
-  function lineCards(model, mode, id, showRoute) {
-    const line = wiring
-      .unitLines(model.analysis.get(mode)?.flows || [])
-      .find((l) => l.id === id);
-    if (!line) return [];
-    const cards = [line.forward, line.backward]
-      .filter(Boolean)
-      .map((flow) => flowCard(model, flow, showRoute));
-    if (line.kind === "peripheral") {
-      const peripheral = model.peripherals.find((p) => p.name === line.ends[0]);
-      if (peripheral?.parameters.length)
-        cards.push(
-          card(
-            "Parameters",
-            ...peripheral.parameters.map((p) =>
-              row(p.name, `${p.resolved ?? "–"} (${p.value})`),
+  // A stretch of the flows' way: what it is, and per direction its rate with
+  // the flows on it, each with the share of the rate it takes.
+  function segmentCards(model, topology, id, showFlow) {
+    const segment = topology?.segments.get(id);
+    if (!segment) return [];
+    const connection = model.connections.find(
+      (c) => c.id === segment.connection,
+    );
+    const name = (anchor) => wiring.anchorName(topology, anchor);
+    const what = {
+      link: "link",
+      tap: "tap of a bus",
+      inside: "inside a device",
+      through: "through a switch",
+      local: "inside one device",
+      direct: "no route on the wiring",
+    }[segment.kind];
+    const networks = connection
+      ? wiring.connectionNetworks(model, connection)
+      : [];
+    const cards = [
+      card(
+        connection?.name || `${name(segment.a)} — ${name(segment.b)}`,
+        row("Way", what),
+        connection && row("Type", connection.type),
+        connection && row("Capacity", capacityLabel(connection.bitrate)),
+        connection?.mtu && row("MTU", String(connection.mtu)),
+        networks.length && row("Networks", networks.join(", ")),
+      ),
+    ];
+    [
+      ["ab", segment.a, segment.b],
+      ["ba", segment.b, segment.a],
+    ].forEach(([lane, from, to]) => {
+      const { rate, unrated, flows } = segment.lanes[lane];
+      if (!flows.length) return;
+      const box = card(
+        `${name(from)} → ${name(to)}`,
+        row(
+          "Rate",
+          wiring.rateLabel({ rate, unrated }) + (rate ? "bit/s" : ""),
+        ),
+        connection?.bitrate &&
+          rate !== null &&
+          row("Utilization", percent(rate / connection.bitrate)),
+      );
+      [...flows]
+        .sort((a, b) => (b.bitrate ?? -1) - (a.bitrate ?? -1))
+        .forEach((flow) => {
+          const share =
+            rate && flow.bitrate !== null ? flow.bitrate / rate : null;
+          const group = element("div", "info-group");
+          const bar = element("div", "ee-share-bar");
+          const fill = element("div", "ee-share-fill");
+          fill.style.width = `${Math.round((share || 0) * 100)}%`;
+          bar.appendChild(fill);
+          group.append(
+            flowLink(flow, showFlow),
+            row(
+              "Rate",
+              [flowRate(flow), share !== null && percent(share)]
+                .filter(Boolean)
+                .join(" · "),
             ),
-          ),
-        );
-    }
+            bar,
+          );
+          box.appendChild(group);
+        });
+      cards.push(box);
+    });
     return cards;
   }
 
@@ -489,7 +544,7 @@
     return cards;
   }
 
-  function connectionCards(model, mode, connection, showRoute) {
+  function connectionCards(model, mode, connection, showFlow) {
     const domains = model.timeSync
       .filter((d) =>
         d.members.some((m) => (m.path || []).includes(connection.id)),
@@ -524,16 +579,8 @@
           row("Busiest direction", capacityLabel(load.load)),
           row("Utilization", percent(load.utilization)),
           ...carried.map((flow) => {
-            const button = element(
-              "button",
-              "link-button",
-              `${endLabel(flow.source)} → ${endLabel(flow.target)}`,
-            );
-            button.type = "button";
-            button.title = "Light the connections of the flow on the wiring";
-            button.addEventListener("click", () => showRoute(flow));
             const group = element("div", "info-group");
-            group.append(button, row("Rate", flowRate(flow)));
+            group.append(flowLink(flow, showFlow), row("Rate", flowRate(flow)));
             return group;
           }),
         ),
@@ -627,15 +674,18 @@
         });
       }
 
-      // Opens the route of a flow in the flows view.
-      function showRoute(flow) {
+      // Lights a flow on the units view.
+      function showFlow(flow) {
         const key = wiring.flowKey(flow);
-        store.navigate({ wiring: "flows", flow: key });
-        select({ type: "flow", id: key });
+        selected = { type: "flow", id: key };
+        store.navigate({ wiring: "units", flow: key });
+        select(selected);
       }
 
       function select(target) {
         selected = target;
+        // The flow lit from the list leaves with another selection.
+        if (target && target.type !== "flow") store.set("flow", "");
         if (target?.type === "peripheral") store.set("peripheral", target.id);
         if (target?.type === "gateway")
           store.set("peripheral", target.peripheral);
@@ -664,11 +714,16 @@
         let cards = [];
         if (device) cards = deviceCards(model, device);
         else if (connection)
-          cards = connectionCards(model, mode, connection, showRoute);
+          cards = connectionCards(model, mode, connection, showFlow);
         else if (target?.type === "unit")
-          cards = unitCards(model, mode, target.id);
-        else if (target?.type === "line")
-          cards = lineCards(model, mode, target.id, showRoute);
+          cards = unitCards(model, mode, target.id, showFlow);
+        else if (target?.type === "segment")
+          cards = segmentCards(
+            model,
+            unitsDiagram.topology(),
+            target.id,
+            showFlow,
+          );
         else if (target?.type === "network")
           cards = networkCards(model, target.id);
         else if (target?.type === "flow")
@@ -705,11 +760,16 @@
       const legend = element(
         "p",
         "panel-note",
-        "Rates in bit/s of the mode's flows: ↓ from the upper unit, ↑ from the lower; +n? counts topics without a known rate. Each direction is an arc with its arrow, its width the rate; a pale arc has no known rate, a dashed arc stays inside one device.",
+        "The flows of the mode over the ports, switches and buses they take, hardware traffic on the left and topics between units on the right. Each direction of a stretch is a line with its arrow, its width the bit rate of all flows on it; +n? counts flows without a known rate, a pale line has none, a dashed line stays inside one device. A flow, unit, peripheral or line selected fills the share its flows take of every line they go over.",
       );
       const widths = SD.linkLoad.legend(
         wiring.unitLineScale.base,
         wiring.unitLineScale.step,
+      );
+      const bands = element(
+        "p",
+        "panel-note",
+        "A connection is a band that widens with its capacity; the line inside fills the share of the capacity carried.",
       );
       const note = element("p", "panel-note");
       const measureToggle = document.createElement("input");
@@ -737,13 +797,14 @@
         measureCheck,
         measureNote,
         legend,
+        bands,
         widths,
         note,
         choices,
         environments,
       );
 
-      // Choices of the lit view: its networks, domains, peripherals or flows, the first entry lighting all.
+      // Choices of the view: its networks, domains or flows, the first entry showing all.
       function showChoices() {
         const view = store.get("wiring");
         const lists = {
@@ -776,31 +837,20 @@
                   .join(" · "),
               ]),
           },
-          flows: {
+          units: {
             key: "flow",
             title: "Flows",
             none: "The mode has no flow on this architecture.",
+            // The busiest first, those without a known rate last.
             items: () =>
-              (model.analysis.get(store.get("mode"))?.flows || []).map((f) => [
-                wiring.flowKey(f),
-                `${endLabel(f.source)} → ${endLabel(f.target)} · ${flowRate(f)}`,
-              ]),
+              [...(model.analysis.get(store.get("mode"))?.flows || [])]
+                .sort((a, b) => (b.bitrate ?? -1) - (a.bitrate ?? -1))
+                .map((f) => [
+                  wiring.flowKey(f),
+                  `${endLabel(f.source)} → ${endLabel(f.target)} · ${flowRate(f)}`,
+                ]),
           },
         };
-        const peripherals = {
-          key: "peripheral",
-          title: "Peripherals",
-          none: "The architecture binds no peripheral.",
-          items: () =>
-            model.peripherals.map((p) => [
-              p.name,
-              p.device && p.device !== p.name
-                ? `${p.name} → ${p.device}`
-                : p.name,
-            ]),
-        };
-        lists.peripherals = peripherals;
-        lists.units = peripherals;
         choices.replaceChildren();
         const shown = lists[view];
         if (!shown) return;
@@ -813,8 +863,8 @@
           store.set(shown.key, "");
         const type = HOME_VIEW[shown.key] && shown.key;
         const picker = list([["", "All"], ...items], (value) => {
-          store.set(shown.key, value);
           if (type) select(value ? { type, id: value } : null);
+          store.set(shown.key, value);
         });
         picker.mark(store.get(shown.key));
         choices.appendChild(section(shown.title, picker.element));
@@ -882,15 +932,14 @@
         unitsDiagram.element.hidden = view !== "units";
         capacityCheck.hidden = view === "units";
         legend.hidden = view !== "units";
+        const banded = view === "connections" && loadToggle.checked;
         widths.style.display = view === "units" ? "" : "none";
+        bands.hidden = !banded || !analysis;
         loadCheck.hidden = view === "units" || !analysis;
         diagram.setView({
           mode: view,
           domain: store.get("domain"),
-          peripheral: store.get("peripheral"),
           network: store.get("network"),
-          flow: store.get("flow"),
-          flows: analysis?.flows || [],
           loads: loadToggle.checked && analysis ? analysis.loads : null,
         });
         if (view === "units") unitsDiagram.show(model, store.get("mode"));
@@ -903,7 +952,7 @@
             ? home === view
             : selected.type !== "connection" || view !== "units");
         // The network or flow lit alone is the selection of its view.
-        const key = { networks: "network", flows: "flow" }[view];
+        const key = { networks: "network", units: "flow" }[view];
         const lit =
           key && store.get(key) ? { type: key, id: store.get(key) } : null;
         const chosen = lit && (!kept || !selected || selected.type === key);
