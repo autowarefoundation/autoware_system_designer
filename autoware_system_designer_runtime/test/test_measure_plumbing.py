@@ -652,8 +652,8 @@ def test_window_sizes_are_the_mean_bytes_of_the_publishes_measured_in_the_window
         },
     )
     assert window_sizes(before, after) == {
-        ("/a", "/t"): {"count": 20, "mean_bytes": 150.0, "bps": 15000.0},
-        ("/a", "/new"): {"count": 2, "mean_bytes": 150.0, "bps": 150.0},
+        ("/a", "/t"): {"count": 20, "mean_bytes": 150.0, "bytes_per_s": 15000.0},
+        ("/a", "/new"): {"count": 2, "mean_bytes": 150.0, "bytes_per_s": 150.0},
     }
 
 
@@ -693,8 +693,8 @@ def test_the_window_reads_the_counters_periodically_for_the_peak_load(tmp_path, 
     asyncio.run(run())
     size = session._window_sizes()[("/a", "/t")]
     spans = monitor.reads - 1
-    assert size["mean_bytes"] == 100.0 and size["peak_bps"] == 2000.0
-    assert size["bps"] == round(100 * (spans + 19) / spans, 1)
+    assert size["mean_bytes"] == 100.0 and size["peak_bytes_per_s"] == 2000.0
+    assert size["bytes_per_s"] == round(100 * (spans + 19) / spans, 1)
 
 
 def test_interval_loads_size_a_span_without_a_measured_publish_by_the_mean_of_the_run():

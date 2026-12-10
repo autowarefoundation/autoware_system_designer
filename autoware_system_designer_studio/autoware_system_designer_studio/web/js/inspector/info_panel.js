@@ -431,10 +431,10 @@
       }
       if (output.size?.mean_bytes !== undefined) {
         parts.push(`size ${SD.sizeLabel(output.size.mean_bytes)}`);
-        if (output.size.bps !== undefined)
-          parts.push(`load ${SD.sizeLabel(output.size.bps)}/s`);
-        if (output.size.peak_bps !== undefined)
-          parts.push(`peak ${SD.sizeLabel(output.size.peak_bps)}/s`);
+        if (output.size.bytes_per_s !== undefined)
+          parts.push(`load ${SD.sizeLabel(output.size.bytes_per_s)}/s`);
+        if (output.size.peak_bytes_per_s !== undefined)
+          parts.push(`peak ${SD.sizeLabel(output.size.peak_bytes_per_s)}/s`);
       }
       return [output.topic, parts.join(" · ")];
     });

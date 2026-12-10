@@ -300,6 +300,10 @@
   opacity: 1;
 }
 
+.unit-rate {
+  font-size: 10px;
+}
+
 /* Gateway ports: one per node of a unit that talks to a peripheral's hardware */
 .unit-port {
   fill: var(--bg-secondary);

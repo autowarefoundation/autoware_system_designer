@@ -240,7 +240,7 @@ def interval_loads(before: Sample, after: Sample) -> dict[tuple[str, str], float
 
 def window_sizes(before: Sample, after: Sample) -> dict[tuple[str, str], dict[str, Any]]:
     """Per (node, output topic), the publishes measured between two readings, their mean bytes and
-    ``bps``, that mean times the rate of all publishes in the span."""
+    ``bytes_per_s``, that mean times the rate of all publishes in the span."""
     sizes: dict[tuple[str, str], dict[str, Any]] = {}
     span_ns = max(after.t_ns - before.t_ns, 1)
     for key, extras in after.extras.items():
@@ -256,7 +256,7 @@ def window_sizes(before: Sample, after: Sample) -> dict[tuple[str, str], dict[st
         totals = after.totals.get(key)
         if totals is not None:
             published = max(totals[0] - before.totals.get(key, (0, 0, 0, 0))[0], 0)
-            size["bps"] = round(mean * published * NS_PER_S / span_ns, 1)
+            size["bytes_per_s"] = round(mean * published * NS_PER_S / span_ns, 1)
         sizes[(node, topic)] = size
     return sizes
 
@@ -657,8 +657,8 @@ class MeasureSession:
         sizes = window_sizes(self._opening, self._latest)
         if self._spans > 1:
             for key, size in sizes.items():
-                if "bps" in size and key in self._peaks:
-                    size["peak_bps"] = round(max(self._peaks[key], size["bps"]), 1)
+                if "bytes_per_s" in size and key in self._peaks:
+                    size["peak_bytes_per_s"] = round(max(self._peaks[key], size["bytes_per_s"]), 1)
         return sizes
 
     # ---- window arithmetic ----------------------------------------------------

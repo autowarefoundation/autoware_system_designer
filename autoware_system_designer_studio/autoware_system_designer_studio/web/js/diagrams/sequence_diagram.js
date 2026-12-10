@@ -1512,7 +1512,7 @@
     sizeText(hit) {
       const bytes = hit.size.mean_bytes;
       const rated = hit.rate_hz === null ? null : bytes * hit.rate_hz;
-      const load = hit.size.bps ?? rated;
+      const load = hit.size.bytes_per_s ?? rated;
       const flow = load === null ? "" : ` · ${SD.sizeLabel(load)}/s`;
       return `mean ${SD.sizeLabel(bytes)}${flow}`;
     }

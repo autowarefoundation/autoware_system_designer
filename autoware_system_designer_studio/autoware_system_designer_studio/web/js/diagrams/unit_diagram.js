@@ -276,9 +276,8 @@
           to: upperY + (down ? 3 : 10),
         },
       ].filter(Boolean);
-      let bulge = 0;
       directions.forEach(({ flow, from, to }, index) => {
-        bulge =
+        const bulge =
           G.bulge +
           arc.span * G.bulgeShare +
           slot * G.bulgeStep * 0.5 +

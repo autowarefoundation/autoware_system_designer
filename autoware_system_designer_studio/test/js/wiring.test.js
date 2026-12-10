@@ -703,8 +703,8 @@ const MEASURED = {
 test("the bit rate of an output is its load in a measurement", () => {
   const bitrates = wiring.outputBitrates({
     sizes: new Map([
-      ["/a|/cloud", { count: 20, mean_bytes: 100, bps: 1000 }],
-      ["/b|/cloud", { count: 5, mean_bytes: 50, bps: 250.4 }],
+      ["/a|/cloud", { count: 20, mean_bytes: 100, bytes_per_s: 1000 }],
+      ["/b|/cloud", { count: 5, mean_bytes: 50, bytes_per_s: 250.4 }],
       // A record without loads: the mean size at the output's rate.
       ["/a|/state", { count: 9, mean_bytes: 30 }],
       ["/a|/unrated", { count: 9, mean_bytes: 30 }],
@@ -724,8 +724,16 @@ test("the bit rate of an output is its load in a measurement", () => {
 test("the peak of an output is the peak load of its record", () => {
   const peaks = wiring.outputPeaks({
     sizes: new Map([
-      ["/a|/cloud", { count: 20, mean_bytes: 100, bps: 1000, peak_bps: 1500 }],
-      ["/a|/state", { count: 9, mean_bytes: 30, bps: 10 }],
+      [
+        "/a|/cloud",
+        {
+          count: 20,
+          mean_bytes: 100,
+          bytes_per_s: 1000,
+          peak_bytes_per_s: 1500,
+        },
+      ],
+      ["/a|/state", { count: 9, mean_bytes: 30, bytes_per_s: 10 }],
     ]),
     outputRates: new Map(),
   });

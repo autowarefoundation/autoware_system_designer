@@ -55,7 +55,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable
 
 from autoware_system_designer_runtime.latency_merge import read_latency_record
-from autoware_system_designer_runtime.measurement_schema import LATENCY_SCHEMA, LATENCY_SCHEMA_V1, LATENCY_SCHEMAS
+from autoware_system_designer_runtime.measurement_schema import LATENCY_SCHEMA_V1, LATENCY_SCHEMAS
 
 logger = logging.getLogger(__name__)
 

@@ -42,7 +42,7 @@
     measurement.sizes.forEach((size, key) => {
       const hz = rate(measurement.outputRates.get(key));
       const sized = hz === null ? null : rate(size.mean_bytes * hz);
-      const bytes = rate(size.bps) ?? sized;
+      const bytes = rate(size.bytes_per_s) ?? sized;
       if (bytes !== null) bitrates.set(key, Math.round(bytes * 8));
     });
     return bitrates;
@@ -53,7 +53,7 @@
   function outputPeaks(measurement) {
     const peaks = new Map();
     measurement.sizes.forEach((size, key) => {
-      const bytes = rate(size.peak_bps);
+      const bytes = rate(size.peak_bytes_per_s);
       if (bytes !== null) peaks.set(key, Math.round(bytes * 8));
     });
     return peaks;
@@ -109,8 +109,6 @@
   }
 
   SD.linkLoad = {
-    FLOOR,
-    LEVELS,
     outputKey,
     formatBitrate,
     outputBitrates,
