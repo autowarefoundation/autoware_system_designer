@@ -958,6 +958,11 @@ class _Resolver:
         found = self._path(sources, lambda node: node[0] == second, {DEFAULT_INTERFACE_TYPE})
         return None if found is None else (found[2], found[3])
 
+    def _hop(self, index: int, sender: str) -> Dict[str, Any]:
+        """A connection on a route with the side sending on it; a bus has no side."""
+        connection = self.connections[index]
+        return {"connection": connection["id"], "from": None if connection["kind"] == KIND_BUS else sender}
+
     def analyze(self, peripherals: List[Dict[str, Any]], structures: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         """Per mode, the flows into and out of the compute units, one per peripheral and compute unit of its gateway
         nodes in the mode and one per ordered pair of units, and the load they put on each connection.
@@ -1024,6 +1029,7 @@ class _Resolver:
                         "bitrate": sum(rates) if rates else None,
                         "unrated": len(topics) - len(rates),
                         "routes": [] if route is None else [route[0]],
+                        "hops": [] if route is None else [self._hop(index, sender) for index, sender in route[1]],
                         "local": route is not None and not route[0],
                     }
                 )

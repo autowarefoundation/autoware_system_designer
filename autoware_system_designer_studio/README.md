@@ -35,7 +35,7 @@ systems/<package>/<system>/index.html              workbench; ?activity=explore|
 systems/<package>/<system>/config.js               workbench config
 systems/<package>/<system>/icon.svg                the system's icon
 systems/<package>/<system>/data/<mode>.js          system_structure/<mode>.json with vis guides attached
-systems/<package>/<system>/data/<mode>_latency.js  newest latency record of the mode, else the exported reference
+systems/<package>/<system>/data/<mode>_latency.js  newest system measurement of the mode, else the exported reference
 ```
 
 Links are relative, so `serve` and `pack` produce the same pages.
@@ -92,7 +92,10 @@ busy or over it; the inspector of a connection lists the flows on it. `?wiring=u
 compute units inside their devices, the peripherals beside the unit whose node drives them, and
 one line per peripheral and unit and per pair of units exchanging topics, with the rate each way;
 the inspector of a line lists its topics with their frequency (bit rate only when measured), and of
-a unit its flows in and out.
+a unit its flows in and out. The mode's newest system measurement
+rates the topics between units: each takes the load its publishers put out over the measurement's
+window, message bytes without protocol overhead, and the connections add those flows to their load;
+a check in the side panel takes the rates off.
 
 The launch bar is the Launch activity's part of the top bar, shown on every activity: its drawer
 toggle, with a daemon launch of every unit of the shown mode and deploy and shutdown of every
@@ -109,8 +112,8 @@ Launch has three main views. Control is the treemap of the
 mode, every block coloured by its live member state and marked, before its name, with the state, a
 busy log and, on a node, its restart count. Launch and Shutdown of each compute unit (and the
 measurement window of a session whose runtime preloads the tracer) are in the unit's head bar;
-"Record latency" records latency, message sizes and stamp ages; the launch option
-"Record process and system latency" starts it once every member started and every design node
+"Start system measurement" records latency, message sizes and stamp ages; the launch option
+"Start system measurement once stable" starts it once every member started and every design node
 with an output published, or no new node published for 30 s (at most 600 s). The head bar shows
 the record state and times, then its analysis, which runs in its own process after a shutdown. A unit served by a peer daemon shows that daemon
 beside them, by its SSH destination or else its address, coloured by the link state and marked when
@@ -253,7 +256,7 @@ starts, follows and cancels builds. Nothing else of the install tree is served.
 | `member.activity` | `{"compute_unit", "system", "mode", "window", "rates": {path: bytes/s}}`, output growth per window                |
 | `monitor`         | `{"compute_unit", "system", "mode", "interval_s", "nodes": [{"node", "inputs", "outputs", "timers"}]}`            |
 | `resources`       | `{"compute_unit", "system", "mode", "interval_s", "host", "gpu", "members": {path: use}}`                         |
-| `records.changed` | `{"system", "mode", "record"}`: a new latency record of the mode is complete                                      |
+| `records.changed` | `{"system", "mode", "record"}`: a new system measurement of the mode is complete                                  |
 
 Responses use one envelope: `{"ok": true, "result": ...}` or
 `{"ok": false, "error": {"code", "message"}}`, with `id` echoed on `/api/rpc`. Error codes are
@@ -472,7 +475,7 @@ event stream reconnected. Every follow ends with the last event stream, and a re
 followed again. `resources.follow` does the same for the runtime's resource use (`resources` events
 every second). `monitor.options` sets the tracer switches a client wants (`sizes`, `ages`); the daemon
 asks the runtime for the union over its clients, drops every want with the last event stream, and
-the session's `control.tracer_options` holds the state the runtime reports. A latency record holds both on while it runs.
+the session's `control.tracer_options` holds the state the runtime reports. A system measurement holds both on while it runs.
 
 The Logs view follows the selected node (a composable node through its container) while
 it is shown, keeps the followed log once the launcher ended and marks where it ended.

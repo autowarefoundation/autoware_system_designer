@@ -43,7 +43,7 @@ class ExportLayout:
 
     @property
     def latency_dir(self) -> str:
-        """Reference latency measurements the design is compared against."""
+        """Reference system measurements the design is compared against."""
         return os.path.join(self.exports_dir, "latency/")
 
     @property

@@ -112,7 +112,7 @@ autoware runtime [? for help] > quit
 ```
 
 Commands: `status`, `stop <name>`, `restart <name>`, `kill <name>`, `measure start|stop|status`
-(see [Latency measurement](#latency-measurement)), `rates [name]`, `trace sizes|ages on|off` (see
+(see [System measurement](#system-measurement)), `rates [name]`, `trace sizes|ages on|off` (see
 [Live rates](#live-rates)), `resources [name]` (see [Resource use](#resource-use)), `quit`, `help` / `?`.
 
 A member is named by its structural path in the design; a node without one is named
@@ -408,7 +408,7 @@ Every run also keeps its rates: `<log-dir>/rates.jsonl` records the counters per
 
 The runtime reads the CPU, memory and GPU use of its running members from `/proc` and the GPU driver, only while a control client follows it (`resources.follow`, a `resources` event every second) or asks once (`resources.sample`); nothing runs inside the nodes. A member is its whole process group, so a `ros2 run` leader and its node add up. Per member: `cpu` in cores over the interval, `rss_kb` every reading, `pss_kb` every 10 s, `threads`, `procs`, and, where the GPU reports processes, `gpu_mem_kb` and `gpu_util`. Per unit: `host` (`cpus`, `cpu`, `mem_total_kb`, `mem_used_kb`) and `gpu` (`source` `nvml` | `sysfs` | null, `per_process`, `note`, `devices`). NVML (`libnvidia-ml.so.1` through ctypes) gives device load and memory and per-process use; it reports host pids, so in a nested pid namespace only the device totals are shown. A Jetson has no NVML: its device load comes from sysfs and its GPU memory is the unified RAM in each process's RSS. A composable node shares its container's process, so its use is the container's.
 
-## Latency measurement
+## System measurement
 
 The same tracer records one event per publish, take, timer fire and ROS time override while a measurement window is open (a `control` word in the trace directory, read by every traced process, switches recording), and the analysis turns the recording into per-node process time, topic communication time and event-chain end-to-end time, measured separately and never derived from one another. No CARET, no rclcpp fork, no rebuild of Autoware.
 

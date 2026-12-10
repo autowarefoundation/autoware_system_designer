@@ -112,7 +112,7 @@ def default_latency_out(
     launch: Optional[str] = None,
     unit: Optional[str] = None,
 ) -> Path:
-    """A new latency record of the export, else ``<Mode>_latency.json`` under the log dir.
+    """A new system measurement of the export, else ``<Mode>_latency.json`` under the log dir.
 
     A unit of a launch writes its part of the launch's record.
     """
@@ -216,8 +216,10 @@ def describe_result(result: dict[str, Any], latency_out: Path, elapsed_s: float)
 
 
 def window_sizes(before: Sample, after: Sample) -> dict[tuple[str, str], dict[str, Any]]:
-    """Per (node, output topic), the publishes measured between two readings and their mean bytes."""
+    """Per (node, output topic), the publishes measured between two readings, their mean bytes and
+    ``bps``, the bytes they carried per second of the span."""
     sizes: dict[tuple[str, str], dict[str, Any]] = {}
+    span_ns = max(after.t_ns - before.t_ns, 1)
     for key, extras in after.extras.items():
         node, kind, topic = key
         if kind != "out":
@@ -226,7 +228,12 @@ def window_sizes(before: Sample, after: Sample) -> dict[tuple[str, str], dict[st
         count = extras[1] - held[1]
         if count <= 0:
             continue
-        sizes[(node, topic)] = {"count": count, "mean_bytes": round((extras[0] - held[0]) / count, 1)}
+        total = extras[0] - held[0]
+        sizes[(node, topic)] = {
+            "count": count,
+            "mean_bytes": round(total / count, 1),
+            "bps": round(total * NS_PER_S / span_ns, 1),
+        }
     return sizes
 
 
@@ -594,7 +601,7 @@ class MeasureSession:
             logger.exception("measure: reading the counters failed")
 
     def _window_sizes(self) -> dict[tuple[str, str], dict[str, Any]]:
-        """Mean message size per output over the window, of the publishes whose size was measured."""
+        """Mean message size and load per output over the window, of the publishes whose size was measured."""
         if len(self._readings) < 2:
             return {}
         return window_sizes(self._readings[0], self._readings[-1])

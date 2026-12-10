@@ -1,6 +1,6 @@
 # autoware_system_designer_tracer
 
-`LD_PRELOAD` recorder of the `rcl` C API for the runtime's live rates and latency measurement. It interposes `rcl_publish*`, `rcl_take*`, `rcl_timer_call*`, `rcl_set_ros_time_override` and the publisher, subscription and timer init functions through `dlsym(RTLD_NEXT)`, so it reaches rclcpp and rclpy processes alike without a rebuild, on Humble and Jazzy. It records; every analysis lives in `autoware_system_designer_runtime/_impl/measure/`. Linked to a replay driver it also gates callbacks and sets ROS time (see [Replay](#replay)).
+`LD_PRELOAD` recorder of the `rcl` C API for the runtime's live rates and system measurement. It interposes `rcl_publish*`, `rcl_take*`, `rcl_timer_call*`, `rcl_set_ros_time_override` and the publisher, subscription and timer init functions through `dlsym(RTLD_NEXT)`, so it reaches rclcpp and rclpy processes alike without a rebuild, on Humble and Jazzy. It records; every analysis lives in `autoware_system_designer_runtime/_impl/measure/`. Linked to a replay driver it also gates callbacks and sets ROS time (see [Replay](#replay)).
 
 Two tiers share the hooks:
 

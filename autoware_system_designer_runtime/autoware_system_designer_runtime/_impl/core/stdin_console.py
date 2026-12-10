@@ -50,7 +50,7 @@ COMMANDS = (
     ("stop    <name>", "send Stop to matching members"),
     ("restart <name>", "send Restart to matching members"),
     ("kill    <name>", "send SIGKILL to matching members"),
-    ("measure start|stop|status", "control the latency measurement window"),
+    ("measure start|stop|status", "control the system measurement window"),
     ("rates   [name]", "topic and timer rates per node over one second"),
     ("resources [name]", "CPU, memory and GPU use per member over one second"),
     ("trace sizes|ages on|off", "message-size sampling or message-stamp ages in the nodes"),

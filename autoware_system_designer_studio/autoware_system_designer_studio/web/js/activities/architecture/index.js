@@ -3,7 +3,8 @@
 // what the main view shows: the connections with their load, the compute
 // units with one line per flow into and out of them, a time sync domain or a
 // peripheral's hosts; it lists the environments with their compute units. The
-// inspector shows the selected device, connection, unit, line, peripheral or
+// mode's system measurement rates the topic flows by the load of their
+// topics. The inspector shows the selected device, connection, unit, line, peripheral or
 // gateway node. The focused peripheral is shared with the Explore activity,
 // whose gateway nodes open here and whose node graph a gateway node opens.
 (function () {
@@ -54,6 +55,34 @@
     return [known, unrated].filter(Boolean).join(" · ") || "–";
   }
 
+  const topicRate = (topic) => {
+    if (topic.bitrate) return `${wiring.formatBitrate(topic.bitrate)}bit/s`;
+    return topic.measured ? "0 bit/s" : "not measured";
+  };
+
+  // What the measurement rated of a mode's analysis, for the side panel.
+  function measurementNote(rated) {
+    if (!rated) return "";
+    const { topics, rated: measured } = rated.measured;
+    if (!topics) return "The mode has no topics between units.";
+    if (!measured)
+      return "The measurement holds no message sizes of the topics between units.";
+    const unrouted = rated.flows.some(
+      (flow) =>
+        flow.kind === "topics" &&
+        flow.bitrate &&
+        flow.routes.some((route) => route.length) &&
+        !flow.hops.length,
+    );
+    return (
+      `${measured} of ${topics} topics between units measured: ` +
+      "message bytes per second over the measurement's window." +
+      (unrouted
+        ? " The export gives no hops of the flows; a rebuild adds them to the connection loads."
+        : "")
+    );
+  }
+
   function flowCard(model, flow) {
     const rows = [
       row("Rate", flowRate(flow)),
@@ -80,9 +109,7 @@
           "Rate",
           [
             topic.frequency ? `${topic.frequency} Hz` : "no rate",
-            topic.bitrate
-              ? `${wiring.formatBitrate(topic.bitrate)}bit/s`
-              : "not measured",
+            topicRate(topic),
           ]
             .filter(Boolean)
             .join(" · "),
@@ -457,8 +484,13 @@
       details.hidden = true;
       inspector.append(empty, details);
 
+      // The architecture as exported, and with the mode's analysis rated by the measurement.
+      let base = null;
       let model = null;
       let selected = null;
+      // Bit rate of each topic by the mode's system measurement, null without one.
+      let measurement = null;
+      let measureSeq = 0;
       const diagram = wiring.diagram(frame.body, { onSelect: select });
       const unitsDiagram = wiring.unitDiagram(frame.body, { onSelect: select });
       const shown = () =>
@@ -554,6 +586,15 @@
         "Rates in bit/s of the mode's flows: ↓ from the upper unit, ↑ from the lower; +n? counts topics without a known rate. A dashed line stays inside one device.",
       );
       const note = element("p", "panel-note");
+      const measureToggle = document.createElement("input");
+      measureToggle.type = "checkbox";
+      measureToggle.checked = true;
+      const measureCheck = element("label", "panel-check");
+      measureCheck.append(measureToggle, "Rates of the system measurement");
+      measureCheck.title =
+        "Rates the topics between units by the mode's newest system measurement";
+      measureToggle.addEventListener("change", showView);
+      const measureNote = element("p", "panel-note");
       const choices = element("div", "panel-group");
       const environments = element("div", "panel-group");
       side.append(
@@ -567,6 +608,8 @@
         views.element,
         capacityCheck,
         loadCheck,
+        measureCheck,
+        measureNote,
         legend,
         note,
         choices,
@@ -631,10 +674,41 @@
         environments.appendChild(section("Environments", picker.element));
       }
 
+      // Reads the mode's system measurement, `fresh` past the one held.
+      function loadMeasurement(fresh = false) {
+        const seq = ++measureSeq;
+        const mode = store.get("mode");
+        measurement = null;
+        const source = window.LatencySource;
+        if (!source || !(config.latencyModes || []).includes(mode)) {
+          showView();
+          return;
+        }
+        source
+          .loadBundled(mode, config.dataBase, { fresh })
+          .then((measured) => {
+            if (seq !== measureSeq) return;
+            measurement = measured ? wiring.topicBitrates(measured) : null;
+            showView();
+          })
+          .catch((error) => console.warn("system measurement:", error));
+      }
+
       function showView() {
-        if (!model) return;
+        if (!base) return;
         const view = store.get("wiring");
-        const analysis = model.analysis.get(store.get("mode"));
+        const mode = store.get("mode");
+        const rated =
+          measurement && measureToggle.checked
+            ? wiring.measuredAnalysis(base, mode, measurement)
+            : null;
+        model = rated
+          ? { ...base, analysis: new Map(base.analysis).set(mode, rated) }
+          : base;
+        measureCheck.hidden = !measurement;
+        measureNote.textContent = measurementNote(rated);
+        measureNote.hidden = !measureNote.textContent;
+        const analysis = model.analysis.get(mode);
         views.mark(view);
         showChoices();
         diagram.element.hidden = view === "units";
@@ -665,7 +739,8 @@
           (r) => r.name === store.get("architecture"),
         );
         if (!record) return;
-        model = wiring.model(record);
+        base = wiring.model(record);
+        model = base;
         frame.setTitle(model.description || model.name);
         note.textContent = model.logical
           ? "The architecture declares no connections; devices are joined by their networks."
@@ -704,7 +779,16 @@
       ["wiring", "domain", "peripheral", "mode"].forEach((key) =>
         store.onChange(key, showView),
       );
+      store.onChange("mode", () => loadMeasurement());
+      // A new record of the shown mode replaces the measurement held.
+      SD.on("daemon.records.changed", (change) => {
+        if (change.system !== config.systemId) return;
+        const modes = (config.latencyModes ||= []);
+        if (!modes.includes(change.mode)) modes.push(change.mode);
+        if (change.mode === store.get("mode")) loadMeasurement(true);
+      });
       load();
+      loadMeasurement();
     },
   });
 })();

@@ -637,7 +637,7 @@ def test_window_sizes_are_the_mean_bytes_of_the_publishes_measured_in_the_window
 
     before = Sample(t_ns=0, extras={("/a", "out", "/t"): (1000, 10, 0, 0), ("/a", "out", "/idle"): (50, 1, 0, 0)})
     after = Sample(
-        t_ns=1,
+        t_ns=2_000_000_000,
         extras={
             ("/a", "out", "/t"): (4000, 30, 0, 0),
             ("/a", "out", "/idle"): (50, 1, 0, 0),
@@ -646,8 +646,8 @@ def test_window_sizes_are_the_mean_bytes_of_the_publishes_measured_in_the_window
         },
     )
     assert window_sizes(before, after) == {
-        ("/a", "/t"): {"count": 20, "mean_bytes": 150.0},
-        ("/a", "/new"): {"count": 2, "mean_bytes": 150.0},
+        ("/a", "/t"): {"count": 20, "mean_bytes": 150.0, "bps": 1500.0},
+        ("/a", "/new"): {"count": 2, "mean_bytes": 150.0, "bps": 150.0},
     }
 
 

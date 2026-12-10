@@ -630,3 +630,115 @@ test("devices hung by a bus with two ends on one device are placed once", () => 
   const sensors = box(layout, "s1").w + box(layout, "s2").w;
   assert.ok(box(layout, "a").w < 2 * sensors);
 });
+
+// The vehicle's record with an analysis: a peripheral flow that loads c0 and
+// a topic flow over c0 and c1.
+const MEASURED = {
+  ...RECORD,
+  analysis: {
+    default: {
+      flows: [
+        {
+          id: "f0",
+          kind: "peripheral",
+          source: { kind: "peripheral", name: "lidar" },
+          target: { kind: "compute_unit", name: "main" },
+          bitrate: 1e8,
+          unrated: 0,
+          routes: [["c0"]],
+        },
+        {
+          id: "f1",
+          kind: "topics",
+          source: { kind: "compute_unit", name: "main" },
+          target: { kind: "compute_unit", name: "sub" },
+          bitrate: null,
+          unrated: 2,
+          routes: [["c0", "c1"]],
+          hops: [
+            { connection: "c0", from: "ecu_1" },
+            { connection: "c1", from: null },
+          ],
+          topics: [
+            { topic: "/cloud", msg_type: "T", frequency: 10, bitrate: null },
+            { topic: "/state", msg_type: "T", frequency: 50, bitrate: null },
+          ],
+        },
+      ],
+      loads: [
+        {
+          connection: "c0",
+          load: 1e8,
+          capacity: 1e10,
+          utilization: 0.01,
+          directions: [{ from: "lidar", load: 1e8 }],
+          flows: ["f0"],
+        },
+      ],
+      disconnected: [],
+    },
+  },
+};
+
+test("the bit rate of a topic sums the loads of its publishers in a measurement", () => {
+  const bitrates = wiring.topicBitrates({
+    sizes: new Map([
+      ["/a|/cloud", { count: 20, mean_bytes: 100, bps: 1000 }],
+      ["/b|/cloud", { count: 5, mean_bytes: 50, bps: 250.4 }],
+      // A record without loads: the mean size at the output's rate.
+      ["/a|/state", { count: 9, mean_bytes: 30 }],
+      ["/a|/unrated", { count: 9, mean_bytes: 30 }],
+    ]),
+    outputRates: new Map([["/a|/state", 10]]),
+  });
+  assert.deepEqual(
+    [...bitrates],
+    [
+      ["/cloud", 10003],
+      ["/state", 2400],
+    ],
+  );
+});
+
+test("a measurement rates the topic flows and adds them to the loads of their hops", () => {
+  const model = wiring.model(MEASURED);
+  const capacity = model.connections.find((c) => c.id === "c1").bitrate;
+  const rated = wiring.measuredAnalysis(
+    model,
+    "default",
+    new Map([["/cloud", 4e8]]),
+  );
+  const [declared, flow] = rated.flows;
+  assert.equal(declared.bitrate, 1e8);
+  assert.deepEqual([flow.bitrate, flow.unrated], [4e8, 1]);
+  assert.deepEqual(
+    flow.topics.map((t) => [t.topic, t.bitrate, !!t.measured]),
+    [
+      ["/cloud", 4e8, true],
+      ["/state", null, false],
+    ],
+  );
+  assert.deepEqual(rated.measured, { topics: 2, rated: 1 });
+  // A link carries each sender on its own; the busiest gives its load.
+  const link = rated.loads.get("c0");
+  assert.equal(link.load, 4e8);
+  assert.deepEqual(link.directions, [
+    { from: "lidar", load: 1e8 },
+    { from: "ecu_1", load: 4e8 },
+  ]);
+  assert.deepEqual(link.flows, ["f0", "f1"]);
+  const second = rated.loads.get("c1");
+  assert.deepEqual([second.load, second.flows], [4e8, ["f1"]]);
+  assert.equal(second.utilization, capacity ? 4e8 / capacity : null);
+  // The exported analysis keeps its values.
+  assert.equal(model.analysis.get("default").loads.get("c0").load, 1e8);
+  assert.equal(wiring.measuredAnalysis(model, "other", new Map()), null);
+});
+
+test("a measurement without the topics of a flow leaves the flow and the loads as exported", () => {
+  const model = wiring.model(MEASURED);
+  const rated = wiring.measuredAnalysis(model, "default", new Map());
+  assert.deepEqual([rated.flows[1].bitrate, rated.flows[1].unrated], [null, 2]);
+  assert.deepEqual([...rated.loads.keys()], ["c0"]);
+  assert.deepEqual(rated.measured, { topics: 2, rated: 0 });
+});

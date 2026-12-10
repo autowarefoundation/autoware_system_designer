@@ -431,6 +431,8 @@
       }
       if (output.size?.mean_bytes !== undefined) {
         parts.push(`size ${SD.sizeLabel(output.size.mean_bytes)}`);
+        if (output.size.bps !== undefined)
+          parts.push(`load ${SD.sizeLabel(output.size.bps)}/s`);
       }
       return [output.topic, parts.join(" · ")];
     });

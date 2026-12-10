@@ -94,7 +94,7 @@ def record_sort_key(name: str) -> str:
 
 
 def latency_records(package: str, system: str, mode: str, root: Optional[Path] = None) -> list[Path]:
-    """The mode's latency records, newest first: files, and launch directories holding a part."""
+    """The mode's system measurements, newest first: files, and launch directories holding a part."""
     directory = latency_record_dir(package, system, mode, root)
     if not directory.is_dir():
         return []

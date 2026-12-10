@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""A launch's latency record is one: the units' parts merged, listed among the mode's records by time."""
+"""A launch's system measurement is one: the units' parts merged, listed among the mode's records by time."""
 
 import json
 

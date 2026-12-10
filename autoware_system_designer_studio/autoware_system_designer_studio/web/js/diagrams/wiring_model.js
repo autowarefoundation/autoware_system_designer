@@ -269,6 +269,9 @@
       unrated: typeof raw.unrated === "number" ? raw.unrated : 0,
       local: raw.local === true,
       routes: list(raw.routes).filter(Array.isArray),
+      hops: list(raw.hops)
+        .filter((h) => h && typeof h.connection === "string")
+        .map((h) => ({ connection: h.connection, from: text(h.from) || null })),
       topics: list(raw.topics)
         .filter((t) => t && typeof t === "object" && text(t.topic))
         .map((t) => ({
@@ -297,6 +300,9 @@
               load: rate(l.load),
               capacity: rate(l.capacity),
               utilization: rate(l.utilization),
+              directions: list(l.directions)
+                .filter((d) => d && rate(d.load) !== null)
+                .map((d) => ({ from: text(d.from) || null, load: d.load })),
               flows: list(l.flows).filter((f) => typeof f === "string"),
             },
           ]),
@@ -307,6 +313,99 @@
       modes.set(mode, { flows, loads, disconnected });
     });
     return modes;
+  }
+
+  // Bit rate of each topic by a system measurement: the load its publishers
+  // put out over the window, their mean size at the output's rate for a
+  // record without loads.
+  function topicBitrates(measurement) {
+    const bitrates = new Map();
+    measurement.sizes.forEach((size, key) => {
+      const topic = key.slice(key.indexOf("|") + 1);
+      const hz = rate(measurement.outputRates.get(key));
+      const sized = hz === null ? null : rate(size.mean_bytes * hz);
+      const bytes = rate(size.bps) ?? sized;
+      if (bytes === null) return;
+      bitrates.set(topic, (bitrates.get(topic) || 0) + Math.round(bytes * 8));
+    });
+    return bitrates;
+  }
+
+  // Analysis of a mode with its topics rated by `bitrates` (topic -> bit/s):
+  // each topic flow carries the sum of its measured topics, and each
+  // connection the declared load with the flows added on their hops.
+  // `measured` counts the rated topics among those between units. Null for a
+  // mode without analysis.
+  function measuredAnalysis(wiringModel, mode, bitrates) {
+    const analysis = wiringModel.analysis.get(mode);
+    if (!analysis) return null;
+    const count = { topics: 0, rated: 0 };
+    const added = new Map();
+    const flows = analysis.flows.map((flow) => {
+      if (flow.kind !== "topics") return flow;
+      const topics = flow.topics.map((topic) =>
+        bitrates.has(topic.topic)
+          ? { ...topic, bitrate: bitrates.get(topic.topic), measured: true }
+          : topic,
+      );
+      const rated = topics.filter((topic) => topic.bitrate !== null);
+      count.topics += topics.length;
+      count.rated += topics.filter((topic) => topic.measured).length;
+      const bitrate = rated.length
+        ? rated.reduce((sum, topic) => sum + topic.bitrate, 0)
+        : null;
+      if (bitrate > (flow.bitrate || 0))
+        added.set(flow.id, bitrate - (flow.bitrate || 0));
+      return {
+        ...flow,
+        topics,
+        bitrate,
+        unrated: topics.length - rated.length,
+      };
+    });
+
+    const directions = new Map();
+    const carried = new Map();
+    analysis.loads.forEach((load, id) => {
+      directions.set(id, new Map(load.directions.map((d) => [d.from, d.load])));
+      carried.set(id, [...load.flows]);
+    });
+    flows.forEach((flow) => {
+      if (!added.has(flow.id)) return;
+      flow.hops.forEach(({ connection, from }) => {
+        if (!directions.has(connection)) {
+          directions.set(connection, new Map());
+          carried.set(connection, []);
+        }
+        const senders = directions.get(connection);
+        senders.set(from, (senders.get(from) || 0) + added.get(flow.id));
+        if (!carried.get(connection).includes(flow.id))
+          carried.get(connection).push(flow.id);
+      });
+    });
+    const capacityOf = new Map(
+      wiringModel.connections.map((c) => [c.id, rate(c.bitrate)]),
+    );
+    const loads = new Map(
+      [...directions].map(([id, senders]) => {
+        const load = Math.max(...senders.values());
+        const capacity = capacityOf.get(id) || null;
+        return [
+          id,
+          {
+            load,
+            capacity,
+            utilization: capacity ? load / capacity : null,
+            directions: [...senders].map(([from, sent]) => ({
+              from,
+              load: sent,
+            })),
+            flows: carried.get(id),
+          },
+        ];
+      }),
+    );
+    return { ...analysis, flows, loads, measured: count };
   }
 
   // Lines of the units view: one per peripheral and unit, one per unordered pair of
@@ -391,6 +490,8 @@
   wiring.KIND_BUS = KIND_BUS;
   wiring.KIND_NETWORK = KIND_NETWORK;
   wiring.formatBitrate = formatBitrate;
+  wiring.topicBitrates = topicBitrates;
+  wiring.measuredAnalysis = measuredAnalysis;
   wiring.unitLines = unitLines;
   wiring.unitFlows = unitFlows;
   wiring.peripheralsOfNode = peripheralsOfNode;

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 # Actions on the members matching a name.
 MEMBER_ACTIONS = ("stop", "restart", "kill")
-# Verbs of the latency measurement window.
+# Verbs of the system measurement window.
 MEASURE_VERBS = ("start", "stop", "status")
 # Safe-state interlock of the actions that end a process: "guard" installs it, "open" leaves the
 # actions unguarded.

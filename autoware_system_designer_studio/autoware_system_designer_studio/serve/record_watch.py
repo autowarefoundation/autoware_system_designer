@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Watch of the measurement record root: a ``records.changed`` event per new latency record.
+"""Watch of the measurement record root: a ``records.changed`` event per new system measurement.
 
 The runtime writes a record at the end of each measure window, whether launched by this daemon or
 from a shell; the record root is polled for it. Polling runs only while an event stream is open and
@@ -40,7 +40,7 @@ POLL_INTERVAL_S = 2.0
 
 
 class RecordWatcher:
-    """Newest latency record per system and mode under the record root, reported as it changes."""
+    """Newest system measurement per system and mode under the record root, reported as it changes."""
 
     def __init__(self, hub: EventHub, record_root: Optional[Path] = None, poll_s: float = POLL_INTERVAL_S) -> None:
         self._hub = hub

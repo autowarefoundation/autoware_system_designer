@@ -178,7 +178,7 @@ class RosWorker:
         return await asyncio.wait_for(future, timeout=timeout)
 
     # ------------------------------------------------------------------
-    # Probe subscriptions (latency measurement)
+    # Probe subscriptions (system measurement)
     # ------------------------------------------------------------------
 
     async def add_probe(self, topic: str, msg_type: str) -> None:
