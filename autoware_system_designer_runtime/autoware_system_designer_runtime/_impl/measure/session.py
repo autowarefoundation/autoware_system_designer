@@ -217,7 +217,7 @@ def describe_result(result: dict[str, Any], latency_out: Path, elapsed_s: float)
 
 def window_sizes(before: Sample, after: Sample) -> dict[tuple[str, str], dict[str, Any]]:
     """Per (node, output topic), the publishes measured between two readings, their mean bytes and
-    ``bps``, the bytes they carried per second of the span."""
+    ``bps``, that mean times the rate of all publishes in the span."""
     sizes: dict[tuple[str, str], dict[str, Any]] = {}
     span_ns = max(after.t_ns - before.t_ns, 1)
     for key, extras in after.extras.items():
@@ -228,12 +228,13 @@ def window_sizes(before: Sample, after: Sample) -> dict[tuple[str, str], dict[st
         count = extras[1] - held[1]
         if count <= 0:
             continue
-        total = extras[0] - held[0]
-        sizes[(node, topic)] = {
-            "count": count,
-            "mean_bytes": round(total / count, 1),
-            "bps": round(total * NS_PER_S / span_ns, 1),
-        }
+        mean = (extras[0] - held[0]) / count
+        size: dict[str, Any] = {"count": count, "mean_bytes": round(mean, 1)}
+        totals = after.totals.get(key)
+        if totals is not None:
+            published = max(totals[0] - before.totals.get(key, (0, 0, 0, 0))[0], 0)
+            size["bps"] = round(mean * published * NS_PER_S / span_ns, 1)
+        sizes[(node, topic)] = size
     return sizes
 
 
@@ -601,7 +602,7 @@ class MeasureSession:
             logger.exception("measure: reading the counters failed")
 
     def _window_sizes(self) -> dict[tuple[str, str], dict[str, Any]]:
-        """Mean message size and load per output over the window, of the publishes whose size was measured."""
+        """Mean message size and load per output over the window, sized from the publishes whose size was measured."""
         if len(self._readings) < 2:
             return {}
         return window_sizes(self._readings[0], self._readings[-1])

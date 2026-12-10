@@ -836,6 +836,7 @@ def test_analysis_has_a_flow_per_peripheral_and_unit_pair_and_the_load_per_direc
     # Topic data rates come from measurement; the design gives only the topics and their frequency.
     assert (chatter["kind"], chatter["bitrate"], chatter["unrated"], chatter["local"]) == ("topics", None, 1, False)
     assert [(t["topic"], t["frequency"]) for t in chatter["topics"]] == [("/chatter", 10.0)]
+    assert chatter["topics"][0]["publishers"] == ["/talker"]
     # Each connection of the route is a hop with the device sending on it.
     assert sorted(hop["connection"] for hop in chatter["hops"]) == sorted(chatter["routes"][0])
     assert chatter["hops"][0]["from"] == "ecu_a"

@@ -660,8 +660,20 @@ const MEASURED = {
             { connection: "c1", from: null },
           ],
           topics: [
-            { topic: "/cloud", msg_type: "T", frequency: 10, bitrate: null },
-            { topic: "/state", msg_type: "T", frequency: 50, bitrate: null },
+            {
+              topic: "/cloud",
+              msg_type: "T",
+              frequency: 10,
+              bitrate: null,
+              publishers: ["/a", "/b"],
+            },
+            {
+              topic: "/state",
+              msg_type: "T",
+              frequency: 50,
+              bitrate: null,
+              publishers: ["/a"],
+            },
           ],
         },
       ],
@@ -680,8 +692,8 @@ const MEASURED = {
   },
 };
 
-test("the bit rate of a topic sums the loads of its publishers in a measurement", () => {
-  const bitrates = wiring.topicBitrates({
+test("the bit rate of an output is its load in a measurement", () => {
+  const bitrates = wiring.outputBitrates({
     sizes: new Map([
       ["/a|/cloud", { count: 20, mean_bytes: 100, bps: 1000 }],
       ["/b|/cloud", { count: 5, mean_bytes: 50, bps: 250.4 }],
@@ -694,8 +706,9 @@ test("the bit rate of a topic sums the loads of its publishers in a measurement"
   assert.deepEqual(
     [...bitrates],
     [
-      ["/cloud", 10003],
-      ["/state", 2400],
+      ["/a|/cloud", 8000],
+      ["/b|/cloud", 2003],
+      ["/a|/state", 2400],
     ],
   );
 });
@@ -706,7 +719,13 @@ test("a measurement rates the topic flows and adds them to the loads of their ho
   const rated = wiring.measuredAnalysis(
     model,
     "default",
-    new Map([["/cloud", 4e8]]),
+    new Map([
+      ["/a|/cloud", 3e8],
+      ["/b|/cloud", 1e8],
+      // Publishers of the topics on another unit stay out of the flow.
+      ["/other|/cloud", 5e8],
+      ["/other|/state", 5e8],
+    ]),
   );
   const [declared, flow] = rated.flows;
   assert.equal(declared.bitrate, 1e8);

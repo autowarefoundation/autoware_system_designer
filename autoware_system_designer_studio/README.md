@@ -93,7 +93,7 @@ compute units inside their devices, the peripherals beside the unit whose node d
 one line per peripheral and unit and per pair of units exchanging topics, with the rate each way;
 the inspector of a line lists its topics with their frequency (bit rate only when measured), and of
 a unit its flows in and out. The mode's newest system measurement
-rates the topics between units: each takes the load its publishers put out over the measurement's
+rates the topics between units: each takes the load its publishing nodes on the sending unit put out over the measurement's
 window, message bytes without protocol overhead, and the connections add those flows to their load;
 a check in the side panel takes the rates off.
 

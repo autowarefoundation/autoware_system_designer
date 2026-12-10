@@ -220,6 +220,16 @@ def _unit_of_port(children: List[Dict[str, Any]]) -> Callable[[str], Optional[st
     return unit_of
 
 
+def _node_of_port(port_path: str, nodes: Set[str]) -> Optional[str]:
+    """Path of the node holding a port, None for a port of no node."""
+    path = port_path
+    while path and path != "/":
+        if path in nodes:
+            return path
+        path = path.rsplit("/", 1)[0]
+    return None
+
+
 def _publish_rates(instance: Dict[str, Any], rates: Dict[str, float]) -> Dict[str, float]:
     """Rate of each topic, from the output event of the node port that publishes it."""
     if instance.get("entity_type") == "node":
@@ -244,10 +254,12 @@ def _node_paths(instance: Dict[str, Any], paths: Set[str]) -> Set[str]:
 def topic_flows(structure: Dict[str, Any]) -> Dict[Tuple[str, str], List[Dict[str, Any]]]:
     """Topics of one mode's system structure published on one compute unit and subscribed on another.
 
-    Keyed by (publishing unit, subscribing unit); a topic counts once per pair however many nodes subscribe.
+    Keyed by (publishing unit, subscribing unit); a topic counts once per pair however many nodes subscribe,
+    with ``publishers``, the nodes of the publishing unit that send it to the other.
     """
     unit_of = _unit_of_port(structure.get("children") or [])
     rates = _publish_rates(structure, {})
+    nodes = _node_paths(structure, set())
     flows: Dict[Tuple[str, str], Dict[str, Dict[str, Any]]] = {}
     for link in structure.get("links") or []:
         source, target = link.get("from_port") or {}, link.get("to_port") or {}
@@ -258,15 +270,22 @@ def topic_flows(structure: Dict[str, Any]) -> Dict[Tuple[str, str], List[Dict[st
             continue
         topic = link.get("topic") or ""
         frequency = rates.get(topic) or (source.get("event") or {}).get("frequency")
-        flows.setdefault(pair, {}).setdefault(
+        entry = flows.setdefault(pair, {}).setdefault(
             topic,
             {
                 "topic": topic,
                 "msg_type": link.get("msg_type"),
                 "frequency": frequency or None,
                 "bitrate": None,  # known only from measurement
+                "publishers": [],
             },
         )
+        publisher = _node_of_port(source.get("port_path", ""), nodes)
+        if publisher is not None and publisher not in entry["publishers"]:
+            entry["publishers"].append(publisher)
+    for topics in flows.values():
+        for entry in topics.values():
+            entry["publishers"].sort()
     return {pair: list(topics.values()) for pair, topics in flows.items()}
 
 

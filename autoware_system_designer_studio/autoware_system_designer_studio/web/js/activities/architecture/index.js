@@ -488,9 +488,9 @@
       let base = null;
       let model = null;
       let selected = null;
-      // Bit rate of each topic by the mode's system measurement, null without one.
-      let measurement = null;
-      let measureSeq = 0;
+      // Per mode, the bit rate of each output by the mode's system measurement.
+      const measurements = new Map();
+      const measureSeq = new Map();
       const diagram = wiring.diagram(frame.body, { onSelect: select });
       const unitsDiagram = wiring.unitDiagram(frame.body, { onSelect: select });
       const shown = () =>
@@ -674,22 +674,21 @@
         environments.appendChild(section("Environments", picker.element));
       }
 
-      // Reads the mode's system measurement, `fresh` past the one held.
-      function loadMeasurement(fresh = false) {
-        const seq = ++measureSeq;
-        const mode = store.get("mode");
-        measurement = null;
+      // Reads the system measurement of a mode, `fresh` past the one held.
+      function loadMeasurement(mode, fresh = false) {
         const source = window.LatencySource;
-        if (!source || !(config.latencyModes || []).includes(mode)) {
-          showView();
-          return;
-        }
-        source
-          .loadBundled(mode, config.dataBase, { fresh })
+        if (!source || !(config.latencyModes || []).includes(mode)) return;
+        if (!fresh && measureSeq.has(mode)) return;
+        const seq = (measureSeq.get(mode) || 0) + 1;
+        measureSeq.set(mode, seq);
+        Promise.resolve()
+          .then(() => source.loadBundled(mode, config.dataBase, { fresh }))
           .then((measured) => {
-            if (seq !== measureSeq) return;
-            measurement = measured ? wiring.topicBitrates(measured) : null;
-            showView();
+            if (seq !== measureSeq.get(mode)) return;
+            if (measured)
+              measurements.set(mode, wiring.outputBitrates(measured));
+            else measurements.delete(mode);
+            if (mode === store.get("mode")) showView();
           })
           .catch((error) => console.warn("system measurement:", error));
       }
@@ -698,6 +697,7 @@
         if (!base) return;
         const view = store.get("wiring");
         const mode = store.get("mode");
+        const measurement = measurements.get(mode);
         const rated =
           measurement && measureToggle.checked
             ? wiring.measuredAnalysis(base, mode, measurement)
@@ -779,16 +779,16 @@
       ["wiring", "domain", "peripheral", "mode"].forEach((key) =>
         store.onChange(key, showView),
       );
-      store.onChange("mode", () => loadMeasurement());
-      // A new record of the shown mode replaces the measurement held.
+      store.onChange("mode", (mode) => loadMeasurement(mode));
+      // A new record of a mode replaces the measurement held of it.
       SD.on("daemon.records.changed", (change) => {
         if (change.system !== config.systemId) return;
         const modes = (config.latencyModes ||= []);
         if (!modes.includes(change.mode)) modes.push(change.mode);
-        if (change.mode === store.get("mode")) loadMeasurement(true);
+        loadMeasurement(change.mode, true);
       });
       load();
-      loadMeasurement();
+      loadMeasurement(store.get("mode"));
     },
   });
 })();

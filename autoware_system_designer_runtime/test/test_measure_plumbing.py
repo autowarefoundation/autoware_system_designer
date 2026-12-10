@@ -635,9 +635,15 @@ def test_a_unit_without_members_is_ready_and_stops_on_request():
 def test_window_sizes_are_the_mean_bytes_of_the_publishes_measured_in_the_window():
     from autoware_system_designer_runtime._impl.measure.session import window_sizes
 
-    before = Sample(t_ns=0, extras={("/a", "out", "/t"): (1000, 10, 0, 0), ("/a", "out", "/idle"): (50, 1, 0, 0)})
+    before = Sample(
+        t_ns=0,
+        totals={("/a", "out", "/t"): (100, 0, 0, 0)},
+        extras={("/a", "out", "/t"): (1000, 10, 0, 0), ("/a", "out", "/idle"): (50, 1, 0, 0)},
+    )
+    # Sizes are sampled: /t published 200 times in the span and 20 of them were measured.
     after = Sample(
         t_ns=2_000_000_000,
+        totals={("/a", "out", "/t"): (300, 0, 0, 0), ("/a", "out", "/new"): (2, 0, 0, 0)},
         extras={
             ("/a", "out", "/t"): (4000, 30, 0, 0),
             ("/a", "out", "/idle"): (50, 1, 0, 0),
@@ -646,7 +652,7 @@ def test_window_sizes_are_the_mean_bytes_of_the_publishes_measured_in_the_window
         },
     )
     assert window_sizes(before, after) == {
-        ("/a", "/t"): {"count": 20, "mean_bytes": 150.0, "bps": 1500.0},
+        ("/a", "/t"): {"count": 20, "mean_bytes": 150.0, "bps": 15000.0},
         ("/a", "/new"): {"count": 2, "mean_bytes": 150.0, "bps": 150.0},
     }
 

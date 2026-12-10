@@ -279,6 +279,7 @@
           msgType: text(t.msg_type),
           frequency: rate(t.frequency),
           bitrate: rate(t.bitrate),
+          publishers: list(t.publishers).filter((n) => typeof n === "string"),
         })),
     };
   }
@@ -315,24 +316,25 @@
     return modes;
   }
 
-  // Bit rate of each topic by a system measurement: the load its publishers
-  // put out over the window, their mean size at the output's rate for a
-  // record without loads.
-  function topicBitrates(measurement) {
+  const outputKey = (node, topic) => `${node}|${topic}`;
+
+  // Bit rate of each output (node and topic) by a system measurement: the
+  // load it put out over the window, its mean size at its rate for a record
+  // without loads.
+  function outputBitrates(measurement) {
     const bitrates = new Map();
     measurement.sizes.forEach((size, key) => {
-      const topic = key.slice(key.indexOf("|") + 1);
       const hz = rate(measurement.outputRates.get(key));
       const sized = hz === null ? null : rate(size.mean_bytes * hz);
       const bytes = rate(size.bps) ?? sized;
-      if (bytes === null) return;
-      bitrates.set(topic, (bitrates.get(topic) || 0) + Math.round(bytes * 8));
+      if (bytes !== null) bitrates.set(key, Math.round(bytes * 8));
     });
     return bitrates;
   }
 
-  // Analysis of a mode with its topics rated by `bitrates` (topic -> bit/s):
-  // each topic flow carries the sum of its measured topics, and each
+  // Analysis of a mode with its topics rated by `bitrates` (output -> bit/s):
+  // each topic of a flow carries the sum of its publishers on the flow's
+  // source unit, each topic flow the sum of its measured topics, and each
   // connection the declared load with the flows added on their hops.
   // `measured` counts the rated topics among those between units. Null for a
   // mode without analysis.
@@ -343,11 +345,18 @@
     const added = new Map();
     const flows = analysis.flows.map((flow) => {
       if (flow.kind !== "topics") return flow;
-      const topics = flow.topics.map((topic) =>
-        bitrates.has(topic.topic)
-          ? { ...topic, bitrate: bitrates.get(topic.topic), measured: true }
-          : topic,
-      );
+      const topics = flow.topics.map((topic) => {
+        const sent = topic.publishers
+          .map((node) => bitrates.get(outputKey(node, topic.topic)))
+          .filter((sent) => sent !== undefined);
+        return sent.length
+          ? {
+              ...topic,
+              bitrate: sent.reduce((sum, bits) => sum + bits, 0),
+              measured: true,
+            }
+          : topic;
+      });
       const rated = topics.filter((topic) => topic.bitrate !== null);
       count.topics += topics.length;
       count.rated += topics.filter((topic) => topic.measured).length;
@@ -490,7 +499,7 @@
   wiring.KIND_BUS = KIND_BUS;
   wiring.KIND_NETWORK = KIND_NETWORK;
   wiring.formatBitrate = formatBitrate;
-  wiring.topicBitrates = topicBitrates;
+  wiring.outputBitrates = outputBitrates;
   wiring.measuredAnalysis = measuredAnalysis;
   wiring.unitLines = unitLines;
   wiring.unitFlows = unitFlows;
