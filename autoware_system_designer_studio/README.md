@@ -103,10 +103,15 @@ device's box with one line per interface they send by, and a peripheral's flow e
 port of the node that drives it. An interface of a peripheral's device sends its rate once, to
 every unit that takes it: its line and a bus carry that rate once, however many flows share it.
 Every stretch of a flow's way (a link, a tap of a bus, the way inside a device or through a
-switch) is one line per direction with its arrow and rate, its width the bit rate of all flows on
-it. The side panel selects the scale of the width and shows its legend: a log scale, a decade per
-step from 10 kbit/s to 10 Gbit/s, or with `?scale=linear` the share of the busiest line, where
-the widths of merging lines add up and a line keeps a least width. A line without a known rate is pale, one at 70 % of the capacity of its connection or over
+switch) is one line per direction with its arrow and rate. The diagram reads as a Sankey diagram:
+a line is as wide as the bit rates of its sources together, so the lines that merge at a point add
+up to the line that leaves it; their ends stack side by side at the point, which a port shows as a
+bar of the height of the stack. A line between two columns is a band of its width in height, and a
+line between two points of one edge (the ways through a switch with its ports on one side, a link
+between two ports of the device column, the dashed line between units of one device) turns in a
+channel of its own, so lines cross only at right angles. The side panel selects the scale of the
+width of a source and shows its legend: a linear scale, the share of the busiest line with a least
+width, or with `?scale=log` a decade per step from 10 kbit/s to 10 Gbit/s. A line without a known rate is pale, one at 70 % of the capacity of its connection or over
 it is marked, and units of one device are joined by a dashed line. A flow without a route on the
 wiring joins its ends directly. Selecting a flow (`?flow=`, listed busiest first in the side
 panel), a unit, a peripheral, a gateway port, a bus or a line lights the flows concerned: each

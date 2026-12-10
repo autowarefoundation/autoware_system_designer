@@ -25,13 +25,13 @@
       value: "flows",
       label: "Flows",
       title: "E/E flows",
-      icon: "M2 3.25C6 3.25 7 7.75 11 7.75h2V5.5l5.5 4.5-5.5 4.5v-2.25h-2C7 12.25 6 16.75 2 16.75v-1.5C5.5 15.25 6.5 10.75 9 10.75H2v-1.5h7C6.5 9.25 5.5 4.75 2 4.75z",
+      icon: "M1.5 2.5H3v5H1.5zM1.5 13H3v4H1.5zM17 5.25h1.5v9.5H17zM4 2.5C10 2.5 10 5.25 16 5.25v5C10 10.25 10 7.5 4 7.5zM4 13C10 13 10 10.75 16 10.75v4C10 14.75 10 17 4 17z",
     },
   ];
   // Scales of the line width of the flows diagram.
   const SCALES = [
-    ["", "Log"],
-    ["linear", "Linear"],
+    ["", "Linear"],
+    ["log", "Log"],
   ];
   // What the wiring diagram lights.
   const HIGHLIGHTS = [
@@ -786,7 +786,7 @@
       // Width scale of the flows diagram, its reading in the tooltip.
       const widths = element("div", "ee-legend");
       widths.title =
-        "Each direction of a stretch is a line with its arrow, its width the bit rate of all flows on it: a step per decade on the log scale, the share of the busiest line on the linear one, where merging lines add up and a line keeps a least width. +n? counts flows without a known rate; a pale line has none, a dashed line stays inside one device. Hardware traffic is on the left, topics between units on the right. A selection fills the share its flows take of every line they go over.";
+        "The diagram reads as a Sankey diagram. Each direction of a stretch is a line with its arrow, as wide as the bit rates of its sources together, so the lines that merge at a port add up to the line that leaves it. A source takes its share of the busiest line on the linear scale, with a least width, or a step per decade on the log scale. +n? counts flows without a known rate; a pale line has none, a dashed line stays inside one device. Hardware traffic is on the left, topics between units on the right. A selection fills the share its flows take of every line they go over.";
       const scales = segmented(SCALES, (value) =>
         store.navigate({ scale: value }),
       );

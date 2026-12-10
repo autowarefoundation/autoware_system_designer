@@ -6,8 +6,12 @@
 // bound to it when several are and one line per interface they send by, on the left for hardware traffic and on the
 // right for the topics between units. Every stretch of a flow's way is a line per direction with
 // its arrow: a link, a tap of a bus, the way inside a device or through a
-// switch. The width of a line is the bit rate of all flows on it, on a log
-// scale or on a linear one where merging lines add up. The flows of
+// switch. The diagram reads as a Sankey diagram: a line is the bundle of its
+// sources, each as wide as its bit rate on the linear or the log scale, so the
+// lines that merge at a point add up to the line that leaves it. The ends of
+// the lines at a point stack side by side in the order of their far ends. A
+// line between two columns is a band of its width in height; a line between
+// two points of one edge turns in a channel of its own beside the edge. The flows of
 // the selection fill their share of each line they go over, the rest dims. A
 // line without a known rate is pale, one near or over the capacity of its
 // connection is marked. A peripheral none of whose gateway nodes is in the
@@ -41,25 +45,35 @@
     portSize: 7,
     portSegments: 2,
     unitMaxW: 340,
-    // Room inside a device between its edge and its units for the lines to them.
+    // Room inside a device between its edge and its units for the lines to them: its least
+    // and most, and the share of the tallest unit it takes.
     fan: 84,
+    fanMax: 150,
+    fanShare: 0.3,
     // Switch held by a device: its least width on the device's edge and the link to the device's own port.
     partW: 64,
     partPad: 6,
     partLink: 64,
     itemGap: 8,
-    // Switch between devices: its least width and the room of the ways between ports on one edge.
+    // Switch: its least width and the room of the ways across it, a share of the height they span.
     switchW: 44,
-    chord: 0.2,
-    chordMin: 40,
-    chordMax: 170,
+    span: 0.25,
+    spanMin: 40,
+    spanMax: 170,
     busW: 8,
-    // Bulge of a line between two points on one edge: a base and a share of its height.
-    bulge: 26,
-    bulgeShare: 0.16,
-    bulgeMax: 84,
+    // Room around the stack of line ends at a point.
+    stackPad: 12,
+    // Line between two points of one edge: the corner of its turn, the room between two
+    // channels, from an edge to its first channel, and beside a device column without a neighbour.
+    turnRadius: 10,
+    turnGap: 2,
+    turnPad: 10,
+    turnRoom: 84,
+    // Room of the port names inside a switch held by a device.
+    partLabel: 24,
     arrow: 6,
-    laneGap: 1.5,
+    // Least half height of an arrow head.
+    arrowHalf: 2.5,
     labelRoom: 60,
   };
   // Width of a line at the floor of the load scale, and its growth per decade of bit rate.
@@ -96,21 +110,66 @@
     return [known || (unrated ? "" : "0"), unrated].filter(Boolean).join(" ");
   }
 
-  // Stroke width of a bit rate on the load scale.
-  // Width scale of a diagram: `log`, a step per decade of bit rate, or `linear`, the
-  // share of the highest rate `most` on a line, so the widths of merging lines add up.
+  // Width scale of a diagram, the width of one source of a line: `linear`, the share of
+  // the highest rate `most` on a line with a least width, or `log`, a step per decade of
+  // bit rate. A line is as wide as its sources together.
   function widthScale(kind, most) {
-    const linear = kind === "linear";
+    const log = kind === "log";
+    const width = (rate) =>
+      log
+        ? SD.linkLoad.width(rate, LINE_BASE, LINE_STEP)
+        : typeof rate === "number" && most
+          ? Math.max(LINEAR_LEAST, (rate / most) * LINEAR_MOST)
+          : LINEAR_LEAST;
     return {
-      kind: linear ? "linear" : "log",
+      kind: log ? "log" : "linear",
       most,
-      width: (rate) =>
-        !linear
-          ? SD.linkLoad.width(rate, LINE_BASE, LINE_STEP)
-          : typeof rate === "number" && most
-            ? Math.max(LINEAR_LEAST, (rate / most) * LINEAR_MOST)
-            : LINEAR_LEAST,
+      width,
+      line: (rates) => rates.reduce((sum, rate) => sum + width(rate), 0),
     };
+  }
+
+  // Outline of a band between two ends at different x: `width` in height all along a
+  // curve that is level at both ends, so bands stacked at an end keep clear of each other.
+  function bandPath({ x1, y1, x2, y2 }, width) {
+    const half = width / 2;
+    const mid = (x1 + x2) / 2;
+    return [
+      `M${x1} ${y1 - half}`,
+      `C${mid} ${y1 - half}, ${mid} ${y2 - half}, ${x2} ${y2 - half}`,
+      `V${y2 + half}`,
+      `C${mid} ${y2 + half}, ${mid} ${y1 + half}, ${x1} ${y1 + half}`,
+      "Z",
+    ].join(" ");
+  }
+
+  // Centre line of a band.
+  function bandLine({ x1, y1, x2, y2 }) {
+    const mid = (x1 + x2) / 2;
+    return `M${x1} ${y1} C${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
+  }
+
+  // Centre line between two points of one edge: out to its channel at `x`, along it and back.
+  function turnPath({ x1, y1, x2, y2, x, facing }) {
+    const down = y2 > y1 ? 1 : -1;
+    const r = Math.max(
+      0,
+      Math.min(
+        G.turnRadius,
+        Math.abs(y2 - y1) / 2,
+        Math.abs(x - x1),
+        Math.abs(x - x2),
+      ),
+    );
+    const corner = `A${r} ${r} 0 0 ${facing * down > 0 ? 1 : 0}`;
+    return [
+      `M${x1} ${y1}`,
+      `H${x - facing * r}`,
+      `${corner} ${x} ${y1 + down * r}`,
+      `V${y2 - down * r}`,
+      `${corner} ${x - facing * r} ${y2}`,
+      `H${x2}`,
+    ].join(" ");
   }
 
   // Name of a segment's end: a unit, a gateway node, a peripheral, a port or a bus.
@@ -160,10 +219,10 @@
     return keys;
   }
 
-  // Rate of the lit flows on each line (`<segment>|<lane>`), each source counted once; null
-  // where none of them is rated.
-  function litRates(topology, keys) {
-    const rates = new Map();
+  // Rates of the sources of the lit flows on each line (`<segment>|<lane>`), each source
+  // once; null for a source none of whose lit flows is rated.
+  function litSources(topology, keys) {
+    const sources = new Map();
     topology.segments.forEach((segment) =>
       ["ab", "ba"].forEach((lane) => {
         const lit = segment.lanes[lane].flows.filter((flow) =>
@@ -171,30 +230,46 @@
         );
         if (!lit.length) return;
         const sent = new Map();
-        lit
-          .filter((flow) => flow.bitrate !== null)
-          .forEach((flow) => {
-            const source = topology.sources.get(wiring.flowKey(flow));
-            sent.set(source, Math.max(sent.get(source) ?? 0, flow.bitrate));
-          });
-        rates.set(
-          `${segment.id}|${lane}`,
-          sent.size
-            ? [...sent.values()].reduce((sum, value) => sum + value, 0)
-            : null,
-        );
+        lit.forEach((flow) => {
+          const source = topology.sources.get(wiring.flowKey(flow));
+          const rate = sent.get(source) ?? null;
+          sent.set(
+            source,
+            flow.bitrate === null ? rate : Math.max(rate ?? 0, flow.bitrate),
+          );
+        });
+        sources.set(`${segment.id}|${lane}`, [...sent.values()]);
       }),
     );
+    return sources;
+  }
+
+  // Rate of the lit flows on each line; null where none of them is rated.
+  function litRates(topology, keys) {
+    const rates = new Map();
+    litSources(topology, keys).forEach((sent, lane) => {
+      const known = sent.filter((rate) => rate !== null);
+      rates.set(
+        lane,
+        known.length ? known.reduce((sum, value) => sum + value, 0) : null,
+      );
+    });
     return rates;
   }
 
-  // Width of the share a rate takes of a line of `width` carrying `total`.
-  function shareWidth(rate, total, width) {
-    if (typeof rate !== "number" || !total) return 1;
-    return Math.max(1, Math.min(1, rate / total) * width);
+  // Width the lit flows take of each line: that of their sources on the scale.
+  function litWidths(topology, keys, scale) {
+    const widths = new Map();
+    litSources(topology, keys).forEach((sent, lane) =>
+      widths.set(lane, scale.line(sent)),
+    );
+    return widths;
   }
 
-  function layout(model, mode, { scale: scaleKind } = {}) {
+  // Boxes, points and lines of the diagram. `wants` gives the room the lines between
+  // points of one edge take, by switch, by fan and by zone beside the devices; the
+  // result names in `wants` the room its own lines take.
+  function arrange(model, mode, { scale: scaleKind } = {}, wants = new Map()) {
     const analysis = model.analysis.get(mode) || {
       flows: [],
       loads: new Map(),
@@ -213,6 +288,39 @@
     );
     const other = (segment, id) =>
       segment.a.node === id ? segment.b : segment.a;
+
+    // Width of each line, and the height its end takes at a point per face: `out` for
+    // the lines that leave the box of the point, `in` for those inside it.
+    const scale = widthScale(
+      scaleKind,
+      Math.max(
+        0,
+        ...[...segments.values()].flatMap((segment) =>
+          ["ab", "ba"].map((lane) => segment.lanes[lane].rate || 0),
+        ),
+      ),
+    );
+    const faceOf = (segment) => (OUTSIDE.has(segment.kind) ? "out" : "in");
+    const widthOf = new Map();
+    const stacked = new Map();
+    segments.forEach((segment) =>
+      ["ab", "ba"].forEach((lane) => {
+        const data = segment.lanes[lane];
+        if (!data.flows.length) return;
+        const width = scale.line([...data.sources.values()]);
+        widthOf.set(`${segment.id}|${lane}`, width);
+        [segment.a, segment.b].forEach((anchor) => {
+          const id = `${key(anchor)}|${faceOf(segment)}`;
+          stacked.set(id, (stacked.get(id) ?? 0) + width);
+        });
+      }),
+    );
+    const stackH = (anchorId) =>
+      Math.max(
+        stacked.get(`${anchorId}|out`) ?? 0,
+        stacked.get(`${anchorId}|in`) ?? 0,
+      );
+    const nodeKey = (id) => key({ node: id, port: null });
 
     // Side of a node: right with topics between units, else left; a peripheral and a gateway node follow their neighbour.
     const sideOf = (id, seen = new Set()) => {
@@ -256,9 +364,17 @@
       if (!gateways.has(node.unit)) gateways.set(node.unit, []);
       gateways.get(node.unit).push(node);
     });
+    // A unit's head holds the stack of its own lines, each gateway row that of its node.
+    const headH = (unit) =>
+      Math.max(G.unitH, stackH(nodeKey(`unit:${unit}`)) + G.stackPad);
+    const rowH = (gateway) =>
+      Math.max(G.portH, stackH(nodeKey(gateway.id)) + 2);
     const unitHeight = (unit) => {
-      const count = (gateways.get(unit) || []).length;
-      return G.unitH + (count ? count * G.portH + 4 : 0);
+      const rows = gateways.get(unit) || [];
+      return (
+        headH(unit) +
+        (rows.length ? rows.reduce((sum, row) => sum + rowH(row), 0) + 4 : 0)
+      );
     };
     const portLabel = (path) =>
       String(path).split("/").filter(Boolean).slice(-G.portSegments).join("/");
@@ -326,7 +442,10 @@
         leaves.get(key(first)).push(name);
     });
     const slots = (anchorId) =>
-      G.slot * Math.max(1, (leaves.get(anchorId) || []).length);
+      Math.max(
+        G.slot * Math.max(1, (leaves.get(anchorId) || []).length),
+        stackH(anchorId) + G.stackPad,
+      );
     // Ports in the order of the unit or gateway node they lead to, then as declared.
     const declared = (device, name) => {
       const index = (model.byId.get(device)?.interfaces || []).findIndex(
@@ -351,9 +470,9 @@
         else
           edgeItems.get(node.device)[sideOf(node.id)].push({
             node,
-            rank: reach.get(key({ node: node.id, port: null })) ?? Infinity,
+            rank: reach.get(nodeKey(node.id)) ?? Infinity,
             declared: declared(node.holder, node.name),
-            h: slots(key({ node: node.id, port: null })),
+            h: slots(nodeKey(node.id)),
           });
       }
       if (node.kind === "switch" && edgeItems.has(node.inside)) {
@@ -363,12 +482,17 @@
           .forEach((segment) => {
             const anchor = segment.a.node === node.id ? segment.a : segment.b;
             const far = nodes.get(other(segment, node.id).node);
+            const inner = far.kind === "port" && far.device === node.inside;
             anchors.set(anchor.port, {
               anchor,
-              inner: far.kind === "port" && far.device === node.inside,
+              inner,
               rank: reach.get(key(anchor)) ?? Infinity,
               declared: declared(node.device, anchor.port),
-              h: slots(key(anchor)),
+              // An inner port is level with the device's own port it is linked to.
+              h: Math.max(
+                slots(key(anchor)),
+                inner ? slots(nodeKey(far.id)) : 0,
+              ),
             });
           });
         const sorted = [...anchors.values()].sort(ordered);
@@ -383,33 +507,55 @@
           h:
             Math.max(
               outer.reduce((sum, a) => sum + a.h, 0),
-              inner.length * G.slot,
+              inner.reduce((sum, a) => sum + a.h, 0),
               G.slot,
             ) +
             2 * G.partPad,
         });
       }
     });
-    const stackH = (items) =>
+    const itemsH = (items) =>
       items.reduce((sum, item) => sum + item.h + G.itemGap, 0) -
       (items.length ? G.itemGap : 0);
     const sided = (side) =>
       [...edgeItems.values()].some((items) => items[side].length);
-    // Held switches share one width, that of the longest of their names.
+    // Room of the ways across a box, by the height they span.
+    const spanRoom = (span) =>
+      Math.min(G.spanMax, Math.max(G.spanMin, span * G.span));
+    // Held switches share one width: that of the longest of their names, of the ways
+    // across the tallest and of the turns inside any.
+    const heldItems = [...edgeItems.values()].flatMap((items) =>
+      [...items[LEFT], ...items[RIGHT]].filter((item) => item.outer),
+    );
     const partW = Math.max(
       G.partW,
-      ...[...nodes.values()]
-        .filter((node) => node.kind === "switch" && node.inside)
-        .map((node) => textW(node.name.split(".").pop()) + 10),
+      ...heldItems.map((item) =>
+        Math.max(
+          textW(item.node.name.split(".").pop()) + 10,
+          spanRoom(item.h),
+          wants.get(item.node.id) ?? 0,
+        ),
+      ),
     );
     const holds = (side) =>
       [...edgeItems.values()].some((items) =>
         items[side].some((item) => item.outer),
       );
+    const tallest = Math.max(
+      0,
+      ...deviceIds.flatMap((id) =>
+        hosting.get(id).map(({ unit }) => unitHeight(unit)),
+      ),
+    );
+    const fan = (side) =>
+      Math.max(
+        Math.min(G.fanMax, Math.max(G.fan, tallest * G.fanShare)),
+        wants.get(`fan|${side}`) ?? 0,
+      );
     const room = (side) =>
       !sided(side)
         ? G.devicePad
-        : G.fan + (holds(side) ? partW + G.partLink : 0);
+        : fan(side) + (holds(side) ? partW + G.partLink : 0);
 
     // Columns from the left: peripherals, switches and buses, devices, and the same mirrored.
     const peripheralNames = model.peripherals.filter((p) => p.name);
@@ -450,7 +596,7 @@
       const h =
         G.deviceHead +
         G.devicePad +
-        Math.max(unitsH, stackH(items[LEFT]), stackH(items[RIGHT])) +
+        Math.max(unitsH, itemsH(items[LEFT]), itemsH(items[RIGHT])) +
         G.devicePad;
       const device = model.byId.get(id);
       devices.push({
@@ -465,16 +611,21 @@
       let top = y + G.deviceHead + G.devicePad;
       hosted.forEach(({ unit, environment }) => {
         const x = room(LEFT);
-        const rows = (gateways.get(unit) || []).map((gateway, index) => {
+        let rowTop = top + headH(unit);
+        const rows = (gateways.get(unit) || []).map((gateway) => {
           const side = sideOf(gateway.id);
+          const h = rowH(gateway);
           const row = {
+            id: gateway.id,
             node: gateway.name,
             peripheral: gateway.peripheral,
             side,
             x: side === LEFT ? x : x + unitW,
-            y: top + G.unitH + index * G.portH + G.portH / 2,
+            y: rowTop + h / 2,
+            h,
           };
-          at.set(key({ node: gateway.id, port: null }), {
+          rowTop += h;
+          at.set(nodeKey(gateway.id), {
             x: row.x,
             y: row.y,
             inward: -side,
@@ -489,6 +640,7 @@
           y: top,
           w: unitW,
           h: unitHeight(unit),
+          head: headH(unit),
           ports: rows,
         });
         top += unitHeight(unit) + G.unitGap;
@@ -499,7 +651,7 @@
         items[side].forEach((item) => {
           if (!item.outer) {
             const point = { x: edge, y: cursor + item.h / 2, inward: -side };
-            at.set(key({ node: item.node.id, port: null }), point);
+            at.set(nodeKey(item.node.id), point);
             ports.push({
               id: item.node.id,
               device: id,
@@ -523,19 +675,27 @@
             item.outer.forEach((entry) => {
               const point = { x: edge, y: slot + entry.h / 2, inward: -side };
               at.set(key(entry.anchor), point);
-              box.ports.push({ name: entry.anchor.port, side, ...point });
+              box.ports.push({
+                key: key(entry.anchor),
+                name: entry.anchor.port,
+                side,
+                ...point,
+              });
               slot += entry.h;
             });
-            const innerTop =
-              cursor + (item.h - item.inner.length * G.slot) / 2 + G.slot / 2;
-            item.inner.forEach((entry, index) => {
+            let innerTop =
+              cursor +
+              (item.h - item.inner.reduce((sum, a) => sum + a.h, 0)) / 2;
+            item.inner.forEach((entry) => {
               const point = {
                 x: edge - side * partW,
-                y: innerTop + index * G.slot,
+                y: innerTop + entry.h / 2,
                 inward: side,
               };
+              innerTop += entry.h;
               at.set(key(entry.anchor), point);
               box.ports.push({
+                key: key(entry.anchor),
                 name: entry.anchor.port,
                 side: -side,
                 ...point,
@@ -558,7 +718,7 @@
         y: from.y,
         inward: -from.inward,
       };
-      at.set(key({ node: id, port: null }), point);
+      at.set(nodeKey(id), point);
       ports.push({
         id,
         device: node.device,
@@ -608,16 +768,28 @@
           .map((p) => wanted.get(p.name))
           .filter((v) => v !== undefined);
         const shared = group.members.length > 1;
+        // Rows of each interface, which together hold the stack of its lines.
+        const sent = new Map();
+        group.members.forEach((p) => {
+          const id = sender.get(p.name)?.id;
+          if (id) sent.set(id, (sent.get(id) ?? 0) + 1);
+        });
+        const row = Math.max(
+          G.peripheralRow,
+          ...[...sent].map(([id, rows]) => (stackH(nodeKey(id)) + 2) / rows),
+        );
         const h = shared
-          ? G.peripheralHead + group.members.length * G.peripheralRow + 4
-          : G.peripheralH;
-        const first = shared
-          ? G.peripheralHead + G.peripheralRow / 2
-          : G.peripheralH / 2;
+          ? G.peripheralHead + group.members.length * row + 4
+          : Math.max(
+              G.peripheralH,
+              ...[...sent.keys()].map((id) => stackH(nodeKey(id)) + 4),
+            );
+        const first = shared ? G.peripheralHead + row / 2 : h / 2;
         return {
           ...group,
           shared,
           h,
+          row,
           want: centres.length ? Math.min(...centres) - first : null,
         };
       })
@@ -650,7 +822,7 @@
           sender: sender.get(peripheral.name)?.id || null,
           disconnected: disconnected.has(peripheral.name),
           y: group.shared
-            ? top + G.peripheralHead + (index + 0.5) * G.peripheralRow
+            ? top + G.peripheralHead + (index + 0.5) * group.row
             : top + group.h / 2,
         }));
         // An interface sends from the middle of the rows of its peripherals.
@@ -678,6 +850,7 @@
           y: top,
           w: peripheralW,
           h: group.h,
+          row: group.row,
         });
       });
     const height =
@@ -720,24 +893,30 @@
           joins.forEach((join) => (join.y ??= middle));
           const ys = joins.map((join) => join.y);
           const span = Math.max(...ys) - Math.min(...ys);
-          const chords =
+          const crossed =
             node.kind === "switch" &&
             (touching.get(node.id) || []).some(
               (segment) => segment.kind === "through",
             );
+          // Ways between ports of one edge take the room of their channels, ways across
+          // a share of the height they span.
           const sameEdge = new Set(joins.map((join) => join.edge)).size < 2;
           const w =
             node.kind === "bus"
               ? G.busW
-              : G.switchW +
-                (chords && sameEdge
-                  ? Math.min(G.chordMax, Math.max(G.chordMin, span * G.chord))
-                  : 0);
+              : sameEdge && wants.has(node.id)
+                ? Math.max(G.switchW, wants.get(node.id))
+                : Math.max(
+                    G.switchW + (crossed ? spanRoom(span) : 0),
+                    wants.get(node.id) ?? 0,
+                  );
+          const half = (join) =>
+            Math.max(G.slot, stackH(key(join.anchor)) + G.stackPad) / 2;
           return {
             node,
             joins,
-            y1: Math.min(...ys) - G.slot / 2,
-            y2: Math.max(...ys) + G.slot / 2,
+            y1: Math.min(...joins.map((join) => join.y - half(join))),
+            y2: Math.max(...joins.map((join) => join.y + half(join))),
             w: Math.max(w, node.kind === "bus" ? 0 : textW(node.name) + 12),
           };
         })
@@ -755,10 +934,18 @@
       shapes[side].reduce((sum, c) => sum + c.w + G.columnGap, 0) -
       (shapes[side].length ? G.columnGap : 0);
     const has = (side) => placed.some((box) => box.side === side);
+    // Room beside the device column: that of the lines between its own points, at least a zone.
+    const turnRoom = (side) => wants.get(`zone|${side}`) ?? 0;
+    const gap = (side) => Math.max(G.zoneGap, turnRoom(side));
+    const bare = (side) => Math.max(G.turnRoom, turnRoom(side)) + G.labelRoom;
     const leftW =
-      (has(LEFT) ? peripheralW + G.zoneGap : 0) +
-      (shapes[LEFT].length ? zoneW(LEFT) + G.zoneGap : 0) +
-      (!has(LEFT) && !shapes[LEFT].length && sided(LEFT) ? G.labelRoom : 0);
+      (has(LEFT) ? peripheralW : 0) +
+      (shapes[LEFT].length ? zoneW(LEFT) + (has(LEFT) ? G.zoneGap : 0) : 0) +
+      (has(LEFT) || shapes[LEFT].length
+        ? gap(LEFT)
+        : sided(LEFT)
+          ? Math.max(G.labelRoom, turnRoom(LEFT) + G.pad)
+          : 0);
     const deviceX = G.pad + leftW;
     const rightX = deviceX + deviceW;
     const shift = (box) => (box.x += deviceX);
@@ -770,7 +957,7 @@
     // Columns nearest the devices first.
     const infra = [];
     [LEFT, RIGHT].forEach((side) => {
-      let x = side === LEFT ? deviceX - G.zoneGap : rightX + G.zoneGap;
+      let x = side === LEFT ? deviceX - gap(LEFT) : rightX + gap(RIGHT);
       shapes[side].forEach((column) => {
         column.shapes.forEach((shape) => {
           const left = side === LEFT ? x - column.w : x;
@@ -812,15 +999,15 @@
       });
     });
     const farLeft = shapes[LEFT].length
-      ? deviceX - G.zoneGap - zoneW(LEFT) - G.zoneGap
-      : deviceX - G.zoneGap;
+      ? deviceX - gap(LEFT) - zoneW(LEFT) - G.zoneGap
+      : deviceX - gap(LEFT);
     const farRight = shapes[RIGHT].length
-      ? rightX + G.zoneGap + zoneW(RIGHT) + G.zoneGap
-      : rightX + G.zoneGap;
+      ? rightX + gap(RIGHT) + zoneW(RIGHT) + G.zoneGap
+      : rightX + gap(RIGHT);
     placed.forEach((box) => {
       box.x = box.side === LEFT ? farLeft - peripheralW : farRight;
       box.senders.forEach((span) =>
-        at.set(key({ node: span.id, port: null }), {
+        at.set(nodeKey(span.id), {
           x: box.side === LEFT ? box.x + box.w : box.x,
           y: (span.y1 + span.y2) / 2,
           inward: box.side,
@@ -839,7 +1026,7 @@
       const right = segment.kind === "local" || farX > box.x + box.w / 2;
       return {
         x: right ? box.x + box.w : box.x,
-        y: box.y + G.unitH / 2,
+        y: box.y + box.head / 2,
         inward: right ? LEFT : RIGHT,
       };
     };
@@ -847,19 +1034,11 @@
     const capacityOf = new Map(model.connections.map((c) => [c.id, c.bitrate]));
     const named = (id) =>
       model.connections.find((c) => c.id === id)?.name || id;
-    // Box of each switch, the room of the ways through it.
-    const roomOf = new Map([...parts, ...infra].map((box) => [box.node, box]));
-    const scale = widthScale(
-      scaleKind,
-      Math.max(
-        0,
-        ...[...segments.values()].flatMap((segment) =>
-          ["ab", "ba"].map((lane) => segment.lanes[lane].rate || 0),
-        ),
-      ),
-    );
-    const lines = [];
-    const labels = [];
+
+    // A line per used direction of a segment. Its ends join the stacks of the points
+    // they meet, one per face of a point; the end at a bus is level with the far one.
+    const drafts = [];
+    const stacks = new Map();
     segments.forEach((segment) => {
       const flat = (anchor) => nodes.get(anchor.node).kind !== "unit";
       const first = flat(segment.a) ? segment.a : segment.b;
@@ -869,76 +1048,178 @@
       const start = first === segment.a ? p1 : p2;
       const end = first === segment.a ? p2 : p1;
       if (!start || !end) return;
-      const level = Math.abs(start.x - end.x) < 1;
-      // Lines on one edge bulge away from their boxes, those inside a box into it.
-      const facing = level
-        ? segment.kind === "local"
-          ? RIGHT
-          : (OUTSIDE.has(segment.kind) ? -1 : 1) * start.inward
-        : 0;
-      const used = ["ab", "ba"].filter((l) => segment.lanes[l].flows.length);
-      const widths = new Map(
-        used.map((l) => [l, scale.width(segment.lanes[l].rate)]),
+      // A line between points of one edge turns away from their boxes, one inside a box into it.
+      const facing =
+        Math.abs(start.x - end.x) >= 1
+          ? 0
+          : segment.kind === "local"
+            ? RIGHT
+            : (OUTSIDE.has(segment.kind) ? -1 : 1) * start.inward;
+      const endAt = (anchor, point, far) => {
+        const node = nodes.get(anchor.node);
+        const item = { anchor, x: point.x, y: point.y, level: point.y, far };
+        if (node.kind === "bus") return { ...item, bus: true };
+        const id = `${node.kind === "unit" ? `${anchor.node}@${point.x}` : key(anchor)}|${faceOf(segment)}`;
+        if (!stacks.has(id)) stacks.set(id, []);
+        stacks.get(id).push(item);
+        return item;
+      };
+      ["ab", "ba"]
+        .filter((lane) => segment.lanes[lane].flows.length)
+        .forEach((lane) => {
+          const draft = {
+            segment,
+            lane,
+            facing,
+            start,
+            end,
+            order: drafts.length,
+            width: widthOf.get(`${segment.id}|${lane}`),
+          };
+          const a = endAt(segment.a, start, end.y);
+          const b = endAt(segment.b, end, start.y);
+          a.draft = b.draft = draft;
+          [draft.from, draft.to] = lane === "ab" ? [a, b] : [b, a];
+          drafts.push(draft);
+        });
+    });
+    // Ends of a stack from the top: the turns to points above, the bands in the order
+    // of their far ends, the turns to points below; a turn nearer its far end lies inside
+    // a longer one. `extents` holds the half height of the tallest stack of each point.
+    const extents = new Map();
+    stacks.forEach((ends, id) => {
+      const group = (item) =>
+        !item.draft.facing ? 1 : item.far < item.level ? 0 : 2;
+      ends.sort(
+        (a, b) =>
+          group(a) - group(b) ||
+          (group(a) === 1 ? a.far - b.far : b.far - a.far) ||
+          (group(a) === 2 ? -1 : 1) * (a.draft.order - b.draft.order),
       );
+      const total = ends.reduce((sum, item) => sum + item.draft.width, 0);
+      let top = ends[0].level - total / 2;
+      ends.forEach((item) => {
+        item.y = top + item.draft.width / 2;
+        top += item.draft.width;
+      });
+      const point = id.slice(0, id.lastIndexOf("|"));
+      extents.set(point, Math.max(extents.get(point) ?? 0, total / 2));
+    });
+    drafts.forEach(({ from, to }) => {
+      if (from.bus) from.y = to.y;
+      if (to.bus) to.y = from.y;
+    });
+
+    // Channel of each turn beside its edge: the shortest nearest, a longer one beyond
+    // every turn it spans, so turns cross only at right angles. The room they take is
+    // named per switch, fan of a device side and zone beside the devices.
+    const turnsOf = new Map();
+    drafts
+      .filter((draft) => draft.facing)
+      .forEach((draft) => {
+        const id = `${Math.round(draft.from.x)}|${draft.facing}`;
+        if (!turnsOf.has(id)) turnsOf.set(id, []);
+        turnsOf.get(id).push(draft);
+      });
+    const needs = new Map();
+    turnsOf.forEach((turns) => {
+      const placed = [];
+      const span = (draft) => Math.abs(draft.from.y - draft.to.y);
+      turns
+        .sort((a, b) => span(a) - span(b) || a.order - b.order)
+        .forEach((draft) => {
+          const { kind } = draft.segment;
+          const half = draft.width / 2;
+          const low = Math.min(draft.from.y, draft.to.y) - half;
+          const high = Math.max(draft.from.y, draft.to.y) + half;
+          // The first channel keeps clear of the rates beside a device and of the port
+          // names inside a held switch.
+          const held =
+            kind === "through" && nodes.get(draft.segment.a.node).inside;
+          let reach =
+            (OUTSIDE.has(kind) ? G.labelRoom : held ? G.partLabel : 0) +
+            G.turnPad +
+            half;
+          placed.forEach((item) => {
+            if (item.low < high - 0.01 && low < item.high - 0.01)
+              reach = Math.max(
+                reach,
+                item.reach + item.half + G.turnGap + half,
+              );
+          });
+          draft.reach = reach;
+          placed.push({ low, high, reach, half });
+          const room =
+            kind === "through"
+              ? draft.segment.a.node
+              : OUTSIDE.has(kind)
+                ? `zone|${draft.facing}`
+                : `fan|${kind === "local" ? RIGHT : -draft.facing}`;
+          needs.set(
+            room,
+            Math.max(needs.get(room) ?? 0, reach + half + G.turnPad),
+          );
+        });
+    });
+
+    const lines = [];
+    const drawn = new Map();
+    drafts.forEach((draft) => {
+      const { segment, lane, facing, from, to, width } = draft;
+      const data = segment.lanes[lane];
+      const headed = segment.kind !== "through";
+      // Side of the far point the line arrives from.
+      const sign = facing || Math.sign(from.x - to.x);
+      const x2 = to.x + (headed ? sign * G.arrow : 0);
+      const shape = facing
+        ? {
+            turn: true,
+            x1: from.x,
+            y1: from.y,
+            x2,
+            y2: to.y,
+            x: from.x + facing * draft.reach,
+            facing,
+          }
+        : { turn: false, x1: from.x, y1: from.y, x2, y2: to.y };
       const capacity = capacityOf.get(segment.connection);
       const bus =
         nodes.get(segment.a.node).kind === "bus" ||
         nodes.get(segment.b.node).kind === "bus";
-      const total = used.reduce(
+      const total = ["ab", "ba"].reduce(
         (sum, l) => sum + (segment.lanes[l].rate || 0),
         0,
       );
-      used.forEach((lane) => {
-        const [from, to] = lane === "ab" ? [start, end] : [end, start];
-        const off = used.length > 1 ? G.laneGap / 2 + widths.get(lane) / 2 : 0;
-        const f1 = facing || Math.sign(to.x - from.x);
-        const f2 = facing || -f1;
-        const y1 = from.y + (f1 > 0 ? -off : off);
-        const y2 = to.y + (-f2 > 0 ? -off : off);
-        const headed = segment.kind !== "through";
-        const x2 = to.x + (headed ? f2 * G.arrow : 0);
-        let d;
-        if (facing) {
-          const outer = from.y < to.y ? y1 < from.y : y1 > from.y;
-          const rise = Math.abs(to.y - from.y);
-          const within = roomOf.get(segment.a.node);
-          // A way through a switch reaches into its box by the share of the height it spans.
-          const reach =
-            (segment.kind === "through" && within
-              ? 14 + (within.w - 30) * Math.min(1, rise / within.h)
-              : Math.min(G.bulgeMax, G.bulge + rise * G.bulgeShare)) +
-            (outer ? off : -off);
-          d = `M${from.x} ${y1} C${from.x + facing * reach} ${y1}, ${to.x + facing * reach} ${y2}, ${x2} ${y2}`;
-        } else {
-          const mid = (from.x + to.x) / 2;
-          d = `M${from.x} ${y1} C${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
-        }
-        const data = segment.lanes[lane];
-        const [source, target] =
-          lane === "ab" ? [segment.a, segment.b] : [segment.b, segment.a];
-        const utilization =
-          capacity && total ? (bus ? total : data.rate || 0) / capacity : null;
-        lines.push({
-          id: segment.id,
-          lane,
-          kind: segment.kind,
-          d,
-          width: widths.get(lane),
-          rate: data.rate,
-          unrated: data.rate === null,
-          load: utilization > 1 ? "over" : utilization >= BUSY ? "busy" : "",
-          arrow: headed ? { x: to.x, y: y2, sign: f2 } : null,
-          title: [
-            `${anchorName(topology, source)} → ${anchorName(topology, target)}: ${rateLabel(data)}`,
-            segment.connection &&
-              `${named(segment.connection)}${capacity ? `, capacity ${wiring.formatBitrate(capacity)}` : ""}`,
-            `${data.flows.length} flow${data.flows.length > 1 ? "s" : ""}`,
-          ]
-            .filter(Boolean)
-            .join("\n"),
-        });
+      const utilization =
+        capacity && total ? (bus ? total : data.rate || 0) / capacity : null;
+      lines.push({
+        id: segment.id,
+        lane,
+        kind: segment.kind,
+        shape,
+        d: shape.turn ? turnPath(shape) : bandLine(shape),
+        width,
+        rate: data.rate,
+        unrated: data.rate === null,
+        load: utilization > 1 ? "over" : utilization >= BUSY ? "busy" : "",
+        arrow: headed ? { x: to.x, y: to.y, sign } : null,
+        title: [
+          `${anchorName(topology, from.anchor)} → ${anchorName(topology, to.anchor)}: ${rateLabel(data)}`,
+          segment.connection &&
+            `${named(segment.connection)}${capacity ? `, capacity ${wiring.formatBitrate(capacity)}` : ""}`,
+          `${data.flows.length} flow${data.flows.length > 1 ? "s" : ""}`,
+        ]
+          .filter(Boolean)
+          .join("\n"),
       });
-      if (!OUTSIDE.has(segment.kind) || !used.length) return;
+      if (!drawn.has(segment.id)) drawn.set(segment.id, []);
+      drawn.get(segment.id).push(draft);
+    });
+
+    const labels = [];
+    drawn.forEach((used, id) => {
+      const segment = segments.get(id);
+      if (!OUTSIDE.has(segment.kind)) return;
       // Rates beside the device end of the segment, else beside its peripheral.
       const onDevice = (anchor) => !!columnOf(anchor);
       const isPeripheral = (anchor) =>
@@ -947,21 +1228,26 @@
         [segment.a, segment.b].find(onDevice) ||
         [segment.a, segment.b].find(isPeripheral);
       if (!pick) return;
+      const [{ facing, start, end }] = used;
       const point = pick === segment.a ? start : end;
       const out = facing || -point.inward;
-      const half =
-        used.reduce((sum, l) => sum + widths.get(l), 0) / 2 + G.laneGap;
+      // Ends of the segment's lines at the point, clear of which the rates stand.
+      const ends = used.map((draft) =>
+        draft.from.anchor === pick ? draft.from : draft.to,
+      );
+      const top = Math.min(...ends.map((e) => e.y - e.draft.width / 2));
+      const bottom = Math.max(...ends.map((e) => e.y + e.draft.width / 2));
       // A link inside one device takes its rates under its middle.
       const inner =
         !facing &&
         columnOf(segment.a) &&
         columnOf(segment.a) === columnOf(segment.b);
       labels.push({
-        id: segment.id,
+        id,
         x: inner ? (start.x + end.x) / 2 : point.x + out * (G.arrow + 5),
-        y: inner ? point.y + half + 11 : point.y - half - 3,
+        y: inner ? bottom + 11 : top - 3,
         anchor: inner ? "middle" : out > 0 ? "start" : "end",
-        parts: used.map((lane) => {
+        parts: used.map(({ lane }) => {
           const leaving = (lane === "ab") === (pick === segment.a);
           return {
             lane,
@@ -972,9 +1258,20 @@
       });
     });
 
+    // Half height of the stack at each port, the bar it is drawn as.
+    const halfOf = (anchorId) => extents.get(anchorId) ?? 0;
+    ports.forEach((port) => (port.half = halfOf(nodeKey(port.id))));
+    parts.forEach((part) =>
+      part.ports.forEach((port) => (port.half = halfOf(port.key))),
+    );
+    units.forEach((unit) =>
+      unit.ports.forEach((port) => (port.half = halfOf(nodeKey(port.id)))),
+    );
+
     return {
       topology,
       scale,
+      wants: needs,
       devices,
       units: [...units.values()],
       parts,
@@ -988,9 +1285,17 @@
           ? farRight + peripheralW
           : shapes[RIGHT].length
             ? farRight - G.zoneGap + G.labelRoom
-            : rightX + G.bulgeMax + G.labelRoom) + G.pad,
+            : rightX + bare(RIGHT)) + G.pad,
       height,
     };
+  }
+
+  // The diagram, arranged again with the room its turns take when they have any.
+  function layout(model, mode, options) {
+    const first = arrange(model, mode, options);
+    return first.wants.size
+      ? arrange(model, mode, options, first.wants)
+      : first;
   }
 
   function unitDiagram(container, { onSelect } = {}) {
@@ -1039,6 +1344,28 @@
       }
       layer.appendChild(rect);
       return rect;
+    }
+
+    // Bar of a port: the height of the stack of line ends it holds, at least a square.
+    function bar(port, cls) {
+      const size = G.portSize;
+      const half = Math.max(size / 2, port.half ?? 0);
+      return svg(
+        "rect",
+        {
+          x: port.x - size / 2,
+          y: port.y - half,
+          width: size,
+          height: 2 * half,
+        },
+        cls,
+      );
+    }
+
+    // Path of a line or of a share of it, `width` wide about its centre line.
+    function trace(node, shape, width) {
+      if (shape.turn) node.setAttribute("stroke-width", width);
+      else node.setAttribute("d", bandPath(shape, width));
     }
 
     function draw() {
@@ -1098,7 +1425,7 @@
           text(
             texts,
             port.x - port.side * 5,
-            port.y - 8,
+            port.y - Math.max(8, port.half + 4),
             port.name.startsWith("@") ? "" : port.name,
             "sub ee-port-label",
             port.side === LEFT ? "start" : "end",
@@ -1114,16 +1441,7 @@
         text(texts, item.x + 8, item.y + 31, item.environment, "sub");
         item.ports.forEach((port) => {
           const size = G.portSize;
-          const mark = svg(
-            "rect",
-            {
-              x: port.x - size / 2,
-              y: port.y - size / 2,
-              width: size,
-              height: size,
-            },
-            "unit-port",
-          );
+          const mark = bar(port, "unit-port");
           mark.dataset.peripheral = port.peripheral;
           mark.dataset.gateway = port.node;
           const title = svg("title");
@@ -1132,9 +1450,9 @@
             "rect",
             {
               x: item.x,
-              y: port.y - G.portH / 2,
+              y: port.y - port.h / 2,
               width: item.w,
-              height: G.portH,
+              height: port.h,
             },
             "unit-port-hit",
           );
@@ -1160,17 +1478,7 @@
       });
       shape.ports.forEach((port) => {
         if (port.virtual) return;
-        const size = G.portSize;
-        const mark = svg(
-          "rect",
-          {
-            x: port.x - size / 2,
-            y: port.y - size / 2,
-            width: size,
-            height: size,
-          },
-          "ee-flow-port",
-        );
+        const mark = bar(port, "ee-flow-port");
         const title = svg("title");
         title.textContent = `${port.device}.${port.name}`;
         mark.appendChild(title);
@@ -1178,7 +1486,7 @@
         text(
           texts,
           port.inner ? port.x : port.x - port.side * 7,
-          port.inner ? port.y - 9 : port.y - 8,
+          port.y - Math.max(port.inner ? 9 : 8, port.half + 4),
           port.name,
           "sub ee-port-label",
           port.inner ? "middle" : port.side === LEFT ? "start" : "end",
@@ -1200,7 +1508,7 @@
           text(
             texts,
             item.x + 8,
-            item.y + 17,
+            item.y + item.h / 2 + 4,
             item.disconnected ? `${item.id} · not connected` : item.id,
             "name peripheral",
           );
@@ -1221,8 +1529,8 @@
                 {
                   x1: x,
                   x2: x,
-                  y1: span.y1 - G.peripheralRow / 2 + 2,
-                  y2: span.y2 + G.peripheralRow / 2 - 2,
+                  y1: span.y1 - item.row / 2 + 2,
+                  y2: span.y2 + item.row / 2 - 2,
                 },
                 "ee-sender",
               ),
@@ -1233,9 +1541,9 @@
             "rect",
             {
               x: item.x,
-              y: row.y - G.peripheralRow / 2,
+              y: row.y - item.row / 2,
               width: item.w,
-              height: G.peripheralRow,
+              height: item.row,
             },
             "unit-port-hit",
           );
@@ -1261,24 +1569,21 @@
         });
       });
       shape.lines.forEach((line) => {
-        const cls = `ee-flow-lane kind-${line.kind}${line.unrated ? " unrated" : ""}`;
-        const path = svg(
-          "path",
-          { d: line.d, "stroke-width": line.width },
-          cls,
-        );
+        // A turn is its centre line stroked at its width, a band its outline filled.
+        const form = line.shape.turn ? "turn" : "band";
+        const cls = `ee-flow-lane ${form} kind-${line.kind}${line.unrated ? " unrated" : ""}`;
+        const path = svg("path", { d: line.d }, cls);
+        trace(path, line.shape, line.width);
         path.dataset.lane = `${line.id}|${line.lane}`;
         path.dataset.segment = line.id;
         if (line.load) path.dataset.load = line.load;
         wires.appendChild(path);
-        const share = svg("path", { d: line.d }, "ee-flow-share");
+        const share = svg("path", { d: line.d }, `ee-flow-share ${form}`);
         share.dataset.share = `${line.id}|${line.lane}`;
-        share.dataset.width = line.width;
-        share.dataset.rate = line.rate ?? "";
         layers.shares.appendChild(share);
         if (line.arrow) {
           const { x, y, sign } = line.arrow;
-          const half = Math.max(3, line.width / 2 + 1.5);
+          const half = Math.max(G.arrowHalf, line.width / 2);
           const head = svg(
             "path",
             { d: `M${x} ${y} l${sign * G.arrow} ${-half} v${2 * half} z` },
@@ -1289,6 +1594,7 @@
           wires.appendChild(head);
         }
         const hit = svg("path", { d: line.d }, "wiring-hit unit-hit");
+        if (line.width > 9) hit.setAttribute("stroke-width", line.width);
         const tip = svg("title");
         tip.textContent = line.title;
         hit.appendChild(tip);
@@ -1342,6 +1648,10 @@
       if (!keys.size && focus)
         keys = litFlows(shape.topology, { type: "peripheral", id: focus });
       const rates = litRates(shape.topology, keys);
+      const widths = litWidths(shape.topology, keys, shape.scale);
+      const lineOf = new Map(
+        shape.lines.map((line) => [`${line.id}|${line.lane}`, line]),
+      );
       root.classList.toggle("picked", rates.size > 0);
       root.querySelectorAll("[data-lane]").forEach((node) => {
         node.classList.toggle("lit", rates.has(node.dataset.lane));
@@ -1350,13 +1660,16 @@
         const lit = rates.has(node.dataset.share);
         node.style.display = lit ? "" : "none";
         if (!lit) return;
-        const rate = rates.get(node.dataset.share);
-        const total = Number(node.dataset.rate) || 0;
-        node.setAttribute(
-          "stroke-width",
-          shareWidth(rate, total, Number(node.dataset.width)),
+        const line = lineOf.get(node.dataset.share);
+        trace(
+          node,
+          line.shape,
+          Math.min(line.width, widths.get(node.dataset.share)),
         );
-        node.classList.toggle("unrated", rate === null);
+        node.classList.toggle(
+          "unrated",
+          rates.get(node.dataset.share) === null,
+        );
       });
       const labels = new Map(shape.labels.map((label) => [label.id, label]));
       root.querySelectorAll("[data-label]").forEach((node) => {
@@ -1415,6 +1728,6 @@
   wiring.anchorName = anchorName;
   wiring.litFlows = litFlows;
   wiring.litRates = litRates;
-  wiring.shareWidth = shareWidth;
+  wiring.litWidths = litWidths;
   wiring.unitDiagram = unitDiagram;
 })();

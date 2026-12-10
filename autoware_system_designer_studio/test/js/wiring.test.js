@@ -917,13 +917,28 @@ test("a segment sums the flows of each direction", () => {
   );
 });
 
-test("the share of a line is the part of its width the rate takes", () => {
-  assert.equal(wiring.shareWidth(1e6, 4e6, 8), 2);
-  assert.equal(wiring.shareWidth(4e6, 4e6, 8), 8);
-  // A small or unknown share keeps a visible line.
-  assert.equal(wiring.shareWidth(1, 4e6, 8), 1);
-  assert.equal(wiring.shareWidth(null, 4e6, 8), 1);
-  assert.equal(wiring.shareWidth(1e6, null, 8), 1);
+test("the share of a line is the width of the sources of its lit flows", () => {
+  const { model, topology } = routed();
+  const { scale, lines } = wiring.unitLayout(model, "default");
+  const link = [...topology.segments.values()].find(
+    (segment) => segment.connection === "c4",
+  );
+  const widthOf = (lane) =>
+    lines.find((line) => line.id === link.id && line.lane === lane).width;
+  const out = ["ab", "ba"].find((lane) => link.lanes[lane].rate === 4e6);
+  const back = out === "ab" ? "ba" : "ab";
+  const one = wiring.litFlows(topology, {
+    type: "flow",
+    id: "u:vehicle_ecu>camera_ecu_1",
+  });
+  const share = wiring.litWidths(topology, one, scale).get(`${link.id}|${out}`);
+  assert.equal(share, scale.width(1e6));
+  assert.ok(share < widthOf(out));
+  // All flows of a line take its whole width, an unrated one the least.
+  const all = wiring.litFlows(topology, { type: "segment", id: link.id });
+  const widths = wiring.litWidths(topology, all, scale);
+  assert.equal(widths.get(`${link.id}|${out}`), widthOf(out));
+  assert.equal(widths.get(`${link.id}|${back}`), scale.width(null));
 });
 
 test("units view: devices hold their units, ports and switches, with the switches and buses between them beside", () => {
@@ -1088,9 +1103,9 @@ test("units view: a line per direction with its width from the rate and its load
   );
 });
 
-test("units view: on the linear scale the widths of merging lines add up", () => {
+test("units view: the widths of merging lines add up, on the linear scale to their rates", () => {
   const { model, topology } = routed();
-  const shape = wiring.unitLayout(model, "default", { scale: "linear" });
+  const shape = wiring.unitLayout(model, "default");
   assert.equal(shape.scale.kind, "linear");
   // The busiest line carries the LiDAR and the radar into the device's own port.
   assert.equal(shape.scale.most, 2.01e8);
@@ -1101,14 +1116,67 @@ test("units view: on the linear scale the widths of merging lines add up", () =>
   const lidar = widthOf((segment) => segment.connection === "c18");
   const radar = widthOf((segment) => segment.connection === "c27");
   const merged = widthOf((segment) => segment.connection === "c0");
-  assert.ok(Math.abs(lidar - (2e8 / 2.01e8) * merged) < 1e-9);
-  assert.equal(merged, shape.scale.width(2.01e8));
+  assert.equal(lidar, shape.scale.width(2e8));
+  assert.equal(merged, lidar + radar);
   // A small or unknown rate keeps a least width.
   assert.equal(radar, shape.scale.width(null));
-  assert.ok(radar > (1e6 / 2.01e8) * merged);
-  assert.equal(wiring.unitLayout(model, "default").scale.kind, "log");
+  assert.ok(radar > shape.scale.width(2.01e8) / 201);
+  const log = wiring.unitLayout(model, "default", { scale: "log" });
+  assert.equal(log.scale.kind, "log");
+  const logWidth = (connection) => {
+    const segment = [...topology.segments.values()].find(
+      (item) => item.connection === connection,
+    );
+    return log.lines.find((line) => line.id === segment.id).width;
+  };
+  assert.equal(logWidth("c0"), logWidth("c18") + logWidth("c27"));
   assert.deepEqual(linkLoad.roundRates(2.57e9, 4), [2e9, 1e9, 5e8, 2e8]);
   assert.deepEqual(linkLoad.roundRates(0, 4), []);
+});
+
+test("units view: the ends of the lines at a point stack side by side and turns keep their own channels", () => {
+  const { model } = routed();
+  ["linear", "log"].forEach((scale) => {
+    const { lines } = wiring.unitLayout(model, "default", { scale });
+    // Ends by the point and the side they leave it to.
+    const stacks = new Map();
+    const hold = (x, y, side, half) => {
+      const id = `${Math.round(x)}|${side}`;
+      if (!stacks.has(id)) stacks.set(id, []);
+      stacks.get(id).push([y - half, y + half]);
+    };
+    lines.forEach((line) => {
+      const { shape, width } = line;
+      const end = line.arrow ? line.arrow.x : shape.x2;
+      const side = (from, to) => shape.facing || Math.sign(to - from);
+      hold(shape.x1, shape.y1, side(shape.x1, end), width / 2);
+      hold(end, shape.y2, side(end, shape.x1), width / 2);
+    });
+    stacks.forEach((ends) => {
+      ends.sort((a, b) => a[0] - b[0]);
+      ends
+        .slice(1)
+        .forEach(([top], index) => assert.ok(top >= ends[index][1] - 1e-6));
+    });
+    const turns = lines.filter((line) => line.shape.turn);
+    assert.ok(turns.length > 1);
+    turns.forEach((a, index) =>
+      turns.slice(index + 1).forEach((b) => {
+        const span = ({ shape, width }) => [
+          Math.min(shape.y1, shape.y2) - width / 2,
+          Math.max(shape.y1, shape.y2) + width / 2,
+        ];
+        const [aTop, aBottom] = span(a);
+        const [bTop, bBottom] = span(b);
+        const beside =
+          a.shape.x1 === b.shape.x1 && a.shape.facing === b.shape.facing;
+        if (!beside || aBottom <= bTop + 1e-6 || bBottom <= aTop + 1e-6) return;
+        assert.ok(
+          Math.abs(a.shape.x - b.shape.x) >= (a.width + b.width) / 2 - 1e-6,
+        );
+      }),
+    );
+  });
 });
 
 test("units view: a flow without a route joins its ends by ports without a name", () => {

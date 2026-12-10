@@ -274,46 +274,48 @@
   stroke-linejoin: round;
 }
 
-/* Width is the bit rate of the line; unknown rate, load and the lit share are colours. */
+/* A line is as wide as the bit rates of its sources together; unknown rate, load and the
+   lit share are colours. A turn is a stroked centre line, a band a filled outline. */
+.ee-flow-lane,
+.ee-flow-arrow {
+  color: var(--text-secondary);
+  opacity: 0.8;
+}
+
 .ee-flow-lane {
   fill: none;
-  stroke: var(--text-secondary);
+  stroke: currentColor;
   stroke-linecap: butt;
-  opacity: 0.8;
+}
+
+/* The outline keeps a steep band of little height in sight */
+.ee-flow-lane.band {
+  fill: currentColor;
+  stroke-width: 0.5;
 }
 
 .ee-flow-arrow {
-  fill: var(--text-secondary);
+  fill: currentColor;
   stroke: none;
-  opacity: 0.8;
 }
 
-.ee-flow-lane.unrated {
-  stroke: var(--border-hover);
-}
-
+.ee-flow-lane.unrated,
 .ee-flow-arrow.unrated {
-  fill: var(--border-hover);
+  color: var(--border-hover);
 }
 
 .ee-flow-lane.kind-local {
   stroke-dasharray: 6 4;
 }
 
-.ee-flow-lane[data-load="busy"] {
-  stroke: var(--wiring-can);
-}
-
+.ee-flow-lane[data-load="busy"],
 .ee-flow-arrow[data-load="busy"] {
-  fill: var(--wiring-can);
+  color: var(--wiring-can);
 }
 
-.ee-flow-lane[data-load="over"] {
-  stroke: var(--wiring-lit-3);
-}
-
+.ee-flow-lane[data-load="over"],
 .ee-flow-arrow[data-load="over"] {
-  fill: var(--wiring-lit-3);
+  color: var(--wiring-lit-3);
 }
 
 .unit-hit {
@@ -327,12 +329,12 @@
 }
 
 .unit-diagram.picked .ee-flow-lane.lit {
-  stroke: var(--border-hover);
+  color: var(--border-hover);
   opacity: 1;
 }
 
 .unit-diagram.picked .ee-flow-arrow.lit {
-  fill: var(--wiring-lit-0);
+  color: var(--wiring-lit-0);
   opacity: 1;
 }
 
@@ -343,8 +345,17 @@
   pointer-events: none;
 }
 
+.ee-flow-share.band {
+  fill: var(--wiring-lit-0);
+  stroke: none;
+}
+
 .ee-flow-share.unrated {
   stroke-dasharray: 3 3;
+}
+
+.ee-flow-share.band.unrated {
+  fill-opacity: 0.55;
 }
 
 .unit-rate {
