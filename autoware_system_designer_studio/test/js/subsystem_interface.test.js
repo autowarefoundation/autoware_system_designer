@@ -5,7 +5,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
-const JS_DIR = path.join(__dirname, "..", "..", "autoware_system_designer_studio", "web", "js");
+const JS_DIR = path.join(
+  __dirname,
+  "..",
+  "..",
+  "autoware_system_designer_studio",
+  "web",
+  "js",
+);
 
 let Module = null;
 global.DiagramBase = class {};
@@ -61,7 +68,12 @@ test("port rows carry the boundary port and the instance ports linked to it", ()
 });
 
 test("a declared port without a boundary port keeps its topic", () => {
-  const rows = Module.portRows("input", [{ name: "map", topic: "/map/vector_map" }], [], []);
+  const rows = Module.portRows(
+    "input",
+    [{ name: "map", topic: "/map/vector_map" }],
+    [],
+    [],
+  );
   assert.deepEqual(rows, [
     {
       name: "map",

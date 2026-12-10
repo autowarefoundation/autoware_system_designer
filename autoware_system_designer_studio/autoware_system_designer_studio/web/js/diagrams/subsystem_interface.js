@@ -59,7 +59,8 @@
   function section(title, count, content, className = "") {
     const box = el("section", `subsystem-section ${className}`.trim());
     const heading = el("h3", "subsystem-section-title", title);
-    if (count !== null) heading.appendChild(el("span", "subsystem-count", count));
+    if (count !== null)
+      heading.appendChild(el("span", "subsystem-count", count));
     box.append(heading, content);
     return box;
   }
@@ -80,7 +81,9 @@
     const peers = new Map();
     links.forEach((link) => {
       const [own, other] =
-        prefix === "input" ? [link.from_port, link.to_port] : [link.to_port, link.from_port];
+        prefix === "input"
+          ? [link.from_port, link.to_port]
+          : [link.to_port, link.from_port];
       if (!own?.unique_id || !other?.port_path) return;
       const id = String(own.unique_id);
       if (!peers.has(id)) peers.set(id, []);
@@ -203,15 +206,24 @@
         this.container.replaceChildren(sheet);
         return;
       }
-      const component = (root.children || []).find((child) => child.name === record.name) || {};
+      const component =
+        (root.children || []).find((child) => child.name === record.name) || {};
       const header = this.header(record, record.name);
       if (record.compute_unit)
         header.appendChild(
-          el("div", "subsystem-launch-file", `Compute unit: ${record.compute_unit}`),
+          el(
+            "div",
+            "subsystem-launch-file",
+            `Compute unit: ${record.compute_unit}`,
+          ),
         );
       sheet.append(
         header,
-        section("Arguments", record.arguments.length, this.argumentTable(record.arguments)),
+        section(
+          "Arguments",
+          record.arguments.length,
+          this.argumentTable(record.arguments),
+        ),
         this.portSection(
           "Subscribers",
           "input",
@@ -250,14 +262,19 @@
           ),
         );
       const instances = component.name ? [component] : [];
-      sheet.appendChild(section("Instance", instances.length, this.instanceTable(instances)));
+      sheet.appendChild(
+        section("Instance", instances.length, this.instanceTable(instances)),
+      );
       this.container.replaceChildren(sheet);
     }
 
     header(subsystem, name) {
       const box = el("header", "subsystem-header");
       const title = el("div", "subsystem-title");
-      title.append(el("span", "kind-tag", "subsystem"), el("span", "subsystem-name", name));
+      title.append(
+        el("span", "kind-tag", "subsystem"),
+        el("span", "subsystem-name", name),
+      );
       box.appendChild(title);
       if (subsystem.launch_command) {
         const command = el("div", "subsystem-command");
@@ -268,7 +285,11 @@
         box.appendChild(command);
       }
       if (subsystem.launch_file) {
-        const file = el("div", "subsystem-launch-file", "Generated launch file: ");
+        const file = el(
+          "div",
+          "subsystem-launch-file",
+          "Generated launch file: ",
+        );
         if (subsystem.launch_file_path) {
           const link = SD.editor.sourceLink(subsystem.launch_file_path, 1);
           link.textContent = subsystem.launch_file;
@@ -343,7 +364,9 @@
             title: "Arguments",
             cell: (l) => {
               const list = el("div", "subsystem-peers");
-              (l.arguments || []).forEach((a) => list.appendChild(code(`${a.name}:=${a.value}`)));
+              (l.arguments || []).forEach((a) =>
+                list.appendChild(code(`${a.name}:=${a.value}`)),
+              );
               return list;
             },
           },
@@ -362,7 +385,8 @@
           { title: "Nodes", cell: (c) => String(countNodes(c)) },
           {
             title: "Design",
-            cell: (c) => (c.source_file ? SD.editor.sourceLink(c.source_file, 1) : ""),
+            cell: (c) =>
+              c.source_file ? SD.editor.sourceLink(c.source_file, 1) : "",
           },
         ],
         instances,

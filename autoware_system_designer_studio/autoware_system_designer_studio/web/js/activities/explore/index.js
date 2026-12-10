@@ -11,12 +11,17 @@
 (function () {
   const SD = window.SD;
   const { element, section } = SD.widgets;
-  const { diagramHost, entitySearch, depthSelector, measureFollow } = SD.activities.explore;
+  const { diagramHost, entitySearch, depthSelector, measureFollow } =
+    SD.activities.explore;
 
   // Inspector view: the selected element's info cards, or a prompt when nothing is selected.
   // A gateway node gets a card of its peripherals, each opening in the E/E view.
   function inspectorView(slot, openPeripheral) {
-    const empty = element("p", "panel-empty", "Select an element on the diagram.");
+    const empty = element(
+      "p",
+      "panel-empty",
+      "Select an element on the diagram.",
+    );
     const infoPanel = element("div", "info-panel");
     infoPanel.hidden = true;
     slot.append(empty, infoPanel);
@@ -129,10 +134,17 @@
     function render() {
       const records = config.componentSubsystems?.[store.get("mode")] || [];
       const selected =
-        records.find((record) => record.name === store.get("subsystem")) || records[0];
+        records.find((record) => record.name === store.get("subsystem")) ||
+        records[0];
       body.replaceChildren();
       if (!records.length) {
-        body.appendChild(element("p", "panel-empty", "No component of this mode is a subsystem."));
+        body.appendChild(
+          element(
+            "p",
+            "panel-empty",
+            "No component of this mode is a subsystem.",
+          ),
+        );
         return;
       }
       const units = new Map();
@@ -142,7 +154,8 @@
       });
       // Units in the order the system declares them; one it does not declare comes last.
       const declared = (config.computeUnits || []).map((unit) => unit.name);
-      const rank = (unit) => (declared.includes(unit) ? declared.indexOf(unit) : declared.length);
+      const rank = (unit) =>
+        declared.includes(unit) ? declared.indexOf(unit) : declared.length;
       const ordered = [...units].sort(([a], [b]) => rank(a) - rank(b));
       ordered.forEach(([unit, members]) => {
         if (unit) body.appendChild(element("div", "subsystem-unit", unit));
@@ -151,7 +164,9 @@
           const item = element("button", "panel-list-item", record.name);
           item.type = "button";
           item.classList.toggle("active", record === selected);
-          item.addEventListener("click", () => store.set("subsystem", record.name));
+          item.addEventListener("click", () =>
+            store.set("subsystem", record.name),
+          );
           list.appendChild(item);
         });
         body.appendChild(list);
@@ -206,7 +221,8 @@
         store,
         openPeripheral,
       );
-      const layered = () => config.diagrams.find((d) => d.type === store.get("diagram"))?.layered;
+      const layered = () =>
+        config.diagrams.find((d) => d.type === store.get("diagram"))?.layered;
       // Selects the entity drawn with `id`, on the diagram shown and on the
       // one a reload started within the same task draws. The id tells apart
       // entities that share a key.
@@ -221,7 +237,10 @@
       // unlinked direct nodes of its unit show.
       async function locate(id) {
         if (layered()) {
-          const root = await SD.NamespaceTree.loadStructure(config.dataBase, store.get("mode"));
+          const root = await SD.NamespaceTree.loadStructure(
+            config.dataBase,
+            store.get("mode"),
+          );
           const entity = SD.NamespaceTree.entities(root).find(
             (e) => String(e.unique_id) === String(id),
           );
@@ -243,7 +262,10 @@
       }
       // Locates the entity keyed `key` as `locate` does.
       async function locateKey(key) {
-        const root = await SD.NamespaceTree.loadStructure(config.dataBase, store.get("mode"));
+        const root = await SD.NamespaceTree.loadStructure(
+          config.dataBase,
+          store.get("mode"),
+        );
         const entity = SD.NamespaceTree.entities(root).find(
           (e) => SD.NamespaceTree.entityKey(e) === key,
         );
@@ -272,7 +294,8 @@
         panes.lower.hidden = !diagram?.searchable;
         panes.upper.hidden = !diagram?.layered;
         stack.hidden = panes.lower.hidden && panes.upper.hidden;
-        subsystems.hidden = current !== SUBSYSTEMS_VIEW || config.kind === "subsystem";
+        subsystems.hidden =
+          current !== SUBSYSTEMS_VIEW || config.kind === "subsystem";
       }
 
       // The diagram locates the store's entity as a search hit when it loads
@@ -330,8 +353,14 @@
       document.addEventListener(
         "keydown",
         (event) => {
-          if (event.key !== "Escape" || main.hidden || event.defaultPrevented) return;
-          if (document.querySelector(".popup-overlay.open, #settings-overlay.open")) return;
+          if (event.key !== "Escape" || main.hidden || event.defaultPrevented)
+            return;
+          if (
+            document.querySelector(
+              ".popup-overlay.open, #settings-overlay.open",
+            )
+          )
+            return;
           if (event.target.closest?.("input, textarea, select")) return;
           host.clearSelection();
           store.set("entity", "");
