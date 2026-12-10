@@ -145,3 +145,18 @@ def test_subsystem_file_builds_the_component_as_the_system_does(tmp_path):
         assert actual[path]["launcher"]["ports"] == node["launcher"]["ports"]
         values = lambda n: {p["name"]: p["value"] for p in n["launcher"]["param_values"]}  # noqa: E731
         assert values(actual[path]) == values(node)
+
+
+def test_unconnected_node_is_no_subsystem(tmp_path):
+    workspace = _stage(tmp_path)
+    system_path = workspace / SYSTEM
+    system = yaml.safe_load(system_path.read_text())
+    system["components"].append({"name": "spare", "entity": "Feeder.node", "compute_unit": "main_ecu"})
+    system_path.write_text(yaml.safe_dump(system, sort_keys=False))
+    run = run_pipeline(workspace, SYSTEM, tmp_path)
+
+    manifest = json.loads((run.exports_dir / "deployment.json").read_text())
+    assert list(manifest["component_subsystems"]["default"]) == ["feeder", "duo"]
+    assert not (run.exports_dir / "subsystem" / "default" / "spare.subsystem.yaml").exists()
+    # It is launched with its compute unit all the same.
+    assert (run.launcher_dir("default") / "main_ecu" / "spare" / "spare.launch.xml").is_file()

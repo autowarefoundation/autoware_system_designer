@@ -92,9 +92,7 @@
 
     async function load() {
       const loadId = ++loadCount;
-      const diagram = config.diagrams.find(
-        (d) => d.type === store.get("diagram"),
-      );
+      const diagram = config.diagrams.find((d) => d.type === store.get("diagram"));
       const mode = store.get("mode");
       module?.destroy();
       module = null;
@@ -107,10 +105,7 @@
       showLoading(`Loading ${diagram.label.toLowerCase()}...`);
       try {
         await painted();
-        const structure = await SD.NamespaceTree.loadStructure(
-          config.dataBase,
-          mode,
-        );
+        const structure = await SD.NamespaceTree.loadStructure(config.dataBase, mode);
         gateways = gatewayIndex(structure);
         const { parseDepths, levelOf, defaultLevel, parseUnits, hiddenNodes } =
           explore.depthSelector;
@@ -119,30 +114,26 @@
         await DiagramBase.loadScript(diagram.script);
         const ModuleClass = SD.diagrams.get(diagram.type);
         if (!ModuleClass)
-          throw new Error(
-            `Module class not found for diagram type: ${diagram.type}`,
-          );
+          throw new Error(`Module class not found for diagram type: ${diagram.type}`);
         module = new ModuleClass(canvas, {
           mode,
           deployment: config.deploymentName,
           dataBase: config.dataBase,
           latencyModes: config.latencyModes,
           subsystem: config.subsystem,
-          componentDepth: (component) =>
-            levelOf(depths, component, defaultLevel(config)),
+          // A system shows one of the components it declares as subsystems.
+          componentSubsystems:
+            config.kind === "subsystem" ? null : config.componentSubsystems?.[mode] || [],
+          component: store.get("subsystem"),
+          componentDepth: (component) => levelOf(depths, component, defaultLevel(config)),
           hiddenIds: new Set(
-            hiddenNodes(structure, shownUnits).map((node) =>
-              String(node.unique_id),
-            ),
+            hiddenNodes(structure, shownUnits).map((node) => String(node.unique_id)),
           ),
           onInfoUpdate(data, type, entity) {
-            const peripherals =
-              (entity?.entity_type === "node" && gateways.get(entity.path)) ||
-              [];
+            const peripherals = (entity?.entity_type === "node" && gateways.get(entity.path)) || [];
             inspector.show(data, type, peripherals);
             store.set("topic", topicOf(data, type));
-            if (isEntity(entity))
-              store.set("entity", SD.NamespaceTree.entityKey(entity));
+            if (isEntity(entity)) store.set("entity", SD.NamespaceTree.entityKey(entity));
             // A gateway node focuses its peripheral, which the E/E view keeps.
             if (peripherals.length) store.set("peripheral", peripherals[0]);
           },
@@ -180,11 +171,7 @@
       const blob = await target.exportImage(format);
       const link = element("a");
       link.href = URL.createObjectURL(blob);
-      link.download = `${[
-        config.deploymentName,
-        store.get("mode"),
-        store.get("diagram"),
-      ]
+      link.download = `${[config.deploymentName, store.get("mode"), store.get("diagram")]
         .filter(Boolean)
         .join("_")}.${format}`;
       link.click();
@@ -217,9 +204,7 @@
     function setMeasuring(label) {
       if (label === measuring) return;
       measuring = label;
-      applyMeasuring(module).catch((error) =>
-        console.warn("measuring:", error),
-      );
+      applyMeasuring(module).catch((error) => console.warn("measuring:", error));
     }
 
     // Reloads the mode's measurement on a module that shows one.

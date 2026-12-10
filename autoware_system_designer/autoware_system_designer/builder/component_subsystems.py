@@ -16,6 +16,7 @@
 
 A component of a system is a subsystem: its boundary ports are the interface, bound to the
 topics the system build resolved, and the system arguments its nodes use are its arguments.
+A component that is one node no connection reaches is left out.
 The interface and the arguments derive from the system structure of a mode. The subsystem
 file of a component adds what the system gives the component: its parameter sets, narrowed
 to the entries that reach a node of the component, the variables, the global parameters and
@@ -136,6 +137,11 @@ def component_subsystem_config(
     )
 
 
+def _connected(component: Dict[str, Any]) -> bool:
+    """Whether a connection of the system reaches a boundary port of the component."""
+    return any(port.get("connected_ids") for key in ("in_ports", "out_ports") for port in component.get(key, []))
+
+
 def component_launch_file(compute_unit: str, component_name: str) -> List[str]:
     """Path segments of the launch file of a component, under the launcher directory of its mode."""
     directory = [part for part in component_name.split("/") if part]
@@ -151,7 +157,8 @@ def component_subsystem_records(
     """Launch-file interface of each launched component of a mode, by component name.
 
     *launcher_dir* is the launcher directory of the mode, which the launch file of a record is under.
-    Children the build adds to the system, such as node group containers, are no components.
+    Children the build adds to the system, such as node group containers, are no components, and
+    a component that is one node no connection reaches is a node of the system, no subsystem.
     """
     names = {component.get("name") for component in system_config.components or []}
     records: Dict[str, Dict[str, Any]] = {}
@@ -159,6 +166,8 @@ def component_subsystem_records(
         if component.get("name") not in names or not _launcher_nodes(component):
             continue
         subsystem = component_subsystem_config(component, system_arguments, str(system_config.file_path or ""))
+        if component.get("entity_type") == "node" and not _connected(component):
+            continue
         record = subsystem_record(subsystem)
         compute_unit = component.get("compute_unit", "")
         record["launch_file"] = "/".join(

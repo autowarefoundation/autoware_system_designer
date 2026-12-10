@@ -5,14 +5,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 
-const JS_DIR = path.join(
-  __dirname,
-  "..",
-  "..",
-  "autoware_system_designer_studio",
-  "web",
-  "js",
-);
+const JS_DIR = path.join(__dirname, "..", "..", "autoware_system_designer_studio", "web", "js");
 
 let Module = null;
 global.DiagramBase = class {};
@@ -68,12 +61,7 @@ test("port rows carry the boundary port and the instance ports linked to it", ()
 });
 
 test("a declared port without a boundary port keeps its topic", () => {
-  const rows = Module.portRows(
-    "input",
-    [{ name: "map", topic: "/map/vector_map" }],
-    [],
-    [],
-  );
+  const rows = Module.portRows("input", [{ name: "map", topic: "/map/vector_map" }], [], []);
   assert.deepEqual(rows, [
     {
       name: "map",
@@ -83,4 +71,12 @@ test("a declared port without a boundary port keeps its topic", () => {
       peers: [],
     },
   ]);
+});
+
+test("a system shows the stored component, else the first of the mode", () => {
+  const records = [{ name: "sensing" }, { name: "perception" }];
+  assert.equal(Module.componentRecord(records, "perception"), records[1]);
+  assert.equal(Module.componentRecord(records, ""), records[0]);
+  assert.equal(Module.componentRecord(records, "gone"), records[0]);
+  assert.equal(Module.componentRecord([], "sensing"), null);
 });

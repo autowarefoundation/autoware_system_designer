@@ -130,7 +130,7 @@ def test_config_quotes_strings_as_json(tmp_path):
         "searchable": True,
         "layered": True,
     }
-    assert [d["type"] for d in diagrams] == [name for name, d in assets.DIAGRAMS.items() if "kinds" not in d]
+    assert [d["type"] for d in diagrams] == [name for name, d in assets.DIAGRAMS.items() if not d.get("subsystems")]
     assert "treemap" not in assets.DIAGRAMS
     assert "js/diagrams/treemap.js" in assets.WORKBENCH_SCRIPTS
 
@@ -207,7 +207,7 @@ def test_pages_link_the_bundle_relative_to_the_site_root(tmp_path):
 def test_config_lists_the_systems_of_the_site_for_the_selector(tmp_path):
     _, system = _system(tmp_path)
     text = Site([system]).render(f"{SITE}/config.js")
-    systems = json.loads(text.partition("systems: ")[2].partition(",\n")[0])
+    systems = json.loads(text.partition("\n    systems: ")[2].partition(",\n")[0])
     assert systems == [
         {
             "id": system.id,
@@ -296,7 +296,8 @@ def test_subsystem_pages_carry_the_kind_and_the_interface_view(tmp_path):
     assert json.loads(text.partition("subsystem: ")[2].partition(",\n")[0]) == subsystem.subsystem()
     diagrams = json.loads(text.partition("diagrams: ")[2].partition(",\n")[0])
     assert [d["type"] for d in diagrams] == list(assets.DIAGRAMS)
-    assert "kinds" not in diagrams[-1]
+    assert (diagrams[-1]["type"], diagrams[-1]["short"]) == ("subsystem_interface", "Subsystems")
+    assert "componentSubsystems: {}" in text
     data = site.render(f"{base}/data/default.js")
     assert '"compute_units": [{"name": "sensing", "kind": "onboard", "description": ""}]' in data
     # The structure shown holds the launching side the subsystem launches with.
@@ -313,7 +314,7 @@ def test_subsystem_pages_carry_the_kind_and_the_interface_view(tmp_path):
         }
     ]
     # Systems precede the subsystems of their package in the selector.
-    listed = json.loads(text.partition("systems: ")[2].partition(",\n")[0])
+    listed = json.loads(text.partition("\n    systems: ")[2].partition(",\n")[0])
     assert [(s["name"], s["kind"]) for s in listed] == [(SYSTEM, "system"), (SUBSYSTEM, "subsystem")]
 
     system_config = site.render(f"{SITE}/config.js")
@@ -517,3 +518,50 @@ def test_compute_units_carry_the_communication_domain_of_a_unit(tmp_path):
     assert "domain_id" not in units["odd_ecu"]
     view = {unit["name"]: unit for unit in system.to_view(None, {})["compute_units"]}
     assert view["main_ecu"]["domain_id"] == 1 and view["main_ecu"]["status"] == "available"
+
+
+def test_system_pages_carry_the_component_subsystems(tmp_path):
+    install, system = _system(tmp_path)
+    manifest_path = system.export_dir / "deployment.json"
+    manifest = json.loads(manifest_path.read_text())
+    assert system.component_subsystems() == {}
+    manifest["component_subsystems"] = {
+        "Runtime": {
+            "sensing": {
+                "compute_unit": "main_ecu",
+                "launch_file": f"exports/{SYSTEM}/launcher/Runtime/main_ecu/sensing/sensing.launch.xml",
+                "subsystem_file": f"exports/{SYSTEM}/subsystem/Runtime/sensing.subsystem.yaml",
+                "arguments": [{"name": "vehicle_id", "default": None, "description": ""}],
+                "subscribers": [],
+                "clients": [],
+                "publishers": [{"name": "pointcloud", "topic": "/sensing/lidar/pointcloud"}],
+                "servers": [],
+            }
+        }
+    }
+    manifest_path.write_text(json.dumps(manifest))
+    (system,), _ = exports.discover_systems(install)
+    share = system.export_dir.parents[1]
+
+    (record,) = system.component_subsystems()["Runtime"]
+    assert record == {
+        "name": "sensing",
+        "compute_unit": "main_ecu",
+        "launch_file": f"exports/{SYSTEM}/launcher/Runtime/main_ecu/sensing/sensing.launch.xml",
+        "launch_file_path": str(share / f"exports/{SYSTEM}/launcher/Runtime/main_ecu/sensing/sensing.launch.xml"),
+        "subsystem_file": f"exports/{SYSTEM}/subsystem/Runtime/sensing.subsystem.yaml",
+        "subsystem_file_path": str(share / f"exports/{SYSTEM}/subsystem/Runtime/sensing.subsystem.yaml"),
+        "arguments": [{"name": "vehicle_id", "default": None, "description": ""}],
+        "subscribers": [],
+        "publishers": [{"name": "pointcloud", "topic": "/sensing/lidar/pointcloud"}],
+        "servers": [],
+        "clients": [],
+    }
+
+    # The system offers the subsystems view and lists no component beside the systems.
+    text = Site([system]).render(f"{SITE}/config.js")
+    assert json.loads(text.partition("componentSubsystems: ")[2].partition(",\n")[0]) == {"Runtime": [record]}
+    diagrams = json.loads(text.partition("diagrams: ")[2].partition(",\n")[0])
+    assert diagrams[-1]["type"] == "subsystem_interface"
+    listed = json.loads(text.partition("\n    systems: ")[2].partition(",\n")[0])
+    assert [entry["name"] for entry in listed] == [SYSTEM]

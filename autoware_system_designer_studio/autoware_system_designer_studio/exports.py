@@ -127,14 +127,7 @@ class SystemExport:
             "launch_file": launch_file,
             "launch_file_path": str(self.export_dir.parents[1] / launch_file) if launch_file else "",
             "launch_command": f"ros2 launch {package} {Path(launch_file).name}" if launch_file else "",
-            "arguments": [
-                {
-                    "name": item["name"],
-                    "default": None if item.get("default") is None else str(item["default"]),
-                    "description": str(item.get("description") or ""),
-                }
-                for item in _named_records(record.get("arguments"))
-            ],
+            "arguments": _arguments(record.get("arguments")),
             "subscribers": _interface_ports(record.get("subscribers")),
             "publishers": _interface_ports(record.get("publishers")),
             "servers": _interface_ports(record.get("servers")),
@@ -152,6 +145,39 @@ class SystemExport:
                 for item in (record.get("system_launches") or [])
                 if isinstance(item, dict)
             ],
+        }
+
+    def component_subsystems(self) -> dict[str, list[dict[str, Any]]]:
+        """Launch-file interface of the components a system declares as subsystems, per mode; empty for a subsystem."""
+        if self.kind == TARGET_SUBSYSTEM:
+            return {}
+        by_mode = self.manifest.get("component_subsystems")
+        by_mode = by_mode if isinstance(by_mode, dict) else {}
+        share = self.export_dir.parents[1]
+
+        def located(record: dict, key: str) -> dict[str, str]:
+            path = record.get(key)
+            path = path if isinstance(path, str) else ""
+            return {key: path, f"{key}_path": str(share / path) if path else ""}
+
+        return {
+            mode: [
+                {
+                    "name": name,
+                    "compute_unit": str(record.get("compute_unit") or ""),
+                    **located(record, "launch_file"),
+                    **located(record, "subsystem_file"),
+                    "arguments": _arguments(record.get("arguments")),
+                    "subscribers": _interface_ports(record.get("subscribers")),
+                    "publishers": _interface_ports(record.get("publishers")),
+                    "servers": _interface_ports(record.get("servers")),
+                    "clients": _interface_ports(record.get("clients")),
+                }
+                for name, record in records.items()
+                if isinstance(record, dict)
+            ]
+            for mode, records in by_mode.items()
+            if isinstance(records, dict)
         }
 
     def icon_file(self) -> Optional[Path]:
@@ -314,6 +340,18 @@ def _named_records(value: Any) -> list[dict]:
     """Records of a manifest list that carry a name."""
     items = value if isinstance(value, list) else []
     return [item for item in items if isinstance(item, dict) and isinstance(item.get("name"), str)]
+
+
+def _arguments(value: Any) -> list[dict[str, Any]]:
+    """Launch arguments of a subsystem record; an argument without a default is required."""
+    return [
+        {
+            "name": item["name"],
+            "default": None if item.get("default") is None else str(item["default"]),
+            "description": str(item.get("description") or ""),
+        }
+        for item in _named_records(value)
+    ]
 
 
 def _interface_ports(value: Any) -> list[dict[str, str]]:
