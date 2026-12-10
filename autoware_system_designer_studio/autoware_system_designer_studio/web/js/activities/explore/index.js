@@ -147,13 +147,11 @@
       store.define("peripheral", "");
       store.syncUrl();
 
-      // The E/E activity declares its view on mount, so the view is set
-      // once the activity is shown.
       function openPeripheral(name) {
         store.navigate({
           peripheral: name,
           activity: "architecture",
-          wiring: "units",
+          ee: "units",
         });
       }
       const host = diagramHost(

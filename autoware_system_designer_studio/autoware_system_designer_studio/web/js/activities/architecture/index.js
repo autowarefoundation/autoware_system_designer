@@ -1,9 +1,9 @@
 // E/E activity: the wiring of an E/E architecture the system is declared for.
-// The side panel picks the architecture, the mode whose flows are analysed and
-// what the main view shows: the connections with their load, the connections
-// of a network or of a time sync domain, or the compute units with the flows
-// of the mode over the ports, switches and buses they take; it lists the
-// environments with their compute units. The mode's system measurement rates
+// Its rail items are two diagrams: the wiring, the connections with their load
+// and on request those of a network or of a time sync domain lit, and the
+// units, the compute units with the flows of the mode over the ports, switches
+// and buses they take. The side panel picks the architecture and what the
+// wiring lights, and lists the environments with their compute units. The mode's system measurement rates
 // the topic flows by the load of their topics. The inspector shows the
 // selected device, connection, network, flow, unit, stretch of the flows' way,
 // peripheral or gateway node. The focused peripheral is shared with the Explore activity,
@@ -13,12 +13,26 @@
   const { element, field, section, boundSelect, segmented, list } = SD.widgets;
   const wiring = SD.wiring;
 
-  // Views of the wiring, the compute units last.
-  const VIEWS = [
-    ["connections", "Connections"],
+  // Diagrams of the activity, its rail items.
+  const DIAGRAMS = [
+    {
+      value: "wiring",
+      label: "Wiring",
+      title: "E/E wiring",
+      icon: "M3 3h5v4H3zM12 3h5v4h-5zM7.5 13h5v4h-5zM5.5 7v3h9V7M10 10v3",
+    },
+    {
+      value: "units",
+      label: "Units",
+      title: "E/E units",
+      icon: "M3 4h5v5H3zM12 11h5v5h-5zM8 6.5h3.5a3 3 0 0 1 3 3V11M12 13.5H8.5a3 3 0 0 1-3-3V9",
+    },
+  ];
+  // What the wiring diagram lights.
+  const HIGHLIGHTS = [
+    ["", "None"],
     ["networks", "Networks"],
     ["sync", "Time sync"],
-    ["units", "Units"],
   ];
   // View a selection of each type is drawn in alone.
   const HOME_VIEW = {
@@ -595,6 +609,7 @@
     daemon: false,
     inspector: true,
     icon: "M3 3h5v4H3zM12 3h5v4h-5zM7.5 13h5v4h-5zM5.5 7v3h9V7M10 10v3",
+    views: () => ({ key: "ee", fallback: "wiring", items: DIAGRAMS }),
     status: (store) =>
       store.get("architecture") ? [store.get("architecture")] : [],
     mount({ side, main, inspector }, { config, store }) {
@@ -610,9 +625,12 @@
         deployArchitecture(store.get("deploy")) || names[0] || "",
         (v) => names.includes(v),
       );
-      store.define("wiring", VIEWS[0][0], (v) =>
-        VIEWS.some(([id]) => id === v),
-      );
+      store.define("highlight", "", (v) => HIGHLIGHTS.some(([id]) => id === v));
+      // View drawn: the units, or the wiring plain or with its highlight.
+      const viewOf = () =>
+        store.get("ee") === "units"
+          ? "units"
+          : store.get("highlight") || "connections";
       store.define("domain", "");
       store.define("peripheral", "");
       store.define("network", "");
@@ -643,8 +661,7 @@
       const measureSeq = new Map();
       const diagram = wiring.diagram(frame.body, { onSelect: select });
       const unitsDiagram = wiring.unitDiagram(frame.body, { onSelect: select });
-      const shown = () =>
-        store.get("wiring") === "units" ? unitsDiagram : diagram;
+      const shown = () => (viewOf() === "units" ? unitsDiagram : diagram);
       [
         ["−", "Zoom out", () => shown().zoomBy(1 / ZOOM_STEP)],
         ["+", "Zoom in", () => shown().zoomBy(ZOOM_STEP)],
@@ -678,7 +695,7 @@
       function showFlow(flow) {
         const key = wiring.flowKey(flow);
         selected = { type: "flow", id: key };
-        store.navigate({ wiring: "units", flow: key });
+        store.navigate({ ee: "units", flow: key });
         select(selected);
       }
 
@@ -739,10 +756,10 @@
         empty.hidden = !!cards.length;
       }
 
-      const views = segmented(VIEWS, (value) =>
-        store.navigate({ wiring: value }),
+      const highlights = segmented(HIGHLIGHTS, (value) =>
+        store.navigate({ highlight: value }),
       );
-      views.element.classList.add("ee-views");
+      const highlightField = field("Highlight", highlights.element);
       const capacity = document.createElement("input");
       capacity.type = "checkbox";
       capacity.checked = true;
@@ -756,31 +773,29 @@
       loadToggle.checked = true;
       const loadCheck = element("label", "panel-check");
       loadCheck.append(loadToggle, "Load of the mode's flows");
+      loadCheck.title =
+        "A connection is a band that widens with its capacity; the line inside fills the share of the capacity carried.";
       loadToggle.addEventListener("change", showView);
-      const legend = element(
-        "p",
-        "panel-note",
-        "The flows of the mode over the ports, switches and buses they take, hardware traffic on the left and topics between units on the right. Each direction of a stretch is a line with its arrow, its width the bit rate of all flows on it; +n? counts flows without a known rate, a pale line has none, a dashed line stays inside one device. A flow, unit, peripheral or line selected fills the share its flows take of every line they go over.",
-      );
-      const widths = SD.linkLoad.legend(
-        wiring.unitLineScale.base,
-        wiring.unitLineScale.step,
-      );
-      const bands = element(
-        "p",
-        "panel-note",
-        "A connection is a band that widens with its capacity; the line inside fills the share of the capacity carried.",
+      // Width scale of the units view, its reading in the tooltip.
+      const widths = element("div", "ee-legend");
+      widths.title =
+        "Each direction of a stretch is a line with its arrow, its width the bit rate of all flows on it. +n? counts flows without a known rate; a pale line has none, a dashed line stays inside one device. Hardware traffic is on the left, topics between units on the right. A selection fills the share its flows take of every line they go over.";
+      widths.append(
+        element("span", "ee-legend-title", "Line width: bit rate"),
+        SD.linkLoad.legend(
+          wiring.unitLineScale.base,
+          wiring.unitLineScale.step,
+        ),
       );
       const note = element("p", "panel-note");
       const measureToggle = document.createElement("input");
       measureToggle.type = "checkbox";
       measureToggle.checked = true;
       const measureCheck = element("label", "panel-check");
-      measureCheck.append(measureToggle, "Rates of the system measurement");
-      measureCheck.title =
-        "Rates the topics between units by the mode's newest system measurement";
+      // Count of the measured topics, the reading of the rates in the tooltip.
+      const measureCount = element("span", "ee-measured");
+      measureCheck.append(measureToggle, "Measured rates", measureCount);
       measureToggle.addEventListener("change", showView);
-      const measureNote = element("p", "panel-note");
       const choices = element("div", "panel-group");
       const environments = element("div", "panel-group");
       side.append(
@@ -791,13 +806,10 @@
             names.map((name) => [name, name]),
           ),
         ),
-        views.element,
+        highlightField,
         capacityCheck,
         loadCheck,
         measureCheck,
-        measureNote,
-        legend,
-        bands,
         widths,
         note,
         choices,
@@ -806,7 +818,7 @@
 
       // Choices of the view: its networks, domains or flows, the first entry showing all.
       function showChoices() {
-        const view = store.get("wiring");
+        const view = viewOf();
         const lists = {
           networks: {
             key: "network",
@@ -907,7 +919,7 @@
 
       function showView() {
         if (!base) return;
-        const view = store.get("wiring");
+        const view = viewOf();
         const mode = store.get("mode");
         const measurement = measurements.get(mode);
         const rated =
@@ -923,18 +935,20 @@
           ? { ...base, analysis: new Map(base.analysis).set(mode, rated) }
           : base;
         measureCheck.hidden = !measurement;
-        measureNote.textContent = measurementNote(rated);
-        measureNote.hidden = !measureNote.textContent;
+        measureCount.textContent = rated
+          ? `${rated.measured.rated}/${rated.measured.topics} topics`
+          : "";
+        measureCheck.title =
+          measurementNote(rated) ||
+          "Rates the topics between units by the mode's newest system measurement";
         const analysis = model.analysis.get(mode);
-        views.mark(view);
+        highlights.mark(store.get("highlight"));
+        highlightField.hidden = view === "units";
         showChoices();
         diagram.element.hidden = view === "units";
         unitsDiagram.element.hidden = view !== "units";
         capacityCheck.hidden = view === "units";
-        legend.hidden = view !== "units";
-        const banded = view === "connections" && loadToggle.checked;
-        widths.style.display = view === "units" ? "" : "none";
-        bands.hidden = !banded || !analysis;
+        widths.hidden = view !== "units";
         loadCheck.hidden = view === "units" || !analysis;
         diagram.setView({
           mode: view,
@@ -1001,9 +1015,15 @@
             select({ type: "peripheral", id: name });
         } else if (!name && onPeripheral) select(null);
       });
-      ["wiring", "domain", "peripheral", "network", "flow", "mode"].forEach(
-        (key) => store.onChange(key, showView),
-      );
+      [
+        "ee",
+        "highlight",
+        "domain",
+        "peripheral",
+        "network",
+        "flow",
+        "mode",
+      ].forEach((key) => store.onChange(key, showView));
       store.onChange("mode", (mode) => loadMeasurement(mode));
       // A new record of a mode replaces the measurement held of it.
       SD.on("daemon.records.changed", (change) => {

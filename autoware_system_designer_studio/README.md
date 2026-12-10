@@ -73,7 +73,7 @@ the systems of the site by package, each with its icon.
 | Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | component list with depth per component, entity search, link loads, image download (PNG, SVG) | diagram canvas; inspector shows the selected element          |
 | Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                                                                          | the view of the mode                                          |
 | Replay   | Replay                                                       | scope tree (`?scope=`)                                                                        | boundary, bag match, configuration, run (daemon)              |
-| E/E      | E/E                                                          | architecture, view, load, environments                                                        | wiring or units diagram; inspector shows the selected element |
+| E/E      | Wiring, Units (`?ee=`)                                       | architecture, highlight, load, flows, environments                                            | wiring or units diagram; inspector shows the selected element |
 | Build    | Build                                                        | target, compute unit, start; job list (daemon)                                                | log of the selected job (`?job=`)                             |
 
 The E/E activity draws an E/E architecture the system is declared for (`?architecture=`) from the
@@ -82,9 +82,10 @@ environment form the middle row, each with the interfaces its connections leave 
 of parts shows them inside. A switch or router joining several of them is a rail above the row,
 with the devices reached only through it over the rails. Buses and links between the hosting
 devices run under the row, and every other device hangs below the device it is wired to. Each
-connection carries its capacity, a dash where the description gives none. `?wiring=sync` lights
+connection carries its capacity, a dash where the description gives none. The side panel's
+highlight lights, with `?highlight=sync`,
 the paths of the time sync domains from each grandmaster to its members (`?domain=` for one), and
-`?wiring=networks` the connections each network is carried by, those whose endpoint
+with `?highlight=networks` the connections each network is carried by, those whose endpoint
 interfaces are attached to it (`?network=` for one, with its subnet, VLAN, traffic and attached
 interfaces in the inspector); the inspector of a connection names its networks.
 Compute units are listed per environment in the side panel and in the inspector of a device. An
@@ -93,12 +94,13 @@ analysis of the top bar's mode, each connection is a band that widens with its c
 line that fills the share carried, marked when busy or over it; the inspector of a connection
 lists the flows on it, each a link to the flow on the units view.
 
-`?wiring=units` draws the flows of the mode over the wiring they take. The compute units sit
+The Units diagram (`?ee=units`) draws the flows of the mode over the wiring they take. The compute units sit
 inside their devices; each device carries on its edges the ports (interfaces) its flows leave and
 enter by and the switches it holds, with the device's own port to such a switch before the units.
-The switches and buses between devices stand beside them and the peripherals beyond, hardware
-traffic on the left and the topics between units on the right; a peripheral lies level with the
-port it reaches the devices by, and its flow ends on the gateway port of the node that drives it.
+The switches and buses between devices stand beside them and the peripheral hardware beyond,
+hardware traffic on the left and the topics between units on the right. A peripheral lies level
+with the port it reaches the devices by, the peripherals bound to one device are rows of that
+device's box, and a peripheral's flow ends on the gateway port of the node that drives it.
 Every stretch of a flow's way (a link, a tap of a bus, the way inside a device or through a
 switch) is one line per direction with its arrow and rate, its width the bit rate of all flows on
 it on a log scale, a decade per step from 10 kbit/s to 10 Gbit/s, with its legend in the side
@@ -115,7 +117,8 @@ rates the topics between units: each takes the load its publishing nodes on the 
 window, message bytes without protocol overhead, and the connections add those flows to their load;
 a record with peak loads adds the peak of each topic, and to a flow the sum of its topics' peaks, a
 bound its own peak stays under;
-a check in the side panel takes the rates off.
+a check in the side panel takes the rates off, with the count of measured topics beside it and the
+reading of the rates and of the width scale in their tooltips.
 
 The node diagram draws the same loads on request (`?loads=1`, "Loads of the system measurement" in
 the Explore side panel, offered while the mode's measurement holds message sizes): each link takes

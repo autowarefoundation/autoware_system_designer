@@ -460,20 +460,28 @@
   opacity: 0.55;
 }
 
-/* View selector: two rows of two views */
-.segmented.ee-views {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
+/* Side panel: width scale of the units view and the count of measured topics */
+.ee-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0;
 }
 
-.segmented.ee-views button {
-  padding: 3px 4px;
+.ee-legend[hidden] {
+  display: none;
 }
 
-.segmented.ee-views button:nth-child(n + 3) {
-  border-top: 1px solid var(--border-color);
+.ee-legend-title,
+.ee-measured {
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
-.segmented.ee-views button:nth-child(3) {
-  border-left: none;
+.ee-measured {
+  margin-left: 6px;
+}
+
+.wiring-text.disconnected {
+  opacity: 0.55;
 }

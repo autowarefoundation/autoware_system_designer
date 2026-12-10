@@ -1,9 +1,10 @@
 // Units diagram: the flows of a mode over the wiring they take. The compute
 // units sit inside the devices they are bound to, each device with the ports
 // (interfaces) its flows leave and enter by on its edges and the switches it
-// holds; the switches and buses between devices stand beside them, peripherals
-// beyond, on the left for hardware traffic and on the right for the topics
-// between units. Every stretch of a flow's way is a line per direction with
+// holds; the switches and buses between devices stand beside them, the
+// peripheral hardware beyond, one box per device with a row for each peripheral
+// bound to it when several are, on the left for hardware traffic and on the
+// right for the topics between units. Every stretch of a flow's way is a line per direction with
 // its arrow: a link, a tap of a bus, the way inside a device or through a
 // switch. The width of a line is the bit rate of all flows on it. The flows of
 // the selection fill their share of each line they go over, the rest dims. A
@@ -21,6 +22,10 @@
     // Height of the slot of one port or peripheral.
     slot: 34,
     peripheralH: 26,
+    peripheralGap: 8,
+    // Box of a device several peripherals are bound to: its name and a row per peripheral.
+    peripheralHead: 20,
+    peripheralRow: 18,
     // Room between the columns of peripherals, of switches and buses, and of devices.
     zoneGap: 150,
     columnGap: 26,
@@ -385,19 +390,19 @@
     const peripheralW = Math.max(
       110,
       ...peripheralNames.map(
-        (p) => Math.max(textW(p.name) + 8, textW(p.device) + 4) + 20,
+        (p) =>
+          Math.max(
+            textW(p.name) + 8,
+            textW(p.device) + 4,
+            textW(`${p.name} · ${p.interface || ""}`),
+          ) + 20,
       ),
     );
     const between = { [LEFT]: [], [RIGHT]: [] };
-    const beyond = { [LEFT]: [], [RIGHT]: [] };
     nodes.forEach((node) => {
       if (node.kind === "bus" || (node.kind === "switch" && !node.inside))
         between[sideOf(node.id)].push(node);
-      if (node.kind === "peripheral") beyond[sideOf(node.id)].push(node);
     });
-    const loose = peripheralNames.filter(
-      (p) => !nodes.has(`peripheral:${p.name}`),
-    );
 
     // Devices with their units, ports and held switches, the device column at x 0 for now.
     const at = new Map();
@@ -540,47 +545,90 @@
     });
     const devicesBottom = y - G.deviceGap;
 
-    // Peripherals in the slot of the anchor they reach the devices by; the rest below.
-    const placed = [];
-    const boxOf = (peripheral, side, centre) => {
-      const box = {
-        id: peripheral.name,
-        device: peripheral.interface
-          ? `${peripheral.device}.${peripheral.interface}`
-          : peripheral.device,
-        disconnected: disconnected.has(peripheral.name),
-        side,
-        x: 0,
-        y: centre - G.peripheralH / 2,
-        w: peripheralW,
-        h: G.peripheralH,
-      };
-      placed.push(box);
-      return box;
-    };
+    // One box per hardware device: a peripheral alone on its device level with the
+    // anchor it reaches the devices by, the peripherals sharing a device as rows of
+    // one box at the highest of theirs; boxes keep clear of each other, the rest below.
     const byName = new Map(peripheralNames.map((p) => [p.name, p]));
-    const slotted = new Set();
+    const wanted = new Map();
     leaves.forEach((names, anchorId) => {
       const point = at.get(anchorId);
       if (!point) return;
       names.forEach((name, index) => {
-        if (slotted.has(name) || !byName.has(name)) return;
-        slotted.add(name);
-        const side = sideOf(`peripheral:${name}`);
-        boxOf(
-          byName.get(name),
-          side,
-          point.y + (index - (names.length - 1) / 2) * G.slot,
-        );
+        if (wanted.has(name) || !byName.has(name)) return;
+        wanted.set(name, point.y + (index - (names.length - 1) / 2) * G.slot);
       });
     });
-    let bottom = devicesBottom + G.deviceGap - G.slot / 2;
-    [...beyond[LEFT], ...beyond[RIGHT]]
-      .filter((node) => !slotted.has(node.name) && byName.has(node.name))
-      .forEach((node) =>
-        boxOf(byName.get(node.name), sideOf(node.id), (bottom += G.slot)),
-      );
-    loose.forEach((peripheral) => boxOf(peripheral, LEFT, (bottom += G.slot)));
+    const hardware = new Map();
+    peripheralNames.forEach((peripheral) => {
+      const node = nodes.get(`peripheral:${peripheral.name}`);
+      const side = node ? sideOf(node.id) : LEFT;
+      const id = `${side}|${peripheral.device || peripheral.name}`;
+      if (!hardware.has(id))
+        hardware.set(id, { device: peripheral.device, side, members: [] });
+      hardware.get(id).members.push(peripheral);
+    });
+    const placed = [];
+    const rowY = new Map();
+    let bottom = devicesBottom + G.deviceGap - G.peripheralGap;
+    const lowest = { [LEFT]: -Infinity, [RIGHT]: -Infinity };
+    [...hardware.values()]
+      .map((group) => {
+        const centres = group.members
+          .map((p) => wanted.get(p.name))
+          .filter((v) => v !== undefined);
+        const shared = group.members.length > 1;
+        const h = shared
+          ? G.peripheralHead + group.members.length * G.peripheralRow + 4
+          : G.peripheralH;
+        const first = shared
+          ? G.peripheralHead + G.peripheralRow / 2
+          : G.peripheralH / 2;
+        return {
+          ...group,
+          shared,
+          h,
+          want: centres.length ? Math.min(...centres) - first : null,
+        };
+      })
+      .sort((a, b) => (a.want ?? Infinity) - (b.want ?? Infinity))
+      .forEach((group) => {
+        const top =
+          group.want === null
+            ? (bottom += G.peripheralGap)
+            : Math.max(group.want, lowest[group.side] + G.peripheralGap);
+        if (group.want === null) bottom += group.h;
+        else lowest[group.side] = top + group.h;
+        const members = [...group.members].sort(
+          (a, b) =>
+            (wanted.get(a.name) ?? Infinity) - (wanted.get(b.name) ?? Infinity),
+        );
+        const [only] = members;
+        const rows = members.map((peripheral, index) => ({
+          id: peripheral.name,
+          interface: peripheral.interface || "",
+          disconnected: disconnected.has(peripheral.name),
+          y: group.shared
+            ? top + G.peripheralHead + (index + 0.5) * G.peripheralRow
+            : top + group.h / 2,
+        }));
+        rows.forEach((row) => rowY.set(row.id, row.y));
+        placed.push({
+          id: group.shared ? group.device : only.name,
+          device: group.shared
+            ? group.device
+            : only.interface
+              ? `${only.device}.${only.interface}`
+              : only.device,
+          shared: group.shared,
+          disconnected: rows.every((row) => row.disconnected),
+          rows,
+          side: group.side,
+          x: 0,
+          y: top,
+          w: peripheralW,
+          h: group.h,
+        });
+      });
     const height =
       Math.max(devicesBottom, ...placed.map((box) => box.y + box.h)) + G.pad;
 
@@ -588,10 +636,7 @@
     // first column of their side that is free there.
     const farY = (anchor) => {
       const node = nodes.get(anchor.node);
-      if (node.kind === "peripheral") {
-        const box = placed.find((p) => p.id === node.name);
-        return box ? box.y + box.h / 2 : null;
-      }
+      if (node.kind === "peripheral") return rowY.get(node.name) ?? null;
       return at.get(key(anchor))?.y ?? null;
     };
     const shapes = { [LEFT]: [], [RIGHT]: [] };
@@ -723,11 +768,13 @@
       : rightX + G.zoneGap;
     placed.forEach((box) => {
       box.x = box.side === LEFT ? farLeft - peripheralW : farRight;
-      at.set(key({ node: `peripheral:${box.id}`, port: null }), {
-        x: box.side === LEFT ? box.x + box.w : box.x,
-        y: box.y + box.h / 2,
-        inward: box.side,
-      });
+      box.rows.forEach((row) =>
+        at.set(key({ node: `peripheral:${row.id}`, port: null }), {
+          x: box.side === LEFT ? box.x + box.w : box.x,
+          y: row.y,
+          inward: box.side,
+        }),
+      );
     });
 
     // Point of a segment's end; a unit is met on the edge nearest the far end.
@@ -1077,23 +1124,62 @@
         );
       });
       shape.peripherals.forEach((item) => {
-        const rect = box(
-          boxes,
-          item,
-          `wiring-device role-sensor${item.disconnected ? " disconnected" : ""}`,
-          { type: "peripheral", id: item.id },
-          item.disconnected
-            ? `${item.id}: no gateway node in this mode`
-            : `${item.id} (${item.device})`,
-        );
-        rect.dataset.peripheral = item.id;
-        text(
-          texts,
-          item.x + 8,
-          item.y + 17,
-          item.disconnected ? `${item.id} · not connected` : item.id,
-          "name peripheral",
-        );
+        const cls = `wiring-device role-sensor${item.disconnected ? " disconnected" : ""}`;
+        if (!item.shared) {
+          const rect = box(
+            boxes,
+            item,
+            cls,
+            { type: "peripheral", id: item.id },
+            item.disconnected
+              ? `${item.id}: no gateway node in this mode`
+              : `${item.id} (${item.device})`,
+          );
+          rect.dataset.peripheral = item.id;
+          text(
+            texts,
+            item.x + 8,
+            item.y + 17,
+            item.disconnected ? `${item.id} · not connected` : item.id,
+            "name peripheral",
+          );
+          return;
+        }
+        // A device several peripherals are bound to: its name over a row per peripheral.
+        box(boxes, item, cls, { type: "device", id: item.id }).dataset.device =
+          item.id;
+        text(texts, item.x + 8, item.y + 14, item.device, "name");
+        item.rows.forEach((row) => {
+          const hit = svg(
+            "rect",
+            {
+              x: item.x,
+              y: row.y - G.peripheralRow / 2,
+              width: item.w,
+              height: G.peripheralRow,
+            },
+            "unit-port-hit",
+          );
+          hit.dataset.peripheral = row.id;
+          const title = svg("title");
+          title.textContent = row.disconnected
+            ? `${row.id}: no gateway node in this mode`
+            : `${row.id} (${[item.device, row.interface].filter(Boolean).join(".")})`;
+          hit.appendChild(title);
+          hit.addEventListener("click", (e) =>
+            pick({ type: "peripheral", id: row.id }, e),
+          );
+          boxes.appendChild(hit);
+          text(
+            texts,
+            item.x + 14,
+            row.y + 3.5,
+            [row.id, row.disconnected ? "not connected" : row.interface]
+              .filter(Boolean)
+              .join(" · "),
+            `sub peripheral${row.disconnected ? " disconnected" : ""}`,
+          );
+        });
       });
       shape.lines.forEach((line) => {
         const cls = `ee-flow-lane kind-${line.kind}${line.unrated ? " unrated" : ""}`;

@@ -999,6 +999,51 @@ test("units view: devices hold their units, ports and switches, with the switche
   shape.lines.forEach((line) => assert.doesNotMatch(line.d, /NaN|undefined/));
 });
 
+test("units view: peripherals bound to one device are rows of its box", () => {
+  const model = wiring.model({
+    ...ROUTED,
+    peripherals: [
+      ...ROUTED.peripherals,
+      { name: "vcu_backup", device: "vcu", interface: "can2", nodes: [] },
+    ],
+    analysis: {
+      default: {
+        ...ROUTED.analysis.default,
+        flows: [
+          ...ROUTED.analysis.default.flows,
+          {
+            id: "f7",
+            kind: "peripheral",
+            source: { kind: "peripheral", name: "vcu_backup" },
+            target: { kind: "compute_unit", name: "vehicle_ecu" },
+            nodes: [],
+            bitrate: null,
+            routes: [["c35"]],
+          },
+        ],
+      },
+    },
+  });
+  const shape = wiring.unitLayout(model, "default");
+  const shared = shape.peripherals.find((p) => p.id === "vcu");
+  assert.equal(shared.shared, true);
+  assert.deepEqual(
+    shared.rows.map((row) => `${row.id}.${row.interface}`).sort(),
+    ["vcu.can1", "vcu_backup.can2"],
+  );
+  assert.ok(
+    shared.rows.every((row) => row.y > shared.y && row.y < shared.y + shared.h),
+  );
+  assert.equal(shape.peripherals.filter((p) => p.shared).length, 1);
+  // Boxes of one side keep clear of each other.
+  const boxes = [...shape.peripherals].sort((a, b) => a.y - b.y);
+  boxes
+    .slice(1)
+    .forEach((item, index) =>
+      assert.ok(item.y >= boxes[index].y + boxes[index].h),
+    );
+});
+
 test("units view: a line per direction with its width from the rate and its load from the capacity", () => {
   const { model, topology } = routed();
   const shape = wiring.unitLayout(model, "default");
