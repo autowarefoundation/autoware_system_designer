@@ -17,14 +17,12 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List
 
+from autoware_system_designer.builder.component_subsystems import component_launch_file, component_subsystem_config
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.path_utils import export_path
 from autoware_system_designer.common.source_location import SourceLocation, format_source
 from autoware_system_designer.common.template_renderer import TemplateRenderer
-from autoware_system_designer.generator.ros2_launcher.component_map import (
-    build_serialized_system_component_maps,
-    collect_component_nodes,
-)
+from autoware_system_designer.generator.ros2_launcher.component_map import build_serialized_system_component_maps
 
 logger = logging.getLogger(__name__)
 
@@ -54,31 +52,28 @@ def _render_template_to_file(template_name: str, output_file_path: str, template
 
 def _generate_component_launcher(
     compute_unit: str,
-    namespace: str,
-    components: list,
+    component: Dict[str, Any],
     output_dir: str,
+    system_file: str,
+    mode: str,
     component_forward_args: List[str] | None = None,
 ):
-    """Generate component launcher file from serialized system structure."""
+    """Generate the launcher of a system component, a subsystem behind its interface arguments."""
 
-    component_dir = export_path(output_dir, compute_unit, *[part for part in namespace.split("/") if part])
-    _ensure_directory(component_dir)
+    # The subsystem launcher imports this package.
+    from autoware_system_designer.generator.subsystem_launcher import generate_component_subsystem_launcher
 
-    filename = namespace.replace("/", "__")
-    launcher_file = export_path(component_dir, f"{filename}.launch.xml")
+    launcher_file = export_path(output_dir, *component_launch_file(compute_unit, component.get("name", "")))
+    _ensure_directory(os.path.dirname(launcher_file))
     logger.debug(f"Creating component launcher: {launcher_file}")
 
-    all_nodes = []
-    for component in components:
-        all_nodes.extend(collect_component_nodes(component))
-
-    template_data = {
-        "compute_unit": compute_unit,
-        "namespace": namespace,
-        "nodes": all_nodes,
-        "forward_args": component_forward_args or [],
-    }
-    _render_template_to_file("component_launcher.xml.jinja2", launcher_file, template_data)
+    subsystem = component_subsystem_config(component, component_forward_args or [], system_file)
+    try:
+        generate_component_subsystem_launcher(subsystem, component, launcher_file, mode)
+    except Exception as e:
+        src = SourceLocation(file_path=Path(launcher_file))
+        logger.error(f"Failed to generate launcher {launcher_file}: {e}{format_source(src)}")
+        raise
 
 
 # Domain identifiers of the default DDS port mapping.
@@ -134,6 +129,7 @@ def generate_module_launch_file(
     forward_args: List[str] | None = None,
     compute_units: List[str] | None = None,
     domain_ids: Dict[str, int] | None = None,
+    mode: str = "",
 ):
     """Main entry point for launcher generation.
 
@@ -141,7 +137,9 @@ def generate_module_launch_file(
     launcher even when no component of this mode runs on it, and components on
     any other unit get none. Without a declaration the units are the ones the
     components reference. A unit in *domain_ids* launches its nodes in the ROS
-    domain of that identifier.
+    domain of that identifier. A unit launcher includes the launcher of each of
+    its components and passes arguments only: every component launcher is a
+    subsystem whose interface arguments default to the topics of the system.
     """
 
     logger.debug(f"Generating launcher from system structure data in {output_dir}")
@@ -173,10 +171,12 @@ def generate_module_launch_file(
     for (compute_unit, component_name), components in component_map.items():
         if compute_unit not in launcher_units:
             continue
-        _generate_component_launcher(
-            compute_unit,
-            component_name,
-            components,
-            output_dir,
-            component_forward_args=component_args_by_id.get((compute_unit, component_name), []),
-        )
+        for component in components:
+            _generate_component_launcher(
+                compute_unit,
+                component,
+                output_dir,
+                instance.get("source_file") or "",
+                mode,
+                component_forward_args=component_args_by_id.get((compute_unit, component_name), []),
+            )

@@ -42,6 +42,20 @@ class ExportLayout:
         return os.path.join(self.exports_dir, "launcher/")
 
     @property
+    def launcher_dir_in_package(self) -> str:
+        """Launcher tree, relative to the package share directory."""
+        return f"exports/{self.system_name}/launcher"
+
+    @property
+    def subsystem_dir_in_package(self) -> str:
+        """Subsystem files of the system components per mode, relative to the package share directory."""
+        return f"exports/{self.system_name}/subsystem"
+
+    @property
+    def subsystem_dir(self) -> str:
+        return os.path.join(self.output_root_dir, self.subsystem_dir_in_package)
+
+    @property
     def latency_dir(self) -> str:
         """Reference system measurements the design is compared against."""
         return os.path.join(self.exports_dir, "latency/")

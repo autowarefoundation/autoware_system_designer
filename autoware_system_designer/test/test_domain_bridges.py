@@ -193,7 +193,7 @@ def test_bridge_carries_the_connections_between_its_domains(tmp_path, capfd):
     # The listener reads the topic under the prefix of the talker's domain.
     assert topic["far_name"] == "/main" + topic["topic"]
     listener = (run.launcher_dir("default") / "sub_ecu").rglob("*.launch.xml")
-    assert any(f'to="{topic["far_name"]}"' in path.read_text() for path in listener)
+    assert any(f'default="{topic["far_name"]}"' in path.read_text() for path in listener)
 
     # The bridge is a member of its unit, started on its configuration in the installed deployment package.
     node = next(child for child in run.structure("default")["data"]["children"] if child["name"] == "sub_bridge")
@@ -439,7 +439,7 @@ def test_renamed_topic_takes_its_declared_name(tmp_path):
     config = yaml.safe_load((run.exports_dir / "domain_bridge" / "default" / "sub_bridge.yaml").read_text())
     assert config["topics"][topic["topic"]]["remap"] == "/custom/talk"
     listener = (run.launcher_dir("default") / "sub_ecu").rglob("*.launch.xml")
-    assert any('to="/custom/talk"' in path.read_text() for path in listener)
+    assert any('default="/custom/talk"' in path.read_text() for path in listener)
 
 
 def test_rename_without_a_connection_carries_the_publisher_topic(tmp_path, capfd):

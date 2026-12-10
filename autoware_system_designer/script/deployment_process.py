@@ -22,6 +22,7 @@ from autoware_system_designer.common.deployment_config import DeploymentConfig
 from autoware_system_designer.common.exceptions import SystemDesignerError, render_error
 from autoware_system_designer.deploy import (
     build_deployment,
+    export_component_subsystems,
     export_parameter_set_templates,
     export_reference_latency,
     generate_build_scripts,
@@ -101,6 +102,9 @@ def build(
 
         logger.info("Autoware System Designer: Generating launch files...")
         generate_launchers(artifacts)
+
+        logger.info("Autoware System Designer: Exporting component subsystems...")
+        export_component_subsystems(artifacts)
 
         logger.info("Autoware System Designer: Generating domain bridge configurations...")
         generate_domain_bridge_configs(artifacts)

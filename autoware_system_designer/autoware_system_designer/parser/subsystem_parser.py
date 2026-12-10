@@ -19,7 +19,8 @@ without a format declaration or schema. It describes the instance (a module or a
 the launch arguments of the generated launch file, its external interface (instance
 ports bound to topic or service names), the launch files included ahead of the instance
 (system launches) and node groups. An interface port carries the name of the instance port it
-binds. The subsystem builds as a system whose boundary ports are the interface ports.
+binds. Global parameters reach every node of the instance at the lowest priority. The subsystem
+builds as a system whose boundary ports are the interface ports.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from autoware_system_designer.common.exceptions import ValidationError
+from autoware_system_designer.common.naming import GLOBAL_PARAMETER_LOADER_PACKAGE
 from autoware_system_designer.common.path_utils import canonical_path
 from autoware_system_designer.common.source_location import format_source, source_from_source_map
 from autoware_system_designer.model.config import SystemConfig
@@ -44,7 +46,7 @@ KIND_SYSTEM = "system"
 KIND_SUBSYSTEM = "subsystem"
 
 # The subsystem name becomes the launch file stem, the export directory and the compute unit name.
-_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+SUBSYSTEM_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 _ARGUMENT_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_/]*$")
 # Instance and port names are joined into dot-separated connection endpoints.
 _INSTANCE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -55,6 +57,7 @@ _KNOWN_KEYS = (
     "instance",
     "arguments",
     "variables",
+    "global_parameters",
     "subscribers",
     "publishers",
     "servers",
@@ -67,6 +70,7 @@ _INSTANCE_KEYS = ("name", "entity", "path", "parameter_set")
 _INPUT_SECTIONS = (("subscribers", "subscriber"), ("clients", "client"))
 _OUTPUT_SECTIONS = (("publishers", "publisher"), ("servers", "server"))
 _SYSTEM_LAUNCH_KEYS = ("package", "file", "scoped", "arguments")
+_GLOBAL_PARAMETER_KEYS = ("param_files", "param_values")
 
 
 def is_subsystem_file(path: str) -> bool:
@@ -108,6 +112,8 @@ class SubsystemConfig:
     instance: Dict[str, Any] = field(default_factory=dict)
     arguments: List[SubsystemArgument] = field(default_factory=list)
     variables: List[Dict[str, Any]] = field(default_factory=list)
+    # Parameters every node receives at the lowest priority: {"param_files": [...], "param_values": [...]}
+    global_parameters: Optional[Dict[str, Any]] = None
     # Interface ports by direction: subscribers and clients, publishers and servers.
     inputs: List[SubsystemPort] = field(default_factory=list)
     outputs: List[SubsystemPort] = field(default_factory=list)
@@ -214,6 +220,26 @@ def _parse_variables(reader: _Reader, data: Dict[str, Any], argument_names: set)
     return variables
 
 
+def _parse_global_parameters(reader: _Reader, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Global parameters in the shape a system declares them; values are checked when they are applied."""
+    declared = data.get("global_parameters")
+    if declared is None:
+        return None
+    yaml_path = "/global_parameters"
+    if not isinstance(declared, dict):
+        raise reader.error(yaml_path, "'global_parameters' must be a mapping of 'param_files' and 'param_values'")
+    unknown = sorted(set(declared) - set(_GLOBAL_PARAMETER_KEYS))
+    if unknown:
+        raise reader.error(f"{yaml_path}/{unknown[0]}", f"unknown global parameter key(s) {unknown}")
+    files = declared.get("param_files") or []
+    if not isinstance(files, list) or not all(isinstance(path, str) and path for path in files):
+        raise reader.error(f"{yaml_path}/param_files", "'param_files' must be a list of parameter file paths")
+    values = declared.get("param_values") or []
+    if not isinstance(values, list) or not all(isinstance(entry, dict) for entry in values):
+        raise reader.error(f"{yaml_path}/param_values", "'param_values' must be a list of mappings")
+    return declared if files or values else None
+
+
 def _parse_ports(reader: _Reader, data: Dict[str, Any], sections: Tuple[Tuple[str, str], ...]) -> List[SubsystemPort]:
     """Interface ports of one direction; a name is used once per direction, as on the instance."""
     ports: List[SubsystemPort] = []
@@ -287,22 +313,31 @@ def parse_subsystem(subsystem_path: str) -> SubsystemConfig:
         raise reader.error(f"/{unknown[0]}", f"unknown key(s) {unknown}; supported: {list(_KNOWN_KEYS)}")
 
     name = reader.string(data, "name", "")
-    if not _NAME.match(name):
-        raise reader.error("/name", f"name '{name}' must match {_NAME.pattern}")
+    if not SUBSYSTEM_NAME_PATTERN.match(name):
+        raise reader.error("/name", f"name '{name}' must match {SUBSYSTEM_NAME_PATTERN.pattern}")
     expected_stem = file_path.name[: -len(SUBSYSTEM_SUFFIX)]
     if name != expected_stem:
         raise reader.error("/name", f"name '{name}' differs from the file name '{expected_stem}{SUBSYSTEM_SUFFIX}'")
 
     arguments = _parse_arguments(reader, data)
+    global_parameters = _parse_global_parameters(reader, data)
+    system_launches = _parse_system_launches(reader, data)
+    loaders = [i for i, launch in enumerate(system_launches) if launch.package == GLOBAL_PARAMETER_LOADER_PACKAGE]
+    if global_parameters and loaders:
+        raise reader.error(
+            f"/system_launches/{loaders[0]}/package",
+            f"a subsystem declaring global_parameters must not launch {GLOBAL_PARAMETER_LOADER_PACKAGE}",
+        )
     return SubsystemConfig(
         name=name,
         file_path=file_path,
         instance=_parse_instance(reader, data),
         arguments=arguments,
         variables=_parse_variables(reader, data, {a.name for a in arguments}),
+        global_parameters=global_parameters,
         inputs=_parse_ports(reader, data, _INPUT_SECTIONS),
         outputs=_parse_ports(reader, data, _OUTPUT_SECTIONS),
-        system_launches=_parse_system_launches(reader, data),
+        system_launches=system_launches,
         node_groups=reader.items(data, "node_groups"),
         source_map=source_map,
         raw=data,
@@ -368,4 +403,5 @@ def subsystem_system_config(subsystem: SubsystemConfig, config_registry: Any) ->
         node_groups=subsystem.node_groups or None,
         inputs=_interface_ports(subsystem.inputs),
         outputs=_interface_ports(subsystem.outputs),
+        global_parameters=subsystem.global_parameters,
     )

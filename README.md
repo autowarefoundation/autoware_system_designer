@@ -107,6 +107,11 @@ arguments: # launch arguments of the generated file
 variables: # build-time values, as in a system
   - name: sensor_model
     value: sample_sensor_kit
+global_parameters: # parameters every node receives at the lowest priority, as in a system
+  param_values:
+    - name: use_hardware_timestamp
+      type: bool
+      value: true
 
 subscribers: # external interface: instance ports bound to topics
   - name: concatenated_pointcloud
@@ -138,7 +143,7 @@ node_groups: # as in a system; `external` loads into a container the caller star
     nodes: [/perception/obstacle_segmentation/*]
 ```
 
-The subsystem builds as a system on one compute unit whose boundary ports are the interface ports. An interface port carries the name of the instance port it binds to its topic; instance ports left out keep the topic the design gives them.
+The subsystem builds as a system on one compute unit whose boundary ports are the interface ports. An interface port carries the name of the instance port it binds to its topic; instance ports left out keep the topic the design gives them. `global_parameters` takes the place of a system launch of the global parameter loader; a subsystem declares one or the other.
 
 The generated launch file follows the layout of a hand-written entry launch file:
 
@@ -160,6 +165,17 @@ A subsystem can also be generated outside a package build:
 python3 <autoware_system_designer>/script/generate_subsystem.py <pkg>/design/sensing.subsystem.yaml \
   [--output-root <dir>] [--package <name>] [--workspace-root <dir>] [--source-only] [--exports-dir <dir>]
 ```
+
+##### Components of a system as subsystems
+
+Every component of a system is a subsystem, declared by the system build with no file of its own. Its interface is the boundary ports of the component, bound to the topics the build resolved, and its arguments are the system arguments its nodes use.
+
+- **Launcher**: the launcher of a component, `exports/<system>/launcher/<mode>/<compute unit>/<component>/<component>.launch.xml`, has the subsystem layout: arguments, interface arguments defaulting to the topics of the system, then the nodes. The compute unit launcher includes the launchers of its components and passes arguments only, so the defaults connect the components as the system does. Node parameters stay in the launcher.
+- **Subsystem file**: `exports/<system>/subsystem/<mode>/<component>.subsystem.yaml` declares the component as the system builds it in that mode: the instance, its arguments, the variables and global parameters of the system, the interface and the node groups its nodes load into, each as an `external` group.
+- **Parameter sets**: the subsystem file names the parameter sets of the component, then the parameter sets of the system. A set that reaches no other component is named as it is. A set that also reaches other components is written to `subsystem/<mode>/parameter_set/<set>_<component>_<mode>.parameter_set.yaml` with the entries of this component only. Parameter files are referenced where they are.
+- **Manifest**: `deployment.json` lists the launch file, the arguments, the interface and the subsystem file of each component under `component_subsystems.<mode>.<component>`.
+
+A parameter set of the system applies above the sets of a component; in a subsystem file all sets share one priority and apply in the listed order, which gives the same values as long as the sets of the system come last.
 
 Packages resolve against the workspace install when it exists, otherwise against the sources (`--source-only` forces this). `--package` names the package installing the output, `--workspace-root` the workspace to resolve packages in, and `--exports-dir` keeps the rest of the build output. Parameter files generated during a package build exist only in the install.
 

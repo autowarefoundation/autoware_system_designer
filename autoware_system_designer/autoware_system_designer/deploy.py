@@ -32,6 +32,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+import yaml
+
+from autoware_system_designer.builder.component_subsystems import (
+    PARAMETER_SET_SUFFIX,
+    ComponentSubsystemFiles,
+    component_subsystem_files,
+    component_subsystem_records,
+)
 from autoware_system_designer.builder.compute_units import compute_unit_records, warn_default_communication_domains
 from autoware_system_designer.builder.config.config_registry import ConfigRegistry, format_duplicate_report
 from autoware_system_designer.builder.deployment_instance import DeploymentInstance
@@ -87,6 +95,7 @@ from autoware_system_designer.parser.deployment_parser import (
 from autoware_system_designer.parser.subsystem_parser import (
     KIND_SUBSYSTEM,
     KIND_SYSTEM,
+    SUBSYSTEM_SUFFIX,
     SubsystemConfig,
     is_subsystem_file,
     parse_subsystem,
@@ -126,6 +135,12 @@ class BuildArtifacts:
     subsystem: Optional[Dict[str, Any]] = None
     # Parsed subsystem file; absent for a system and when artifacts are loaded from a manifest.
     subsystem_config: Optional[SubsystemConfig] = field(default=None, metadata={"exclude": True})
+    # Launch-file interface of each component of a system as a subsystem, by mode and component.
+    component_subsystems: Dict[str, Dict[str, Dict[str, Any]]] = field(default_factory=dict)
+    # Subsystem file of each component by mode; absent when artifacts are loaded from a manifest.
+    component_subsystem_files: Dict[str, Dict[str, ComponentSubsystemFiles]] = field(
+        default_factory=dict, metadata={"exclude": True}
+    )
     # Base for tokenized paths in the export files; kept out of the manifest and
     # re-derived on load so exports stay machine-independent.
     workspace_root: Optional[str] = field(default=None, metadata={"exclude": True})
@@ -180,6 +195,7 @@ def load_build_artifacts(output_root_dir: str, system_name: str) -> BuildArtifac
         packages_without_provider=payload.get("packages_without_provider", []),
         kind=payload.get("kind", KIND_SYSTEM),
         subsystem=payload.get("subsystem"),
+        component_subsystems=payload.get("component_subsystems", {}),
     )
 
 
@@ -669,6 +685,8 @@ class DeploymentBuilder:
 
                 if artifacts.subsystem is not None:
                     artifacts.subsystem.setdefault("external_containers", external_containers(deploy_instance))
+                else:
+                    self._derive_component_subsystems(mode_key, mode_system_config, deploy_instance, artifacts)
                 artifacts.mode_keys.append(mode_key)
                 # A subsystem is launched through its entry launch file; it has no unit launchers.
                 artifacts.launch_units[mode_key] = (
@@ -690,6 +708,29 @@ class DeploymentBuilder:
                 if error is e:
                     raise
                 raise error from e
+
+    def _derive_component_subsystems(
+        self,
+        mode_key: str,
+        mode_system_config: SystemConfig,
+        deploy_instance: DeploymentInstance,
+        artifacts: BuildArtifacts,
+    ) -> None:
+        """Record each component of a built mode as a subsystem, with the subsystem file that declares it."""
+        layout = artifacts.layout
+        records = component_subsystem_records(
+            self._structures[mode_key],
+            mode_system_config,
+            _collect_deploy_variable_names(artifacts),
+            f"{layout.launcher_dir_in_package}/{mode_key}",
+        )
+        files = component_subsystem_files(
+            deploy_instance, mode_system_config, records, self.config_registry, self._package_paths, mode_key
+        )
+        for name in files:
+            records[name]["subsystem_file"] = f"{layout.subsystem_dir_in_package}/{mode_key}/{name}{SUBSYSTEM_SUFFIX}"
+        artifacts.component_subsystems[mode_key] = records
+        artifacts.component_subsystem_files[mode_key] = files
 
     def _check_used_duplicates(self) -> None:
         """Strict gate on duplicated names, raised once every mode has been built and reported."""
@@ -900,6 +941,7 @@ def generate_launchers(artifacts: BuildArtifacts) -> None:
             forward_args=deploy_variable_names,
             compute_units=compute_units,
             domain_ids=compute_unit_domain_ids(metadata),
+            mode=mode_key,
         )
 
         logger.info(f"Generated launcher for mode: {mode_key}")
@@ -925,6 +967,43 @@ def generate_domain_bridge_configs(artifacts: BuildArtifacts) -> List[str]:
     for mode_key, _data, metadata in _iter_mode_payloads(artifacts):
         mode_dir = export_path(artifacts.layout.domain_bridge_dir, mode_key)
         output_paths.extend(write_domain_bridge_configs(metadata.get("domain_bridges", []), mode_dir))
+    return output_paths
+
+
+def export_component_subsystems(artifacts: BuildArtifacts) -> List[str]:
+    """Write the subsystem file of each system component per mode, with the parameter sets narrowed to it.
+
+    ``subsystem/<mode>/<component>.subsystem.yaml`` declares the component as the system builds it;
+    a parameter set of the system that also reaches other components is written beside it, holding
+    the entries of this component only.
+    """
+    # The tree is wholly generated; files of components or modes gone from the design go with it.
+    shutil.rmtree(artifacts.layout.subsystem_dir, ignore_errors=True)
+    system_file = os.path.basename(artifacts.system_file or "")
+    output_paths: List[str] = []
+
+    def write(path: str, header: str, data: Dict[str, Any]) -> None:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(f"# {header}\n")
+            yaml.safe_dump(data, f, sort_keys=False, default_flow_style=False, width=1000)
+        output_paths.append(path)
+
+    for mode_key, files in artifacts.component_subsystem_files.items():
+        mode_dir = export_path(artifacts.layout.subsystem_dir, mode_key)
+        for name, component_files in files.items():
+            origin = f"auto-generated by the autoware_system_designer from {system_file}, mode '{mode_key}'"
+            write(
+                export_path(mode_dir, f"{name}{SUBSYSTEM_SUFFIX}"),
+                f"Subsystem of component '{name}', {origin}",
+                component_files.subsystem,
+            )
+            for set_name, data in component_files.parameter_sets.items():
+                write(
+                    export_path(mode_dir, "parameter_set", f"{set_name}{PARAMETER_SET_SUFFIX}.yaml"),
+                    f"Parameter set narrowed to component '{name}', {origin}",
+                    data,
+                )
     return output_paths
 
 
