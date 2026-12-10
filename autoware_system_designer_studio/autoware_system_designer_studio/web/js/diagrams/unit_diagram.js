@@ -102,6 +102,19 @@
     return node;
   }
 
+  // Shape of a line moved sideways by `by`, a turn to the channel beside its own.
+  function shifted(shape, by) {
+    if (!by) return shape;
+    if (!shape.turn) return { ...shape, y1: shape.y1 + by, y2: shape.y2 + by };
+    const down = shape.y2 > shape.y1 ? 1 : -1;
+    return {
+      ...shape,
+      y1: shape.y1 - down * by,
+      y2: shape.y2 + down * by,
+      x: shape.x + shape.facing * by,
+    };
+  }
+
   // Rate label of a flow or a line: its bit rate, and the count of its flows or topics without a rate.
   function rateLabel(rated) {
     if (!rated) return "";
@@ -183,44 +196,162 @@
     return node.name;
   }
 
-  // Flows a selection lights: its own, those of a unit or a peripheral, or those on a segment or a connection.
-  function litFlows(topology, selection) {
-    const keys = new Set();
-    if (!selection) return keys;
-    const add = (flow) => keys.add(wiring.flowKey(flow));
-    const each = (test) =>
-      topology.segments.forEach((segment) =>
-        ["ab", "ba"].forEach((lane) =>
-          segment.lanes[lane].flows.filter(test).forEach(add),
-        ),
-      );
-    if (selection.type === "flow") keys.add(selection.id);
-    if (selection.type === "unit")
-      each((f) =>
-        [f.source, f.target].some((end) => end.name === selection.id),
-      );
-    if (selection.type === "peripheral")
-      each((f) => f.kind === "peripheral" && f.source.name === selection.id);
-    if (selection.type === "gateway")
-      each(
-        (f) =>
-          f.kind === "peripheral" &&
-          f.source.name === selection.peripheral &&
-          f.nodes.includes(selection.id),
-      );
-    topology.segments.forEach((segment) => {
-      const chosen =
-        (selection.type === "segment" && segment.id === selection.id) ||
-        (selection.type === "connection" &&
-          segment.connection === selection.id);
-      if (chosen)
-        ["ab", "ba"].forEach((lane) => segment.lanes[lane].flows.forEach(add));
-    });
-    return keys;
+  // End of a segment its directions are named from: its unit or gateway node, else its
+  // device port, else its peripheral, else its first end.
+  function referenceEnd(topology, segment) {
+    const rank = (anchor) =>
+      ({ unit: 0, gateway: 0, port: 1, peripheral: 2 })[
+        topology.nodes.get(anchor.node).kind
+      ] ?? 3;
+    return rank(segment.b) < rank(segment.a) ? segment.b : segment.a;
   }
 
-  // Rates of the sources of the lit flows on each line (`<segment>|<lane>`), each source
-  // once; null for a source none of whose lit flows is rated.
+  // Tone of each direction of a segment: `out`, away from its reference end, `in`, towards it.
+  function laneTones(topology, segment) {
+    const first = referenceEnd(topology, segment) === segment.a;
+    return { ab: first ? "out" : "in", ba: first ? "in" : "out" };
+  }
+
+  // Tones of the flows a selection lights, per flow key one for each step of its way:
+  // `out`, away from the selection, or `in`, towards it. A flow of a unit, a peripheral,
+  // a gateway node or a device with units keeps the tone of the end it has there. A flow
+  // through a switch or over a bus comes in up to it and goes out from it. A flow through
+  // a port keeps the tone of its direction there, into or out of the device, and a flow
+  // over a segment or a link that of its direction there, named from the reference end.
+  function flowTones(topology, selection) {
+    const tones = new Map();
+    if (!selection) return tones;
+    const { nodes, segments, paths, flows } = topology;
+    const { type, id } = selection;
+    const whole = (path, tone) => path.map(() => tone);
+    const through = (node) => (flow, path) => {
+      const arrival = path.findIndex(
+        (step) => step.to.node === node && step.from.node !== node,
+      );
+      return arrival < 0
+        ? null
+        : path.map((_, index) => (index <= arrival ? "in" : "out"));
+    };
+    const over = (chosen) => (flow, path) => {
+      const step = path.find((item) => chosen(segments.get(item.segment)));
+      return (
+        step &&
+        whole(path, laneTones(topology, segments.get(step.segment))[step.lane])
+      );
+    };
+    // Device of a flow's end; a gateway node is on the device of the point before it.
+    const deviceAt = (anchor, before) => {
+      const node = nodes.get(anchor.node);
+      if (node.kind !== "gateway") return node.device;
+      const via = nodes.get(before.node);
+      return via.inside || via.device;
+    };
+    const ended = (step) =>
+      ["unit", "gateway"].includes(nodes.get(step.to.node).kind);
+    const rule = {
+      flow: (flow, path, key) => key === id && whole(path, "out"),
+      unit: (flow, path) =>
+        flow.target.name === id
+          ? whole(path, "in")
+          : flow.kind !== "peripheral" &&
+            flow.source.name === id &&
+            whole(path, "out"),
+      peripheral: (flow, path) =>
+        flow.kind === "peripheral" &&
+        flow.source.name === id &&
+        whole(path, "out"),
+      gateway: (flow, path) =>
+        flow.kind === "peripheral" &&
+        flow.source.name === selection.peripheral &&
+        flow.nodes.includes(id) &&
+        whole(path, "in"),
+      device: nodes.has(`switch:${id}`)
+        ? through(`switch:${id}`)
+        : (flow, path) =>
+            deviceAt(path[0].from) === id
+              ? whole(path, "out")
+              : path.some(
+                  (step) => ended(step) && deviceAt(step.to, step.from) === id,
+                ) && whole(path, "in"),
+      connection: nodes.has(`bus:${id}`)
+        ? through(`bus:${id}`)
+        : over((segment) => segment.connection === id),
+      segment: over((segment) => segment.id === id),
+      port: (flow, path) => {
+        const step = path.find(
+          (item) =>
+            OUTSIDE.has(segments.get(item.segment).kind) &&
+            [item.from.node, item.to.node].includes(id),
+        );
+        return step && whole(path, step.to.node === id ? "in" : "out");
+      },
+    }[type];
+    if (!rule) return tones;
+    paths.forEach((path, key) => {
+      const found = rule(flows.get(key), path, key);
+      if (found) tones.set(key, found);
+    });
+    return tones;
+  }
+
+  // What the tones of a selection stand for; null for a selection of one direction.
+  function toneNames(topology, selection) {
+    if (!selection) return null;
+    const { type, id } = selection;
+    const ends = (name) => ({ out: `from ${name}`, in: `to ${name}` });
+    const sides = (segment) => {
+      if (!segment) return null;
+      const from = referenceEnd(topology, segment);
+      const to = from === segment.a ? segment.b : segment.a;
+      const name = (anchor) => anchorName(topology, anchor);
+      return {
+        out: `${name(from)} → ${name(to)}`,
+        in: `${name(to)} → ${name(from)}`,
+      };
+    };
+    if (["unit", "peripheral", "gateway", "device"].includes(type))
+      return ends(id);
+    if (type === "port") {
+      const node = topology.nodes.get(id);
+      return (
+        node && { out: `out of ${node.device}`, in: `into ${node.device}` }
+      );
+    }
+    if (type === "segment") return sides(topology.segments.get(id));
+    if (type === "connection") {
+      const bus = topology.nodes.get(`bus:${id}`);
+      return bus
+        ? ends(bus.name)
+        : sides(
+            [...topology.segments.values()].find(
+              (segment) => segment.connection === id,
+            ),
+          );
+    }
+    return null;
+  }
+
+  // Flows a selection lights.
+  function litFlows(topology, selection) {
+    return new Set(flowTones(topology, selection).keys());
+  }
+
+  // Rates of the sources of some flows of a line, each source once; null for a source
+  // none of whose flows is rated.
+  function sourceRates(topology, flows) {
+    const sent = new Map();
+    flows.forEach((flow) => {
+      const source = topology.sources.get(wiring.flowKey(flow));
+      const rate = sent.get(source) ?? null;
+      sent.set(
+        source,
+        flow.bitrate === null ? rate : Math.max(rate ?? 0, flow.bitrate),
+      );
+    });
+    return [...sent.values()];
+  }
+
+  // Rates of the sources of the lit flows on each line (`<segment>|<lane>`).
   function litSources(topology, keys) {
     const sources = new Map();
     topology.segments.forEach((segment) =>
@@ -228,17 +359,8 @@
         const lit = segment.lanes[lane].flows.filter((flow) =>
           keys.has(wiring.flowKey(flow)),
         );
-        if (!lit.length) return;
-        const sent = new Map();
-        lit.forEach((flow) => {
-          const source = topology.sources.get(wiring.flowKey(flow));
-          const rate = sent.get(source) ?? null;
-          sent.set(
-            source,
-            flow.bitrate === null ? rate : Math.max(rate ?? 0, flow.bitrate),
-          );
-        });
-        sources.set(`${segment.id}|${lane}`, [...sent.values()]);
+        if (lit.length)
+          sources.set(`${segment.id}|${lane}`, sourceRates(topology, lit));
       }),
     );
     return sources;
@@ -263,6 +385,36 @@
     litSources(topology, keys).forEach((sent, lane) =>
       widths.set(lane, scale.line(sent)),
     );
+    return widths;
+  }
+
+  // Width the lit flows of each tone take of each line.
+  function toneWidths(topology, tones, scale) {
+    const lanes = new Map();
+    tones.forEach((steps, key) =>
+      topology.paths.get(key).forEach((step, index) => {
+        const id = `${step.segment}|${step.lane}`;
+        if (!lanes.has(id)) lanes.set(id, { in: new Set(), out: new Set() });
+        lanes.get(id)[steps[index]].add(key);
+      }),
+    );
+    const widths = new Map();
+    lanes.forEach((keys, id) => {
+      const cut = id.lastIndexOf("|");
+      const held = topology.segments.get(id.slice(0, cut)).lanes[
+        id.slice(cut + 1)
+      ].flows;
+      const width = (lit) =>
+        lit.size
+          ? scale.line(
+              sourceRates(
+                topology,
+                held.filter((flow) => lit.has(wiring.flowKey(flow))),
+              ),
+            )
+          : 0;
+      widths.set(id, { in: width(keys.in), out: width(keys.out) });
+    });
     return widths;
   }
 
@@ -1365,7 +1517,10 @@
     // Path of a line or of a share of it, `width` wide about its centre line.
     function trace(node, shape, width) {
       if (shape.turn) node.setAttribute("stroke-width", width);
-      else node.setAttribute("d", bandPath(shape, width));
+      node.setAttribute(
+        "d",
+        shape.turn ? turnPath(shape) : bandPath(shape, width),
+      );
     }
 
     function draw() {
@@ -1479,6 +1634,10 @@
       shape.ports.forEach((port) => {
         if (port.virtual) return;
         const mark = bar(port, "ee-flow-port");
+        mark.dataset.port = port.id;
+        mark.addEventListener("click", (e) =>
+          pick({ type: "port", id: port.id }, e),
+        );
         const title = svg("title");
         title.textContent = `${port.device}.${port.name}`;
         mark.appendChild(title);
@@ -1578,9 +1737,16 @@
         path.dataset.segment = line.id;
         if (line.load) path.dataset.load = line.load;
         wires.appendChild(path);
-        const share = svg("path", { d: line.d }, `ee-flow-share ${form}`);
-        share.dataset.share = `${line.id}|${line.lane}`;
-        layers.shares.appendChild(share);
+        ["in", "out"].forEach((tone) => {
+          const share = svg(
+            "path",
+            { d: line.d },
+            `ee-flow-share ${form} tone-${tone}`,
+          );
+          share.dataset.share = `${line.id}|${line.lane}`;
+          share.dataset.tone = tone;
+          layers.shares.appendChild(share);
+        });
         if (line.arrow) {
           const { x, y, sign } = line.arrow;
           const half = Math.max(G.arrowHalf, line.width / 2);
@@ -1636,6 +1802,7 @@
         segment: "data-segment",
         peripheral: "data-peripheral",
         gateway: "data-gateway",
+        port: "data-port",
       }[selection?.type];
       if (attribute)
         root.querySelectorAll(`[${attribute}]`).forEach((node) => {
@@ -1643,46 +1810,63 @@
             node.classList.add("selected");
         });
 
-      // The lit flows fill their share of each line; a focused peripheral lights its flows when nothing else does.
-      let keys = litFlows(shape.topology, selection);
-      if (!keys.size && focus)
-        keys = litFlows(shape.topology, { type: "peripheral", id: focus });
-      const rates = litRates(shape.topology, keys);
-      const widths = litWidths(shape.topology, keys, shape.scale);
+      // The lit flows fill their share of each line in the colour of their tone, the flows
+      // towards the selection beside those away from it; a focused peripheral lights its
+      // flows when nothing else does.
+      let tones = flowTones(shape.topology, selection);
+      if (!tones.size && focus)
+        tones = flowTones(shape.topology, { type: "peripheral", id: focus });
+      const rates = litRates(shape.topology, new Set(tones.keys()));
+      const widths = toneWidths(shape.topology, tones, shape.scale);
       const lineOf = new Map(
         shape.lines.map((line) => [`${line.id}|${line.lane}`, line]),
       );
+      // Tone a line shows where it holds one alone.
+      const toneOf = (lane) => {
+        const held = widths.get(lane);
+        return held && held.in && !held.out ? "in" : "out";
+      };
       root.classList.toggle("picked", rates.size > 0);
       root.querySelectorAll("[data-lane]").forEach((node) => {
-        node.classList.toggle("lit", rates.has(node.dataset.lane));
+        const lit = rates.has(node.dataset.lane);
+        node.classList.toggle("lit", lit);
+        if (lit) node.dataset.tone = toneOf(node.dataset.lane);
+        else delete node.dataset.tone;
       });
       root.querySelectorAll("[data-share]").forEach((node) => {
-        const lit = rates.has(node.dataset.share);
-        node.style.display = lit ? "" : "none";
-        if (!lit) return;
-        const line = lineOf.get(node.dataset.share);
+        const lane = node.dataset.share;
+        const held = widths.get(lane);
+        const own = held?.[node.dataset.tone] ?? 0;
+        node.style.display = own ? "" : "none";
+        if (!own) return;
+        const line = lineOf.get(lane);
+        const fit = Math.min(1, line.width / (held.in + held.out));
+        const side = node.dataset.tone === "in" ? -1 : 1;
         trace(
           node,
-          line.shape,
-          Math.min(line.width, widths.get(node.dataset.share)),
+          shifted(line.shape, (side * fit * (held.in + held.out - own)) / 2),
+          fit * own,
         );
-        node.classList.toggle(
-          "unrated",
-          rates.get(node.dataset.share) === null,
-        );
+        node.classList.toggle("unrated", rates.get(lane) === null);
       });
       const labels = new Map(shape.labels.map((label) => [label.id, label]));
       root.querySelectorAll("[data-label]").forEach((node) => {
         const label = labels.get(node.dataset.label);
-        node.textContent = label.parts
-          .map((part) => {
+        node.replaceChildren(
+          ...label.parts.map((part, index) => {
             const lane = `${label.id}|${part.lane}`;
             const own = rates.has(lane)
               ? `${wiring.formatBitrate(rates.get(lane)) || "?"}/`
               : "";
-            return `${part.arrow} ${own}${part.text}`;
-          })
-          .join("  ");
+            const span = svg(
+              "tspan",
+              { dx: index ? 8 : 0 },
+              rates.has(lane) ? `tone-${toneOf(lane)}` : "",
+            );
+            span.textContent = `${part.arrow} ${own}${part.text}`;
+            return span;
+          }),
+        );
         node.classList.toggle(
           "lit",
           label.parts.some((part) => rates.has(`${label.id}|${part.lane}`)),
@@ -1729,5 +1913,9 @@
   wiring.litFlows = litFlows;
   wiring.litRates = litRates;
   wiring.litWidths = litWidths;
+  wiring.flowTones = flowTones;
+  wiring.toneNames = toneNames;
+  wiring.laneTones = laneTones;
+  wiring.toneWidths = toneWidths;
   wiring.unitDiagram = unitDiagram;
 })();

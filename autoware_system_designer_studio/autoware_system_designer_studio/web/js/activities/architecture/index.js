@@ -43,6 +43,7 @@
   const HOME_VIEW = {
     unit: "units",
     segment: "units",
+    port: "units",
     gateway: "units",
     network: "networks",
     flow: "units",
@@ -63,6 +64,32 @@
     box.appendChild(element("div", "info-title", title));
     box.append(...children.filter(Boolean));
     return box;
+  }
+
+  // Marks a card with the colour of a tone of the lit flows.
+  function toned(box, tone) {
+    box.firstChild.prepend(element("span", `ee-tone tone-${tone}`));
+    return box;
+  }
+
+  // What the colours of the lit flows of a selection stand for, the tones it lights alone.
+  function toneCard(topology, selection) {
+    const names = topology && wiring.toneNames(topology, selection);
+    if (!names) return null;
+    const lit = new Set(
+      [...wiring.flowTones(topology, selection).values()].flat(),
+    );
+    const rows = ["out", "in"]
+      .filter((tone) => lit.has(tone))
+      .map((tone) => {
+        const line = element("div", "info-row");
+        line.append(
+          element("span", `ee-tone tone-${tone}`),
+          element("span", "info-value", names[tone]),
+        );
+        return line;
+      });
+    return rows.length ? card("Lit flows", ...rows) : null;
   }
 
   const endpointLabel = (e) =>
@@ -247,9 +274,55 @@
         environment?.provides?.length &&
           row("Provides", environment.provides.join(", ")),
       ),
-      listed("In", flows.inputs, "source"),
-      listed("Out", flows.outputs, "target"),
+      toned(listed("In", flows.inputs, "source"), "in"),
+      toned(listed("Out", flows.outputs, "target"), "out"),
     ];
+  }
+
+  // A port of a device: its interface, and the flows into and out of the device by it.
+  function portCards(model, mode, topology, id, showFlow) {
+    const node = topology?.nodes.get(id);
+    if (!node) return [];
+    const port = model.byId
+      .get(node.holder)
+      ?.interfaces.find((i) => i.name === node.name);
+    const tones = wiring.flowTones(topology, { type: "port", id });
+    const listed = (title, tone) => {
+      const flows = (model.analysis.get(mode)?.flows || []).filter(
+        (flow) => tones.get(wiring.flowKey(flow))?.[0] === tone,
+      );
+      return (
+        flows.length &&
+        toned(
+          card(
+            title,
+            ...flows.map((flow) => {
+              const group = element("div", "info-group");
+              group.append(
+                flowLink(flow, showFlow),
+                row("Rate", flowRate(flow)),
+              );
+              return group;
+            }),
+          ),
+          tone,
+        )
+      );
+    };
+    return [
+      card(
+        node.virtual ? node.device : `${node.holder}.${node.name}`,
+        row("Device", node.holder),
+        port && row("Type", port.type),
+        port && row("Capacity", capacityLabel(port.bitrate)),
+        port?.mtu && row("MTU", String(port.mtu)),
+        ...(port?.attachments || []).map((a) =>
+          row(a.network, a.address || "no address"),
+        ),
+      ),
+      listed(`Into ${node.device}`, "in"),
+      listed(`Out of ${node.device}`, "out"),
+    ].filter(Boolean);
   }
 
   // A stretch of the flows' way: what it is, and per direction its rate with
@@ -288,15 +361,19 @@
     ].forEach(([lane, from, to]) => {
       const { rate, unrated, flows } = segment.lanes[lane];
       if (!flows.length) return;
-      const box = card(
-        `${name(from)} → ${name(to)}`,
-        row(
-          "Rate",
-          wiring.rateLabel({ rate, unrated }) + (rate ? "bit/s" : ""),
+      const tone = wiring.laneTones(topology, segment)[lane];
+      const box = toned(
+        card(
+          `${name(from)} → ${name(to)}`,
+          row(
+            "Rate",
+            wiring.rateLabel({ rate, unrated }) + (rate ? "bit/s" : ""),
+          ),
+          connection?.bitrate &&
+            rate !== null &&
+            row("Utilization", percent(rate / connection.bitrate)),
         ),
-        connection?.bitrate &&
-          rate !== null &&
-          row("Utilization", percent(rate / connection.bitrate)),
+        tone,
       );
       // Flows of one source carry the same data, sent once.
       const sourceOf = (flow) => topology.sources.get(wiring.flowKey(flow));
@@ -309,7 +386,7 @@
             rate && flow.bitrate !== null ? flow.bitrate / rate : null;
           const group = element("div", "info-group");
           const bar = element("div", "ee-share-bar");
-          const fill = element("div", "ee-share-fill");
+          const fill = element("div", `ee-share-fill tone-${tone}`);
           fill.style.width = `${Math.round((share || 0) * 100)}%`;
           bar.appendChild(fill);
           group.append(
@@ -755,6 +832,14 @@
             target.id,
             showFlow,
           );
+        else if (target?.type === "port")
+          cards = portCards(
+            model,
+            mode,
+            unitsDiagram.topology(),
+            target.id,
+            showFlow,
+          );
         else if (target?.type === "network")
           cards = networkCards(model, target.id);
         else if (target?.type === "flow")
@@ -765,10 +850,30 @@
           cards = peripheralCards(model, mode, target.id, openNode);
         else if (target?.type === "gateway")
           cards = peripheralCards(model, mode, target.peripheral, openNode);
+        // The colours of the lit flows, for a selection whose cards do not name them.
+        const legend =
+          viewOf() === "units" &&
+          !["unit", "segment", "port"].includes(target?.type) &&
+          toneCard(unitsDiagram.topology(), target);
+        if (legend) cards.splice(1, 0, legend);
         details.replaceChildren(...cards);
         details.hidden = !cards.length;
         empty.hidden = !!cards.length;
       }
+
+      // Escape drops the selection with the flow, network and peripheral it lights.
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (store.get("activity") !== "architecture" || !model) return;
+        if (
+          document.querySelector(".popup-overlay.open, #settings-overlay.open")
+        )
+          return;
+        if (event.target.closest?.("input, textarea, select")) return;
+        selected = null;
+        ["flow", "network", "peripheral"].forEach((key) => store.set(key, ""));
+        select(null);
+      });
 
       const highlights = segmented(HIGHLIGHTS, (value) =>
         store.navigate({ highlight: value }),
@@ -786,7 +891,7 @@
       // Width scale of the flows diagram, its reading in the tooltip.
       const widths = element("div", "ee-legend");
       widths.title =
-        "The diagram reads as a Sankey diagram. Each direction of a stretch is a line with its arrow, as wide as the bit rates of its sources together, so the lines that merge at a port add up to the line that leaves it. A source takes its share of the busiest line on the linear scale, with a least width, or a step per decade on the log scale. +n? counts flows without a known rate; a pale line has none, a dashed line stays inside one device. Hardware traffic is on the left, topics between units on the right. A selection fills the share its flows take of every line they go over.";
+        "The diagram reads as a Sankey diagram. Each direction of a stretch is a line with its arrow, as wide as the bit rates of its sources together, so the lines that merge at a port add up to the line that leaves it. A source takes its share of the busiest line on the linear scale, with a least width, or a step per decade on the log scale. +n? counts flows without a known rate; a pale line has none, a dashed line stays inside one device. Hardware traffic is on the left, topics between units on the right. A selection fills the share its flows take of every line they go over, in one colour for the flows away from it and another for those towards it; a link names its directions from its unit, else its device port.";
       const scales = segmented(SCALES, (value) =>
         store.navigate({ scale: value }),
       );
@@ -806,8 +911,9 @@
                 SD.linkLoad
                   .roundRates(scale.most, 4)
                   .map((rate) => [rate, scale.width(rate)]),
+                { square: true },
               )
-            : SD.linkLoad.legend(base, step),
+            : SD.linkLoad.legend(base, step, { square: true }),
         );
       }
       const note = element("p", "panel-note");

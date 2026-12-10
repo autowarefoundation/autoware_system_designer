@@ -11,6 +11,9 @@
   --wiring-lit-2: #1f8a70;
   --wiring-lit-3: #d6336c;
   --wiring-lit-4: #b7791f;
+  /* Lit flows away from the selection and towards it */
+  --wiring-flow-out: #e8590c;
+  --wiring-flow-in: var(--wiring-lit-0);
 }
 
 [data-theme="dark"] {
@@ -21,6 +24,7 @@
   --wiring-lit-2: #5cc8a8;
   --wiring-lit-3: #f783ac;
   --wiring-lit-4: #e0a84f;
+  --wiring-flow-out: #ff922b;
 }
 
 .wiring-scroll {
@@ -264,6 +268,12 @@
   fill: var(--bg-secondary);
   stroke: var(--text-secondary);
   stroke-width: 1.5;
+  cursor: pointer;
+}
+
+.ee-flow-port.selected {
+  fill: var(--border-active);
+  stroke: var(--border-active);
 }
 
 .ee-port-label {
@@ -334,19 +344,28 @@
 }
 
 .unit-diagram.picked .ee-flow-arrow.lit {
-  color: var(--wiring-lit-0);
+  color: var(--wiring-flow-out);
   opacity: 1;
 }
 
+.unit-diagram.picked .ee-flow-arrow.lit[data-tone="in"] {
+  color: var(--wiring-flow-in);
+}
+
 .ee-flow-share {
+  color: var(--wiring-flow-out);
   fill: none;
-  stroke: var(--wiring-lit-0);
+  stroke: currentColor;
   stroke-linecap: butt;
   pointer-events: none;
 }
 
+.ee-flow-share.tone-in {
+  color: var(--wiring-flow-in);
+}
+
 .ee-flow-share.band {
-  fill: var(--wiring-lit-0);
+  fill: currentColor;
   stroke: none;
 }
 
@@ -366,8 +385,29 @@
   opacity: 0.3;
 }
 
-.unit-diagram.picked .unit-rate.lit {
-  fill: var(--wiring-lit-0);
+.unit-diagram.picked .unit-rate.lit .tone-out {
+  fill: var(--wiring-flow-out);
+}
+
+.unit-diagram.picked .unit-rate.lit .tone-in {
+  fill: var(--wiring-flow-in);
+}
+
+/* Colour of a tone of the lit flows, in the inspector */
+.ee-tone {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--wiring-flow-out);
+  flex: none;
+  align-self: center;
+}
+
+.ee-tone.tone-in,
+.ee-share-fill.tone-in {
+  background: var(--wiring-flow-in);
 }
 
 /* Share of a line's rate a flow takes, in the inspector */
@@ -379,7 +419,7 @@
 
 .ee-share-fill {
   height: 100%;
-  background: var(--wiring-lit-0);
+  background: var(--wiring-flow-out);
 }
 
 /* Gateway ports: one per node of a unit that talks to a peripheral's hardware */

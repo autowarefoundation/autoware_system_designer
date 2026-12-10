@@ -917,6 +917,90 @@ test("a segment sums the flows of each direction", () => {
   );
 });
 
+test("a selection lights its flows in the tone of their direction", () => {
+  const { model, topology } = routed();
+  const tones = (selection) =>
+    new Map(
+      [...wiring.flowTones(topology, selection)].map(([key, steps]) => [
+        key,
+        [...new Set(steps)].join(">"),
+      ]),
+    );
+  // A unit: the flows from it go out, those to it come in.
+  assert.deepEqual([...tones({ type: "unit", id: "camera_ecu_1" })].sort(), [
+    ["u:camera_ecu_1>main_ecu", "out"],
+    ["u:main_ecu>camera_ecu_1", "in"],
+    ["u:vehicle_ecu>camera_ecu_1", "in"],
+  ]);
+  // A device with units takes the flows of its units, a peripheral's device those it sends.
+  const device = tones({ type: "device", id: "ecu_1" });
+  assert.equal(device.get("u:main_ecu>camera_ecu_1"), "out");
+  assert.equal(device.get("u:camera_ecu_1>main_ecu"), "in");
+  assert.equal(device.get("p:lidar>main_ecu"), "in");
+  assert.equal(
+    tones({ type: "device", id: "vcu" }).get("p:vcu>vehicle_ecu"),
+    "out",
+  );
+  // A switch and a bus: every flow through them comes in up to them and goes out after.
+  const hub = tones({ type: "device", id: "hub_10g" });
+  assert.equal(hub.get("u:main_ecu>camera_ecu_1"), "in>out");
+  assert.equal(hub.has("p:vcu>vehicle_ecu"), false);
+  const hubSteps = wiring
+    .flowTones(topology, { type: "device", id: "hub_10g" })
+    .get("u:main_ecu>camera_ecu_1");
+  const arrival = topology.paths
+    .get("u:main_ecu>camera_ecu_1")
+    .findIndex((step) => step.to.node === "switch:hub_10g");
+  assert.deepEqual(
+    hubSteps.map((tone) => tone === "in"),
+    hubSteps.map((_, index) => index <= arrival),
+  );
+  assert.equal(
+    tones({ type: "connection", id: "c34" }).get("p:vcu>vehicle_ecu"),
+    "in>out",
+  );
+  // A link names its directions from its device port: out away from it, in towards it.
+  const link = [...topology.segments.values()].find(
+    (segment) => segment.connection === "c4",
+  );
+  const leaving = link.a.node === "port:ecu_1.eth6" ? "ab" : "ba";
+  assert.equal(wiring.laneTones(topology, link)[leaving], "out");
+  const over = tones({ type: "segment", id: link.id });
+  assert.equal(over.get("u:main_ecu>camera_ecu_1"), "out");
+  assert.equal(over.get("u:camera_ecu_1>main_ecu"), "in");
+  assert.deepEqual(
+    wiring.toneNames(topology, { type: "segment", id: link.id }),
+    {
+      out: "ecu_1.eth6 → hub_10g",
+      in: "hub_10g → ecu_1.eth6",
+    },
+  );
+  // A port: out of its device and into it.
+  const port = tones({ type: "port", id: "port:ecu_1.eth6" });
+  assert.deepEqual([...over].sort(), [...port].sort());
+  assert.deepEqual(
+    wiring.toneNames(topology, { type: "port", id: "port:ecu_1.eth6" }),
+    { out: "out of ecu_1", in: "into ecu_1" },
+  );
+  // Each tone takes its own width of a line.
+  const { scale, lines } = wiring.unitLayout(model, "default");
+  const widths = wiring.toneWidths(
+    topology,
+    wiring.flowTones(topology, { type: "unit", id: "camera_ecu_1" }),
+    scale,
+  );
+  const back = leaving === "ab" ? "ba" : "ab";
+  // Both flows that leave the device by the link head for the unit.
+  assert.deepEqual(widths.get(`${link.id}|${leaving}`), {
+    in: lines.find((line) => line.id === link.id && line.lane === leaving)
+      .width,
+    out: 0,
+  });
+  assert.equal(widths.get(`${link.id}|${back}`).in, 0);
+  assert.ok(widths.get(`${link.id}|${back}`).out > 0);
+  assert.equal(wiring.flowTones(topology, null).size, 0);
+});
+
 test("the share of a line is the width of the sources of its lit flows", () => {
   const { model, topology } = routed();
   const { scale, lines } = wiring.unitLayout(model, "default");

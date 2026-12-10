@@ -114,9 +114,14 @@ width of a source and shows its legend: a linear scale, the share of the busiest
 width, or with `?scale=log` a decade per step from 10 kbit/s to 10 Gbit/s. A line without a known rate is pale, one at 70 % of the capacity of its connection or over
 it is marked, and units of one device are joined by a dashed line. A flow without a route on the
 wiring joins its ends directly. Selecting a flow (`?flow=`, listed busiest first in the side
-panel), a unit, a peripheral, a gateway port, a bus or a line lights the flows concerned: each
-line they go over turns pale at its full width and the share those flows take of it is filled, the
-label giving their rate over the total, while the rest dims; width stands for the rate alone. The
+panel), a unit, a device, a switch, a port of a device, a peripheral, a gateway port, a bus or a
+line lights the flows concerned: each line they go over turns pale at its full width and the share
+those flows take of it is filled, the label giving their rate over the total, while the rest dims;
+width stands for the rate alone. The fill is coloured by direction, one colour for the flows away
+from the selection and another for those towards it: the flows from and to a unit or a device, the
+way of each flow up to a switch or a bus and on from it, the flows out of and into the device of a
+port. A line names its two directions from its unit, else its device port, else its peripheral;
+the inspector shows what each colour stands for. Escape drops the selection. The
 inspector of a line lists per direction its rate, utilization and flows with the share of each,
 that of a flow its topics with their frequency (bit rate only when measured), and that of a unit
 its flows in and out. The mode's newest system measurement
