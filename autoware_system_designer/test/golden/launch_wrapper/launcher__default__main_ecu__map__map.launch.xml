@@ -7,7 +7,9 @@
 
   <!-- Instance -->
   <!-- Node: /map -->
-  <include file="$(find-pkg-share wrapper_pkg)/launch/map_loader.launch.xml">
-    <arg name="map_file" value="/opt/maps/lanelet2_map.osm"/>
-  </include>
+  <group>
+    <include file="$(find-pkg-share wrapper_pkg)/launch/map_loader.launch.xml">
+      <arg name="map_file" value="/opt/maps/lanelet2_map.osm"/>
+    </include>
+  </group>
 </launch>

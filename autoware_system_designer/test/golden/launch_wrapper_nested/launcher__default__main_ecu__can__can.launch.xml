@@ -11,9 +11,11 @@
       <push-ros-namespace namespace="can"/>
 
       <!-- Node: /vehicle/can/receiver -->
-      <include file="$(find-pkg-share nested_wrapper_pkg)/launch/can_receiver.launch.py">
-        <arg name="frames_topic" value="~/frames"/>
-      </include>
+      <group>
+        <include file="$(find-pkg-share nested_wrapper_pkg)/launch/can_receiver.launch.py">
+          <arg name="frames_topic" value="~/frames"/>
+        </include>
+      </group>
 
       <!-- Node: /vehicle/can/user -->
       <node pkg="nested_wrapper_pkg" exec="can_user_node" name="user" output="screen">

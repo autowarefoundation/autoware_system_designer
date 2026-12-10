@@ -13,9 +13,9 @@
     <group>
       <set_parameter name="use_sim_time" value="false"/>
       <set_parameter name="vehicle_code" value="&#39;001&#39;"/>
-    <include file="$(find-pkg-share global_wrapper_pkg)/launch/map_loader.launch.xml">
-      <arg name="map_file" value="/opt/maps/lanelet2_map.osm"/>
-    </include>
+      <include file="$(find-pkg-share global_wrapper_pkg)/launch/map_loader.launch.xml">
+        <arg name="map_file" value="/opt/maps/lanelet2_map.osm"/>
+      </include>
     </group>
   </group>
 </launch>

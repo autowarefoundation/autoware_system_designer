@@ -38,55 +38,60 @@
 {% endif %}
 {% endmacro %}
 
-{% for node in nodes %}
-  <!-- Node: {{ node.node_path }} -->
-{% if node.launch_state == 'ros2_launch_file' %}
-{# The included file runs under the parent namespace of the design node, as a single node does.
-   launch_file_namespace (common/template_renderer.py) decides which includes get a push. #}
-{% set ns_group = launch_file_namespace(node) %}
-{% if node.global_parameters or ns_group %}
-  <group>
-{% endif %}
-{% if ns_group %}
-    <push-ros-namespace namespace="{{ ns_group }}"/>
-{% endif %}
-{% for param in node.global_parameters or [] %}
-    <set_parameter name="{{ param.name }}" value="{{ param | set_parameter_attr }}"/>
-{% endfor %}
-  <include file="$(find-pkg-share {{node.package}})/launch/{{node.ros2_launch_file}}">
+{# Include of the launch file a design node wraps; its parameters are the arguments. #}
+{% macro launch_file_include(node, forward_args) %}
+<include file="$(find-pkg-share {{node.package}})/launch/{{node.ros2_launch_file}}">
 {% for param_file in node.param_files %}
-    <arg name="{{ param_file.name }}" value="{{ param_file.path }}"/>
+  <arg name="{{ param_file.name }}" value="{{ param_file.path }}"/>
 {% endfor %}
 {% for param in node.param_values %}
 {% if param.parameter_type == 'DEFAULT' or param.parameter_type == 'DEFAULT_FILE' %}
 {% if param.name in forward_args %}
-    <arg name="{{ param.name }}" value="$(var {{ param.name }})"/>
+  <arg name="{{ param.name }}" value="$(var {{ param.name }})"/>
 {% else %}
-    <arg name="{{ param.name }}" value="{{ param.value | launch_arg_attr }}"/>
+  <arg name="{{ param.name }}" value="{{ param.value | launch_arg_attr }}"/>
 {% endif %}
 {% endif %}
 {% endfor %}
 {% for param in node.param_values %}
 {% if param.parameter_type == 'MODE' %}
 {% if param.name in forward_args %}
-    <arg name="{{ param.name }}" value="$(var {{ param.name }})"/>
+  <arg name="{{ param.name }}" value="$(var {{ param.name }})"/>
 {% else %}
-    <arg name="{{ param.name }}" value="{{ param.value | launch_arg_attr }}"/>
+  <arg name="{{ param.name }}" value="{{ param.value | launch_arg_attr }}"/>
 {% endif %}
 {% endif %}
 {% endfor %}
 {% for param in node.param_values %}
 {% if param.parameter_type == 'OVERRIDE' %}
 {% if param.name in forward_args %}
-    <arg name="{{ param.name }}" value="$(var {{ param.name }})"/>
+  <arg name="{{ param.name }}" value="$(var {{ param.name }})"/>
 {% else %}
-    <arg name="{{ param.name }}" value="{{ param.value | launch_arg_attr }}"/>
+  <arg name="{{ param.name }}" value="{{ param.value | launch_arg_attr }}"/>
 {% endif %}
 {% endif %}
 {% endfor %}
-  </include>
-{% if node.global_parameters or ns_group %}
+</include>
+{% endmacro %}
+
+{% for node in nodes %}
+  <!-- Node: {{ node.node_path }} -->
+{% if node.launch_state == 'ros2_launch_file' %}
+{# The included file runs under the parent namespace of the design node, as a single node does.
+   launch_file_namespace and launch_file_scoped (common/template_renderer.py) decide the push and the group. #}
+{% set ns_group = launch_file_namespace(node) %}
+{% if node.global_parameters or launch_file_scoped(node) %}
+  <group>
+{% if ns_group %}
+    <push-ros-namespace namespace="{{ ns_group }}"/>
+{% endif %}
+{% for param in node.global_parameters or [] %}
+    <set_parameter name="{{ param.name }}" value="{{ param | set_parameter_attr }}"/>
+{% endfor %}
+    {{ launch_file_include(node, forward_args)|trim|indent(4) }}
   </group>
+{% else %}
+  {{ launch_file_include(node, forward_args)|trim|indent(2) }}
 {% endif %}
 {% elif node.launch_state == 'composable_node' %}
   <load_composable_node target="{{ node.container_target }}">

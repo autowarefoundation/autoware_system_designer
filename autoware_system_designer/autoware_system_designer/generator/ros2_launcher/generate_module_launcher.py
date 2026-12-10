@@ -19,10 +19,14 @@ from typing import Any, Dict, List
 
 from autoware_system_designer.builder.component_subsystems import component_launch_file, component_subsystem_config
 from autoware_system_designer.common.exceptions import ValidationError
+from autoware_system_designer.common.naming import GLOBAL_PARAMETER_LOADER_PACKAGE
 from autoware_system_designer.common.path_utils import export_path
 from autoware_system_designer.common.source_location import SourceLocation, format_source
 from autoware_system_designer.common.template_renderer import TemplateRenderer
-from autoware_system_designer.generator.ros2_launcher.component_map import build_serialized_system_component_maps
+from autoware_system_designer.generator.ros2_launcher.component_map import (
+    build_serialized_system_component_maps,
+    collect_component_nodes,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +116,11 @@ def _generate_compute_unit_launcher(
     for component in components:
         component_name = component.get("name", "")
         args_for_component = (component_forward_args or {}).get(component_name, [])
-        components_data.append({"component": component_name, "args": args_for_component})
+        # The parameters a global parameter loader sets must reach the components after it.
+        scoped = all(
+            node.get("package") != GLOBAL_PARAMETER_LOADER_PACKAGE for node in collect_component_nodes(component)
+        )
+        components_data.append({"component": component_name, "args": args_for_component, "scoped": scoped})
 
     template_data = {
         "compute_unit": compute_unit,

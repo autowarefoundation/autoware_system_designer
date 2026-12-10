@@ -8,7 +8,9 @@
   <let name="root_dir" value="$(dirname)"/>
 
   <!-- Include component listener -->
-  <include file="$(var root_dir)/listener/listener.launch.xml">
-  </include>
+  <group>
+    <include file="$(var root_dir)/listener/listener.launch.xml">
+    </include>
+  </group>
 
 </launch>

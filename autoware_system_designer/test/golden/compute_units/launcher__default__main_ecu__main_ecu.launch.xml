@@ -8,7 +8,9 @@
   <let name="root_dir" value="$(dirname)"/>
 
   <!-- Include component talker -->
-  <include file="$(var root_dir)/talker/talker.launch.xml">
-  </include>
+  <group>
+    <include file="$(var root_dir)/talker/talker.launch.xml">
+    </include>
+  </group>
 
 </launch>

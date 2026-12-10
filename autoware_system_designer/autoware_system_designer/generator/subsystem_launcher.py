@@ -134,12 +134,26 @@ def _build_tree(children: List[Dict[str, Any]]) -> Tuple[_Group, List[Dict[str, 
     return root, nodes
 
 
+def _is_global_parameter_loader(node: Dict[str, Any]) -> bool:
+    return node.get("package") == GLOBAL_PARAMETER_LOADER_PACKAGE
+
+
+def _launch_order(entry: Any) -> int:
+    """Rank of a group entry: a global parameter loader, a container, then the nodes and child groups."""
+    if not isinstance(entry, dict):
+        return 2
+    if _is_global_parameter_loader(entry):
+        return 0
+    return 1 if entry.get("launch_state") == "node_container" else 2
+
+
 def _render_group(group: _Group, render_node) -> List[str]:
-    """Blocks of a group's entries; containers come first so nodes load into a started container."""
-    is_container = [isinstance(e, dict) and e.get("launch_state") == "node_container" for e in group.entries]
-    entries = [e for e, c in zip(group.entries, is_container) if c] + [
-        e for e, c in zip(group.entries, is_container) if not c
-    ]
+    """Blocks of a group's entries.
+
+    A global parameter loader comes first so its parameters reach every node; containers come
+    next so nodes load into a started container.
+    """
+    entries = sorted(group.entries, key=_launch_order)
     blocks: List[str] = []
     for entry in entries:
         if isinstance(entry, dict):
@@ -187,8 +201,8 @@ def _write_launch_file(
         launched = prepare_nodes(launched)
     for node, payload in zip(nodes, launched):
         # The global parameter loader sets parameters on the nodes launched after it, so no group holds it.
-        unscoped = node.get("package") == GLOBAL_PARAMETER_LOADER_PACKAGE
-        (root if unscoped else root.at(node.get("namespace"))).entries.append(payload)
+        group = root if _is_global_parameter_loader(node) else root.at(node.get("namespace"))
+        group.entries.append(payload)
 
     renderer = TemplateRenderer()
     forward_args = [argument.name for argument in subsystem.arguments]

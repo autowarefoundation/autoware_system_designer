@@ -17,11 +17,14 @@
 
 {% for component_info in components %}
   <!-- Include component {{ component_info.component }} -->
-  <include file="$(var root_dir)/{{ component_info.component }}/{{ component_info.component }}.launch.xml">
+{# A scoped group keeps the interface arguments of a component out of the components after it. #}
+  <group{% if not component_info.scoped %} scoped="false"{% endif %}>
+    <include file="$(var root_dir)/{{ component_info.component }}/{{ component_info.component }}.launch.xml">
 {% for arg_name in component_info.args %}
-    <arg name="{{ arg_name }}" value="$(var {{ arg_name }})"/>
+      <arg name="{{ arg_name }}" value="$(var {{ arg_name }})"/>
 {% endfor %}
-  </include>
+    </include>
+  </group>
 
 {% endfor %}
 </launch>
