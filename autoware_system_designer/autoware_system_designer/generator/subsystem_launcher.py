@@ -178,6 +178,20 @@ def _external_interfaces(subsystem: SubsystemConfig, fixed: Iterable[str] = ()) 
     ]
 
 
+def component_interface_arguments(subsystem: SubsystemConfig, component_data: Dict[str, Any]) -> List[_Interface]:
+    """Interface arguments of a component launcher: the interface ports a remap of one of its nodes reads.
+
+    An included launch file takes no remap, so a port only such a node binds has no argument.
+    """
+    remapped = {
+        port.get("topic")
+        for node in collect_component_nodes(component_data)
+        if node.get("launch_state") != "ros2_launch_file"
+        for port in node.get("ports", [])
+    }
+    return [interface for interface in _external_interfaces(subsystem) if interface.topic in remapped]
+
+
 def _write_launch_file(
     subsystem: SubsystemConfig,
     children: List[Dict[str, Any]],
@@ -191,9 +205,7 @@ def _write_launch_file(
     *prepare_nodes* takes the node payloads, bound to the interface arguments, before they are rendered.
     """
     _check_launch_names(subsystem, external)
-    variables: Dict[str, str] = {}
-    for interface in external:
-        variables.setdefault(interface.topic, interface.name)
+    variables = {interface.topic: interface.name for interface in external}
 
     root, nodes = _build_tree(children)
     launched = [_with_topic_variables(node, variables) for node in nodes]
@@ -269,6 +281,7 @@ def generate_component_subsystem_launcher(
     without them launches the component as the system connects it. Parameters stay in the file.
     """
     source = f"{subsystem.file_path.name}, component {subsystem.name}" + (f", mode {mode}" if mode else "")
-    _write_launch_file(subsystem, [component_data], output_file, source, _external_interfaces(subsystem))
+    external = component_interface_arguments(subsystem, component_data)
+    _write_launch_file(subsystem, [component_data], output_file, source, external)
     logger.debug(f"Generated component subsystem launcher: {output_file}")
     return output_file

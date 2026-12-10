@@ -683,17 +683,20 @@ class DeploymentBuilder:
                     if reached:
                         self._undefined_variables[mode_key] = reached
 
-                if artifacts.subsystem is not None:
-                    artifacts.subsystem.setdefault("external_containers", external_containers(deploy_instance))
-                else:
-                    self._derive_component_subsystems(mode_key, mode_system_config, deploy_instance, artifacts)
-                artifacts.mode_keys.append(mode_key)
                 # A subsystem is launched through its entry launch file; it has no unit launchers.
-                artifacts.launch_units[mode_key] = (
+                launch_units = (
                     []
                     if artifacts.kind == KIND_SUBSYSTEM
                     else launcher_compute_units(*extract_system_structure_data(structure_payload))
                 )
+                if artifacts.subsystem is not None:
+                    artifacts.subsystem.setdefault("external_containers", external_containers(deploy_instance))
+                else:
+                    self._derive_component_subsystems(
+                        mode_key, mode_system_config, deploy_instance, artifacts, launch_units
+                    )
+                artifacts.mode_keys.append(mode_key)
+                artifacts.launch_units[mode_key] = launch_units
                 logger.info(f"Successfully built deployment instance for mode: {mode_key}")
                 artifacts.system_structure_snapshots[mode_key] = snapshot_store
 
@@ -715,6 +718,7 @@ class DeploymentBuilder:
         mode_system_config: SystemConfig,
         deploy_instance: DeploymentInstance,
         artifacts: BuildArtifacts,
+        launch_units: List[str],
     ) -> None:
         """Record each component of a built mode as a subsystem, with the subsystem file that declares it."""
         layout = artifacts.layout
@@ -723,6 +727,7 @@ class DeploymentBuilder:
             mode_system_config,
             _collect_deploy_variable_names(artifacts),
             f"{layout.launcher_dir_in_package}/{mode_key}",
+            launch_units,
         )
         files = component_subsystem_files(
             deploy_instance, mode_system_config, records, self.config_registry, self._package_paths, mode_key

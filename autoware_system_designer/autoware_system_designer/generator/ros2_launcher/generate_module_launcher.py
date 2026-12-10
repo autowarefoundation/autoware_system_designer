@@ -101,8 +101,12 @@ def _generate_compute_unit_launcher(
     forward_args: List[str] | None = None,
     component_forward_args: Dict[str, List[str]] | None = None,
     ros_domain_id: int | None = None,
+    system_file: str = "",
 ):
     """Generate compute unit launcher from serialized system structure."""
+
+    # The subsystem launcher imports this package.
+    from autoware_system_designer.generator.subsystem_launcher import component_interface_arguments
 
     compute_unit_dir = export_path(output_dir, compute_unit)
     _ensure_directory(compute_unit_dir)
@@ -113,13 +117,26 @@ def _generate_compute_unit_launcher(
     # Components are included in system-design declaration order; global
     # parameter setters must run before the nodes that read them.
     components_data = []
+    # Interface arguments an unscoped component leaves set, by name, with the component declaring them.
+    unscoped_interfaces: Dict[str, str] = {}
     for component in components:
         component_name = component.get("name", "")
         args_for_component = (component_forward_args or {}).get(component_name, [])
+        subsystem = component_subsystem_config(component, args_for_component, system_file)
+        interfaces = [interface.name for interface in component_interface_arguments(subsystem, component)]
+        shadowed = [name for name in interfaces if name in unscoped_interfaces]
+        if shadowed:
+            raise ValidationError(
+                f"Compute unit '{compute_unit}': interface argument '{shadowed[0]}' of component '{component_name}' "
+                f"is already set by component '{unscoped_interfaces[shadowed[0]]}', which is included unscoped for "
+                "its global parameter loader; declare the loader as a component of its own"
+            )
         # The parameters a global parameter loader sets must reach the components after it.
         scoped = all(
             node.get("package") != GLOBAL_PARAMETER_LOADER_PACKAGE for node in collect_component_nodes(component)
         )
+        if not scoped:
+            unscoped_interfaces.update({name: component_name for name in interfaces})
         components_data.append({"component": component_name, "args": args_for_component, "scoped": scoped})
 
     template_data = {
@@ -174,6 +191,7 @@ def generate_module_launch_file(
             forward_args=forward_args,
             component_forward_args=component_args_map,
             ros_domain_id=_ros_domain_id(compute_unit, (domain_ids or {}).get(compute_unit)),
+            system_file=instance.get("source_file") or "",
         )
 
     for (compute_unit, component_name), components in component_map.items():

@@ -125,6 +125,50 @@ def test_subsystem_file_narrows_the_shared_parameter_sets(tmp_path):
     ]
 
 
+def test_subsystem_file_narrows_the_parameter_set_of_the_named_package(tmp_path):
+    workspace = _stage(tmp_path)
+    other = {**SHARED_SET, "parameters": [{"node": "/app/duo/worker_b", "param_values": []}, {"node": "/feeder"}]}
+    (workspace / "other_pkg").mkdir()
+    (workspace / "other_pkg" / "Shared.parameter_set.yaml").write_text(yaml.safe_dump(other, sort_keys=False))
+    system_path = workspace / SYSTEM
+    system = yaml.safe_load(system_path.read_text())
+    system["parameter_sets"] = ["tuned_pkg/Shared.parameter_set"]
+    system_path.write_text(yaml.safe_dump(system, sort_keys=False))
+    run = run_pipeline(workspace, SYSTEM, tmp_path, strict=True)
+
+    narrowed_dir = run.exports_dir / "subsystem" / "default" / "parameter_set"
+    narrowed = yaml.safe_load((narrowed_dir / "Shared_duo_default.parameter_set.yaml").read_text())
+    assert [entry["node"] for entry in narrowed["parameters"]] == ["/app/duo/worker_a"]
+
+
+def test_subsystem_file_names_the_containers_and_valued_variables_of_the_system(tmp_path):
+    workspace = _stage(tmp_path)
+    system_path = workspace / SYSTEM
+    system = yaml.safe_load(system_path.read_text())
+    system["node_groups"] = [{"name": "duo_container", "type": "ros2_component_container", "nodes": ["/app/duo/*"]}]
+    system["variables"] = [{"name": "unset"}, {"name": "rate", "value": 10.0}]
+    system_path.write_text(yaml.safe_dump(system, sort_keys=False))
+    run = run_pipeline(workspace, SYSTEM, tmp_path)
+
+    duo = yaml.safe_load((run.exports_dir / "subsystem" / "default" / "duo.subsystem.yaml").read_text())
+    worker = _nodes(run.structure("default")["data"])["/app/duo/worker_a"]
+    assert [group["name"] for group in duo["node_groups"]] == [worker["launcher"]["container_target"]]
+    assert duo["node_groups"][0]["name"] == "/app/duo/duo_container"
+    assert duo["variables"] == [{"name": "rate", "value": 10.0}]
+
+
+def test_component_outside_the_launch_units_has_no_launch_file(tmp_path):
+    from types import SimpleNamespace
+
+    from autoware_system_designer.builder.component_subsystems import component_subsystem_records
+
+    run = run_pipeline(_stage(tmp_path), SYSTEM, tmp_path)
+    config = SimpleNamespace(components=[{"name": "feeder"}, {"name": "duo"}], file_path=SYSTEM)
+    records = component_subsystem_records(run.structure("default")["data"], config, [], "launcher/default", [])
+    assert list(records) == ["feeder", "duo"]
+    assert all("launch_file" not in record for record in records.values())
+
+
 def test_subsystem_file_builds_the_component_as_the_system_does(tmp_path):
     workspace = _stage(tmp_path)
     system_run = run_pipeline(workspace, SYSTEM, tmp_path)
@@ -214,6 +258,27 @@ def test_unit_launcher_scopes_every_component_but_the_global_parameter_loader(tm
     scoped = {group.find("include").get("file").split("/")[-2]: group.get("scoped") for group in unit.findall("group")}
     assert scoped == {"loader": "false", "can": None}
     assert unit.findall("include") == []
+
+
+def test_interface_argument_left_set_by_an_unscoped_component_is_rejected(tmp_path):
+    from autoware_system_designer.common.exceptions import ValidationError
+    from autoware_system_designer.common.naming import GLOBAL_PARAMETER_LOADER_PACKAGE
+    from autoware_system_designer.generator.ros2_launcher.generate_module_launcher import (
+        _generate_compute_unit_launcher,
+    )
+
+    def component(name, packages):
+        port = {"name": "status", "role": "publisher", "topic": f"/{name}/status"}
+        nodes = [
+            {"entity_type": "node", "name": f"n{i}", "launcher": {"package": package, "ports": [port]}}
+            for i, package in enumerate(packages)
+        ]
+        return {"entity_type": "module", "name": name, "children": nodes, "out_ports": [port]}
+
+    mixed = component("mixed", [GLOBAL_PARAMETER_LOADER_PACKAGE, "demo_pkg"])
+    with pytest.raises(ValidationError, match="output/status"):
+        _generate_compute_unit_launcher("main_ecu", [mixed, component("after", ["demo_pkg"])], str(tmp_path))
+    _generate_compute_unit_launcher("main_ecu", [component("before", ["demo_pkg"]), mixed], str(tmp_path))
 
 
 def test_launch_file_node_is_included_in_a_group_of_its_own(tmp_path):

@@ -153,10 +153,12 @@ def component_subsystem_records(
     system_config: SystemConfig,
     system_arguments: List[str],
     launcher_dir: str,
+    launch_units: Optional[List[str]] = None,
 ) -> Dict[str, Dict[str, Any]]:
     """Launch-file interface of each launched component of a mode, by component name.
 
     *launcher_dir* is the launcher directory of the mode, which the launch file of a record is under.
+    A component on a compute unit outside *launch_units* has no launch file.
     Children the build adds to the system, such as node group containers, are no components, and
     a component that is one node no connection reaches is a node of the system, no subsystem.
     """
@@ -170,9 +172,12 @@ def component_subsystem_records(
             continue
         record = subsystem_record(subsystem)
         compute_unit = component.get("compute_unit", "")
-        record["launch_file"] = "/".join(
-            [launcher_dir.rstrip("/"), *component_launch_file(compute_unit, component["name"])]
-        )
+        if launch_units is None or compute_unit in launch_units:
+            record["launch_file"] = "/".join(
+                [launcher_dir.rstrip("/"), *component_launch_file(compute_unit, component["name"])]
+            )
+        else:
+            del record["launch_file"]
         record.pop("system_launches", None)
         records[component["name"]] = {"compute_unit": compute_unit, **record}
     return records
@@ -221,8 +226,8 @@ def _narrowed_parameter_set(
     components is narrowed to the entries of this one under *narrowed_name*; a set reaching the
     component with no entry is left out.
     """
-    set_name, _ = entity_name_decode(split_package_qualifier(reference)[1])
-    config = config_registry.get_parameter_set(set_name)
+    qualified_name, _ = entity_name_decode(reference)
+    config = config_registry.get_parameter_set(qualified_name)
     entries = [entry for entry in config.parameters or [] if isinstance(entry, dict)]
     kept = [entry for entry in entries if _entry_reaches(component, entry.get("node"), check_namespace)]
     if not kept:
@@ -247,8 +252,13 @@ def _narrowed_parameter_set(
     return data["name"], data
 
 
-def _component_node_groups(component: "Instance", system_config: SystemConfig) -> List[Dict[str, Any]]:
-    """Node groups of the system the nodes of the component load into; their containers start outside it."""
+def _component_node_groups(
+    system_instance: "Instance", component: "Instance", system_config: SystemConfig
+) -> List[Dict[str, Any]]:
+    """Node groups of the system the nodes of the component load into; their containers start outside it.
+
+    A group is named by the path of the container the system starts for it.
+    """
     paths = [node.path for node in _iter_nodes(component) if not node.design_only]
     groups = []
     for group in system_config.node_groups or []:
@@ -258,13 +268,17 @@ def _component_node_groups(component: "Instance", system_config: SystemConfig) -
             if isinstance(pattern, str) and any(node_group_pattern_matches(pattern, path) for path in paths)
         ]
         if patterns:
-            groups.append({"name": group["name"], "type": group["type"], "external": True, "nodes": patterns})
+            container = system_instance.children.get(group["name"])
+            name = container.path if container is not None else group["name"]
+            groups.append({"name": name, "type": group["type"], "external": True, "nodes": patterns})
     return groups
 
 
 def _system_variables(system_config: SystemConfig, package_paths: Dict[str, str]) -> List[Dict[str, Any]]:
-    """Variables of the system: the declared ones as written, then the ones its variable files hold."""
-    variables = [copy.deepcopy(v) for v in system_config.variables or [] if isinstance(v, dict)]
+    """Variables of the system: the declared ones holding a value as written, then the ones its variable files hold."""
+    variables = [
+        copy.deepcopy(v) for v in system_config.variables or [] if isinstance(v, dict) and v.get("value") is not None
+    ]
     if system_config.variable_files:
         resolver = ParameterResolver(variables=[], package_paths=package_paths)
         resolver.load_system_variables(system_config.variables or [])
@@ -343,7 +357,7 @@ def component_subsystem_files(
         for section in _INTERFACE_SECTIONS.values():
             if record.get(section):
                 subsystem[section] = [{"name": p["name"], "topic": p["topic"]} for p in record[section]]
-        node_groups = _component_node_groups(component, system_config)
+        node_groups = _component_node_groups(system_instance, component, system_config)
         if node_groups:
             subsystem["node_groups"] = node_groups
         result.subsystem = subsystem
