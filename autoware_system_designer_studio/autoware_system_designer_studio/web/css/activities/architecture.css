@@ -247,15 +247,34 @@
   fill: var(--bg-primary);
 }
 
+/* Width is the bit rate of the line; kind, unknown rate and selection are colours. */
 .unit-line {
   fill: none;
-  stroke: var(--wiring-lit-0);
-  stroke-linecap: round;
+  stroke: var(--text-secondary);
+  stroke-linecap: butt;
+  opacity: 0.85;
+}
+
+.unit-arrow {
+  fill: var(--text-secondary);
+  stroke: none;
   opacity: 0.85;
 }
 
 .unit-line.kind-peripheral {
   stroke: var(--wiring-lit-2);
+}
+
+.unit-arrow.kind-peripheral {
+  fill: var(--wiring-lit-2);
+}
+
+.unit-line.unrated {
+  stroke: var(--border-hover);
+}
+
+.unit-arrow.unrated {
+  fill: var(--border-hover);
 }
 
 .unit-line.local {
@@ -266,14 +285,19 @@
   fill: none;
 }
 
+.unit-diagram.picked .unit-line:not(.selected),
+.unit-diagram.picked .unit-arrow:not(.selected) {
+  opacity: 0.3;
+}
+
 .unit-line.selected {
   stroke: var(--border-active);
-  stroke-width: 6;
   opacity: 1;
 }
 
-.unit-rate {
-  font-size: 10px;
+.unit-arrow.selected {
+  fill: var(--border-active);
+  opacity: 1;
 }
 
 /* Gateway ports: one per node of a unit that talks to a peripheral's hardware */
@@ -307,7 +331,7 @@
   opacity: 0.55;
 }
 
-/* View selector: the three wiring views in one row, the compute units below */
+/* View selector: two rows of three views */
 .segmented.ee-views {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -317,8 +341,10 @@
   padding: 3px 4px;
 }
 
-.segmented.ee-views button:nth-child(4) {
-  grid-column: 1 / -1;
-  border-left: none;
+.segmented.ee-views button:nth-child(n + 4) {
   border-top: 1px solid var(--border-color);
+}
+
+.segmented.ee-views button:nth-child(4) {
+  border-left: none;
 }

@@ -12,7 +12,7 @@ from a loopback daemon or packed to a directory on demand.
 | `autoware_system_designer_studio`  | views, build and launch control over exports and records |
 
 The studio reads exports, records and run logs by file contract through the runtime's `export_tree`,
-`records`, `rates_record` and `run_log` modules; it imports nothing from the designer.
+`records`, `measurement_schema`, `rates_record` and `run_log` modules; it imports nothing from the designer.
 
 ## Pack
 
@@ -68,13 +68,13 @@ selector, the mode, which every activity reads, and the launch bar; other select
 live in the activity that uses them, as store keys mirrored in the URL. The system selector lists
 the systems of the site by package, each with its icon.
 
-| Activity | Rail items                                                   | Side panel                                                                        | Main area                                                     |
-| -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | component list with depth per component, entity search, image download (PNG, SVG) | diagram canvas; inspector shows the selected element          |
-| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                                                              | the view of the mode                                          |
-| Replay   | Replay                                                       | scope tree (`?scope=`)                                                            | boundary, bag match, configuration, run (daemon)              |
-| E/E      | E/E                                                          | architecture, view, load, environments                                            | wiring or units diagram; inspector shows the selected element |
-| Build    | Build                                                        | target, compute unit, start; job list (daemon)                                    | log of the selected job (`?job=`)                             |
+| Activity | Rail items                                                   | Side panel                                                                                    | Main area                                                     |
+| -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | component list with depth per component, entity search, link loads, image download (PNG, SVG) | diagram canvas; inspector shows the selected element          |
+| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                                                                          | the view of the mode                                          |
+| Replay   | Replay                                                       | scope tree (`?scope=`)                                                                        | boundary, bag match, configuration, run (daemon)              |
+| E/E      | E/E                                                          | architecture, view, load, environments                                                        | wiring or units diagram; inspector shows the selected element |
+| Build    | Build                                                        | target, compute unit, start; job list (daemon)                                                | log of the selected job (`?job=`)                             |
 
 The E/E activity draws an E/E architecture the system is declared for (`?architecture=`) from the
 record in the system's `deployment.json`, laid out from the record alone. Devices hosting an
@@ -85,17 +85,35 @@ devices run under the row, and every other device hangs below the device it is w
 connection carries its capacity, a dash where the description gives none. `?wiring=sync` lights
 the paths of the time sync domains from each grandmaster to its members (`?domain=` for one),
 `?wiring=peripherals` the paths from each peripheral to the hosts of its nodes (`?peripheral=`).
+`?wiring=networks` lights the connections each network is carried by, those whose endpoint
+interfaces are attached to it (`?network=` for one, with its subnet, VLAN, traffic and attached
+interfaces in the inspector), and `?wiring=flows` the connections the flows of the mode go over
+(`?flow=` for one, with an arrow into its target device); the inspector of a connection names its
+networks and links each flow it carries to that route.
 Compute units are listed per environment in the side panel and in the inspector of a device. An
 architecture without connections is drawn with its devices joined by their networks. With the
 analysis of the top bar's mode, each connection shows its load over its capacity, marked when
 busy or over it; the inspector of a connection lists the flows on it. `?wiring=units` draws the
 compute units inside their devices, the peripherals beside the unit whose node drives them, and
-one line per peripheral and unit and per pair of units exchanging topics, with the rate each way;
-the inspector of a line lists its topics with their frequency (bit rate only when measured), and of
-a unit its flows in and out. The mode's newest system measurement
+one line per peripheral and unit and per pair of units exchanging topics, an arc with its arrow
+and rate each way;
+the inspector of a line lists its topics with their frequency (bit rate only when measured) and
+links to the route of each direction on the wiring, and of a unit its flows in and out. The width
+of an arc is the bit rate of its direction on a log scale, a decade per step from
+10 kbit/s to 1 Gbit/s, with its legend in the side panel; a line without a known rate is pale, and
+a selected line changes colour while the others dim, so width stands for the rate alone. The mode's newest system measurement
 rates the topics between units: each takes the load its publishing nodes on the sending unit put out over the measurement's
 window, message bytes without protocol overhead, and the connections add those flows to their load;
+a record with peak loads adds the peak of each topic, and to a flow the sum of its topics' peaks, a
+bound its own peak stays under;
 a check in the side panel takes the rates off.
+
+The node diagram draws the same loads on request (`?loads=1`, "Loads of the system measurement" in
+the Explore side panel, offered while the mode's measurement holds message sizes): each link takes
+the width of the bit rate of the output published into it, or of its topic where it leaves a
+module, on the scale of the units view; a link without a measured rate is pale, and a highlight
+changes its colour only. The diagram is fed the rates beside the system structure, as a map of
+`<node path>|<topic>` to bit/s (`SD.linkLoad`); the structure data is not changed.
 
 The launch bar is the Launch activity's part of the top bar, shown on every activity: its drawer
 toggle, with a daemon launch of every unit of the shown mode and deploy and shutdown of every

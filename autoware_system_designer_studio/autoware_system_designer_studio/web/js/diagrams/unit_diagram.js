@@ -1,9 +1,11 @@
 // Units diagram: the compute units of an E/E architecture inside the devices
 // they are bound to, the peripherals on the left joined to the gateway ports of
 // the units, one port per node that talks to a peripheral's hardware, and one
-// line per pair of units that exchange topics, both directions on it. A line
-// carries the rate of its flows; the topics behind it are the inspector's. A
-// peripheral none of whose gateway nodes is in the mode is drawn disconnected.
+// line per pair of units that exchange topics, an arc per direction with its
+// arrow. An arc carries the rate of its flow, its width the bit rate; the
+// topics behind it are the inspector's. A line without a known
+// rate and the selection differ by colour. A peripheral none of whose gateway
+// nodes is in the mode is drawn disconnected.
 (function () {
   const SD = window.SD;
   const wiring = (SD.wiring ||= {});
@@ -32,8 +34,14 @@
     bulge: 46,
     bulgeShare: 0.3,
     bulgeStep: 34,
+    // Room between the two arcs of a pair, and the length of an arrow head.
+    pairGap: 14,
+    arrow: 7,
     labelRoom: 120,
   };
+  // Width of a line at the floor of the load scale, and its growth per decade of bit rate.
+  const LINE_BASE = 1.2;
+  const LINE_STEP = 1;
   const MIN_ZOOM = 0.3;
   const MAX_ZOOM = 2;
 
@@ -56,14 +64,33 @@
     return [known || (unrated ? "" : "0"), unrated].filter(Boolean).join(" ");
   }
 
-  // Stroke width of a line, growing with the log of its busiest direction.
-  function weight(line) {
-    const rate = Math.max(
-      line.forward?.bitrate || 0,
-      line.backward?.bitrate || 0,
-    );
-    if (!rate) return 1.2;
-    return Math.min(6, Math.max(1.2, 1.2 + Math.log10(rate / 1e4)));
+  // Bit rate of a flow; null without a known rate.
+  const known = (flow) =>
+    typeof flow?.bitrate === "number" ? flow.bitrate : null;
+
+  // Stroke width of a flow on the load scale.
+  function weight(flow) {
+    return SD.linkLoad.width(known(flow), LINE_BASE, LINE_STEP);
+  }
+
+  // Tooltip of a line: each direction with its rate and the connections it goes over.
+  function lineTitle(model, line) {
+    const named = (id) =>
+      model.connections.find((c) => c.id === id)?.name || id;
+    return [line.forward, line.backward]
+      .filter(Boolean)
+      .map((flow) => {
+        const via = wiring.flowConnections(flow).map(named).join(" → ");
+        const way = flow.local ? "inside one device" : via && `via ${via}`;
+        return [
+          `${flow.source.name} → ${flow.target.name}: ${rateLabel(flow)}`,
+          flow.peak && `peak up to ${wiring.formatBitrate(flow.peak)}`,
+          way,
+        ]
+          .filter(Boolean)
+          .join(", ");
+      })
+      .join("\n");
   }
 
   function layout(model, mode) {
@@ -231,36 +258,54 @@
       })
       .sort((p, q) => p.span - q.span || p.line.id.localeCompare(q.line.id));
     let widest = 0;
+    let slot = 0;
     const drawn = [];
-    arcs.forEach((arc, index) => {
-      const y1 = arc.upper.y + G.unitH / 2 + 6;
-      const y2 = arc.lower.y + G.unitH / 2 - 6;
-      const bulge =
-        G.bulge + arc.span * G.bulgeShare + index * G.bulgeStep * 0.5;
-      widest = Math.max(widest, bulge);
+    arcs.forEach((arc) => {
+      const upperY = arc.upper.y + G.unitH / 2;
+      const lowerY = arc.lower.y + G.unitH / 2;
       const x1 = rightX - G.devicePad;
-      const down =
-        arc.line.ends[0] === arc.upper.id
-          ? arc.line.forward
-          : arc.line.backward;
-      const up =
-        arc.line.ends[0] === arc.upper.id
-          ? arc.line.backward
-          : arc.line.forward;
-      drawn.push({
-        id: arc.line.id,
-        line: arc.line,
-        d: `M${x1} ${y1} C${x1 + bulge} ${y1}, ${x1 + bulge} ${y2}, ${x1} ${y2}`,
-        width: weight(arc.line),
-        label: {
-          x: x1 + bulge * 0.75 + 6,
-          y: (y1 + y2) / 2,
-          lines: [
-            down && `↓ ${rateLabel(down)}`,
-            up && `↑ ${rateLabel(up)}`,
-          ].filter(Boolean),
+      const forwardDown = arc.line.ends[0] === arc.upper.id;
+      const down = forwardDown ? arc.line.forward : arc.line.backward;
+      const up = forwardDown ? arc.line.backward : arc.line.forward;
+      // The arc down inside the arc up, each ending in its arrow.
+      const directions = [
+        down && { flow: down, from: upperY + 10, to: lowerY - 10 },
+        up && {
+          flow: up,
+          from: lowerY + (down ? -3 : -10),
+          to: upperY + (down ? 3 : 10),
         },
+      ].filter(Boolean);
+      let bulge = 0;
+      directions.forEach(({ flow, from, to }, index) => {
+        bulge =
+          G.bulge +
+          arc.span * G.bulgeShare +
+          slot * G.bulgeStep * 0.5 +
+          index * G.pairGap;
+        widest = Math.max(widest, bulge);
+        drawn.push({
+          id: arc.line.id,
+          line: arc.line,
+          d: `M${x1} ${from} C${x1 + bulge} ${from}, ${x1 + bulge} ${to}, ${x1 + G.arrow} ${to}`,
+          width: weight(flow),
+          unrated: known(flow) === null,
+          title: lineTitle(model, arc.line),
+          arrow: { x: x1, y: to, sign: 1 },
+          label: {
+            x: x1 + bulge * 0.75 + 6,
+            y: (upperY + lowerY) / 2,
+            lines:
+              index === directions.length - 1
+                ? [
+                    down && `↓ ${rateLabel(down)}`,
+                    up && `↑ ${rateLabel(up)}`,
+                  ].filter(Boolean)
+                : [],
+          },
+        });
       });
+      slot += directions.length;
     });
     // A peripheral line forks to each gateway port; one without gateway nodes ends at the unit.
     lines
@@ -282,8 +327,11 @@
             id: line.id,
             line,
             peripheral: line.ends[0],
-            d: `M${x1} ${y1} C${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`,
-            width: weight(line),
+            d: `M${x1} ${y1} C${mid} ${y1}, ${mid} ${y2}, ${x2 - G.arrow} ${y2}`,
+            width: weight(line.forward),
+            unrated: known(line.forward) === null,
+            title: lineTitle(model, line),
+            arrow: { x: x2 - G.portSize / 2, y: y2, sign: -1 },
             label: {
               x: x1 + 8,
               y: y1 - 5,
@@ -446,7 +494,7 @@
         );
       });
       shape.lines.forEach((line) => {
-        const cls = `unit-line kind-${line.line.kind}${line.line.local ? " local" : ""}`;
+        const cls = `unit-line kind-${line.line.kind}${line.line.local ? " local" : ""}${line.unrated ? " unrated" : ""}`;
         const path = svg(
           "path",
           { d: line.d, "stroke-width": line.width },
@@ -455,7 +503,22 @@
         path.dataset.line = line.id;
         if (line.peripheral) path.dataset.peripheral = line.peripheral;
         wires.appendChild(path);
+        // Head of the arc, its tip on the unit the flow enters.
+        const { x, y, sign } = line.arrow;
+        const reach = sign * (G.arrow + 1);
+        const half = Math.max(3.5, line.width);
+        const head = svg(
+          "path",
+          { d: `M${x} ${y} l${reach} ${-half} v${2 * half} z` },
+          cls.replace("unit-line", "unit-arrow"),
+        );
+        head.dataset.line = line.id;
+        if (line.peripheral) head.dataset.peripheral = line.peripheral;
+        wires.appendChild(head);
         const hit = svg("path", { d: line.d }, "wiring-hit unit-hit");
+        const tip = svg("title");
+        tip.textContent = line.title;
+        hit.appendChild(tip);
         hit.addEventListener("click", (e) =>
           pick({ type: "line", id: line.id }, e),
         );
@@ -493,6 +556,7 @@
           if (node.dataset.peripheral === focus) node.classList.add("selected");
         });
       }
+      root.classList.toggle("picked", selection?.type === "line");
       if (!selection) return;
       const attribute = {
         device: "data-device",
@@ -539,6 +603,7 @@
   }
 
   wiring.unitLayout = layout;
+  wiring.unitLineScale = { base: LINE_BASE, step: LINE_STEP };
   wiring.rateLabel = rateLabel;
   wiring.unitDiagram = unitDiagram;
 })();

@@ -18,11 +18,13 @@ const DIAGRAMS = path.join(
 
 global.window = { SD: {} };
 global.document = { createElementNS: () => ({}) };
+require(path.join(DIAGRAMS, "link_load.js"));
 require(path.join(DIAGRAMS, "wiring_model.js"));
 require(path.join(DIAGRAMS, "wiring_layout.js"));
 require(path.join(DIAGRAMS, "wiring_diagram.js"));
 require(path.join(DIAGRAMS, "unit_diagram.js"));
 const wiring = global.window.SD.wiring;
+const linkLoad = global.window.SD.linkLoad;
 
 const RECORD = require(
   path.join(__dirname, "..", "data", "multi_ecu_ee_architecture.json"),
@@ -355,7 +357,7 @@ const ANALYSED = {
   },
 };
 
-test("units view: one line per peripheral and unit and per pair of units, both directions on it", () => {
+test("units view: one line per peripheral and unit and per pair of units, an arc per direction", () => {
   const model = wiring.model(ANALYSED);
   const lines = wiring.unitLines(model.analysis.get("default").flows);
   assert.deepEqual(
@@ -383,8 +385,13 @@ test("units view: one line per peripheral and unit and per pair of units, both d
       ["sub", "ecu_b"],
     ],
   );
-  const arc = shape.lines.find((l) => l.id === "u:main|sub");
-  assert.deepEqual(arc.label.lines, ["↓ 640M", "↑ +1?"]);
+  // The arc down inside the arc up, each with its own width and arrow.
+  const [down, up] = shape.lines.filter((l) => l.id === "u:main|sub");
+  assert.deepEqual(down.label.lines, []);
+  assert.deepEqual(up.label.lines, ["↓ 640M", "↑ +1?"]);
+  assert.deepEqual([down.unrated, up.unrated], [false, true]);
+  assert.ok(down.width > up.width);
+  assert.ok(down.arrow.y > up.arrow.y);
   // The peripheral sits beside the gateway port of the node that talks to it.
   const lidar = shape.peripherals.find((p) => p.id === "lidar");
   const main = shape.units[0];
@@ -395,7 +402,8 @@ test("units view: one line per peripheral and unit and per pair of units, both d
   assert.equal(lidar.y + lidar.h / 2, main.ports[0].y);
   assert.ok(main.h > shape.units[1].h);
   const line = shape.lines.find((l) => l.id === "p:lidar|main");
-  assert.ok(line.d.endsWith(`${main.x} ${main.ports[0].y}`));
+  assert.equal(line.arrow.y, main.ports[0].y);
+  assert.ok(line.arrow.x < main.x);
 });
 
 test("units view: a peripheral line forks to each gateway port and one with none in the mode is disconnected", () => {
@@ -713,6 +721,17 @@ test("the bit rate of an output is its load in a measurement", () => {
   );
 });
 
+test("the peak of an output is the peak load of its record", () => {
+  const peaks = wiring.outputPeaks({
+    sizes: new Map([
+      ["/a|/cloud", { count: 20, mean_bytes: 100, bps: 1000, peak_bps: 1500 }],
+      ["/a|/state", { count: 9, mean_bytes: 30, bps: 10 }],
+    ]),
+    outputRates: new Map(),
+  });
+  assert.deepEqual([...peaks], [["/a|/cloud", 12000]]);
+});
+
 test("a measurement rates the topic flows and adds them to the loads of their hops", () => {
   const model = wiring.model(MEASURED);
   const capacity = model.connections.find((c) => c.id === "c1").bitrate;
@@ -738,6 +757,21 @@ test("a measurement rates the topic flows and adds them to the loads of their ho
     ],
   );
   assert.deepEqual(rated.measured, { topics: 2, rated: 1 });
+  assert.deepEqual([flow.peak, flow.topics[0].peak], [null, null]);
+  // A peak of one publisher bounds the peak of its topic and flow, the others at their load.
+  const peaked = wiring.measuredAnalysis(
+    model,
+    "default",
+    new Map([
+      ["/a|/cloud", 3e8],
+      ["/b|/cloud", 1e8],
+    ]),
+    new Map([["/a|/cloud", 5e8]]),
+  ).flows[1];
+  assert.deepEqual(
+    [peaked.bitrate, peaked.peak, peaked.topics[0].peak],
+    [4e8, 6e8, 6e8],
+  );
   // A link carries each sender on its own; the busiest gives its load.
   const link = rated.loads.get("c0");
   assert.equal(link.load, 4e8);
@@ -760,4 +794,95 @@ test("a measurement without the topics of a flow leaves the flow and the loads a
   assert.deepEqual([rated.flows[1].bitrate, rated.flows[1].unrated], [null, 2]);
   assert.deepEqual([...rated.loads.keys()], ["c0"]);
   assert.deepEqual(rated.measured, { topics: 2, rated: 0 });
+});
+
+test("the width of a line grows by the decade of its bit rate", () => {
+  assert.equal(linkLoad.width(null, 1.2, 1), 1.2);
+  assert.equal(linkLoad.width(0, 1.2, 1), 1.2);
+  assert.equal(linkLoad.width(1e4, 1.2, 1), 1.2);
+  assert.equal(linkLoad.width(1e6, 1.2, 1), 3.2);
+  assert.equal(linkLoad.width(1e12, 1.2, 1), 6.2);
+  assert.equal(linkLoad.level(null), null);
+  assert.equal(linkLoad.level(500), 0);
+});
+
+test("the bit rate of a topic is the sum of its outputs", () => {
+  const topics = linkLoad.topicBitrates(
+    new Map([
+      ["/a|/cloud", 8000],
+      ["/b|/cloud", 2000],
+      ["/a|/state", 2400],
+    ]),
+  );
+  assert.deepEqual(
+    [...topics],
+    [
+      ["/cloud", 10000],
+      ["/state", 2400],
+    ],
+  );
+});
+
+test("a line of the units view without a known rate is marked unrated", () => {
+  const model = wiring.model({
+    ...MEASURED,
+    analysis: {
+      default: {
+        ...MEASURED.analysis.default,
+        flows: MEASURED.analysis.default.flows.map((flow) => ({
+          ...flow,
+          source: {
+            ...flow.source,
+            name: flow.source.name === "main" ? "main_ecu" : flow.source.name,
+          },
+          target: {
+            ...flow.target,
+            name: { main: "main_ecu", sub: "camera_ecu_1" }[flow.target.name],
+          },
+        })),
+      },
+    },
+  });
+  const layout = wiring.unitLayout(model, "default");
+  const arc = layout.lines.find((line) => line.line.kind === "topics");
+  assert.equal(arc.unrated, true);
+  assert.equal(arc.width, wiring.unitLineScale.base);
+  assert.match(arc.title, /main_ecu → camera_ecu_1: \+2\?, via c0 → c1/);
+});
+
+test("a flow is keyed by its ends and lights the connections of its hops", () => {
+  const model = wiring.model(MEASURED);
+  const [peripheral, topics] = model.analysis.get("default").flows;
+  assert.equal(wiring.flowKey(peripheral), "p:lidar>main");
+  assert.equal(wiring.flowKey(topics), "u:main>sub");
+  assert.deepEqual(wiring.flowConnections(peripheral), ["c0"]);
+  assert.deepEqual(wiring.flowConnections(topics), ["c0", "c1"]);
+  const layout = wiring.layout(model);
+  const flows = model.analysis.get("default").flows;
+  const one = wiring.flowOverlay(model, layout, flows, "u:main>sub");
+  assert.deepEqual([...one.lit.keys()], ["c0", "c1"]);
+  const all = wiring.flowOverlay(model, layout, flows, "");
+  assert.deepEqual([...all.lit.keys()], ["c0", "c1"]);
+  assert.equal(all.arrows.length, 0);
+});
+
+test("a connection carries the networks of its endpoint interfaces", () => {
+  const model = wiring.model(RECORD);
+  const carried = model.connections
+    .map((c) => [c.id, wiring.connectionNetworks(model, c)])
+    .filter(([, networks]) => networks.length);
+  assert.ok(carried.length > 0);
+  const [id, networks] = carried[0];
+  const overlay = wiring.networkOverlay(model, networks[0]);
+  assert.equal(overlay.lit.has(id), true);
+  const members = wiring.networkMembers(model, networks[0]);
+  assert.ok(members.length > 0);
+  members.forEach((member) =>
+    assert.equal(overlay.devices.has(model.owner(member.device)), true),
+  );
+  // Every network lit: each carrying connection takes one colour.
+  const all = wiring.networkOverlay(model, "");
+  carried.forEach(([connection]) =>
+    assert.equal(all.lit.has(connection), true),
+  );
 });

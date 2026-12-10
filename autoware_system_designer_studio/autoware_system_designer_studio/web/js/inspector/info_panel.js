@@ -433,6 +433,8 @@
         parts.push(`size ${SD.sizeLabel(output.size.mean_bytes)}`);
         if (output.size.bps !== undefined)
           parts.push(`load ${SD.sizeLabel(output.size.bps)}/s`);
+        if (output.size.peak_bps !== undefined)
+          parts.push(`peak ${SD.sizeLabel(output.size.peak_bps)}/s`);
       }
       return [output.topic, parts.join(" · ")];
     });

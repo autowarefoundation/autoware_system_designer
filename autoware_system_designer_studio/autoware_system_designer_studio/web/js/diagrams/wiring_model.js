@@ -17,20 +17,7 @@
   const list = (value) => (Array.isArray(value) ? value : []);
   const text = (value) => (typeof value === "string" ? value : "");
 
-  // Short capacity label of a bit rate in bits/s: "10G", "500k"; empty without one.
-  function formatBitrate(bitrate) {
-    if (typeof bitrate !== "number" || !(bitrate > 0)) return "";
-    const steps = [
-      [1e9, "G"],
-      [1e6, "M"],
-      [1e3, "k"],
-    ];
-    for (const [scale, unit] of steps) {
-      if (bitrate >= scale)
-        return `${Number((bitrate / scale).toFixed(2))}${unit}`;
-    }
-    return String(bitrate);
-  }
+  const { formatBitrate, outputBitrates, outputPeaks, outputKey } = SD.linkLoad;
 
   const rate = (value) =>
     typeof value === "number" && value >= 0 ? value : null;
@@ -41,9 +28,23 @@
       type: text(raw?.type) || "ethernet",
       bitrate: typeof raw?.bitrate === "number" ? raw.bitrate : null,
       dataRate: rate(raw?.data_rate),
+      mtu: typeof raw?.mtu === "number" ? raw.mtu : null,
+      priority: typeof raw?.priority === "number" ? raw.priority : null,
       attachments: list(raw?.attachments)
         .filter((a) => a && typeof a === "object")
         .map((a) => ({ network: text(a.network), address: text(a.address) })),
+    };
+  }
+
+  // Computing hardware of a device; null when the description gives none.
+  function computeOf(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    return {
+      processor: text(raw.processor),
+      cores: typeof raw.cores === "number" ? raw.cores : null,
+      memory: text(raw.memory),
+      gpu: text(raw.gpu),
+      gpuMemory: text(raw.gpu_memory),
     };
   }
 
@@ -55,6 +56,7 @@
       definition: text(raw.definition),
       role: text(raw.role) || "other",
       hardware: text(raw.hardware),
+      compute: computeOf(raw.compute),
       description: text(raw.description),
       interfaces: list(raw.interfaces).map(interfaceOf),
       environments: list(raw.environments).filter((e) => typeof e === "string"),
@@ -75,11 +77,14 @@
       definition: text(raw.device),
       role: environments.length ? "ecu" : "other",
       hardware: text(raw.hardware),
+      compute: computeOf(raw.compute),
       description: text(raw.description),
       interfaces: list(raw.interfaces).map((i) =>
         interfaceOf({
           name: i?.name,
           type: i?.type,
+          mtu: i?.mtu,
+          priority: i?.priority,
           attachments: i?.network
             ? [{ network: i.network, address: i.address }]
             : [],
@@ -103,6 +108,7 @@
       name: text(raw.name) || null,
       type: text(raw.type) || "ethernet",
       bitrate: typeof raw.bitrate === "number" ? raw.bitrate : null,
+      mtu: typeof raw.mtu === "number" ? raw.mtu : null,
       internal: text(raw.internal) || null,
       endpoints: list(raw.endpoints).map(endpointOf),
     };
@@ -136,6 +142,7 @@
         name: n.name,
         subnet: text(n.subnet),
         vlan: typeof n.vlan === "number" ? n.vlan : null,
+        gateway: text(n.gateway),
         carries: list(n.carries).filter((c) => typeof c === "string"),
         description: text(n.description),
       }));
@@ -316,29 +323,15 @@
     return modes;
   }
 
-  const outputKey = (node, topic) => `${node}|${topic}`;
-
-  // Bit rate of each output (node and topic) by a system measurement: the
-  // load it put out over the window, its mean size at its rate for a record
-  // without loads.
-  function outputBitrates(measurement) {
-    const bitrates = new Map();
-    measurement.sizes.forEach((size, key) => {
-      const hz = rate(measurement.outputRates.get(key));
-      const sized = hz === null ? null : rate(size.mean_bytes * hz);
-      const bytes = rate(size.bps) ?? sized;
-      if (bytes !== null) bitrates.set(key, Math.round(bytes * 8));
-    });
-    return bitrates;
-  }
-
   // Analysis of a mode with its topics rated by `bitrates` (output -> bit/s):
   // each topic of a flow carries the sum of its publishers on the flow's
   // source unit, each topic flow the sum of its measured topics, and each
   // connection the declared load with the flows added on their hops.
-  // `measured` counts the rated topics among those between units. Null for a
-  // mode without analysis.
-  function measuredAnalysis(wiringModel, mode, bitrates) {
+  // `measured` counts the rated topics among those between units. With
+  // `peaks` (output -> bit/s) a topic and a flow carry `peak`, the sum of the
+  // peaks behind them, a bound their own peak stays under. Null for a mode
+  // without analysis.
+  function measuredAnalysis(wiringModel, mode, bitrates, peaks = new Map()) {
     const analysis = wiringModel.analysis.get(mode);
     if (!analysis) return null;
     const count = { topics: 0, rated: 0 };
@@ -346,16 +339,20 @@
     const flows = analysis.flows.map((flow) => {
       if (flow.kind !== "topics") return flow;
       const topics = flow.topics.map((topic) => {
-        const sent = topic.publishers
-          .map((node) => bitrates.get(outputKey(node, topic.topic)))
-          .filter((sent) => sent !== undefined);
-        return sent.length
-          ? {
-              ...topic,
-              bitrate: sent.reduce((sum, bits) => sum + bits, 0),
-              measured: true,
-            }
-          : topic;
+        const keys = topic.publishers
+          .map((node) => outputKey(node, topic.topic))
+          .filter((key) => bitrates.has(key));
+        if (!keys.length) return topic;
+        const total = (rateOf) =>
+          keys.reduce((sum, key) => sum + rateOf(key), 0);
+        return {
+          ...topic,
+          bitrate: total((key) => bitrates.get(key)),
+          peak: keys.some((key) => peaks.has(key))
+            ? total((key) => peaks.get(key) ?? bitrates.get(key))
+            : null,
+          measured: true,
+        };
       });
       const rated = topics.filter((topic) => topic.bitrate !== null);
       count.topics += topics.length;
@@ -369,6 +366,9 @@
         ...flow,
         topics,
         bitrate,
+        peak: rated.some((topic) => topic.peak)
+          ? rated.reduce((sum, topic) => sum + (topic.peak ?? topic.bitrate), 0)
+          : null,
         unrated: topics.length - rated.length,
       };
     });
@@ -415,6 +415,62 @@
       }),
     );
     return { ...analysis, flows, loads, measured: count };
+  }
+
+  // Key of a flow that a rebuild keeps: its kind and its ends.
+  function flowKey(flow) {
+    return `${flow.kind === "peripheral" ? "p" : "u"}:${flow.source.name}>${flow.target.name}`;
+  }
+
+  // Connections a flow goes over, in order: its hops, else its routes.
+  function flowConnections(flow) {
+    const ids = flow.hops.length
+      ? flow.hops.map((hop) => hop.connection)
+      : flow.routes.flat();
+    return [...new Set(ids)];
+  }
+
+  // Top-level device a flow's end sits on: the device of a unit's environment or of a peripheral.
+  function endDevice(wiringModel, end) {
+    if (end.kind === "peripheral") {
+      const peripheral = wiringModel.peripherals.find(
+        (p) => p.name === end.name,
+      );
+      return peripheral?.device ? wiringModel.owner(peripheral.device) : null;
+    }
+    const environment = [...wiringModel.environments.values()].find((e) =>
+      list(e.compute_units).includes(end.name),
+    );
+    return environment?.device ? wiringModel.owner(environment.device) : null;
+  }
+
+  // Networks a connection carries: those its endpoint interfaces are attached to.
+  function connectionNetworks(wiringModel, connection) {
+    const names = new Set();
+    connection.endpoints.forEach((endpoint) => {
+      const device = wiringModel.byId.get(endpoint.device);
+      device?.interfaces
+        .filter((i) => i.name === endpoint.interface)
+        .forEach((i) => i.attachments.forEach((a) => names.add(a.network)));
+    });
+    return wiringModel.networks
+      .map((network) => network.name)
+      .filter((name) => names.has(name));
+  }
+
+  // Interfaces attached to a network, with their device and address.
+  function networkMembers(wiringModel, name) {
+    return wiringModel.devices.flatMap((device) =>
+      device.interfaces.flatMap((i) =>
+        i.attachments
+          .filter((a) => a.network === name)
+          .map((a) => ({
+            device: device.id,
+            interface: i.name,
+            address: a.address,
+          })),
+      ),
+    );
   }
 
   // Lines of the units view: one per peripheral and unit, one per unordered pair of
@@ -500,7 +556,13 @@
   wiring.KIND_NETWORK = KIND_NETWORK;
   wiring.formatBitrate = formatBitrate;
   wiring.outputBitrates = outputBitrates;
+  wiring.outputPeaks = outputPeaks;
   wiring.measuredAnalysis = measuredAnalysis;
+  wiring.flowKey = flowKey;
+  wiring.flowConnections = flowConnections;
+  wiring.endDevice = endDevice;
+  wiring.connectionNetworks = connectionNetworks;
+  wiring.networkMembers = networkMembers;
   wiring.unitLines = unitLines;
   wiring.unitFlows = unitFlows;
   wiring.peripheralsOfNode = peripheralsOfNode;

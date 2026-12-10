@@ -1,7 +1,7 @@
 // Wiring diagram: a wiring layout drawn as SVG, with the wires of a time sync
-// domain or of a peripheral's hosts lit over the dimmed rest, the load of a
-// mode's flows on each connection, and the clicked device or connection
-// reported to its host.
+// domain, of a peripheral's hosts, of a network or of a flow's route lit over
+// the dimmed rest, the load of a mode's flows on each connection, and the
+// clicked device or connection reported to its host.
 (function () {
   const SD = window.SD;
   const wiring = (SD.wiring ||= {});
@@ -100,6 +100,60 @@
     return overlay;
   }
 
+  // Connections each network is carried by, one colour per network.
+  function networkOverlay(model, networkName) {
+    const overlay = {
+      lit: new Map(),
+      arrows: [],
+      badges: new Map(),
+      devices: new Set(),
+    };
+    model.networks.forEach((network, index) => {
+      if (networkName && network.name !== networkName) return;
+      const colour = index % DOMAIN_COLOURS;
+      model.connections.forEach((connection) => {
+        const carried = wiring
+          .connectionNetworks(model, connection)
+          .includes(network.name);
+        if (carried && !overlay.lit.has(connection.id))
+          overlay.lit.set(connection.id, colour);
+      });
+      wiring
+        .networkMembers(model, network.name)
+        .forEach((member) => overlay.devices.add(model.owner(member.device)));
+    });
+    return overlay;
+  }
+
+  // Connections the flows go over, with an arrow into each flow's target device.
+  function flowOverlay(model, layout, flows, key) {
+    const overlay = {
+      lit: new Map(),
+      arrows: [],
+      badges: new Map(),
+      devices: new Set(),
+    };
+    const wires = new Map(layout.wires.map((wire) => [wire.id, wire]));
+    flows.forEach((flow) => {
+      if (key && wiring.flowKey(flow) !== key) return;
+      const colour = flow.kind === "peripheral" ? 2 : 0;
+      const [source, target] = [flow.source, flow.target].map((end) =>
+        wiring.endDevice(model, end),
+      );
+      [source, target].filter(Boolean).forEach((id) => overlay.devices.add(id));
+      const path = wiring.flowConnections(flow);
+      path.forEach((id) => {
+        if (!overlay.lit.has(id)) overlay.lit.set(id, colour);
+      });
+      if (!key) return;
+      const end = wires
+        .get(path[path.length - 1])
+        ?.ends.find((e) => e.owner === target);
+      if (end) overlay.arrows.push({ ...end, colour });
+    });
+    return overlay;
+  }
+
   function wiringDiagram(container, { onSelect } = {}) {
     const scroller = document.createElement("div");
     scroller.className = "wiring-scroll";
@@ -113,6 +167,9 @@
       mode: "connections",
       domain: "",
       peripheral: "",
+      network: "",
+      flow: "",
+      flows: [],
       capacity: true,
       loads: null,
     };
@@ -261,6 +318,10 @@
         overlay = syncOverlay(model, layout, view.domain);
       if (view.mode === "peripherals")
         overlay = peripheralOverlay(model, view.peripheral);
+      if (view.mode === "networks")
+        overlay = networkOverlay(model, view.network);
+      if (view.mode === "flows")
+        overlay = flowOverlay(model, layout, view.flows, view.flow);
       root.classList.toggle("dimmed", !!overlay);
       root.classList.toggle("no-capacity", !view.capacity);
       root
@@ -387,5 +448,7 @@
   wiring.loadOf = loadOf;
   wiring.syncOverlay = syncOverlay;
   wiring.peripheralOverlay = peripheralOverlay;
+  wiring.networkOverlay = networkOverlay;
+  wiring.flowOverlay = flowOverlay;
   wiring.diagram = wiringDiagram;
 })();

@@ -44,7 +44,9 @@ autoware_system_design_format: 0.5.0
 name: Bench.ee_architecture
 """
 
-TWO_DEVICES = HEAD + """
+TWO_DEVICES = (
+    HEAD
+    + """
 networks:
   - name: control
     subnet: 10.0.1.0/24
@@ -70,8 +72,11 @@ bindings:
   - {compute_unit: main_ecu, environment: ecu_a/host}
   - {compute_unit: sub_ecu, environment: ecu_b/host}
 """
+)
 
-ONE_DEVICE = HEAD + """
+ONE_DEVICE = (
+    HEAD
+    + """
 devices:
   - name: ecu
     environments:
@@ -84,6 +89,7 @@ bindings:
   - {compute_unit: main_ecu, environment: ecu/main}
   - {compute_unit: sub_ecu, environment: ecu/sub}
 """
+)
 
 
 def _system():
@@ -186,7 +192,9 @@ def test_remote_environment_needs_an_address(tmp_path):
 
 
 def test_one_environment_needs_no_daemon_port_or_main(tmp_path):
-    text = HEAD + """
+    text = (
+        HEAD
+        + """
 devices:
   - name: pc
     environments:
@@ -196,6 +204,7 @@ bindings:
   - {compute_unit: main_ecu, environment: pc/host}
   - {compute_unit: sub_ecu, environment: pc/host}
 """
+    )
     record = _resolve(tmp_path, text)
     assert record["main_environment"] is None
     assert record["environments"][0]["compute_units"] == ["main_ecu", "sub_ecu"]
@@ -387,15 +396,20 @@ def test_binding_needs_an_environment_providing_what_the_unit_requires(tmp_path)
 
 DEVICE_HEAD = "autoware_system_design_format: 0.5.0\n\nname: %s.device\n"
 
-SWITCH_DEVICE = DEVICE_HEAD % "Switch" + """
+SWITCH_DEVICE = (
+    DEVICE_HEAD % "Switch"
+    + """
 role: switch
 interfaces:
   - {name: p0, bitrate: 10G}
   - {name: p1, bitrate: 10G}
   - {name: p2, bitrate: 10G}
 """
+)
 
-BOARD_DEVICE = DEVICE_HEAD % "Board" + """
+BOARD_DEVICE = (
+    DEVICE_HEAD % "Board"
+    + """
 role: ecu
 hardware: x86_64
 interfaces:
@@ -408,8 +422,11 @@ parts:
 connections:
   - link: [eth0, switch.p0]
 """
+)
 
-WIRED = HEAD + """
+WIRED = (
+    HEAD
+    + """
 networks:
   - {name: control, subnet: 10.0.1.0/24, carries: [daemon]}
   - {name: sensor, subnet: 10.0.3.0/24}
@@ -462,6 +479,7 @@ bindings:
   - {peripheral: lidar_front, device: lidar}
   - {peripheral: vcu, device: vcu}
 """
+)
 
 PERIPHERALS = """
 peripherals:
@@ -1178,3 +1196,94 @@ def test_malformed_architecture_warns_and_is_left_out(tmp_path, monkeypatch):
 def test_suffixed_rates_are_rounded_to_whole_bits():
     assert parse_bitrate("4.1G") == 4_100_000_000
     assert parse_bitrate("2.01k") == 2010
+
+
+DESCRIBED = (
+    HEAD
+    + """
+networks:
+  - {name: fast, subnet: 10.0.1.0/24, carries: [daemon]}
+  - {name: slow, subnet: 10.0.2.0/24, vlan: 500, gateway: 10.0.2.254}
+
+devices:
+  - name: ecu_a
+    compute: {processor: Core i9, cores: 24, memory: 128G, gpu: RTX, gpu_memory: 20G}
+    interfaces:
+      - {name: eth0, network: slow, address: 10.0.2.1, bitrate: 1G, priority: 0}
+      - {name: eth1, network: fast, address: 10.0.1.1, bitrate: 10G, mtu: 9000, priority: 1}
+    environments:
+      - {name: host, daemon_port: 8781, os: Ubuntu 24.04}
+  - name: ecu_b
+    interfaces:
+      - {name: eth0, network: slow, address: 10.0.2.2, bitrate: 1G, priority: 0}
+      - {name: eth1, network: fast, address: 10.0.1.2, bitrate: 10G, mtu: 1500, priority: 1}
+    environments:
+      - {name: host, daemon_port: 8782}
+  - {name: hub_slow, role: switch}
+  - {name: hub_fast, role: switch}
+
+connections:
+  - link: [ecu_a.eth0, hub_slow]
+  - link: [ecu_b.eth0, hub_slow]
+  - link: [ecu_a.eth1, hub_fast]
+  - link: [ecu_b.eth1, hub_fast]
+
+main_environment: ecu_a/host
+
+bindings:
+  - {compute_unit: main_ecu, environment: ecu_a/host}
+  - {compute_unit: sub_ecu, environment: ecu_b/host}
+"""
+)
+
+
+def _described(tmp_path: Path, text: str = DESCRIBED) -> dict:
+    return resolve_ee_architecture(_architecture(tmp_path, text), _system(), None, {"default": _structure()})
+
+
+def test_devices_carry_their_computing_hardware_and_interfaces_their_frame_size(tmp_path):
+    record = _described(tmp_path)
+    devices = {d["id"]: d for d in record["wiring"]["devices"]}
+    assert devices["ecu_a"]["compute"]["cores"] == 24
+    assert devices["ecu_b"]["compute"] is None
+    eth1 = next(i for i in devices["ecu_a"]["interfaces"] if i["name"] == "eth1")
+    assert (eth1["mtu"], eth1["priority"]) == (9000, 1)
+    environments = {e["id"]: e for e in record["environments"]}
+    assert environments["ecu_a/host"]["os"] == "Ubuntu 24.04"
+    # A connection passes the smallest frame of its interfaces.
+    fast = [c for c in record["wiring"]["connections"] if any(e["interface"] == "eth1" for e in c["endpoints"])]
+    assert sorted(c["mtu"] for c in fast) == [1500, 9000]
+    assert record["networks"][1]["vlan"] == 500
+
+
+def test_topic_flows_leave_by_the_preferred_interface(tmp_path):
+    def route(text):
+        record = _described(tmp_path, text)
+        ends = {c["id"]: {e["device"] for e in c["endpoints"]} for c in record["wiring"]["connections"]}
+        flow = next(f for f in record["analysis"]["default"]["flows"] if f["kind"] == "topics")
+        return set().union(*(ends[c] for c in flow["routes"][0])) - {"ecu_a", "ecu_b"}
+
+    assert route(DESCRIBED) == {"hub_fast"}
+    # Without a preference the first connected interface is taken.
+    assert route(DESCRIBED.replace(", priority: 0", "").replace(", priority: 1", "")) == {"hub_slow"}
+    # The preferred interface of the sender reaching no interface of the receiver that carries topics.
+    lone = DESCRIBED.replace("address: 10.0.1.2, bitrate: 10G, mtu: 1500, priority: 1", "address: 10.0.1.2")
+    assert route(lone) == {"hub_slow"}
+
+
+@pytest.mark.parametrize(
+    "old, new, expected",
+    [
+        ("mtu: 9000", "mtu: big", "invalid mtu"),
+        ("priority: 1}", "priority: high}", "invalid priority"),
+        ("vlan: 500", "vlan: 5000", "invalid vlan"),
+        ("gateway: 10.0.2.254", "gateway: 10.0.9.1", "outside"),
+        ("cores: 24", "cores: many", "invalid cores"),
+        ("gpu: RTX", "graphics: RTX", "invalid compute"),
+    ],
+)
+def test_rejected_hardware_descriptions(tmp_path, old, new, expected):
+    assert DESCRIBED.count(old) >= 1
+    with pytest.raises(ValidationError) as error:
+        _described(tmp_path, DESCRIBED.replace(old, new, 1))
+    assert expected in str(error.value)

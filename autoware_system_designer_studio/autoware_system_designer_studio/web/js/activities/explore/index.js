@@ -3,8 +3,9 @@
 // showing the selected element. Search is offered for diagrams that locate
 // entities, the component list with its depth meters for diagrams that draw
 // the hierarchy cut at a level; the two share the side panel's height by a
-// draggable divider. With a daemon, the mode's measurement follows the
-// launches that record it.
+// draggable divider. A diagram that draws link loads gets a switch for the
+// loads of the mode's system measurement. With a daemon, the mode's
+// measurement follows the launches that record it.
 (function () {
   const SD = window.SD;
   const { element, section } = SD.widgets;
@@ -86,6 +87,41 @@
     return section("Image", row, note);
   }
 
+  // Switch of the link loads on a diagram that draws them, shown while the
+  // mode's measurement holds message sizes: the scale of the widths and the
+  // count of the links rated.
+  function linkLoads(host, store) {
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.checked = store.get("loads") === "1";
+    const check = element("label", "panel-check");
+    check.append(toggle, "Loads of the system measurement");
+    check.title =
+      "Draws each link at the width of the bit rate the mode's newest system measurement gives it";
+    const scale = element("div", "link-load-scale");
+    scale.appendChild(SD.linkLoad.legend(1, 0.8));
+    const note = element("p", "panel-note");
+    scale.appendChild(note);
+    const group = section("Link loads", check, scale);
+    group.hidden = true;
+    toggle.addEventListener("change", () =>
+      store.set("loads", toggle.checked ? "1" : ""),
+    );
+    store.onChange("loads", (value) => {
+      toggle.checked = value === "1";
+      host.setLinkLoads(toggle.checked);
+    });
+    host.onLinkLoads((state) => {
+      group.hidden = !state.supported || !state.measured;
+      scale.hidden = !toggle.checked;
+      note.textContent =
+        `${state.rated} of ${state.drawn} links rated: message bytes per second over the measurement's window. ` +
+        "A pale link has no measured rate. Protocol overhead is not measured, so the loads are underestimated.";
+    });
+    host.setLinkLoads(toggle.checked);
+    return group;
+  }
+
   SD.workbench.registerActivity({
     id: "explore",
     title: "Explore",
@@ -106,6 +142,7 @@
     mount({ side, main, inspector }, { config, store }) {
       store.define("depth", "");
       store.define("unlinked", "");
+      store.define("loads", "", (v) => v === "" || v === "1");
       // Shared with the E/E activity: the focused peripheral.
       store.define("peripheral", "");
       store.syncUrl();
@@ -190,7 +227,7 @@
       panes.lower.classList.add("search-pane");
       panes.upper.appendChild(depth);
       panes.lower.append(search.element, search.results);
-      foot.append(imageSaver(host));
+      foot.append(linkLoads(host, store), imageSaver(host));
 
       function showDiagramOptions() {
         const current = store.get("diagram");

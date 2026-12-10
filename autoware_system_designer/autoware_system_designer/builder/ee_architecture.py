@@ -47,6 +47,9 @@ NETWORK_HOST = "host"
 NETWORK_OWN = "own"
 KIND_ONBOARD = "onboard"
 CARRIES_DAEMON = "daemon"
+MAX_VLAN = 4094
+# Keys of a device's computing hardware.
+COMPUTE_KEYS = ("processor", "cores", "memory", "gpu", "gpu_memory")
 DEFAULT_INTERFACE_TYPE = "ethernet"
 FORWARDING_ROLES = ("switch", "router")
 KIND_BUS = "bus"
@@ -325,6 +328,26 @@ class _Resolver:
         except (ValueError, IndexError, TypeError, OverflowError):
             raise self.fail(f"{where} has invalid rate '{value}'; an integer or a number suffixed k, M or G") from None
 
+    def _integer(self, entry: Dict[str, Any], key: str, where: str, lowest: Optional[int] = None) -> Optional[int]:
+        """Integer value of an optional key, not below lowest when given."""
+        value = entry.get(key)
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int) or (lowest is not None and value < lowest):
+            floor = "an integer" if lowest is None else f"an integer of {lowest} or more"
+            raise self.fail(f"{where} has invalid {key} '{value}'; {floor}")
+        return value
+
+    def _compute(self, value: Any, where: str) -> Optional[Dict[str, Any]]:
+        """Computing hardware of a device: processor, cores, memory, gpu, gpu_memory."""
+        if value is None:
+            return None
+        unknown = sorted(set(value) - set(COMPUTE_KEYS)) if isinstance(value, dict) else None
+        if unknown is None or unknown:
+            raise self.fail(f"{where} has invalid compute {value!r}; a mapping of {list(COMPUTE_KEYS)}")
+        self._integer(value, "cores", f"compute of {where}", 1)
+        return dict(value)
+
     def _names(self, value: Any, key: str, where: str) -> List[str]:
         """Capability names of a key given as one name or a list of names."""
         names = [value] if isinstance(value, str) else value
@@ -355,6 +378,15 @@ class _Resolver:
                 raise self.fail(f"network '{network['name']}' has invalid subnet '{subnet}'") from None
             if CARRIES_DAEMON in (network.get("carries") or []):
                 self.daemon_networks.add(network["name"])
+            where = f"network '{network['name']}'"
+            vlan = self._integer(network, "vlan", where, 1)
+            if vlan is not None and vlan > MAX_VLAN:
+                raise self.fail(f"{where} has invalid vlan '{vlan}'; at most {MAX_VLAN}")
+            gateway = network.get("gateway")
+            if gateway is not None:
+                subnet = self.networks[network["name"]]
+                if subnet is not None and ipaddress.ip_address(self._address(gateway, where)) not in subnet:
+                    raise self.fail(f"{where} has gateway {gateway} outside {subnet}")
 
     # ---- devices
 
@@ -429,11 +461,12 @@ class _Resolver:
             environments = list(given_environments.values())
             role = instance.get("role") or ("ecu" if environments else "other")
             hardware = instance.get("hardware")
+            compute = self._compute(instance.get("compute"), where)
             if given_parts:
                 raise self.fail(f"{where} configures parts and is of no device entity")
         else:
             definition = self._definition(definition_name, where, stack)
-            for key in ("role", "hardware"):
+            for key in ("role", "hardware", "compute"):
                 if key in instance:
                     raise self.fail(f"{where} takes its {key} from device '{definition_name}'")
             interfaces = self._configured(
@@ -449,6 +482,7 @@ class _Resolver:
                 where,
             )
             role, hardware = definition.role, definition.hardware
+            compute = self._compute(definition.config.get("compute"), f"device '{definition_name}'")
 
         record = {
             "id": device_id,
@@ -457,6 +491,7 @@ class _Resolver:
             "definition": definition_name,
             "role": role,
             "hardware": hardware,
+            "compute": compute,
             "description": instance.get("description")
             or (definition.config.get("description", "") if definition else ""),
             "interfaces": [],
@@ -474,6 +509,8 @@ class _Resolver:
                     "type": interface.get("type", DEFAULT_INTERFACE_TYPE),
                     "bitrate": self._rate(interface.get("bitrate"), label),
                     "data_rate": self._rate(interface.get("data_rate"), label),
+                    "mtu": self._integer(interface, "mtu", label, 1),
+                    "priority": self._integer(interface, "priority", label),
                     "description": interface.get("description", ""),
                     "attachments": attachments,
                 }
@@ -506,6 +543,7 @@ class _Resolver:
                 "device": device_id,
                 "name": environment["name"],
                 "kind": environment.get("kind", "host"),
+                "os": environment.get("os"),
                 "network": network,
                 "network_namespace": key if network == NETWORK_OWN else device_id,
                 "address": address,
@@ -599,6 +637,7 @@ class _Resolver:
         if bitrate is None:
             rates = [interface["bitrate"] for interface in interfaces if interface["bitrate"]]
             bitrate = min(rates) if rates else None
+        mtus = [interface["mtu"] for interface in interfaces if interface["mtu"]]
         self.connections.append(
             {
                 "id": f"c{index}",
@@ -606,6 +645,7 @@ class _Resolver:
                 "name": connection.get("name"),
                 "type": types[0] if types else DEFAULT_INTERFACE_TYPE,
                 "bitrate": bitrate,
+                "mtu": min(mtus) if mtus else None,
                 "description": connection.get("description", ""),
                 "internal": internal,
                 "endpoints": [{"device": device, "interface": name} for device, name in nodes],
@@ -964,18 +1004,30 @@ class _Resolver:
 
     # ---- data flows
 
+    def _topic_interfaces(self, device: str) -> List[List[Node]]:
+        """Connected interfaces of a device that carry topics, the preferred group first: those with a priority,
+        highest first, or every interface of a device that sets none."""
+        connected = [i for i in self.devices[device]["interfaces"] if (device, i["name"]) in self.connections_of]
+        ranked = [i for i in connected if i["priority"] is not None]
+        if not ranked:
+            return [[(device, i["name"]) for i in connected]]
+        levels = sorted({i["priority"] for i in ranked}, reverse=True)
+        return [[(device, i["name"]) for i in ranked if i["priority"] == level] for level in levels]
+
     def _route(self, first: str, second: str) -> Optional[Tuple[List[str], List[Tuple[int, str]]]]:
         """Ethernet connections topic data takes from one device to another: none within a device, None when no
-        path joins them."""
+        path joins them. The path leaves by the sender's most preferred interfaces that reach an interface of the
+        receiver carrying topics."""
         if first == second:
             return [], []
         if not self.wired:
             return None
-        sources = [
-            (first, i["name"]) for i in self.devices[first]["interfaces"] if (first, i["name"]) in self.connections_of
-        ]
-        found = self._path(sources, lambda node: node[0] == second, {DEFAULT_INTERFACE_TYPE})
-        return None if found is None else (found[2], found[3])
+        ends = {node for group in self._topic_interfaces(second) for node in group}
+        for sources in self._topic_interfaces(first):
+            found = self._path(sources, lambda node: node in ends or node == (second, None), {DEFAULT_INTERFACE_TYPE})
+            if found is not None:
+                return found[2], found[3]
+        return None
 
     def _hop(self, index: int, sender: str) -> Dict[str, Any]:
         """A connection on a route with the side sending on it; a bus has no side."""

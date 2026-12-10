@@ -94,6 +94,8 @@
 
   // Layout graph around a root that carries boundary ports; it is not drawn.
   const CANVAS_ID = "__canvas__";
+  // Growth of a link's width per decade of its bit rate, in its plain width.
+  const LOAD_STEP = 0.8;
 
   const topicName = (port) =>
     port.topic?.length ? "/" + port.topic.join("/") : "";
@@ -137,6 +139,11 @@
       // Box id -> title text, and its lines at the size the layout gave it.
       this.titles = new Map();
       this.titleLayouts = new Map();
+      // Measured bit rate of each output (`<node path>|<topic>`) and of each
+      // topic; null while the links are drawn at their plain width.
+      this.linkLoads = null;
+      this.linkPeaks = new Map();
+      this.topicLoads = null;
 
       // Settles once the first layout is drawn.
       this.ready = this.init();
@@ -1507,6 +1514,74 @@
       svg.appendChild(this.globalOverlay);
 
       this.currentGraph = graph;
+      this._applyLinkLoads();
+    }
+
+    // ── Link loads ────────────────────────────────────────────────────────────────
+
+    // Draws each link at the width of the bit rate `bitrates` (output key ->
+    // bit/s) gives it, a link without one pale; null restores the plain
+    // widths. `peaks` gives the peak bit rate of the outputs that have one.
+    // Returns the count of links drawn and of those rated.
+    setLinkLoads(bitrates, peaks) {
+      this.linkLoads = bitrates || null;
+      this.topicLoads = bitrates ? SD.linkLoad.topicBitrates(bitrates) : null;
+      this.linkPeaks = (bitrates && peaks) || new Map();
+      return this._applyLinkLoads();
+    }
+
+    // Bit rate of a link: the output of the node publishing into it, the sum
+    // of the outputs on its topic when it leaves a module; null when unknown.
+    _linkLoad(edgeData) {
+      return this._linkRate(edgeData).load;
+    }
+
+    // Load of a link with the peak of the one output behind it; a link of
+    // several outputs has no peak.
+    _linkRate(edgeData) {
+      const none = { load: null, peak: null };
+      if (!this.linkLoads) return none;
+      const topic =
+        typeof edgeData.topic === "string"
+          ? edgeData.topic
+          : topicName(edgeData.from_port || {});
+      if (!topic) return none;
+      const source = this.elementData.get(
+        this.portToNode.get(String(edgeData.from_port?.unique_id)),
+      );
+      if (source?.entity_type !== "node")
+        return { load: this.topicLoads.get(topic) ?? null, peak: null };
+      const key = SD.linkLoad.outputKey(source.path, topic);
+      return {
+        load: this.linkLoads.get(key) ?? null,
+        peak: this.linkPeaks.get(key) ?? null,
+      };
+    }
+
+    _applyLinkLoads() {
+      const count = { drawn: 0, rated: 0 };
+      const scope = this.currentSvgRoot;
+      if (!scope) return count;
+      scope.querySelectorAll(".edge-path").forEach((path) => {
+        const base = parseFloat(this.getLayerStyle(stepAttr(path)).edgeW);
+        const load = this._linkLoad(this.elementData.get(path.id) || {});
+        path.classList.toggle(
+          "load-unknown",
+          !!this.linkLoads && load === null,
+        );
+        path.setAttribute(
+          "stroke-width",
+          SD.linkLoad.width(load, base, base * LOAD_STEP),
+        );
+        path.querySelector("title")?.remove();
+        count.drawn += 1;
+        if (load === null) return;
+        count.rated += 1;
+        const title = document.createElementNS(SVG_NS, "title");
+        title.textContent = `${SD.linkLoad.formatBitrate(load) || "0 "}bit/s`;
+        path.appendChild(title);
+      });
+      return count;
     }
 
     renderNode(node, parentGroup, depth = 0, originX = 0, originY = 0) {
@@ -2041,7 +2116,19 @@
       path.onclick = (e) => {
         if (this.hasDragged) return;
         e.stopPropagation();
-        this.updateInfoPanel(edgeData, "Link");
+        const { load, peak } = this._linkRate(edgeData);
+        const bits = (rate) =>
+          `${SD.linkLoad.formatBitrate(rate) || "0 "}bit/s`;
+        this.updateInfoPanel(
+          load === null
+            ? edgeData
+            : {
+                ...edgeData,
+                measured_load: bits(load),
+                ...(peak === null ? {} : { measured_peak: bits(peak) }),
+              },
+          "Link",
+        );
         this.highlightConnected(edge.id);
       };
 
@@ -2156,6 +2243,8 @@
         )
         .forEach((path) => {
           path.classList.add("highlighted");
+          // A width that stands for the load is left to it.
+          if (this.linkLoads) return;
           const d = stepAttr(path);
           path.style.strokeWidth =
             (parseFloat(this.getLayerStyle(d).edgeW) * 2).toFixed(1) + "px";
@@ -2576,8 +2665,10 @@
         `url(#arrowhead-highlighted-${colorPreset}-step-${step})`,
       );
       edgePath.style.stroke = this.colorPresets[colorPreset].edge;
-      edgePath.style.strokeWidth =
-        (parseFloat(this.getLayerStyle(step).edgeW) * 2).toFixed(1) + "px";
+      // A width that stands for the load is left to it.
+      if (!this.linkLoads)
+        edgePath.style.strokeWidth =
+          (parseFloat(this.getLayerStyle(step).edgeW) * 2).toFixed(1) + "px";
       if (edgePath.parentNode) edgePath.parentNode.appendChild(edgePath);
     }
   }

@@ -37,6 +37,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional, Sequence, Union
 
+from ...measurement_schema import LATENCY_SCHEMA
 from .chains import ChainSummary
 from .detect import NodeDiff, diff_node, observed_trigger
 from .node_graph import NodeGraph
@@ -44,7 +45,6 @@ from .node_stats import NS_PER_MS, STATE_EXITED, STATE_NOT_INITIALIZED, Analysis
 from .stamp_chains import StampChainSummary
 from .timelines import Timeline
 
-LATENCY_SCHEMA = "autoware_system_designer/latency/2"
 TRACER_VERSION = "0.1.0"
 
 

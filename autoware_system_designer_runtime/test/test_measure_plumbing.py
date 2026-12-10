@@ -657,6 +657,59 @@ def test_window_sizes_are_the_mean_bytes_of_the_publishes_measured_in_the_window
     }
 
 
+def test_the_window_reads_the_counters_periodically_for_the_peak_load(tmp_path, monkeypatch):
+    monkeypatch.setattr(session_module, "LOAD_READING_S", 0.01)
+    key = ("/a", "out", "/t")
+
+    class Bursty:
+        """One publish of 100 bytes per reading, twenty in the third."""
+
+        def __init__(self):
+            self.reads = 0
+            self.published = 0
+
+        def read(self):
+            self.published += 20 if self.reads == 3 else 1
+            self.reads += 1
+            total = self.published
+            return Sample(
+                t_ns=self.reads * 1_000_000_000,
+                totals={key: (total, 0, 0, 0)},
+                extras={key: (100 * total, total, 0, 0)},
+            )
+
+    monitor = Bursty()
+    session, _worker = _session(tmp_path, monkeypatch, monitor=monitor, settle=0.0)
+
+    async def run():
+        await session.start()
+        while monitor.reads < 6:
+            await asyncio.sleep(0.01)
+        await session.close("console stop")
+        reads = monitor.reads
+        await asyncio.sleep(0.05)
+        assert monitor.reads == reads
+
+    asyncio.run(run())
+    size = session._window_sizes()[("/a", "/t")]
+    spans = monitor.reads - 1
+    assert size["mean_bytes"] == 100.0 and size["peak_bps"] == 2000.0
+    assert size["bps"] == round(100 * (spans + 19) / spans, 1)
+
+
+def test_interval_loads_size_a_span_without_a_measured_publish_by_the_mean_of_the_run():
+    from autoware_system_designer_runtime._impl.measure.session import interval_loads
+
+    key = ("/a", "out", "/t")
+    before = Sample(t_ns=0, totals={key: (10, 0, 0, 0)}, extras={key: (400, 2, 0, 0)})
+    after = Sample(
+        t_ns=1_000_000_000,
+        totals={key: (20, 0, 0, 0), ("/a", "out", "/unsized"): (5, 0, 0, 0)},
+        extras={key: (400, 2, 0, 0), ("/a", "out", "/unsized"): (0, 0, 0, 0)},
+    )
+    assert interval_loads(before, after) == {("/a", "/t"): 2000.0}
+
+
 class _ScriptedMonitor:
     """Counter readings in which the nodes of each step have published, the last step repeated."""
 
