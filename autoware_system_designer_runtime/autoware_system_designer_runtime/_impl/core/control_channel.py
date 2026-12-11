@@ -155,6 +155,7 @@ class ControlChannel:
         self._activity_task: Optional[asyncio.Task] = None
         self._monitor_task: Optional[asyncio.Task] = None
         self._resources_task: Optional[asyncio.Task] = None
+        self._ready_task: Optional[asyncio.Task] = None
         self._unsubscribe = None
         self._unsubscribe_measure = None
         self._unsubscribe_options = None
@@ -184,11 +185,14 @@ class ControlChannel:
         if self._commands.monitor is not None:
             self._monitor_task = asyncio.ensure_future(self._report_rates())
         self._resources_task = asyncio.ensure_future(self._report_resources())
+        self._ready_task = asyncio.ensure_future(self._report_launch_ready())
         logger.info("control channel: %s", self._path)
 
     async def close(self) -> None:
-        await cancel_and_wait(self._tail_task, self._activity_task, self._monitor_task, self._resources_task)
-        self._tail_task = self._activity_task = self._monitor_task = self._resources_task = None
+        await cancel_and_wait(
+            self._tail_task, self._activity_task, self._monitor_task, self._resources_task, self._ready_task
+        )
+        self._tail_task = self._activity_task = self._monitor_task = self._resources_task = self._ready_task = None
         if self._unsubscribe is not None:
             self._unsubscribe()
             self._unsubscribe = None
@@ -277,6 +281,11 @@ class ControlChannel:
 
     def _on_measure(self, view: dict[str, Any]) -> None:
         self._broadcast({"event": "measure", **view})
+
+    async def _report_launch_ready(self) -> None:
+        """Tells the clients connected before every member started that the launch is ready."""
+        await self._commands.coord.launch_ready.wait()
+        self._broadcast({"event": "launch_ready"})
 
     # ---- requests ----------------------------------------------------------
 

@@ -87,8 +87,9 @@ async def main():
 
         send({"event": "hello", "pid": os.getpid(), "methods": METHODS, "policy": "guard",
               "measure_armed": "--measure" in args, "measure": MEASURE, "monitor": True, "resources": True,
-              "tracer_options": {"sizes": False}, "members": members, "launch_ready": True,
+              "tracer_options": {"sizes": False}, "members": members, "launch_ready": False,
               "shutting_down": False, "log_dir": log_dir})
+        send({"event": "launch_ready"})
         send({"event": "member", "path": "/demo/talker", "state": "running", "detail": {"pid": 1}, "time": 1.0})
         send({"event": "member.activity", "window": 2.0, "rates": {"/demo/talker": 5120}})
         follows = set()

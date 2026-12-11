@@ -402,6 +402,18 @@ def test_channel_greets_with_members_and_forwards_state_changes(tmp_path):
     _run(scenario())
 
 
+def test_a_client_connected_before_every_member_started_is_told_once_they_have(tmp_path):
+    async def scenario():
+        coord, commands = _commands()
+        async with _Channel(commands, commands._states, tmp_path) as c:
+            assert (await c.event())["launch_ready"] is False
+            coord.launch_ready.set()
+            assert await c.event() == {"event": "launch_ready"}
+            assert (await c.call("status"))["result"]["launch_ready"] is True
+
+    _run(scenario())
+
+
 def test_channel_dispatches_member_measure_and_shutdown_methods(tmp_path):
     async def scenario():
         session = _Measure()

@@ -738,6 +738,9 @@ class LaunchManager:
             if session.tracer_wants and session.control["tracer_options"] is not None:
                 self._request(session, "monitor.options", _union(session.tracer_wants))
             self._publish(session)
+        elif kind == "launch_ready":
+            session.launch_ready = True
+            self._publish(session)
         elif kind == "member" and isinstance(obj.get("path"), str):
             record = session.count({k: v for k, v in obj.items() if k != "event"})
             session.members[record["path"]] = record
