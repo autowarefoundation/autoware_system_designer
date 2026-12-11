@@ -305,7 +305,8 @@ Describes the hardware a system is deployed on: device instances with their inte
 - `networks`: (Optional) Networks addressed over the wiring.
   - `name`: Network identifier (`^[a-z][a-z0-9_]*$`).
   - `subnet`: (Optional) Address range in CIDR notation (e.g., `172.30.87.0/24`); interface addresses on the network lie inside it.
-  - `vlan`: (Optional) VLAN id of the network on the interfaces it is on. Shown in the studio wiring view; no check reads it.
+  - `vlan`: (Optional) VLAN id (1 to 4094) of the network on the interfaces it is on. Shown in the studio wiring view.
+  - `gateway`: (Optional) Address inside `subnet` that routes out of the network.
   - `carries`: (Optional) Traffic the network is for (e.g., `[dds]`, `[daemon, ptp]`). Names are free; `daemon` selects the addresses the studio daemons answer on.
   - `description`: (Optional) Brief explanation of the network.
 - `devices`: Device instances of the vehicle: ECUs, switches, routers, sensors, actuators.
@@ -313,17 +314,21 @@ Describes the hardware a system is deployed on: device instances with their inte
   - `device`: (Optional) Device entity the instance is of (e.g., `MainEcu.device`, Section 4.6). Its interfaces, environments and parts are then configured by name here; `role` and `hardware` come from the entity. Without it, the instance is described inline.
   - `role`: (Optional, inline only) `ecu`, `switch`, `router`, `sensor`, `actuator` or `other`. Default `ecu` with environments, else `other`. A `switch` or `router` forwards between its interfaces.
   - `hardware`: (Optional, inline only) Hardware class (e.g., `x86_64`, `jetson_orin`).
+  - `compute`: (Optional, inline only) Computing hardware as text, any of `processor`, `cores` (an integer), `memory`, `gpu` and `gpu_memory`. Shown in the studio; no check reads it.
   - `description`: (Optional) Brief explanation of the device.
   - `interfaces`: (Optional) Interfaces of the instance.
     - `name`: Interface name on the device (e.g., `eth0`, `can0`, `p1`); no dots.
     - `type`: (Optional, inline only) `ethernet` (default), `can`, `lin`, `flexray`, `serial`, `gmsl`, `usb` or `other`.
     - `bitrate`: (Optional, inline only) Capacity in bit/s, as an integer or with suffix `k`, `M`, `G` (e.g., `500k`, `10G`).
     - `data_rate`: (Optional, inline only) Data the device sends on the interface in bit/s, in the form of `bitrate` (e.g., a LiDAR's `200M`).
+    - `mtu`: (Optional) Largest frame payload of the interface in bytes. A connection passes the smallest of its interfaces.
+    - `priority`: (Optional) Integer preference of the interface for the topics between compute units, the highest first. On a device that sets it on any interface, topics leave and arrive by those interfaces alone; the sender takes its most preferred one with a path to such an interface of the receiver, whichever of the receiver's that is. A device that sets none uses any of its interfaces.
     - `network`, `address`: (Optional) Declared network the interface is on and its fixed address there, the same on every vehicle of the architecture. An address is assigned once per network.
     - `networks`: (Optional) List of `{network, address}` for an interface on several networks (VLANs, secondary addresses).
   - `environments`: Execution environments on the device. A device without one hosts no compute unit.
     - `name`: Environment identifier (`^[a-z][a-z0-9_]*$`); referenced as `<device>/<environment>`.
     - `kind`: (Optional) `host` (default, the device's operating system), `container` or `vm`.
+    - `os`: (Optional) Operating system of the environment as text (e.g., `Ubuntu 24.04`).
     - `network`: (Optional) `host` (default) shares the device's network namespace, loopback included; `own` has its own network namespace.
     - `address`: Fixed address of an environment whose `network` is `own`; not allowed otherwise.
     - `shared_memory`: (Optional) `true` when the environment shares the device's shared memory with the other environments of the device that set it. Default `false`.
@@ -376,7 +381,7 @@ deploy_list:
 - `wiring`: every device, parts included, with its interfaces, and every connection with its capacity.
 - `peripherals`: for each, its device (and bound interface) and addresses, its gateway nodes with their components and compute units, per compute unit the interface, network and address that reach it and the connections on the way, and the value of each of its node parameters.
 - `time_sync`: for each member, the connections from the grandmaster.
-- `analysis`: per mode, the flows into and out of the compute units and the load on each connection. A flow is one peripheral and the gateway nodes it reaches on one unit in that mode, at the `data_rate` of the device's interfaces, or the topics one unit publishes to another, with their output rate and no bit rate, since message sizes are measured, not declared; topics between units of one device stay off the wiring and travel over Ethernet connections otherwise. The load of a link is that of its busiest direction, of a bus the sum of its senders; a load over the capacity warns. A peripheral none of whose gateway nodes is in the mode is listed under `disconnected` and carries no flow.
+- `analysis`: per mode, the flows into and out of the compute units and the load on each connection. A flow is one peripheral and the gateway nodes it reaches on one unit in that mode, at the `data_rate` of the device's interfaces, with one of `routes` per interface that reaches the unit and under `route_rates` the `data_rate` of each, or the topics one unit publishes to another, with their output rate and no bit rate, since message sizes are measured, not declared; topics between units of one device stay off the wiring and travel over Ethernet connections otherwise, leaving by the sender's interface of the highest `priority`, listed under `hops` as each connection with the device sending on it (none for a bus), and under `publishers` of each topic the nodes of the sending unit that publish it. The load of a link is that of its busiest direction, of a bus the sum of its senders; an interface of a peripheral's device sends its `data_rate` once on a connection, to every unit that takes it from there; a load over the capacity warns. A peripheral none of whose gateway nodes is in the mode is listed under `disconnected` and carries no flow.
 
 The system structure export of each mode lists under `metadata.peripherals` the peripherals with their gateway nodes in that mode, independent of any architecture.
 
@@ -392,8 +397,9 @@ Describes one kind of hardware, instantiated by E/E architectures and as a part 
 - `description`: (Optional) Brief explanation of the device.
 - `role`: (Optional) `ecu`, `switch`, `router`, `sensor`, `actuator` or `other` (default).
 - `hardware`: (Optional) Hardware class.
-- `interfaces`: (Optional) Interfaces, each with `name`, `type`, `bitrate`, `data_rate` and `description` as in Section 4.5.
-- `environments`: (Optional) Execution environments, each with `name`, `kind`, `network`, `shared_memory`, `provides` and `description`.
+- `compute`: (Optional) Computing hardware, as in Section 4.5.
+- `interfaces`: (Optional) Interfaces, each with `name`, `type`, `bitrate`, `data_rate`, `mtu`, `priority` and `description` as in Section 4.5.
+- `environments`: (Optional) Execution environments, each with `name`, `kind`, `os`, `network`, `shared_memory`, `provides` and `description`.
 - `parts`: (Optional) Devices inside this one, e.g., the SoCs of a board or an on-board switch.
   - `name`: Part identifier.
   - `device`: Device entity of the part.

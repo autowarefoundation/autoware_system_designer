@@ -53,6 +53,11 @@
   transition: all 0.2s;
 }
 
+/* Link without a measured rate while the widths stand for the load */
+.edge-path.load-unknown {
+  stroke: var(--border-hover);
+}
+
 /* Cross-domain link no domain bridge carries */
 .edge-path.cross-domain.unbridged {
   stroke: var(--error-color);

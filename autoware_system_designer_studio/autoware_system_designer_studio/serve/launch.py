@@ -40,7 +40,7 @@ followed while any caller, told apart by its ``client`` name, follows it; all ar
 once the last event stream closes.
 
 The tracer's size sampling and stamp ages load the nodes, so they are off unless asked for:
-``monitor.options`` switches them for a caller while it wants them, and a latency record holds them
+``monitor.options`` switches them for a caller while it wants them, and a system measurement holds them
 on while it runs. The daemon asks the runtime for
 the union of its callers' wants, and drops them all with the last event stream; the session's
 ``control.tracer_options`` holds the state the runtime reports.

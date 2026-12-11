@@ -29,8 +29,8 @@
   const MEASURE_AFTER_EXIT = ["analyzing", "done", "failed"];
   // Button label while a measurement request awaits its answer.
   const MEASURE_PENDING = {
-    "measure.start": "Starting latency record…",
-    "measure.stop": "Stopping latency record…",
+    "measure.start": "Starting system measurement…",
+    "measure.stop": "Stopping system measurement…",
   };
 
   const clock = (t) =>
@@ -47,23 +47,23 @@
     switch (measure.state) {
       case "armed":
         return measure.auto_open
-          ? "latency record: waiting for a stable system"
+          ? "system measurement: waiting for a stable system"
           : null;
       case "running":
         return (
-          `latency record: recording from ${clock(measure.records_from)}` +
+          `system measurement: recording from ${clock(measure.records_from)}` +
           (measure.closes_at ? ` to ${clock(measure.closes_at)}` : "")
         );
       case "closed":
-        return `latency record: closed${recorded()}`;
+        return `system measurement: closed${recorded()}`;
       case "analyzing":
-        return `latency record: analyzing${recorded()}…`;
+        return `system measurement: analyzing${recorded()}…`;
       case "done":
-        return `latency record: analyzed${recorded()}`;
+        return `system measurement: analyzed${recorded()}`;
       case "failed":
-        return "latency record: analysis failed";
+        return "system measurement: analysis failed";
       default:
-        return `latency record: ${measure.state}`;
+        return `system measurement: ${measure.state}`;
     }
   }
 
@@ -389,8 +389,8 @@
           pending
             ? MEASURE_PENDING[pending]
             : open
-              ? "Stop latency record"
-              : "Record latency",
+              ? "Stop system measurement"
+              : "Start system measurement",
           "",
           () => {
             if (measuring.has(unit)) return;

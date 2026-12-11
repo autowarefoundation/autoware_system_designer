@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The record watcher reports a new latency record of a system and mode once, on the poll that finds it."""
+"""The record watcher reports a new system measurement of a system and mode once, on the poll that finds it."""
 
 import asyncio
 

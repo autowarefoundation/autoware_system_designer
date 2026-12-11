@@ -55,12 +55,10 @@ from pathlib import Path
 from typing import Any, Dict, Iterable
 
 from autoware_system_designer_runtime.latency_merge import read_latency_record
+from autoware_system_designer_runtime.measurement_schema import LATENCY_SCHEMA_V1, LATENCY_SCHEMAS
 
 logger = logging.getLogger(__name__)
 
-LATENCY_SCHEMA_V1 = "autoware_system_designer/latency/1"
-LATENCY_SCHEMA = "autoware_system_designer/latency/2"
-LATENCY_SCHEMAS = (LATENCY_SCHEMA_V1, LATENCY_SCHEMA)
 
 # A latency file is one object: bare JSON, or the script a page loads,
 # `window.latencyData["<mode>"] = {...};`, which a page opened from file://

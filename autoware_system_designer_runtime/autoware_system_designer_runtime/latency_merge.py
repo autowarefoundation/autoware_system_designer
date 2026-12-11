@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""One latency record of a launch from the parts its compute units wrote.
+"""One system measurement of a launch from the parts its compute units wrote.
 
 Each unit analyzes its own trace against its own share of the design, so the parts hold disjoint
 nodes; links and chains are those each unit saw. The merged record lists every part's nodes,

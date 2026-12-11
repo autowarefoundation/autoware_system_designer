@@ -81,6 +81,8 @@ STABLE_QUIET_S = 30.0
 # A launch-opened window opens after this long whether or not the system is stable.
 STABLE_MAX_S = 600.0
 STABLE_POLL_S = 2.0
+# Period of the counter readings inside the window, the span a peak load is taken over.
+LOAD_READING_S = 1.0
 # Tracer switches the window holds on while it is open.
 WINDOW_SWITCHES = {"sizes": True, "ages": True}
 # Longest analyzed window: the latest part of a recording that ran longer.
@@ -112,7 +114,7 @@ def default_latency_out(
     launch: Optional[str] = None,
     unit: Optional[str] = None,
 ) -> Path:
-    """A new latency record of the export, else ``<Mode>_latency.json`` under the log dir.
+    """A new system measurement of the export, else ``<Mode>_latency.json`` under the log dir.
 
     A unit of a launch writes its part of the launch's record.
     """
@@ -215,9 +217,32 @@ def describe_result(result: dict[str, Any], latency_out: Path, elapsed_s: float)
     )
 
 
+def interval_loads(before: Sample, after: Sample) -> dict[tuple[str, str], float]:
+    """Per (node, output topic) published between two readings, its load in bytes per second: the
+    publishes of the span at the mean size of those measured in it, at the mean of the run for a
+    span with none measured."""
+    loads: dict[tuple[str, str], float] = {}
+    span_ns = max(after.t_ns - before.t_ns, 1)
+    for key, extras in after.extras.items():
+        node, kind, topic = key
+        totals = after.totals.get(key)
+        if kind != "out" or totals is None or extras[1] <= 0:
+            continue
+        published = totals[0] - before.totals.get(key, (0, 0, 0, 0))[0]
+        if published <= 0:
+            continue
+        held = before.extras.get(key, NO_EXTRAS)
+        count = extras[1] - held[1]
+        mean = (extras[0] - held[0]) / count if count > 0 else extras[0] / extras[1]
+        loads[(node, topic)] = mean * published * NS_PER_S / span_ns
+    return loads
+
+
 def window_sizes(before: Sample, after: Sample) -> dict[tuple[str, str], dict[str, Any]]:
-    """Per (node, output topic), the publishes measured between two readings and their mean bytes."""
+    """Per (node, output topic), the publishes measured between two readings, their mean bytes and
+    ``bytes_per_s``, that mean times the rate of all publishes in the span."""
     sizes: dict[tuple[str, str], dict[str, Any]] = {}
+    span_ns = max(after.t_ns - before.t_ns, 1)
     for key, extras in after.extras.items():
         node, kind, topic = key
         if kind != "out":
@@ -226,7 +251,13 @@ def window_sizes(before: Sample, after: Sample) -> dict[tuple[str, str], dict[st
         count = extras[1] - held[1]
         if count <= 0:
             continue
-        sizes[(node, topic)] = {"count": count, "mean_bytes": round((extras[0] - held[0]) / count, 1)}
+        mean = (extras[0] - held[0]) / count
+        size: dict[str, Any] = {"count": count, "mean_bytes": round(mean, 1)}
+        totals = after.totals.get(key)
+        if totals is not None:
+            published = max(totals[0] - before.totals.get(key, (0, 0, 0, 0))[0], 0)
+            size["bytes_per_s"] = round(mean * published * NS_PER_S / span_ns, 1)
+        sizes[(node, topic)] = size
     return sizes
 
 
@@ -265,8 +296,13 @@ class MeasureSession:
         self._switches = switches
         # What the system is waiting for before a launch-opened window opens; None outside that wait.
         self._settling: Optional[str] = None
-        # Counter readings at the window's open and close, for the sizes the counters measured.
-        self._readings: list[Sample] = []
+        # Counter readings at the window's open and latest, for the sizes the counters measured.
+        self._opening: Optional[Sample] = None
+        self._latest: Optional[Sample] = None
+        # Highest load of each output over one span between readings, and the spans read.
+        self._peaks: dict[tuple[str, str], float] = {}
+        self._spans = 0
+        self._reader: Optional[asyncio.Future] = None
         self._state = "armed"
         self._started_ns: Optional[int] = None
         self._stopped_ns: Optional[int] = None
@@ -417,6 +453,7 @@ class MeasureSession:
             self._started_ns = time.time_ns()
             self._read_counters()
             self._state = "running"
+            self._reader = asyncio.ensure_future(self._read_periodically())
             self._notify()
             if self._options.probe:
                 topics = probe_topics(self._graph)
@@ -438,7 +475,10 @@ class MeasureSession:
                 return f"measurement is {self._state}, nothing to close"
             self._stopped_ns = time.time_ns()
             self._arming.control.set_events(False)
-            self._read_counters()
+            if self._reader is not None:
+                self._reader.cancel()
+                self._reader = None
+            self._read_counters(closing=True)
             if self._switches is not None:
                 self._switches.release(self)
             self._state = "closed"
@@ -585,19 +625,43 @@ class MeasureSession:
 
     # ---- sizes ------------------------------------------------------------------
 
-    def _read_counters(self) -> None:
+    def _read_counters(self, closing: bool = False) -> None:
+        """Takes a counter reading; the closing one ends a span shorter than ``LOAD_READING_S``, which
+        sets no peak."""
         if self._monitor is None:
             return
         try:
-            self._readings.append(self._monitor.read())
+            sample = self._monitor.read()
         except Exception:  # noqa: BLE001 - sizes are optional to the measurement
             logger.exception("measure: reading the counters failed")
+            return
+        if self._opening is None:
+            self._opening = sample
+        elif not closing:
+            for key, load in interval_loads(self._latest, sample).items():
+                if load > self._peaks.get(key, 0.0):
+                    self._peaks[key] = load
+            self._spans += 1
+        self._latest = sample
+
+    async def _read_periodically(self) -> None:
+        """Reads the counters every ``LOAD_READING_S`` while the window is open."""
+        while self._state == "running":
+            await asyncio.sleep(LOAD_READING_S)
+            if self._state == "running":
+                self._read_counters()
 
     def _window_sizes(self) -> dict[tuple[str, str], dict[str, Any]]:
-        """Mean message size per output over the window, of the publishes whose size was measured."""
-        if len(self._readings) < 2:
+        """Mean message size and load per output over the window, sized from the publishes whose size
+        was measured, with the peak load of a window of several whole spans."""
+        if self._opening is None or self._latest is self._opening:
             return {}
-        return window_sizes(self._readings[0], self._readings[-1])
+        sizes = window_sizes(self._opening, self._latest)
+        if self._spans > 1:
+            for key, size in sizes.items():
+                if "bytes_per_s" in size and key in self._peaks:
+                    size["peak_bytes_per_s"] = round(max(self._peaks[key], size["bytes_per_s"]), 1)
+        return sizes
 
     # ---- window arithmetic ----------------------------------------------------
 

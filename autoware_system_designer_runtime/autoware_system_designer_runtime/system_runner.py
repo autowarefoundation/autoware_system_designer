@@ -411,7 +411,7 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=("DEBUG", "INFO", "WARNING", "ERROR"),
     )
     measure_group = parser.add_argument_group(
-        "latency measurement",
+        "system measurement",
         "The rcl tracer is preloaded into every process: it counts publishes, takes and timer fires "
         "for live rates, and records events during a measurement window, which is analyzed into "
         "node process time, topic communication and event chains in a latency file.",

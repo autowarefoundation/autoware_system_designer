@@ -209,6 +209,16 @@
     return activity.buttons.find((button) => button.dataset.value === value);
   }
 
+  // Store keys of the shown rail item: its activity and, of an activity with views, its view.
+  function shownPage() {
+    const id = SD.store.get("activity");
+    const views = activities.get(id)?.views;
+    return {
+      activity: id,
+      ...(views ? { [views.key]: SD.store.get(views.key) } : {}),
+    };
+  }
+
   function markRail() {
     const shown = activities.get(shownId);
     const current = shown && shownItem(shown);
@@ -526,5 +536,11 @@
     if (daemonHealth) renderConnection(SD.daemon.connected);
   }
 
-  SD.workbench = { registerActivity, init, svgIcon, holdSelection };
+  SD.workbench = {
+    registerActivity,
+    init,
+    svgIcon,
+    holdSelection,
+    shownPage,
+  };
 })();

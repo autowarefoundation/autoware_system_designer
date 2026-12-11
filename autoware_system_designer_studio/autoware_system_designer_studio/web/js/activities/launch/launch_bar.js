@@ -21,9 +21,9 @@
   const OPTIONS = [
     [
       "measure",
-      "Record process and system latency",
+      "Start system measurement once stable",
       "Record node and chain latency, message sizes and stamp ages once every " +
-        "member started and the nodes publish. Otherwise a record starts on Record latency.",
+        "member started and the nodes publish. Otherwise a record starts on Start system measurement.",
     ],
     ["respawn", "Respawn exited processes", ""],
   ];
@@ -229,7 +229,7 @@
           name.classList.add("other");
           name.title = `${system.id} is launched; ${config.deploymentName} launches once it has shut down.`;
           if (page)
-            name.href = `${config.siteRoot}${page}?activity=${encodeURIComponent(store.get("activity"))}`;
+            name.href = `${config.siteRoot}${page}?${new URLSearchParams(SD.workbench.shownPage())}`;
         } else name.title = system.id;
         line.appendChild(name);
       }

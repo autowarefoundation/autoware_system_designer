@@ -390,6 +390,12 @@ body.resizing-rows {
   stroke-linecap: round;
 }
 
+/* Flows icon: a Sankey diagram, two bands stacking at the bar they merge at, filled */
+.rail-item[data-value="flows"] svg path {
+  fill: currentColor;
+  stroke: none;
+}
+
 /* Interface icon: a box with its ports, square-cornered */
 .rail-item[data-value="subsystem_interface"] svg path {
   stroke-linejoin: miter;

@@ -1,7 +1,6 @@
 // Wiring diagram: a wiring layout drawn as SVG, with the wires of a time sync
-// domain or of a peripheral's hosts lit over the dimmed rest, the load of a
-// mode's flows on each connection, and the clicked device or connection
-// reported to its host.
+// domain or of a network lit over the dimmed rest, and the clicked device or
+// connection reported to its host.
 (function () {
   const SD = window.SD;
   const wiring = (SD.wiring ||= {});
@@ -12,28 +11,6 @@
   const ARROW = 5;
   const MIN_ZOOM = 0.3;
   const MAX_ZOOM = 2;
-  // Utilization from which a loaded connection is marked busy.
-  const BUSY = 0.7;
-
-  // Load class and label of a connection: load over capacity, or the capacity alone; a
-  // named label keeps its text and takes the load after it.
-  function loadOf(capacityText, entry, named = false) {
-    if (!entry || !entry.load) return { cls: "", text: capacityText };
-    const load = wiring.formatBitrate(entry.load);
-    const cls =
-      entry.utilization > 1
-        ? "over"
-        : entry.utilization >= BUSY
-          ? "busy"
-          : "used";
-    return {
-      cls,
-      text: named
-        ? `${capacityText} · ${load} used`
-        : `${load}/${capacityText}`,
-    };
-  }
-
   function svg(tag, attributes = {}, className = "") {
     const node = document.createElementNS(NS, tag);
     if (className) node.setAttribute("class", className);
@@ -82,22 +59,57 @@
     return overlay;
   }
 
-  function peripheralOverlay(model, peripheralName) {
+  // Connections each network is carried by, one colour per network.
+  function networkOverlay(model, networkName) {
     const overlay = {
       lit: new Map(),
       arrows: [],
       badges: new Map(),
       devices: new Set(),
     };
-    model.peripherals.forEach((peripheral) => {
-      if (peripheralName && peripheral.name !== peripheralName) return;
-      overlay.devices.add(model.owner(peripheral.device));
-      peripheral.hosts.forEach((host) => {
-        if (host.device) overlay.devices.add(model.owner(host.device));
-        (host.path || []).forEach((id) => overlay.lit.set(id, 0));
+    model.networks.forEach((network, index) => {
+      if (networkName && network.name !== networkName) return;
+      const colour = index % DOMAIN_COLOURS;
+      model.connections.forEach((connection) => {
+        const carried = wiring
+          .connectionNetworks(model, connection)
+          .includes(network.name);
+        if (carried && !overlay.lit.has(connection.id))
+          overlay.lit.set(connection.id, colour);
       });
+      wiring
+        .networkMembers(model, network.name)
+        .forEach((member) => overlay.devices.add(model.owner(member.device)));
     });
     return overlay;
+  }
+
+  // Zoom per unit of wheel travel.
+  const WHEEL_ZOOM = 0.002;
+
+  // Keeps the point `at` of the window over the same place of a scroller whose content grew by `ratio`.
+  function keepPoint(scroller, at, ratio) {
+    const frame = scroller.getBoundingClientRect();
+    const x = at.x - frame.left;
+    const y = at.y - frame.top;
+    scroller.scrollLeft = (scroller.scrollLeft + x) * ratio - x;
+    scroller.scrollTop = (scroller.scrollTop + y) * ratio - y;
+  }
+
+  // The wheel with Control or Command held zooms a scroller about the pointer.
+  function wheelZoom(scroller, zoomBy) {
+    scroller.addEventListener(
+      "wheel",
+      (event) => {
+        if (!event.ctrlKey && !event.metaKey) return;
+        event.preventDefault();
+        zoomBy(Math.exp(-event.deltaY * WHEEL_ZOOM), {
+          x: event.clientX,
+          y: event.clientY,
+        });
+      },
+      { passive: false },
+    );
   }
 
   function wiringDiagram(container, { onSelect } = {}) {
@@ -112,9 +124,8 @@
     let view = {
       mode: "connections",
       domain: "",
-      peripheral: "",
+      network: "",
       capacity: true,
-      loads: null,
     };
 
     function applyZoom() {
@@ -122,6 +133,15 @@
       root.setAttribute("width", layout.width * zoom);
       root.setAttribute("height", layout.height * zoom);
     }
+
+    // Zooms by `factor`, about the point `at` of the window when given.
+    function zoomBy(factor, at) {
+      const before = zoom;
+      zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * factor));
+      applyZoom();
+      if (at) wiring.keepPoint(scroller, at, zoom / before);
+    }
+    wiring.wheelZoom(scroller, zoomBy);
 
     function pick(type, id, event) {
       event.stopPropagation();
@@ -221,9 +241,7 @@
             `wiring-capacity${wire.label.name ? " named" : ""}`,
           );
           label.dataset.connection = wire.id;
-          // An unknown capacity keeps its place for the rate shown there.
-          label.dataset.capacity = wire.label.text || "–";
-          label.textContent = label.dataset.capacity;
+          label.textContent = wire.label.text || "–";
           layers.texts.appendChild(label);
         }
       });
@@ -259,27 +277,10 @@
       let overlay = null;
       if (view.mode === "sync")
         overlay = syncOverlay(model, layout, view.domain);
-      if (view.mode === "peripherals")
-        overlay = peripheralOverlay(model, view.peripheral);
+      if (view.mode === "networks")
+        overlay = networkOverlay(model, view.network);
       root.classList.toggle("dimmed", !!overlay);
       root.classList.toggle("no-capacity", !view.capacity);
-      root
-        .querySelectorAll(".wiring-capacity[data-connection]")
-        .forEach((label) => {
-          const shown = loadOf(
-            label.dataset.capacity,
-            view.loads?.get(label.dataset.connection),
-            label.classList.contains("named"),
-          );
-          label.textContent = shown.text;
-          label.classList.toggle("loaded", !!shown.cls);
-        });
-      root.querySelectorAll(".wiring-wire[data-connection]").forEach((line) => {
-        const entry = view.loads?.get(line.dataset.connection);
-        const shown = loadOf("", entry);
-        if (shown.cls) line.dataset.load = shown.cls;
-        else delete line.dataset.load;
-      });
       root.querySelectorAll(".wiring-wire[data-connection]").forEach((line) => {
         const colour = overlay?.lit.get(line.dataset.connection);
         line.classList.toggle("lit", colour !== undefined);
@@ -366,10 +367,7 @@
         selection = next;
         applySelection();
       },
-      zoomBy(factor) {
-        zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * factor));
-        applyZoom();
-      },
+      zoomBy,
       // Scales the drawing to the width of its container, never above its own size.
       fit() {
         if (!layout || !scroller.clientWidth) return;
@@ -384,8 +382,9 @@
     };
   }
 
-  wiring.loadOf = loadOf;
   wiring.syncOverlay = syncOverlay;
-  wiring.peripheralOverlay = peripheralOverlay;
+  wiring.networkOverlay = networkOverlay;
+  wiring.keepPoint = keepPoint;
+  wiring.wheelZoom = wheelZoom;
   wiring.diagram = wiringDiagram;
 })();

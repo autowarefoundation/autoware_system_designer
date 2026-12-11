@@ -5,12 +5,15 @@
   --wiring-ethernet: var(--text-primary);
   --wiring-can: #b7791f;
   --wiring-other: #6c757d;
-  /* Lit time sync domains and peripheral paths */
+  /* Lit time sync domains, networks and flows */
   --wiring-lit-0: #0d6efd;
   --wiring-lit-1: #8e5ea2;
   --wiring-lit-2: #1f8a70;
   --wiring-lit-3: #d6336c;
   --wiring-lit-4: #b7791f;
+  /* Lit flows away from the selection and towards it */
+  --wiring-flow-out: #e8590c;
+  --wiring-flow-in: var(--wiring-lit-0);
 }
 
 [data-theme="dark"] {
@@ -21,6 +24,7 @@
   --wiring-lit-2: #5cc8a8;
   --wiring-lit-3: #f783ac;
   --wiring-lit-4: #e0a84f;
+  --wiring-flow-out: #ff922b;
 }
 
 .wiring-scroll {
@@ -227,53 +231,178 @@
   stroke: var(--border-active);
 }
 
-/* Load of a mode's flows on the connections */
-.wiring-capacity.loaded {
-  fill: var(--text-secondary);
-}
-
-.wiring-wire[data-load="busy"] {
-  stroke: var(--wiring-can);
-  stroke-width: 2.5;
-}
-
-.wiring-wire[data-load="over"] {
-  stroke: var(--wiring-lit-3);
-  stroke-width: 3;
-}
-
-/* Units view: compute units in their devices and one line per flow */
+/* Flows diagram: compute units in their devices and the flows over the ports,
+   switches and buses they take */
 .unit-box {
   fill: var(--bg-primary);
 }
 
-.unit-line {
+/* Switch or bus the flows pass */
+.ee-flow-node {
+  fill: var(--bg-primary);
+  stroke: var(--text-secondary);
+  stroke-width: 1.2;
+  cursor: pointer;
+}
+
+.ee-flow-node.held {
+  fill: var(--bg-secondary);
+}
+
+.ee-flow-node.kind-bus {
+  fill: var(--wiring-can);
+  stroke: none;
+}
+
+.ee-flow-node.selected {
+  stroke: var(--border-active);
+  stroke-width: 2.5;
+}
+
+.ee-flow-node.kind-bus.selected {
+  fill: var(--border-active);
+}
+
+/* Interface of a device the flows leave and enter by */
+.ee-flow-port {
+  fill: var(--bg-secondary);
+  stroke: var(--text-secondary);
+  stroke-width: 1.5;
+  cursor: pointer;
+}
+
+.ee-flow-port.selected {
+  fill: var(--border-active);
+  stroke: var(--border-active);
+}
+
+.ee-port-label {
+  font-size: 9px;
+  paint-order: stroke;
+  stroke: var(--bg-sidebar);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+/* A line is as wide as the bit rates of its sources together; unknown rate, load and the
+   lit share are colours. A turn is a stroked centre line, a band a filled outline. */
+.ee-flow-lane {
+  color: var(--text-secondary);
+  opacity: 0.8;
   fill: none;
-  stroke: var(--wiring-lit-0);
-  stroke-linecap: round;
-  opacity: 0.85;
+  stroke: currentColor;
+  stroke-linecap: butt;
 }
 
-.unit-line.kind-peripheral {
-  stroke: var(--wiring-lit-2);
+/* The outline keeps a steep band of little height in sight */
+.ee-flow-lane.band {
+  fill: currentColor;
+  stroke-width: 0.5;
 }
 
-.unit-line.local {
+.ee-flow-sample {
+  fill: var(--text-secondary);
+  opacity: 0.8;
+}
+
+.ee-flow-lane.unrated {
+  color: var(--border-hover);
+}
+
+.ee-flow-lane.kind-local {
   stroke-dasharray: 6 4;
+}
+
+.ee-flow-lane[data-load="busy"] {
+  color: var(--wiring-can);
+}
+
+.ee-flow-lane[data-load="over"] {
+  color: var(--wiring-lit-3);
 }
 
 .unit-hit {
   fill: none;
 }
 
-.unit-line.selected {
-  stroke: var(--border-active);
-  stroke-width: 6;
+/* The lit flows: their lines pale at full width, the share they take filled. */
+.unit-diagram.picked .ee-flow-lane:not(.lit) {
+  opacity: 0.18;
+}
+
+.unit-diagram.picked .ee-flow-lane.lit {
+  color: var(--border-hover);
   opacity: 1;
+}
+
+.ee-flow-share {
+  color: var(--wiring-flow-out);
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: butt;
+  pointer-events: none;
+}
+
+.ee-flow-share.tone-in {
+  color: var(--wiring-flow-in);
+}
+
+.ee-flow-share.band {
+  fill: currentColor;
+  stroke: none;
+}
+
+.ee-flow-share.unrated {
+  stroke-dasharray: 3 3;
+}
+
+.ee-flow-share.band.unrated {
+  fill-opacity: 0.55;
 }
 
 .unit-rate {
   font-size: 10px;
+}
+
+.unit-diagram.picked .unit-rate:not(.lit) {
+  opacity: 0.3;
+}
+
+.unit-diagram.picked .unit-rate.lit .tone-out {
+  fill: var(--wiring-flow-out);
+}
+
+.unit-diagram.picked .unit-rate.lit .tone-in {
+  fill: var(--wiring-flow-in);
+}
+
+/* Colour of a tone of the lit flows, in the inspector */
+.ee-tone {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--wiring-flow-out);
+  flex: none;
+  align-self: center;
+}
+
+.ee-tone.tone-in,
+.ee-share-fill.tone-in {
+  background: var(--wiring-flow-in);
+}
+
+/* Share of a line's rate a flow takes, in the inspector */
+.ee-share-bar {
+  height: 4px;
+  margin: 2px 0 4px;
+  background: var(--border-color);
+}
+
+.ee-share-fill {
+  height: 100%;
+  background: var(--wiring-flow-out);
 }
 
 /* Gateway ports: one per node of a unit that talks to a peripheral's hardware */
@@ -307,18 +436,26 @@
   opacity: 0.55;
 }
 
-/* View selector: the three wiring views in one row, the compute units below */
-.segmented.ee-views {
+/* Interface of a device several peripherals send by */
+.ee-sender {
+  stroke: var(--text-secondary);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+/* Selector of the wiring's highlight, over the width of the panel */
+.segmented.ee-highlights {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
 }
 
-.segmented.ee-views button {
-  padding: 3px 4px;
+/* Side panel: count of measured topics */
+.ee-measured {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
-.segmented.ee-views button:nth-child(4) {
-  grid-column: 1 / -1;
-  border-left: none;
-  border-top: 1px solid var(--border-color);
+.wiring-text.disconnected {
+  opacity: 0.55;
 }

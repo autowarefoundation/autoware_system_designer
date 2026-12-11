@@ -702,3 +702,20 @@
   overflow-wrap: anywhere;
   color: var(--text-secondary);
 }
+
+/* Legend of the load scale */
+.load-legend {
+  display: block;
+  margin: 4px 0;
+}
+
+.load-legend-line {
+  stroke: var(--text-secondary);
+  stroke-linecap: round;
+}
+
+.load-legend-text {
+  font-family: var(--mono-font);
+  font-size: 10px;
+  fill: var(--text-secondary);
+}

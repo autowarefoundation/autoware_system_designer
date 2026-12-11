@@ -12,4 +12,4 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Node-unit latency measurement: tracer plumbing, trace analysis, latency file."""
+"""Node-unit system measurement: tracer plumbing, trace analysis, latency file."""

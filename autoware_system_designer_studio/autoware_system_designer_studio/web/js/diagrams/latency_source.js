@@ -790,14 +790,18 @@
     const known = window[SCRIPT_GLOBAL]?.[mode];
     if (known) return Promise.resolve(fromJson(known, label));
     if (bundledMisses.has(src)) return Promise.resolve(null);
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const script = doc.createElement("script");
       script.src = fresh ? `${src}?t=${Date.now()}` : src;
       script.onload = () => {
         script.remove?.();
         const data = window[SCRIPT_GLOBAL]?.[mode];
         if (!data) bundledMisses.add(src);
-        resolve(data ? fromJson(data, label) : null);
+        try {
+          resolve(data ? fromJson(data, label) : null);
+        } catch (error) {
+          reject(error);
+        }
       };
       script.onerror = () => {
         bundledMisses.add(src);

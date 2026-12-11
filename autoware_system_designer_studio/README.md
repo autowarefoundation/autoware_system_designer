@@ -12,7 +12,7 @@ from a loopback daemon or packed to a directory on demand.
 | `autoware_system_designer_studio`  | views, build and launch control over exports and records |
 
 The studio reads exports, records and run logs by file contract through the runtime's `export_tree`,
-`records`, `rates_record` and `run_log` modules; it imports nothing from the designer.
+`records`, `measurement_schema`, `rates_record` and `run_log` modules; it imports nothing from the designer.
 
 ## Pack
 
@@ -35,7 +35,7 @@ systems/<package>/<system>/index.html              workbench; ?activity=explore|
 systems/<package>/<system>/config.js               workbench config
 systems/<package>/<system>/icon.svg                the system's icon
 systems/<package>/<system>/data/<mode>.js          system_structure/<mode>.json with vis guides attached
-systems/<package>/<system>/data/<mode>_latency.js  newest latency record of the mode, else the exported reference
+systems/<package>/<system>/data/<mode>_latency.js  newest system measurement of the mode, else the exported reference
 ```
 
 Links are relative, so `serve` and `pack` produce the same pages.
@@ -66,15 +66,15 @@ side panel, its content in the main area and, when it selects elements, the insp
 lists the main views of every activity in captioned groups: Analyze, Launch, Monitor, Test, Experimental. The top bar holds the system
 selector, the mode, which every activity reads, and the launch bar; other selections
 live in the activity that uses them, as store keys mirrored in the URL. The system selector lists
-the systems of the site by package, each with its icon.
+the systems of the site by package, each with its icon; a system opens on the rail item shown.
 
-| Activity | Rail items                                                   | Side panel                                                                        | Main area                                                     |
-| -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | component list with depth per component, entity search, image download (PNG, SVG) | diagram canvas; inspector shows the selected element          |
-| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                                                              | the view of the mode                                          |
-| Replay   | Replay                                                       | scope tree (`?scope=`)                                                            | boundary, bag match, configuration, run (daemon)              |
-| E/E      | E/E                                                          | architecture, view, load, environments                                            | wiring or units diagram; inspector shows the selected element |
-| Build    | Build                                                        | target, compute unit, start; job list (daemon)                                    | log of the selected job (`?job=`)                             |
+| Activity | Rail items                                                   | Side panel                                                                                    | Main area                                                     |
+| -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | component list with depth per component, entity search, link loads, image download (PNG, SVG) | diagram canvas; inspector shows the selected element          |
+| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                                                                          | the view of the mode                                          |
+| Replay   | Replay                                                       | scope tree (`?scope=`)                                                                        | boundary, bag match, configuration, run (daemon)              |
+| E/E      | Wiring, Flows (`?ee=`)                                       | architecture, highlight, flows, environments                                                  | wiring or flows diagram; inspector shows the selected element |
+| Build    | Build                                                        | target, compute unit, start; job list (daemon)                                                | log of the selected job (`?job=`)                             |
 
 The E/E activity draws an E/E architecture the system is declared for (`?architecture=`) from the
 record in the system's `deployment.json`, laid out from the record alone. Devices hosting an
@@ -82,17 +82,71 @@ environment form the middle row, each with the interfaces its connections leave 
 of parts shows them inside. A switch or router joining several of them is a rail above the row,
 with the devices reached only through it over the rails. Buses and links between the hosting
 devices run under the row, and every other device hangs below the device it is wired to. Each
-connection carries its capacity, a dash where the description gives none. `?wiring=sync` lights
-the paths of the time sync domains from each grandmaster to its members (`?domain=` for one),
-`?wiring=peripherals` the paths from each peripheral to the hosts of its nodes (`?peripheral=`).
+connection carries its capacity, a dash where the description gives none. The side panel's
+highlight lights, with `?highlight=sync`,
+the paths of the time sync domains from each grandmaster to its members (`?domain=` for one), and
+with `?highlight=networks` the connections each network is carried by, those whose endpoint
+interfaces are attached to it (`?network=` for one, with its subnet, VLAN, traffic and attached
+interfaces in the inspector); the inspector of a connection names its networks.
 Compute units are listed per environment in the side panel and in the inspector of a device. An
 architecture without connections is drawn with its devices joined by their networks. With the
-analysis of the top bar's mode, each connection shows its load over its capacity, marked when
-busy or over it; the inspector of a connection lists the flows on it. `?wiring=units` draws the
-compute units inside their devices, the peripherals beside the unit whose node drives them, and
-one line per peripheral and unit and per pair of units exchanging topics, with the rate each way;
-the inspector of a line lists its topics with their frequency (bit rate only when measured), and of
-a unit its flows in and out.
+analysis of the top bar's mode, the inspector of a connection gives its load and lists the flows
+on it, each a link to the flow on the flows diagram.
+
+The Flows diagram (`?ee=flows`) draws the flows of the mode over the wiring they take. The compute units sit
+inside their devices; each device carries on its edges the ports (interfaces) its flows leave and
+enter by and the switches it holds, with the device's own port to such a switch before the units.
+The switches and buses between devices stand beside them and the peripheral hardware beyond,
+hardware traffic on the left and the topics between units on the right. A peripheral lies level
+with the port it reaches the devices by, the peripherals bound to one device are rows of that
+device's box with one line per interface they send by, and a peripheral's flow ends on the gateway
+port of the node that drives it. A peripheral that reaches a unit by several interfaces has a row
+and a line per interface, each at the rate of that interface. An interface of a peripheral's device
+sends its rate once, to every unit that takes it: its line and a bus carry that rate once, however
+many flows share it. The peripheral focused in the Explore activity (`?peripheral=`) stays marked,
+and lights its flows while nothing else is selected.
+Every stretch of a flow's way (a link, a tap of a bus, the way inside a device or through a
+switch) is one line per direction with its rate. The diagram reads as a Sankey diagram:
+a line is as wide as the bit rates of its sources together on a linear scale, so the
+lines that merge at a point add up to the line that leaves it; a line takes the room of its rate
+there and is drawn at a least width; their ends stack side by side at the point, the lines into its box
+apart from those out of it, which a port shows as a bar of the height of the stack. A source keeps a band
+of its own inside every line, the share of its rate of the line's width, in the order the lines before it bring the sources. A line between two columns is a band of its width in height, and a
+line between two points of one edge (the ways through a switch with its ports on one side, a link
+between two ports of the device column, the dashed line between units of one device) turns in a
+channel of its own, so lines cross only at right angles; the ways through a switch keep further
+apart and turn by wider corners. The legend under the diagram shows sample lines at the widths and the zoom
+the diagram draws them at: a line at the rate nine in ten of the rated lines stay within has a
+fixed width, the others the share of their rate of it, with a least width, so a few busy lines
+leave the rest their width. The wheel with Control held zooms either diagram about the pointer. A line without a known rate is pale and units of one device are joined by a dashed line. A link
+is marked from 70 % of its capacity in one direction, and the taps of a bus from 70 % of its
+capacity by all its senders together. A flow without a route on the
+wiring joins its ends directly. Selecting a flow (`?flow=`, listed busiest first in the side
+panel), a unit, a device, a switch, a port of a device, a peripheral, a gateway port, a bus or a
+line lights the flows concerned: each line they go over turns pale at its full width and the bands
+of the sources of those flows are filled, the label giving their rate over the total, while the rest dims;
+width stands for the rate alone. The fill is coloured by direction, one colour for the flows away
+from the selection and another for those towards it: the flows from and to a unit or a device, the
+way of each flow up to a switch or a bus and on from it, the flows out of and into the device of a
+port. Of a flow with several routes, a switch, bus, port or line lights the routes it is on. A line names its two directions from its unit, else its device port, else its peripheral;
+the inspector shows what each colour stands for. Escape drops the selection. The
+inspector of a line lists per direction its rate, utilization (of a tap, that of its bus) and flows
+with the share of each,
+that of a flow its topics with their frequency (bit rate only when measured), and that of a unit
+its flows in and out. The mode's newest system measurement
+rates the topics between units: each takes the load its publishing nodes on the sending unit put out over the measurement's
+window, message bytes without protocol overhead, and the connections add those flows to their load;
+a record with peak loads adds the peak of each topic, and to a flow the sum of its topics' peaks, a
+bound its own peak stays under;
+a check in the side panel takes the rates off, with the count of measured topics beside it and the
+reading of the rates in its tooltip.
+
+The node diagram draws the same loads on request (`?loads=1`, "Loads of the system measurement" in
+the Explore side panel, offered while the mode's measurement holds message sizes): each link takes
+the width of the bit rate of the output published into it, or of its topic where it leaves a
+module, on a log scale of a step per decade from 10 kbit/s to 10 Gbit/s; a link without a measured
+rate is pale, and a highlight changes its colour only. The diagram is fed the rates beside the system structure, as a map of
+`<node path>|<topic>` to bit/s (`SD.linkLoad`); the structure data is not changed.
 
 The launch bar is the Launch activity's part of the top bar, shown on every activity: its drawer
 toggle, with a daemon launch of every unit of the shown mode and deploy and shutdown of every
@@ -109,8 +163,8 @@ Launch has three main views. Control is the treemap of the
 mode, every block coloured by its live member state and marked, before its name, with the state, a
 busy log and, on a node, its restart count. Launch and Shutdown of each compute unit (and the
 measurement window of a session whose runtime preloads the tracer) are in the unit's head bar;
-"Record latency" records latency, message sizes and stamp ages; the launch option
-"Record process and system latency" starts it once every member started and every design node
+"Start system measurement" records latency, message sizes and stamp ages; the launch option
+"Start system measurement once stable" starts it once every member started and every design node
 with an output published, or no new node published for 30 s (at most 600 s). The head bar shows
 the record state and times, then its analysis, which runs in its own process after a shutdown. A unit served by a peer daemon shows that daemon
 beside them, by its SSH destination or else its address, coloured by the link state and marked when
@@ -253,7 +307,7 @@ starts, follows and cancels builds. Nothing else of the install tree is served.
 | `member.activity` | `{"compute_unit", "system", "mode", "window", "rates": {path: bytes/s}}`, output growth per window                |
 | `monitor`         | `{"compute_unit", "system", "mode", "interval_s", "nodes": [{"node", "inputs", "outputs", "timers"}]}`            |
 | `resources`       | `{"compute_unit", "system", "mode", "interval_s", "host", "gpu", "members": {path: use}}`                         |
-| `records.changed` | `{"system", "mode", "record"}`: a new latency record of the mode is complete                                      |
+| `records.changed` | `{"system", "mode", "record"}`: a new system measurement of the mode is complete                                  |
 
 Responses use one envelope: `{"ok": true, "result": ...}` or
 `{"ok": false, "error": {"code", "message"}}`, with `id` echoed on `/api/rpc`. Error codes are
@@ -472,7 +526,7 @@ event stream reconnected. Every follow ends with the last event stream, and a re
 followed again. `resources.follow` does the same for the runtime's resource use (`resources` events
 every second). `monitor.options` sets the tracer switches a client wants (`sizes`, `ages`); the daemon
 asks the runtime for the union over its clients, drops every want with the last event stream, and
-the session's `control.tracer_options` holds the state the runtime reports. A latency record holds both on while it runs.
+the session's `control.tracer_options` holds the state the runtime reports. A system measurement holds both on while it runs.
 
 The Logs view follows the selected node (a composable node through its container) while
 it is shown, keeps the followed log once the launcher ended and marks where it ended.

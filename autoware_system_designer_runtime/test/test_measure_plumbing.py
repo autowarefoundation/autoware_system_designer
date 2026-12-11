@@ -635,9 +635,15 @@ def test_a_unit_without_members_is_ready_and_stops_on_request():
 def test_window_sizes_are_the_mean_bytes_of_the_publishes_measured_in_the_window():
     from autoware_system_designer_runtime._impl.measure.session import window_sizes
 
-    before = Sample(t_ns=0, extras={("/a", "out", "/t"): (1000, 10, 0, 0), ("/a", "out", "/idle"): (50, 1, 0, 0)})
+    before = Sample(
+        t_ns=0,
+        totals={("/a", "out", "/t"): (100, 0, 0, 0)},
+        extras={("/a", "out", "/t"): (1000, 10, 0, 0), ("/a", "out", "/idle"): (50, 1, 0, 0)},
+    )
+    # Sizes are sampled: /t published 200 times in the span and 20 of them were measured.
     after = Sample(
-        t_ns=1,
+        t_ns=2_000_000_000,
+        totals={("/a", "out", "/t"): (300, 0, 0, 0), ("/a", "out", "/new"): (2, 0, 0, 0)},
         extras={
             ("/a", "out", "/t"): (4000, 30, 0, 0),
             ("/a", "out", "/idle"): (50, 1, 0, 0),
@@ -646,9 +652,99 @@ def test_window_sizes_are_the_mean_bytes_of_the_publishes_measured_in_the_window
         },
     )
     assert window_sizes(before, after) == {
-        ("/a", "/t"): {"count": 20, "mean_bytes": 150.0},
-        ("/a", "/new"): {"count": 2, "mean_bytes": 150.0},
+        ("/a", "/t"): {"count": 20, "mean_bytes": 150.0, "bytes_per_s": 15000.0},
+        ("/a", "/new"): {"count": 2, "mean_bytes": 150.0, "bytes_per_s": 150.0},
     }
+
+
+def test_the_window_reads_the_counters_periodically_for_the_peak_load(tmp_path, monkeypatch):
+    monkeypatch.setattr(session_module, "LOAD_READING_S", 0.01)
+    key = ("/a", "out", "/t")
+
+    class Bursty:
+        """One publish of 100 bytes per reading, twenty in the third."""
+
+        def __init__(self):
+            self.reads = 0
+            self.published = 0
+
+        def read(self):
+            self.published += 20 if self.reads == 3 else 1
+            self.reads += 1
+            total = self.published
+            return Sample(
+                t_ns=self.reads * 1_000_000_000,
+                totals={key: (total, 0, 0, 0)},
+                extras={key: (100 * total, total, 0, 0)},
+            )
+
+    monitor = Bursty()
+    session, _worker = _session(tmp_path, monkeypatch, monitor=monitor, settle=0.0)
+
+    async def run():
+        await session.start()
+        while monitor.reads < 6:
+            await asyncio.sleep(0.01)
+        await session.close("console stop")
+        reads = monitor.reads
+        await asyncio.sleep(0.05)
+        assert monitor.reads == reads
+
+    asyncio.run(run())
+    size = session._window_sizes()[("/a", "/t")]
+    spans = monitor.reads - 1
+    assert size["mean_bytes"] == 100.0 and size["peak_bytes_per_s"] == 2000.0
+    assert size["bytes_per_s"] == round(100 * (spans + 19) / spans, 1)
+
+
+def test_the_closing_reading_of_the_window_sets_no_peak(tmp_path, monkeypatch):
+    monkeypatch.setattr(session_module, "LOAD_READING_S", 0.01)
+    key = ("/a", "out", "/t")
+
+    class Closing:
+        """One publish of 100 bytes per reading of a second; the closing reading, 10 ms after the last,
+        holds two."""
+
+        def __init__(self):
+            self.reads = 0
+            self.published = 0
+            self.t_ns = 0
+            self.closing = False
+
+        def read(self):
+            self.reads += 1
+            self.published += 2 if self.closing else 1
+            self.t_ns += 10_000_000 if self.closing else 1_000_000_000
+            total = self.published
+            return Sample(t_ns=self.t_ns, totals={key: (total, 0, 0, 0)}, extras={key: (100 * total, total, 0, 0)})
+
+    monitor = Closing()
+    session, _worker = _session(tmp_path, monkeypatch, monitor=monitor, settle=0.0)
+
+    async def run():
+        await session.start()
+        while monitor.reads < 4:
+            await asyncio.sleep(0.01)
+        monitor.closing = True
+        await session.close("console stop")
+
+    asyncio.run(run())
+    size = session._window_sizes()[("/a", "/t")]
+    # The two publishes of the closing 10 ms count in the window's load, not as a peak of 20 kB/s.
+    assert size["peak_bytes_per_s"] == size["bytes_per_s"] < 200.0
+
+
+def test_interval_loads_size_a_span_without_a_measured_publish_by_the_mean_of_the_run():
+    from autoware_system_designer_runtime._impl.measure.session import interval_loads
+
+    key = ("/a", "out", "/t")
+    before = Sample(t_ns=0, totals={key: (10, 0, 0, 0)}, extras={key: (400, 2, 0, 0)})
+    after = Sample(
+        t_ns=1_000_000_000,
+        totals={key: (20, 0, 0, 0), ("/a", "out", "/unsized"): (5, 0, 0, 0)},
+        extras={key: (400, 2, 0, 0), ("/a", "out", "/unsized"): (0, 0, 0, 0)},
+    )
+    assert interval_loads(before, after) == {("/a", "/t"): 2000.0}
 
 
 class _ScriptedMonitor:

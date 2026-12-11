@@ -395,7 +395,7 @@
     emptyNote(groups) {
       if (this.state !== "measured" || groups.length) return null;
       const pending = this.measuring
-        ? `latency record: ${this.measuring}; drawn once it lands`
+        ? `system measurement: ${this.measuring}; drawn once it lands`
         : null;
       if (!this.measured) return pending || "No measurement loaded.";
       const trivial = this.groups.some(
@@ -1507,11 +1507,13 @@
         });
     }
 
-    // "mean 1.2 MB · 12 MB/s": the mean size, times the observed rate.
+    // "mean 1.2 MB · 12 MB/s": the mean size and the load, the size times the
+    // observed rate for a record without one.
     sizeText(hit) {
       const bytes = hit.size.mean_bytes;
-      const flow =
-        hit.rate_hz === null ? "" : ` · ${SD.sizeLabel(bytes * hit.rate_hz)}/s`;
+      const rated = hit.rate_hz === null ? null : bytes * hit.rate_hz;
+      const load = hit.size.bytes_per_s ?? rated;
+      const flow = load === null ? "" : ` · ${SD.sizeLabel(load)}/s`;
       return `mean ${SD.sizeLabel(bytes)}${flow}`;
     }
 
@@ -3290,7 +3292,7 @@
       if (unknown) parts.push(`${unknown} gates without a type (folded as or)`);
       if (this.activeGroup) parts.push(`active: ${this.activeGroup.title}`);
       if (this.highlightEdges) parts.push("showing one enumerated chain");
-      if (this.measuring) parts.push(`latency record: ${this.measuring}`);
+      if (this.measuring) parts.push(`system measurement: ${this.measuring}`);
       if (this.measured) {
         const units = this.measured.units || [];
         parts.push(
