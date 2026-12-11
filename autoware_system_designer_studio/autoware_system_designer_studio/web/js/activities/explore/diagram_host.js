@@ -272,6 +272,19 @@
       );
     }
 
+    // The diagrams fade what a debug level below the built one does not run.
+    function applyDebugLevel() {
+      const lowered = SD.debugLevel?.lowered();
+      ["off", "local"].forEach((level) =>
+        container.classList.toggle(
+          `debug-level-${level}`,
+          !!lowered && SD.debugLevel.effective() === level,
+        ),
+      );
+    }
+    ["mode", "debug"].forEach((key) => store.onChange(key, applyDebugLevel));
+    applyDebugLevel();
+
     function setLinkLoads(on) {
       loadsOn = !!on;
       return feedLoads().catch((error) => console.warn("link loads:", error));

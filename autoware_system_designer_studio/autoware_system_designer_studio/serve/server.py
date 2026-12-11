@@ -581,6 +581,12 @@ class ServeDaemon:
         policy = api.str_param(params, "policy") or DEFAULT_POLICY
         if policy not in POLICIES:
             raise api.ApiError(api.INVALID_PARAMS, f"policy must be one of {', '.join(POLICIES)}")
+        debug_level = api.str_param(params, "debug_level")
+        if debug_level is not None and debug_level not in system.launch_debug_levels(mode):
+            raise api.ApiError(
+                api.INVALID_PARAMS,
+                f"debug level must be one of {', '.join(system.launch_debug_levels(mode))} for mode {mode!r}",
+            )
         session = await self.launch.start(
             system,
             compute_unit=compute_unit,
@@ -591,6 +597,7 @@ class ServeDaemon:
             measure=api.bool_param(params, "measure"),
             respawn=api.bool_param(params, "respawn"),
             launch_id=params["launch"],
+            debug_level=debug_level,
         )
         return session.to_view()
 

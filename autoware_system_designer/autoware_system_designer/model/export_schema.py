@@ -32,7 +32,11 @@ from typing import Any, Dict
 #      `domain_bridges` with the topics and services each carries.
 # 1.5: a design-only node carries `design_only: true` and no `launcher`; a node container launcher lists
 #      the `container_components` loaded before its members.
-SCHEMA_VERSION = "1.5"
+# 1.6: metadata carries the `debug_level` of the mode; debug instances, ports and links carry `debug: true`;
+#      a debug node the debug level turns off carries no `launcher`; a parameter resolved from a
+#      `${debug}` default carries its `debug_switch` value per debug level up to the one of the mode, and a
+#      bridge topic or service carrying debug connections only carries `debug: true`.
+SCHEMA_VERSION = "1.6"
 
 # Serialized record shapes (JSON objects), keyed as written by model.serde.
 EventData = Dict[str, Any]

@@ -84,6 +84,7 @@ def set_system_instances(instance: "Instance", config_registry: "ConfigRegistry"
         # create instance
         child_instance = _create_child_instance(instance_name, compute_unit_name, namespace, instance)
         child_instance.set_resolved_path(resolved_path)
+        child_instance.debug = cfg_component.get("debug") is True
 
         with error_context(f"setting component instance '{instance_name}'", source=_config_source(instance)):
             try:
@@ -210,6 +211,7 @@ def set_node_instances(
         str(instance.configuration.file_path) if instance.configuration.file_path is not None else None
     )
     instance.entity_type = "node"
+    instance.debug = instance.debug or instance.configuration.debug
     instance.launch_manager = LaunchManager.from_config(instance.configuration)
 
     # run the node configuration
@@ -239,6 +241,7 @@ def create_module_children(instance: "Instance", config_registry: "ConfigRegistr
             layer_delta=1,
         )
         child_instance.parent_module_list = instance.parent_module_list.copy()
+        child_instance.debug = instance.debug or cfg_node.get("debug") is True
 
         # recursive call of set_instances
         with error_context(f"setting child instance '{child_name}'", source=_config_source(instance)):

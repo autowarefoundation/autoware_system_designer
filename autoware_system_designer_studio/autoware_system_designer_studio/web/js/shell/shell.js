@@ -34,6 +34,27 @@
 
   const el = (id) => document.getElementById(id);
 
+  // Debug levels, lowest first.
+  const DEBUG_LEVELS = ["off", "local", "full"];
+
+  // Debug level of the shown mode: the store key `debug` names one below the
+  // level the mode was built at, empty for that level. The diagrams fade what
+  // it does not run, and a launch runs at it.
+  SD.debugLevel = {
+    // Levels the shown mode offers, lowest first; the last is the one it was built at.
+    levels: () => (config?.debugLevels || {})[SD.store.get("mode")] || [],
+    effective() {
+      const levels = SD.debugLevel.levels();
+      const chosen = SD.store.get("debug");
+      return levels.includes(chosen) ? chosen : levels[levels.length - 1];
+    },
+    // Whether the level is below the one the mode was built at.
+    lowered() {
+      const levels = SD.debugLevel.levels();
+      return SD.debugLevel.effective() !== levels[levels.length - 1];
+    },
+  };
+
   // Parts an activity's scripts share before its entry registers it, keyed by activity id.
   SD.activities = {};
 
@@ -315,13 +336,6 @@
       );
     }).observe(topbar);
     SD.systemMenu.init(config);
-    if (config.systemDefinitionFile) {
-      const link = SD.editor.sourceLink(config.systemDefinitionFile, 1);
-      link.classList.add("topbar-source-link");
-      link.title = config.systemDefinitionFile;
-      link.textContent = "source";
-      el("system-identity").appendChild(link);
-    }
 
     modeSelect = SD.widgets.boundSelect(
       "mode",
@@ -330,6 +344,7 @@
     modeSelect.id = "mode-selector";
     el("mode-field").appendChild(modeSelect);
     applyHold();
+    initDebugSelect();
 
     const slots = {
       bar: el("topbar-activity-bar"),
@@ -457,6 +472,40 @@
     show(SD.daemon.health?.storage || null);
   }
 
+  // The debug level of the shown mode; hidden while the mode offers one level only.
+  function initDebugSelect() {
+    const select = document.createElement("select");
+    select.id = "debug-selector";
+    const field = el("debug-field");
+    field.appendChild(select);
+    field.title =
+      "Debug level the diagrams show and a launch runs at: full runs debug nodes and bridges " +
+      "debug topics, local keeps debug topics off the domain bridges, off runs no debug node.";
+    select.addEventListener("change", () => {
+      const levels = SD.debugLevel.levels();
+      SD.store.set(
+        "debug",
+        select.value === levels[levels.length - 1] ? "" : select.value,
+      );
+    });
+    const render = () => {
+      const levels = SD.debugLevel.levels();
+      const built = levels[levels.length - 1];
+      field.hidden = levels.length < 2;
+      select.replaceChildren(
+        ...levels.map((level) => {
+          const option = document.createElement("option");
+          option.value = level;
+          option.textContent = level === built ? `${level} (built)` : level;
+          return option;
+        }),
+      );
+      select.value = SD.debugLevel.effective() || "";
+    };
+    ["mode", "debug"].forEach((key) => SD.store.onChange(key, render));
+    render();
+  }
+
   function renderConnection(connected) {
     const chip = el("connection-status");
     chip.hidden = !daemonHealth;
@@ -470,6 +519,7 @@
     SD.statusbar.selection([
       SD.store.get("mode"),
       SD.store.get("deploy"),
+      SD.debugLevel.lowered() ? `debug ${SD.debugLevel.effective()}` : "",
       ...(status ? status(SD.store) : []),
     ]);
   }
@@ -490,6 +540,7 @@
     SD.store.define("entity", "");
     // Selected topic, by name, shared by the activities.
     SD.store.define("topic", "");
+    SD.store.define("debug", "", (v) => DEBUG_LEVELS.includes(v));
     activities.forEach((activity) => {
       const views = activity.def.views?.(config);
       if (!views) return;
@@ -507,7 +558,7 @@
     SD.layout.init();
 
     SD.store.onChange("activity", showActivity);
-    ["mode", "unit", "deploy"].forEach((key) =>
+    ["mode", "unit", "deploy", "debug"].forEach((key) =>
       SD.store.onChange(key, renderSelectionStatus),
     );
     SD.on("daemon.health", (health) => {

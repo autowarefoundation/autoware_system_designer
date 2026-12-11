@@ -1,0 +1,22 @@
+autoware_system_design_format: 0.5.0
+
+name: Tools.module
+
+description: Evaluation tools, run as debug nodes.
+
+instances:
+  - name: evaluator
+    entity: Evaluator.node
+    debug: true
+
+subscribers:
+  - name: trajectory
+
+publishers:
+  - name: score
+
+connections:
+  - - subscriber.trajectory
+    - evaluator.subscriber.trajectory
+  - - evaluator.publisher.score
+    - publisher.score

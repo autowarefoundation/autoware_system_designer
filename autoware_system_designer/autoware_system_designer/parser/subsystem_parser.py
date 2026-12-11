@@ -34,7 +34,7 @@ from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.naming import GLOBAL_PARAMETER_LOADER_PACKAGE
 from autoware_system_designer.common.path_utils import canonical_path
 from autoware_system_designer.common.source_location import format_source, source_from_source_map
-from autoware_system_designer.model.config import SystemConfig
+from autoware_system_designer.model.config import DEBUG_LEVELS, SystemConfig, debug_level_value
 from autoware_system_designer.model.domain import PortDefinition
 from autoware_system_designer.parser.data_validator import entity_name_decode, split_package_qualifier
 from autoware_system_designer.parser.yaml_parser import yaml_parser
@@ -58,6 +58,7 @@ _KNOWN_KEYS = (
     "arguments",
     "variables",
     "global_parameters",
+    "debug_level",
     "subscribers",
     "publishers",
     "servers",
@@ -65,7 +66,7 @@ _KNOWN_KEYS = (
     "system_launches",
     "node_groups",
 )
-_INSTANCE_KEYS = ("name", "entity", "path", "parameter_set")
+_INSTANCE_KEYS = ("name", "entity", "path", "parameter_set", "debug")
 # Interface sections by direction, each with the port role of its entries.
 _INPUT_SECTIONS = (("subscribers", "subscriber"), ("clients", "client"))
 _OUTPUT_SECTIONS = (("publishers", "publisher"), ("servers", "server"))
@@ -114,6 +115,8 @@ class SubsystemConfig:
     variables: List[Dict[str, Any]] = field(default_factory=list)
     # Parameters every node receives at the lowest priority: {"param_files": [...], "param_values": [...]}
     global_parameters: Optional[Dict[str, Any]] = None
+    # One of DEBUG_LEVELS; None runs at the default level.
+    debug_level: Optional[str] = None
     # Interface ports by direction: subscribers and clients, publishers and servers.
     inputs: List[SubsystemPort] = field(default_factory=list)
     outputs: List[SubsystemPort] = field(default_factory=list)
@@ -178,6 +181,8 @@ def _parse_instance(reader: _Reader, data: Dict[str, Any]) -> Dict[str, Any]:
     sets = item.get("parameter_set", [])
     if not isinstance(sets, list) or not all(isinstance(s, str) and s for s in sets):
         raise reader.error(f"{yaml_path}/parameter_set", "'parameter_set' must be a list of parameter set names")
+    if not isinstance(item.get("debug", False), bool):
+        raise reader.error(f"{yaml_path}/debug", "'debug' must be a boolean")
     return item
 
 
@@ -321,6 +326,9 @@ def parse_subsystem(subsystem_path: str) -> SubsystemConfig:
 
     arguments = _parse_arguments(reader, data)
     global_parameters = _parse_global_parameters(reader, data)
+    debug_level = debug_level_value(data.get("debug_level"))
+    if debug_level is not None and debug_level not in DEBUG_LEVELS:
+        raise reader.error("/debug_level", f"debug_level '{debug_level}' must be one of {list(DEBUG_LEVELS)}")
     system_launches = _parse_system_launches(reader, data)
     loaders = [i for i, launch in enumerate(system_launches) if launch.package == GLOBAL_PARAMETER_LOADER_PACKAGE]
     if global_parameters and loaders:
@@ -335,6 +343,7 @@ def parse_subsystem(subsystem_path: str) -> SubsystemConfig:
         arguments=arguments,
         variables=_parse_variables(reader, data, {a.name for a in arguments}),
         global_parameters=global_parameters,
+        debug_level=debug_level,
         inputs=_parse_ports(reader, data, _INPUT_SECTIONS),
         outputs=_parse_ports(reader, data, _OUTPUT_SECTIONS),
         system_launches=system_launches,
@@ -404,4 +413,5 @@ def subsystem_system_config(subsystem: SubsystemConfig, config_registry: Any) ->
         inputs=_interface_ports(subsystem.inputs),
         outputs=_interface_ports(subsystem.outputs),
         global_parameters=subsystem.global_parameters,
+        debug_level=subsystem.debug_level,
     )

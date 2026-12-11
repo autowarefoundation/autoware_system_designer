@@ -158,7 +158,8 @@ class Site:
     # -- pages -------------------------------------------------------------
 
     def _system_entries(self) -> list[dict[str, str]]:
-        """Every system of the site in selector order, its page and icon relative to the site root.
+        """Every system of the site in selector order, its page and icon relative to the site root,
+        and its definition file.
 
         Within a package the systems come first, then its subsystems.
         """
@@ -170,6 +171,7 @@ class Site:
                 "kind": e.kind,
                 "page": f"{system_dir(e)}/{WORKBENCH_PAGE}",
                 "icon": f"{system_dir(e)}/{ICON_FILE}",
+                "source": e.system_file,
             }
             for e in sorted(self.systems.values(), key=lambda e: (e.package, e.kind != TARGET_SYSTEM, e.name))
         ]
@@ -254,6 +256,7 @@ class Site:
                 v["name"]: v["ee_architecture"] for v in export.deploy_variants() if v["ee_architecture"]
             },
             launch_commands=launch_command_records(export),
+            debug_levels={mode: export.launch_debug_levels(mode) for mode in modes},
         )
 
     def _icon(self, export: SystemExport) -> str:

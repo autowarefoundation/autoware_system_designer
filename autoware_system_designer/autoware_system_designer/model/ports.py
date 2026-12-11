@@ -75,6 +75,8 @@ class Port:
     remap_target: Optional[str] = None
     # ROS interface kind: publisher/subscriber/server/client
     role: Optional[str] = None
+    # Debug flag of a node port; None on an interface port, which takes it from its node ports.
+    debug: Optional[bool] = field(default=None, metadata={"exclude": True})
 
     __serde_computed__: ClassVar[tuple] = (
         ("topic", "topic"),
@@ -101,10 +103,19 @@ class Port:
         self.is_remapped = False
         self.remap_target = remap_target
         self.role = role
+        self.debug = None
 
     @property
     def unique_id(self):
         return generate_unique_id(self.namespace, "port", self.name)
+
+    @property
+    def is_debug(self) -> bool:
+        """A debug node port, or an interface port standing for debug node ports only."""
+        if self.debug is not None:
+            return self.debug
+        node_ports = [port for port in self.get_reference_list() if port.debug is not None]
+        return bool(node_ports) and all(port.is_debug for port in node_ports)
 
     @property
     def port_path(self):

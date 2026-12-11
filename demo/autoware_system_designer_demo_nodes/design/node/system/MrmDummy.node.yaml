@@ -1,4 +1,4 @@
-autoware_system_design_format: 0.4.1
+autoware_system_design_format: 0.5.0
 
 name: MrmDummy.node
 
@@ -21,9 +21,16 @@ subscribers:
 publishers:
   - name: control_cmd
     message_type: std_msgs/msg/Float32
+  - name: debug/maneuver_state
+    message_type: std_msgs/msg/String
+    debug: true
 
 param_files: []
-param_values: []
+param_values:
+  - name: publish_debug_state
+    type: bool
+    default: ${debug}
+    description: Publish the maneuver state, a debug output.
 
 # processes
 processes:
@@ -39,3 +46,4 @@ processes:
       - from_queue: kinematics
     outcomes:
       - to_output: control_cmd
+      - to_output: debug/maneuver_state

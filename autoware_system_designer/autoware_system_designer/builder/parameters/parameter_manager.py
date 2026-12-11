@@ -17,6 +17,7 @@ import os
 import re
 from typing import TYPE_CHECKING, Any, Collection, Dict, List, Optional
 
+from autoware_system_designer.builder.parameters.debug_switch import debug_switch
 from autoware_system_designer.builder.parameters.parameter_resolver import VAR_PATTERN
 from autoware_system_designer.common.exceptions import ParameterConfigurationError, ValidationError
 from autoware_system_designer.common.parameter_types import (
@@ -26,6 +27,7 @@ from autoware_system_designer.common.parameter_types import (
     scalar_text,
 )
 from autoware_system_designer.common.source_location import SourceLocation, format_source, source_from_config
+from autoware_system_designer.model.config import DEBUG_LEVELS
 from autoware_system_designer.model.execution import LaunchState
 from autoware_system_designer.model.export_schema import LauncherParamFileData, LauncherParamValueData
 from autoware_system_designer.model.namespace import (
@@ -88,6 +90,9 @@ class ParameterManager:
         self.input_topic_pattern = re.compile(r"\$\{input\s+([^}]+)\}")
         self.output_topic_pattern = re.compile(r"\$\{output\s+([^}]+)\}")
         self.parameter_pattern = re.compile(r"\$\{parameter\s+([^}]+)\}")
+        self.debug_pattern = re.compile(r"\$\{debug(?:\s+([^}]*))?\}")
+        # Debug level a ${debug ...} resolves at; None for the one of the system
+        self._debug_level: Optional[str] = None
         self._substitution_source_context: Optional[SourceLocation] = None
 
     # =========================================================================
@@ -100,8 +105,9 @@ class ParameterManager:
         Handles:
         1. ${input topic_name}
         2. ${output topic_name}
-        3. ${parameter param_name}
-        4. $(var ...), $(env ...), $(find-pkg-share ...) if resolver is available
+        3. ${debug [output ...]}
+        4. ${parameter param_name}
+        5. $(var ...), $(env ...), $(find-pkg-share ...) if resolver is available
 
         The elements of a list value are resolved one by one.
         """
@@ -121,10 +127,13 @@ class ParameterManager:
             # 2. Resolve ${output ...}
             resolved_value = self._resolve_output_topic_string(resolved_value)
 
-            # 3. Resolve ${parameter ...}
+            # 3. Resolve ${debug ...}
+            resolved_value = self.debug_pattern.sub(self._resolve_debug_match, resolved_value)
+
+            # 4. Resolve ${parameter ...}
             resolved_value = self._resolve_parameter_string(resolved_value)
 
-            # 4. Resolve global/env vars if resolver exists
+            # 5. Resolve global/env vars if resolver exists
             if self.parameter_resolver:
                 resolved_value = self.parameter_resolver.resolve_string(resolved_value, source=source)
 
@@ -298,7 +307,9 @@ class ParameterManager:
         # Resolve all parameter values
         for param in self.parameters.list:
             if isinstance(param.value, (str, list)) and param.allow_substs:
-                resolved_value = self.resolve_substitutions(param.value, source=getattr(param, "source", None))
+                if isinstance(param.value, str) and self.debug_pattern.search(param.value):
+                    param.debug_switch = self._debug_switch_values(param)
+                resolved_value = self._resolved_value(param)
                 if resolved_value != param.value:
                     param.assign(resolved_value, param.data_type)
 
@@ -353,6 +364,29 @@ class ParameterManager:
                 f"Output port not found for substitution: {port_name} in {self.instance.name}{format_source(self._substitution_source_context)}"
             )
             return match.group(0)  # Return original if not found
+
+    def _resolve_debug_match(self, match) -> str:
+        """Resolve a single ${debug [output ...]} match to "true" or "false"."""
+        names = (match.group(1) or "").split()
+        value = debug_switch(self.instance, names, self._substitution_source_context, self._debug_level)
+        return "true" if value else "false"
+
+    def _resolved_value(self, param) -> Any:
+        resolved_value = self.resolve_substitutions(param.value, source=getattr(param, "source", None))
+        if param.data_type == "bool" and resolved_value in ("true", "false"):
+            return resolved_value == "true"
+        return resolved_value
+
+    def _debug_switch_values(self, param) -> Dict[str, Any]:
+        """Value of a ${debug ...} parameter at each debug level up to the one of the system."""
+        values: Dict[str, Any] = {}
+        for level in DEBUG_LEVELS[: DEBUG_LEVELS.index(self.instance.debug_level) + 1]:
+            self._debug_level = level
+            try:
+                values[level] = self._resolved_value(param)
+            finally:
+                self._debug_level = None
+        return values
 
     def _resolve_parameter_string(self, input_string: str) -> str:
         """Resolve ${parameter param_name} substitutions."""

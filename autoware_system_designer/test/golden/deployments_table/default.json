@@ -176,8 +176,9 @@
   },
   "metadata": {
     "compute_units": [],
+    "debug_level": "full",
     "mode": "default",
     "system_name": "Fleet"
   },
-  "schema_version": "1.5"
+  "schema_version": "1.6"
 }

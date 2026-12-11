@@ -136,8 +136,19 @@
     }
 
     // The command of a launch record in the shown method, with the launch arguments set.
-    const commandOf = (row) =>
-      commandWithArguments(row[method], method, launchArguments());
+    // A debug level below the built one runs under the designer runtime only.
+    function commandOf(row) {
+      const lowered = SD.debugLevel?.lowered();
+      if (lowered && method !== "native") return "";
+      const command = commandWithArguments(
+        row[method],
+        method,
+        launchArguments(),
+      );
+      return lowered && command
+        ? `${command} --debug-level ${SD.debugLevel.effective()}`
+        : command;
+    }
 
     function setMethod(value) {
       method = value;
@@ -222,6 +233,9 @@
         respawn: option("respawn"),
       };
       if (row.deploy) params.deploy = row.deploy;
+      // The debug level of the top bar, when below the one the mode was built at.
+      if (SD.debugLevel?.lowered())
+        params.debug_level = SD.debugLevel.effective();
       const args = launchArguments();
       if (Object.keys(args).length) params.args = args;
       errors.delete(unit);
@@ -522,7 +536,7 @@
       changed();
     }
 
-    ["mode", "deploy"].forEach((key) => store.onChange(key, changed));
+    ["mode", "deploy", "debug"].forEach((key) => store.onChange(key, changed));
     SD.on("daemon.health", loadUnitStatus);
     SD.on("daemon.probed", changed);
     SD.on("daemon.systems.changed", loadUnitStatus);

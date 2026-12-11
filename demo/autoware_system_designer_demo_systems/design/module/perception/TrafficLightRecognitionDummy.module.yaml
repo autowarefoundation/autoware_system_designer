@@ -1,12 +1,14 @@
-autoware_system_design_format: 0.4.0
+autoware_system_design_format: 0.5.0
 
 name: TrafficLightRecognitionDummy.module
 
-description: Traffic light recognition module wrapping the classification node, taking a camera image and the route and exposing car/pedestrian traffic-signal, detection ROI and traffic signal group outputs.
+description: Traffic light recognition module wrapping the classification node, taking a camera image and the route and exposing car/pedestrian traffic-signal, detection ROI and traffic signal group outputs, with a debug visualizer of the ROIs.
 
 instances:
   - name: classification
     entity: TrafficLightRecognitionDummy.node
+  - name: roi_visualizer
+    entity: TrafficLightRoiVisualizerDummy.node
 
 subscribers:
   - name: image
@@ -33,3 +35,7 @@ connections:
     - publisher.detection/rois
   - - classification.publisher.traffic_signals
     - publisher.traffic_signals
+  - - subscriber.image
+    - roi_visualizer.subscriber.image
+  - - classification.publisher.traffic_signal_rois
+    - roi_visualizer.subscriber.rois

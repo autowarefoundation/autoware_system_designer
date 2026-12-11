@@ -33,7 +33,7 @@ from autoware_system_designer.builder.instances.instances import Instance
 from autoware_system_designer.builder.parameters.parameter_resolver import ParameterResolver
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.source_location import SourceLocation
-from autoware_system_designer.model.config import SystemConfig
+from autoware_system_designer.model.config import DEBUG_LEVELS, SystemConfig
 from autoware_system_designer.model.namespace import Namespace
 from autoware_system_designer.model.ports import InPort
 
@@ -100,6 +100,12 @@ class DeploymentInstance(Instance):
                     source=SourceLocation(file_path=system_config.file_path),
                 )
             self.parameter_resolver.declare_arguments(argument_names)
+            if system_config.effective_debug_level not in DEBUG_LEVELS:
+                raise ValidationError(
+                    f"System {system_config.full_name} has debug_level '{system_config.debug_level}'; "
+                    f"one of {list(DEBUG_LEVELS)} is expected",
+                    source=SourceLocation(file_path=system_config.file_path),
+                )
 
             # 1. set component instances
             check_component_compute_units(system_config)

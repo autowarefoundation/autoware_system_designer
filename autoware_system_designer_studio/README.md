@@ -64,9 +64,13 @@ stylesheet per area; `pages/assets.py` declares the load order of each page.
 An activity of the workbench owns one view per slot, shown and hidden together: its options in the
 side panel, its content in the main area and, when it selects elements, the inspector. The rail
 lists the main views of every activity in captioned groups: Analyze, Launch, Monitor, Test, Experimental. The top bar holds the system
-selector, the mode, which every activity reads, and the launch bar; other selections
+selector, the mode, which every activity reads, and the debug level, then the launch bar; other selections
 live in the activity that uses them, as store keys mirrored in the URL. The system selector lists
-the systems of the site by package, each with its icon; a system opens on the rail item shown.
+the systems of the site by package, each with its icon and the link to its definition file; a system opens on the rail item shown.
+The debug level, shown when the mode offers more than one, takes a level at or below the one the
+mode was built at (store key `debug`, empty for the built level): the node and logic diagrams fade
+what that level does not run, debug nodes and their links at `off`, the bridge entries carrying
+debug connections only at `local` and `off`, and a launch runs at it.
 
 | Activity | Rail items                                                   | Side panel                                                                                    | Main area                                                     |
 | -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -267,31 +271,31 @@ starts, follows and cancels builds. Nothing else of the install tree is served.
 | `GET /api/events`  | Server-Sent Events with daemon-wide sequence numbers as event ids (topics below)                             |
 | `POST /api/rpc`    | Request envelope `{"id", "method", "params"}` for any method below                                           |
 
-| Method                                            | Params                                                                                       | Result                                                  |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `health`                                          | -                                                                                            | Daemon status                                           |
-| `systems.list`                                    | -                                                                                            | Exported systems                                        |
-| `jobs.list`                                       | -                                                                                            | `{"jobs": [job]}`                                       |
-| `jobs.get`                                        | `job`, `since` (log seq, default 0), `limit`                                                 | `{"job", "log": {"first_seq", "lines"}}`                |
-| `jobs.cancel`                                     | `job`                                                                                        | job                                                     |
-| `build.start`                                     | `system` (`<pkg>:<name>`), `target`, `mode`, `compute_unit`                                  | job                                                     |
-| `launch.start`                                    | `system`, `compute_unit`, `mode`, `deploy`, `args`, `policy`, `measure`, `respawn`, `launch` | session                                                 |
-| `launch.status`                                   | `compute_unit` (optional)                                                                    | `{"sessions": [session]}`, members included             |
-| `launch.stop`, `launch.restart`, `launch.kill`    | `compute_unit`, `pattern`, `exact` (optional: the member named `pattern` only)               | `{"members": [path]}` acted on                          |
-| `launch.follow`                                   | `compute_unit`, `path`, `system` and `mode` (optional: the session of that mode)             | `{"path", "out": [lines], "err": [lines]}`              |
-| `launch.unfollow`                                 | `compute_unit`, `path` (optional: every follow), `system` and `mode` (optional)              | `{"released": [path]}`                                  |
-| `launch.runs`                                     | `system` (optional)                                                                          | `{"runs": [run]}`, newest first                         |
-| `launch.run`                                      | `run`                                                                                        | run with `members: [{"path", "slug"}]`                  |
-| `launch.run_tail`                                 | `run`, `member` (its directory name)                                                         | `{"run", "member", "out", "err"}`                       |
-| `launch.run_rates`                                | `run`, `start`, `sample`, `span_s` (optional: the span between two sample numbers)           | run with `times`, `density` and the rates over the span |
-| `launch.shutdown`                                 | `compute_unit`                                                                               | `{"shutting_down": true}`                               |
-| `measure.start`, `measure.stop`, `measure.status` | `compute_unit`                                                                               | `{"state", "message"}` of the window                    |
-| `monitor.follow`, `monitor.unfollow`              | `compute_unit`, `client` (optional: the caller's name)                                       | `{"interval_s"}`, `{"released"}`                        |
-| `monitor.sample`                                  | `compute_unit`, `interval` (seconds, default 1, at most 20)                                  | rates over the interval                                 |
-| `monitor.options`                                 | `compute_unit`, `client` (optional), `sizes`, `ages` (optional booleans)                     | `{"sizes", "ages"}` the runtime reports                 |
-| `resources.follow`, `resources.unfollow`          | `compute_unit`, `client` (optional: the caller's name)                                       | `{"interval_s"}`, `{"released"}`                        |
-| `resources.sample`                                | `compute_unit`, `interval` (seconds, default 1, at most 20)                                  | resource use over the interval                          |
-| `rviz.start`                                      | -                                                                                            | job                                                     |
+| Method                                            | Params                                                                                                      | Result                                                  |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `health`                                          | -                                                                                                           | Daemon status                                           |
+| `systems.list`                                    | -                                                                                                           | Exported systems                                        |
+| `jobs.list`                                       | -                                                                                                           | `{"jobs": [job]}`                                       |
+| `jobs.get`                                        | `job`, `since` (log seq, default 0), `limit`                                                                | `{"job", "log": {"first_seq", "lines"}}`                |
+| `jobs.cancel`                                     | `job`                                                                                                       | job                                                     |
+| `build.start`                                     | `system` (`<pkg>:<name>`), `target`, `mode`, `compute_unit`                                                 | job                                                     |
+| `launch.start`                                    | `system`, `compute_unit`, `mode`, `deploy`, `args`, `policy`, `measure`, `respawn`, `debug_level`, `launch` | session                                                 |
+| `launch.status`                                   | `compute_unit` (optional)                                                                                   | `{"sessions": [session]}`, members included             |
+| `launch.stop`, `launch.restart`, `launch.kill`    | `compute_unit`, `pattern`, `exact` (optional: the member named `pattern` only)                              | `{"members": [path]}` acted on                          |
+| `launch.follow`                                   | `compute_unit`, `path`, `system` and `mode` (optional: the session of that mode)                            | `{"path", "out": [lines], "err": [lines]}`              |
+| `launch.unfollow`                                 | `compute_unit`, `path` (optional: every follow), `system` and `mode` (optional)                             | `{"released": [path]}`                                  |
+| `launch.runs`                                     | `system` (optional)                                                                                         | `{"runs": [run]}`, newest first                         |
+| `launch.run`                                      | `run`                                                                                                       | run with `members: [{"path", "slug"}]`                  |
+| `launch.run_tail`                                 | `run`, `member` (its directory name)                                                                        | `{"run", "member", "out", "err"}`                       |
+| `launch.run_rates`                                | `run`, `start`, `sample`, `span_s` (optional: the span between two sample numbers)                          | run with `times`, `density` and the rates over the span |
+| `launch.shutdown`                                 | `compute_unit`                                                                                              | `{"shutting_down": true}`                               |
+| `measure.start`, `measure.stop`, `measure.status` | `compute_unit`                                                                                              | `{"state", "message"}` of the window                    |
+| `monitor.follow`, `monitor.unfollow`              | `compute_unit`, `client` (optional: the caller's name)                                                      | `{"interval_s"}`, `{"released"}`                        |
+| `monitor.sample`                                  | `compute_unit`, `interval` (seconds, default 1, at most 20)                                                 | rates over the interval                                 |
+| `monitor.options`                                 | `compute_unit`, `client` (optional), `sizes`, `ages` (optional booleans)                                    | `{"sizes", "ages"}` the runtime reports                 |
+| `resources.follow`, `resources.unfollow`          | `compute_unit`, `client` (optional: the caller's name)                                                      | `{"interval_s"}`, `{"released"}`                        |
+| `resources.sample`                                | `compute_unit`, `interval` (seconds, default 1, at most 20)                                                 | resource use over the interval                          |
+| `rviz.start`                                      | -                                                                                                           | job                                                     |
 
 | Event topic       | Data                                                                                                              |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -496,7 +500,8 @@ the files in it that override a config file of the runtime (`user_config_dir`, `
 `launch.start` runs the designer runtime launcher (`autoware-system-designer-launch`, found on the
 launch environment's PATH or under the install tree's `bin/`) on the mode's system structure as a
 job, one job key per compute unit, with `--compute-unit`, `--deploy`, one `--arg NAME=VALUE` per
-`args` entry, `--measure` and `--respawn` as requested, and `--control <socket>` on a private socket
+`args` entry, `--measure`, `--respawn` and `--debug-level` as requested (a level at or below the one the
+mode was built at, which the system record lists per mode as `debug_levels`), and `--control <socket>` on a private socket
 under `$XDG_RUNTIME_DIR`. The daemon connects to the socket once the runtime serves it, forwards the
 runtime's `member`, `member.log` and `member.activity` events and relays `launch.stop|restart|kill`
 (a member `pattern`: the exact path, else, without `exact`, every path containing it), `launch.shutdown` and

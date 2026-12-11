@@ -43,6 +43,8 @@ class PortDefinition:
     remap_target: Optional[str] = None
     global_topic: Optional[str] = None  # global ROS topic override (was "global" key)
     topic: Optional[str] = None  # topic a subsystem interface port is bound to; absent from design files
+    # Debug output (debug data) or debug input (reader of data for debugging).
+    debug: bool = False
 
     @classmethod
     def from_dict(cls, d: dict) -> PortDefinition:
@@ -52,6 +54,7 @@ class PortDefinition:
             message_type=d.get("message_type"),
             remap_target=d.get("remap_target"),
             global_topic=d.get("global"),
+            debug=d.get("debug") is True,
         )
 
 
