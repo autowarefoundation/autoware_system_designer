@@ -107,10 +107,14 @@
       links.push([link, system]);
     });
 
+    // The icon opens the menu as the button does.
+    const icon = el("system-icon");
+    icon.addEventListener("mousedown", (event) => event.stopPropagation());
+    icon.addEventListener("click", () => button.click());
     SD.popover(button, menu, {
       onOpen() {
-        // The menu hangs below the system button, whatever precedes it in the bar.
-        menu.style.left = `${button.getBoundingClientRect().left}px`;
+        // The menu hangs below the system selector, whatever precedes it in the bar.
+        menu.style.left = `${el("system-identity").getBoundingClientRect().left}px`;
         renderLinks();
       },
     });

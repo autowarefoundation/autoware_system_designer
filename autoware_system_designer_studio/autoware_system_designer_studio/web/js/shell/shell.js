@@ -341,7 +341,7 @@
       link.classList.add("topbar-source-link");
       link.title = config.systemDefinitionFile;
       link.textContent = "source";
-      el("system-identity").appendChild(link);
+      el("system-identity-head").appendChild(link);
     }
 
     modeSelect = SD.widgets.boundSelect(

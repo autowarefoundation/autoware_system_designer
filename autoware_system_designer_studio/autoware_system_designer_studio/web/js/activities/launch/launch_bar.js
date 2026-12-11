@@ -54,7 +54,7 @@
 
   function launchBar(slots, control, { config, store, daemon }) {
     // -- bar: the drawer toggle, launch and shutdown of every unit, the state
-    const root = element("div", "launch-bar");
+    const root = element("div", "launch-bar topbar-group");
     const toggle = element("button", "topbar-icon-btn launch-bar-toggle");
     toggle.type = "button";
     toggle.title = "Launch options and compute units";

@@ -39,15 +39,15 @@ body.resizing-rows {
 }
 
 .studio-brand-icon {
-  height: 34px;
+  height: 44px;
 }
 
 /* One word per line, stacked to the icon's height */
 .studio-brand-title {
   width: min-content;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  line-height: 1.1;
+  line-height: 1.15;
   white-space: normal;
   color: var(--text-primary);
 }
@@ -58,22 +58,59 @@ body.resizing-rows {
   }
 }
 
+/* System selector: the shown system's icon beside its name, package and source over the mode and
+   debug level */
 #system-identity {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
+  gap: 10px;
   flex-shrink: 0;
   white-space: nowrap;
 }
 
-/* System selector: the shown system's icon and name, opening the system menu */
-.system-button {
+/* Framed group of the top bar: the system selector and the launch bar */
+.topbar-group {
   display: flex;
   align-items: center;
+  align-self: stretch;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 56px;
+  padding: 4px 12px 4px 5px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+#system-identity > .system-icon {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.system-identity-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.system-identity-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* The system name and package, opening the system menu across the row */
+.system-button {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
   gap: 8px;
   min-width: 0;
-  padding: 3px 8px 3px 4px;
+  padding: 3px 8px;
+  margin-left: -8px;
   background: none;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -84,8 +121,13 @@ body.resizing-rows {
 
 .system-button:hover,
 .system-button[aria-expanded="true"] {
-  background: var(--bg-sidebar);
+  background: var(--bg-sidebar-header);
   border-color: var(--border-color);
+}
+
+.system-button .caret {
+  align-self: center;
+  margin-left: auto;
 }
 
 .system-button .caret path {
@@ -104,14 +146,6 @@ body.resizing-rows {
   object-fit: contain;
 }
 
-.system-button-text {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
-  line-height: 1.15;
-}
-
 .topbar-system {
   font-size: 14px;
   font-weight: 600;
@@ -119,23 +153,30 @@ body.resizing-rows {
 }
 
 .topbar-package {
-  font-size: 10px;
+  font-size: 9px;
   color: var(--text-muted);
 }
 
 .topbar-source-link {
-  font-size: 12px;
+  font-size: 10px;
 }
 
 .topbar-selectors {
-  display: flex;
-  align-items: center;
   gap: 14px;
-  flex-shrink: 0;
 }
 
-.topbar-selectors select {
-  max-width: 150px;
+.topbar-selectors .topbar-field {
+  gap: 4px;
+  font-size: 11px;
+}
+
+.topbar-selectors .topbar-field select {
+  box-sizing: border-box;
+  max-width: 120px;
+  height: 22px;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: normal;
 }
 
 /* Parts of the top bar the activities own, taking the room between the selectors and the actions */
@@ -260,15 +301,20 @@ body.resizing-rows {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 5px;
+  padding: 7px;
   background: none;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
   color: var(--text-muted);
   transition:
     color 0.2s,
     background 0.2s;
+}
+
+.topbar-icon-btn svg {
+  width: 18px;
+  height: 18px;
 }
 
 .topbar-icon-btn svg path {

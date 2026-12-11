@@ -27,28 +27,30 @@
         {% endfor %}
         <span class="studio-brand-title">Autoware System Designer</span>
       </div>
-      <div id="system-identity">
-        <button
-          id="system-menu-button"
-          class="system-button"
-          type="button"
-          aria-haspopup="true"
-          aria-expanded="false"
-          title="Select a system"
-        >
-          <img id="system-icon" class="system-icon" alt="" />
-          <span class="system-button-text">
-            <span id="system-name" class="topbar-system"></span>
-            <span id="system-package" class="topbar-package"></span>
-          </span>
-          <svg class="caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-            <path d="M2 3.5l3 3 3-3" />
-          </svg>
-        </button>
-      </div>
-      <div class="topbar-selectors">
-        <label class="topbar-field" id="mode-field">Mode</label>
-        <label class="topbar-field" id="debug-field" hidden>Debug</label>
+      <div id="system-identity" class="topbar-group">
+        <img id="system-icon" class="system-icon" alt="" />
+        <div class="system-identity-rows">
+          <div id="system-identity-head" class="system-identity-row">
+            <button
+              id="system-menu-button"
+              class="system-button"
+              type="button"
+              aria-haspopup="true"
+              aria-expanded="false"
+              title="Select a system"
+            >
+              <span id="system-name" class="topbar-system"></span>
+              <span id="system-package" class="topbar-package"></span>
+              <svg class="caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                <path d="M2 3.5l3 3 3-3" />
+              </svg>
+            </button>
+          </div>
+          <div class="system-identity-row topbar-selectors">
+            <label class="topbar-field" id="mode-field">Mode</label>
+            <label class="topbar-field" id="debug-field" hidden>Debug</label>
+          </div>
+        </div>
       </div>
       <div id="topbar-activity-bar"></div>
       <div class="topbar-actions">
