@@ -125,6 +125,8 @@ class BuildArtifacts:
     compute_units: List[Dict[str, Any]] = field(default_factory=list)
     # Units each mode gets launchers for; the launchable set export consumers list.
     launch_units: Dict[str, List[str]] = field(default_factory=dict)
+    # Debug level each mode is built at; a launch may lower it.
+    debug_levels: Dict[str, str] = field(default_factory=dict)
     # E/E architectures the deployment declares the system for, resolved against its compute units.
     ee_architectures: List[Dict[str, Any]] = field(default_factory=list)
     file_package_map: Dict[str, str] = field(default_factory=dict)
@@ -189,6 +191,7 @@ def load_build_artifacts(output_root_dir: str, system_name: str) -> BuildArtifac
         mode_keys=payload.get("mode_keys", []),
         compute_units=payload.get("compute_units", []),
         launch_units=payload.get("launch_units", {}),
+        debug_levels=payload.get("debug_levels", {}),
         ee_architectures=payload.get("ee_architectures", []),
         file_package_map=payload.get("file_package_map", {}),
         package_resolution_by_name=payload.get("package_resolution_by_name", {}),
@@ -697,6 +700,7 @@ class DeploymentBuilder:
                     )
                 artifacts.mode_keys.append(mode_key)
                 artifacts.launch_units[mode_key] = launch_units
+                artifacts.debug_levels[mode_key] = deploy_instance.debug_level
                 logger.info(f"Successfully built deployment instance for mode: {mode_key}")
                 artifacts.system_structure_snapshots[mode_key] = snapshot_store
 

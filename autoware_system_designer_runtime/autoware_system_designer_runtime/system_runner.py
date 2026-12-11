@@ -49,6 +49,7 @@ from ._impl.ros2.common.substitutions import bind_variables, resolve_argument_va
 from ._impl.ros2.launching_side import add_launching_side
 from ._impl.ros2.operation_mode import OperationModeGuard
 from .control_protocol import DEFAULT_POLICY, GUARD_POLICY, POLICIES
+from .debug_level import DEBUG_LEVELS, apply_debug_level
 from .export_tree import manifest_path, read_manifest, resolve_structure_paths
 from .rates_record import RATES_FILE
 from .run_log import LAUNCH_LOGS, LOG_BASE, RUN_MANIFEST, write_run_manifest
@@ -181,6 +182,7 @@ def launch_from_json(
     tracer: bool = True,
     launch_id: Optional[str] = None,
     tracer_flags: Optional[dict[str, bool]] = None,
+    debug_level: Optional[str] = None,
 ) -> int:
     with open(json_path) as f:
         data = json.load(f)
@@ -206,6 +208,12 @@ def launch_from_json(
     out_dir = output_dir or ensure_output_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
     logger.info("logs: %s", out_dir)
+    if debug_level is not None:
+        try:
+            apply_debug_level(data, debug_level, json_path, out_dir)
+        except ValueError as exc:
+            logger.error("%s", exc)
+            return 2
 
     # The tracer is armed on every launch: counters feed live rates, a measure window adds event records.
     arming: Optional[TracerArming] = None
@@ -359,6 +367,14 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Directory of the run's per-node log output. Default: a fresh timestamped folder under "
         f"{LOG_BASE / LAUNCH_LOGS}.",
+    )
+    parser.add_argument(
+        "--debug-level",
+        choices=DEBUG_LEVELS,
+        default=None,
+        help="Launch at this debug level, at or below the one the system structure was built at: 'local' keeps "
+        "debug topics off the domain bridges, 'off' also launches no debug node; parameters defaulting to "
+        "${debug} follow. Default: the built level.",
     )
     parser.add_argument(
         "--respawn",
@@ -527,5 +543,6 @@ def main() -> None:
             tracer=not args.no_tracer,
             launch_id=args.launch_id,
             tracer_flags={"sizes": args.trace_sizes, "ages": args.trace_ages},
+            debug_level=args.debug_level,
         )
     )

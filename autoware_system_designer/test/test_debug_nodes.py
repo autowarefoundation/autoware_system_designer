@@ -14,6 +14,7 @@
 
 """Debug ports, debug nodes and the debug level of a system or mode."""
 
+import json
 import shutil
 
 import pytest
@@ -143,6 +144,22 @@ def test_debug_substitution_follows_the_debug_level(run):
     assert _parameter(run, "local_debug", "/planner", "publish_markers") == (False, "DEFAULT")
     # off: switched off.
     assert _parameter(run, "no_debug", "/planner", "publish_markers") == (False, "DEFAULT")
+
+
+def test_launch_data_of_the_lower_debug_levels_is_exported(run):
+    (parameter,) = [
+        p
+        for p in _entities(run.structure("default")["data"])["/planner"]["parameters"]
+        if p["name"] == "publish_markers"
+    ]
+    assert parameter["debug_switch"] == {"off": False, "local": False, "full": True}
+    (record,) = run.structure("default")["metadata"]["domain_bridges"]
+    assert {topic["topic"]: topic.get("debug", False) for topic in record["topics"]} == {
+        "/planner/markers": True,
+        "/planner/trajectory": False,
+    }
+    manifest = json.loads((run.exports_dir / "deployment.json").read_text())
+    assert manifest["debug_levels"] == {"default": "full", "local_debug": "local", "no_debug": "off"}
 
 
 def test_debug_substitution_of_all_debug_outputs(tmp_path):

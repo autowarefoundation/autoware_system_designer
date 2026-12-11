@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 
 from autoware_system_designer_runtime import records
+from autoware_system_designer_runtime.debug_level import DEBUG_LEVELS
 from autoware_system_designer_runtime.export_tree import (
     derive_workspace_root,
     expand_workspace_paths,
@@ -231,6 +232,11 @@ class SystemExport:
         recorded = self.latency_records(mode, record_root)
         return recorded[0] if recorded else self.reference_latency(mode)
 
+    def launch_debug_levels(self, mode: str) -> list[str]:
+        """Debug levels a mode launches at: the one it was built at and the ones below."""
+        built = (self.manifest.get("debug_levels") or {}).get(mode) or DEBUG_LEVELS[-1]
+        return list(DEBUG_LEVELS[: DEBUG_LEVELS.index(built) + 1]) if built in DEBUG_LEVELS else [built]
+
     def mode_keys(self) -> list[str]:
         modes = self.manifest.get("mode_keys")
         return [m for m in modes if isinstance(m, str)] if isinstance(modes, list) else []
@@ -327,7 +333,12 @@ class SystemExport:
             "kind": self.kind,
             "default_mode": default_mode if isinstance(default_mode, str) else None,
             "modes": [
-                {"name": mode, "has_structure": (structure_dir / f"{mode}.json").is_file()} for mode in self.mode_keys()
+                {
+                    "name": mode,
+                    "has_structure": (structure_dir / f"{mode}.json").is_file(),
+                    "debug_levels": self.launch_debug_levels(mode),
+                }
+                for mode in self.mode_keys()
             ],
             "compute_units": units,
             "build_scripts": {mode: self.build_script_units(mode) for mode in self.mode_keys()},

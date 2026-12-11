@@ -14,7 +14,7 @@
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from autoware_system_designer.common.parameter_types import canonical_type_name, float_text, read_untyped_text
 from autoware_system_designer.common.source_location import SourceLocation
@@ -95,6 +95,8 @@ class Parameter:
     # Parameter type with priority
     parameter_type: ParameterType = ParameterType.DEFAULT
     source: Optional[SourceLocation] = None
+    # Value per debug level, up to the one of the system, of a value resolved from ${debug ...}
+    debug_switch: Optional[Dict[str, Any]] = field(default=None, metadata={"omit_default": True})
 
     def __post_init__(self):
         self.assign(self.value, self.data_type)

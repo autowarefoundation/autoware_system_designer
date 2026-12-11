@@ -30,7 +30,9 @@ if TYPE_CHECKING:
     from autoware_system_designer.builder.instances.instances import Instance
 
 
-def debug_switch(node: "Instance", names: List[str], source: Optional[SourceLocation] = None) -> bool:
+def debug_switch(
+    node: "Instance", names: List[str], source: Optional[SourceLocation] = None, level: Optional[str] = None
+) -> bool:
     outputs = node.link_manager.out_ports
     if names:
         unknown = [name for name in names if name not in outputs or not outputs[name].is_debug]
@@ -47,7 +49,7 @@ def debug_switch(node: "Instance", names: List[str], source: Optional[SourceLoca
                 f"[E_DEBUG_SUBSTITUTION] '${{debug}}' of node '{node.path}' switches no debug output; "
                 f"the node has none{format_source(source)}"
             )
-    level = node.debug_level
+    level = level or node.debug_level
     if level == "off":
         return False
     owners = _in_port_owners(node)

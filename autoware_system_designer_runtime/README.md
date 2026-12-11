@@ -73,6 +73,7 @@ autoware-system-designer-launch SYSTEM.json \
     --arg map_path=/data/map \          # bind/override one system argument (repeatable)
     --log-dir /tmp/run1 \               # per-node logs land in /tmp/run1/<member>/
     --launch-id 20260521_153012-ab12 \  # launch this run belongs to, recorded in run.json
+    --debug-level local \               # off | local | full, at or below the level the mode was built at
     --respawn \                         # restart any node that exits abnormally (non-zero)
     --respawn-delay 1.0 \
     --max-respawn-attempts 5 \
@@ -85,6 +86,12 @@ autoware-system-designer-launch SYSTEM.json \
     --trace-ages \                      # count message stamp ages for the whole run (see Live rates)
     --log-level DEBUG
 ```
+
+`--debug-level` launches at a debug level below the one the system structure was built at:
+parameters defaulting to `${debug}` take their value of that level; at `local` and `off` each domain
+bridge runs on a copy of its configuration, written to the log directory, without the topics and
+services that carry debug connections only; at `off` debug nodes, and node containers holding debug
+nodes only, are not launched.
 
 A compute unit in a communication domain of the system design is launched in that domain: the
 launcher sets the domain's `id` for itself and its members, over the value of its environment, as

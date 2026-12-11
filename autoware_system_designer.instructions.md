@@ -231,6 +231,7 @@ Top-level entry point defining the complete system.
   - `local`: debug nodes are launched; no domain bridge carries a debug connection, nor a declared rename of a debug output.
   - `off`: as `local`, and debug nodes are not launched: they stay in the graph with their ports and get no launcher, and node groups leave them out. Debug outputs of other nodes are published unless a `${debug}` parameter turns them off.
   - A bare `off` is read by YAML as `false`, which stands for `off`.
+  - A launch may lower the level the mode was built at (the runtime's `--debug-level`, the studio's debug level); it cannot raise it.
 - `communication_domains`: (Optional) Communication domains of the system. Compute units of one domain exchange topics directly; units of different domains exchange only what a domain bridge of the system carries. The design connects ports across domains as usual.
   - `name`: Domain identifier referenced by `compute_units[].communication_domain` (e.g., `main`). Lowercase letters, digits and underscores, starting with a letter.
   - `description`: (Optional) Brief explanation of the domain.

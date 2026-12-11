@@ -307,6 +307,7 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
             if in_port.get_topic() != service:
                 entry["far_name"] = in_port.get_topic()
             known = services[bridge.name].setdefault(service, entry)
+            _mark_debug(known, out_port, in_port)
             if known["from"] != source:
                 raise ValidationError(
                     f"Service '{service}' has servers in the communication domains '{source}' and "
@@ -330,9 +331,15 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
         entry = {"topic": topic, "message_type": out_port.msg_type, "from": source, "to": target}
         if not shared:
             entry["far_name"] = in_port.get_topic()
-        topics[bridge.name].setdefault((topic, source), entry)
+        _mark_debug(topics[bridge.name].setdefault((topic, source), entry), out_port, in_port)
 
     _carry_declared_renames(instance, bridges, unit_domains, topics, services, issues)
+    for entry in [
+        *(e for t in topics.values() for e in t.values()),
+        *(e for v in services.values() for e in v.values()),
+    ]:
+        if entry.get("debug") is False:
+            del entry["debug"]
     for bridge in bridges:
         _check_one_way(bridge, list(topics[bridge.name].values()))
 
@@ -363,6 +370,11 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
             f"connection(s):" + "".join(f"\n  {connection}" for connection in left_local)
         )
     return carriage
+
+
+def _mark_debug(entry: Dict[str, Any], out_port: Any, in_port: Any) -> None:
+    """A bridge entry is debug when every connection it carries is a debug connection."""
+    entry["debug"] = entry.get("debug", True) and (out_port.is_debug or in_port.is_debug)
 
 
 def _bridged_at_debug_level(instance: "Instance", out_port: Any, in_port: Any) -> bool:
@@ -445,6 +457,8 @@ def _carry_declared_renames(
             if not _bridged_at_debug_level(instance, port, port):
                 continue
             entry = {"message_type": port.msg_type, "from": rename.origin, "to": target, "far_name": rename.far_name}
+            if port.is_debug:
+                entry["debug"] = True
             if port.role == "server":
                 services[bridge.name][rename.name] = {"service": rename.name, **entry}
             else:

@@ -27,6 +27,7 @@ from autoware_system_designer.common.parameter_types import (
     scalar_text,
 )
 from autoware_system_designer.common.source_location import SourceLocation, format_source, source_from_config
+from autoware_system_designer.model.config import DEBUG_LEVELS
 from autoware_system_designer.model.execution import LaunchState
 from autoware_system_designer.model.export_schema import LauncherParamFileData, LauncherParamValueData
 from autoware_system_designer.model.namespace import (
@@ -90,6 +91,8 @@ class ParameterManager:
         self.output_topic_pattern = re.compile(r"\$\{output\s+([^}]+)\}")
         self.parameter_pattern = re.compile(r"\$\{parameter\s+([^}]+)\}")
         self.debug_pattern = re.compile(r"\$\{debug(?:\s+([^}]*))?\}")
+        # Debug level a ${debug ...} resolves at; None for the one of the system
+        self._debug_level: Optional[str] = None
         self._substitution_source_context: Optional[SourceLocation] = None
 
     # =========================================================================
@@ -304,10 +307,10 @@ class ParameterManager:
         # Resolve all parameter values
         for param in self.parameters.list:
             if isinstance(param.value, (str, list)) and param.allow_substs:
-                resolved_value = self.resolve_substitutions(param.value, source=getattr(param, "source", None))
+                if isinstance(param.value, str) and self.debug_pattern.search(param.value):
+                    param.debug_switch = self._debug_switch_values(param)
+                resolved_value = self._resolved_value(param)
                 if resolved_value != param.value:
-                    if param.data_type == "bool" and resolved_value in ("true", "false"):
-                        resolved_value = resolved_value == "true"
                     param.assign(resolved_value, param.data_type)
 
         # Resolve all parameter file paths
@@ -365,8 +368,25 @@ class ParameterManager:
     def _resolve_debug_match(self, match) -> str:
         """Resolve a single ${debug [output ...]} match to "true" or "false"."""
         names = (match.group(1) or "").split()
-        value = debug_switch(self.instance, names, self._substitution_source_context)
+        value = debug_switch(self.instance, names, self._substitution_source_context, self._debug_level)
         return "true" if value else "false"
+
+    def _resolved_value(self, param) -> Any:
+        resolved_value = self.resolve_substitutions(param.value, source=getattr(param, "source", None))
+        if param.data_type == "bool" and resolved_value in ("true", "false"):
+            return resolved_value == "true"
+        return resolved_value
+
+    def _debug_switch_values(self, param) -> Dict[str, Any]:
+        """Value of a ${debug ...} parameter at each debug level up to the one of the system."""
+        values: Dict[str, Any] = {}
+        for level in DEBUG_LEVELS[: DEBUG_LEVELS.index(self.instance.debug_level) + 1]:
+            self._debug_level = level
+            try:
+                values[level] = self._resolved_value(param)
+            finally:
+                self._debug_level = None
+        return values
 
     def _resolve_parameter_string(self, input_string: str) -> str:
         """Resolve ${parameter param_name} substitutions."""

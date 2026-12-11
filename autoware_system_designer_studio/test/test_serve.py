@@ -269,8 +269,8 @@ def test_systems_lists_modes_units_and_deploy_variants(served):
     assert system["id"] == f"{PKG}:{SYSTEM}"
     assert system["default_mode"] == "Runtime"
     assert system["modes"] == [
-        {"name": "Runtime", "has_structure": True},
-        {"name": "Simulation", "has_structure": False},
+        {"name": "Runtime", "has_structure": True, "debug_levels": ["off", "local", "full"]},
+        {"name": "Simulation", "has_structure": False, "debug_levels": ["off", "local", "full"]},
     ]
     assert [(u["name"], u["status"]) for u in system["compute_units"]] == [
         ("main_ecu", "available"),
