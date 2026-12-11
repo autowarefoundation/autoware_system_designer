@@ -20,7 +20,9 @@ on every state change, ``member.log`` for new stdout/stderr lines of a member th
 ``monitor`` with per-node topic and timer rates from the tracer's counters to the clients that follow them,
 ``resources`` with the CPU, memory and GPU use of every running member to the clients that follow it,
 ``monitor.options`` with the state of the tracer's size and age switches whenever it changes,
-``measure`` with the measurement's state and window times whenever they change (also in ``hello``).
+``measure`` with the measurement's state and window times whenever they change (also in ``hello``),
+``launch_ready`` once every member has started or one has failed to start, to the clients whose ``hello``
+reported the launch not ready.
 A client sends requests ``{"id", "method", "params"}`` and receives ``{"id", "ok", "result" | "error"}``.
 
 Member output stays in the per-member ``out``/``err`` files the actors write; the channel tails a
@@ -97,6 +99,7 @@ class _Client:
         self.follows: set[str] = set()
         self.follows_rates = False
         self.follows_resources = False
+        self.told_ready = False
 
     def send(self, obj: dict[str, Any]) -> None:
         self.send_bytes(_encode(obj))
@@ -230,7 +233,9 @@ class ControlChannel:
         self._clients.add(client)
         self._spawn(client.run())
         try:
-            client.send(self._hello())
+            hello = self._hello()
+            client.told_ready = hello["launch_ready"]
+            client.send(hello)
             while not client.dropped:
                 try:
                     line = await reader.readline()
@@ -283,9 +288,13 @@ class ControlChannel:
         self._broadcast({"event": "measure", **view})
 
     async def _report_launch_ready(self) -> None:
-        """Tells the clients connected before every member started that the launch is ready."""
+        """Tells the clients greeted as not ready that the launch is ready."""
         await self._commands.coord.launch_ready.wait()
-        self._broadcast({"event": "launch_ready"})
+        data = _encode({"event": "launch_ready"})
+        for client in list(self._clients):
+            if not client.told_ready:
+                client.told_ready = True
+                client.send_bytes(data)
 
     # ---- requests ----------------------------------------------------------
 

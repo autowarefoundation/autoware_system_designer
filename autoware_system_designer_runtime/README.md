@@ -173,8 +173,9 @@ events until it unfollows or disconnects. Unfollowed members cost the channel no
 client is connected, `member.activity` reports once per window (2 s) the bytes per second each
 member's files grew by, leaving quiet members out; a window without growth is reported once. A
 client that follows the monitor gets per-node rates (see [Live rates](#live-rates)) every 2 s; the
-counters are read only while some client follows them. A client connected before every member
-started gets one `launch_ready` event once they have. The
+counters are read only while some client follows them. A client whose hello reported
+`launch_ready` false gets one `launch_ready` event once every member has started, or once one has
+failed to start; member states tell the two apart. The
 hello's `log_dir` names the run's log directory, where the files outlive the runtime. Error codes
 are stable strings: `bad_request`, `invalid_params`, `unknown_method`, `not_found`,
 `unavailable`, `refused`, `payload_too_large`, `internal`.
