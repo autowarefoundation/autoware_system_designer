@@ -724,7 +724,14 @@
             : null;
           if (flow.kind === "topics")
             [a, b].forEach((anchor) => (nodes.get(anchor.node).topics = true));
-          travelled.push({ segment: id, lane, way, from: step.a, to: step.b });
+          travelled.push({
+            segment: id,
+            lane,
+            way,
+            source,
+            from: step.a,
+            to: step.b,
+          });
         });
       });
       if (!travelled.length) return;

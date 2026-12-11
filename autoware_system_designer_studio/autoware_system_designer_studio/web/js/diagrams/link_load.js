@@ -83,10 +83,10 @@
   }
 
   // Legend of sample lines, each a bit rate with the width it is drawn at, the highest
-  // rate on top; `square` gives them the length and flat ends of a band.
-  function legendOf(samples, { square = false } = {}) {
+  // rate on top.
+  function legendOf(samples) {
     const rows = [...samples].sort((a, b) => b[0] - a[0]);
-    const lineW = square ? 96 : 34;
+    const lineW = 34;
     const heights = rows.map(([, lineWidth]) => Math.max(14, lineWidth + 4));
     const root = document.createElementNS(NS, "svg");
     root.setAttribute("class", "load-legend");
@@ -101,13 +101,13 @@
       top += heights[index];
       const line = document.createElementNS(NS, "line");
       // The round caps of a wide line stay inside the sample's length.
-      const cap = square ? 0 : Math.min(lineWidth, lineW - 2) / 2;
+      const cap = Math.min(lineWidth, lineW - 2) / 2;
       line.setAttribute("x1", 2 + cap);
       line.setAttribute("x2", Math.max(2 + cap, lineW - cap));
       line.setAttribute("y1", y);
       line.setAttribute("y2", y);
       line.setAttribute("stroke-width", lineWidth);
-      line.setAttribute("class", `load-legend-line${square ? " square" : ""}`);
+      line.setAttribute("class", "load-legend-line");
       const label = document.createElementNS(NS, "text");
       label.setAttribute("x", lineW + 8);
       label.setAttribute("y", y + 3.5);
@@ -119,10 +119,9 @@
   }
 
   // Legend of the log width scale: one sample line per decade with its bit rate.
-  function legend(base, step, options) {
+  function legend(base, step) {
     return legendOf(
       LEGEND_RATES.map((bitrate) => [bitrate, width(bitrate, base, step)]),
-      options,
     );
   }
 

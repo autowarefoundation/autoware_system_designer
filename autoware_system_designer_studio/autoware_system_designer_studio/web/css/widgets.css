@@ -714,10 +714,6 @@
   stroke-linecap: round;
 }
 
-.load-legend-line.square {
-  stroke-linecap: butt;
-}
-
 .load-legend-text {
   font-family: var(--mono-font);
   font-size: 10px;

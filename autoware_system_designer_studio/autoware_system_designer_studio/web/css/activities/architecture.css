@@ -286,13 +286,9 @@
 
 /* A line is as wide as the bit rates of its sources together; unknown rate, load and the
    lit share are colours. A turn is a stroked centre line, a band a filled outline. */
-.ee-flow-lane,
-.ee-flow-arrow {
+.ee-flow-lane {
   color: var(--text-secondary);
   opacity: 0.8;
-}
-
-.ee-flow-lane {
   fill: none;
   stroke: currentColor;
   stroke-linecap: butt;
@@ -304,13 +300,12 @@
   stroke-width: 0.5;
 }
 
-.ee-flow-arrow {
-  fill: currentColor;
-  stroke: none;
+.ee-flow-sample {
+  fill: var(--text-secondary);
+  opacity: 0.8;
 }
 
-.ee-flow-lane.unrated,
-.ee-flow-arrow.unrated {
+.ee-flow-lane.unrated {
   color: var(--border-hover);
 }
 
@@ -318,13 +313,11 @@
   stroke-dasharray: 6 4;
 }
 
-.ee-flow-lane[data-load="busy"],
-.ee-flow-arrow[data-load="busy"] {
+.ee-flow-lane[data-load="busy"] {
   color: var(--wiring-can);
 }
 
-.ee-flow-lane[data-load="over"],
-.ee-flow-arrow[data-load="over"] {
+.ee-flow-lane[data-load="over"] {
   color: var(--wiring-lit-3);
 }
 
@@ -333,23 +326,13 @@
 }
 
 /* The lit flows: their lines pale at full width, the share they take filled. */
-.unit-diagram.picked .ee-flow-lane:not(.lit),
-.unit-diagram.picked .ee-flow-arrow:not(.lit) {
+.unit-diagram.picked .ee-flow-lane:not(.lit) {
   opacity: 0.18;
 }
 
 .unit-diagram.picked .ee-flow-lane.lit {
   color: var(--border-hover);
   opacity: 1;
-}
-
-.unit-diagram.picked .ee-flow-arrow.lit {
-  color: var(--wiring-flow-out);
-  opacity: 1;
-}
-
-.unit-diagram.picked .ee-flow-arrow.lit[data-tone="in"] {
-  color: var(--wiring-flow-in);
 }
 
 .ee-flow-share {
@@ -460,29 +443,13 @@
   stroke-linecap: round;
 }
 
-/* Selectors of the wiring's highlight and of the flows' width scale, over the width of the panel */
+/* Selector of the wiring's highlight, over the width of the panel */
 .segmented.ee-highlights {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
 }
 
-.segmented.ee-scales {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-}
-
-/* Side panel: width scale of the flows diagram and the count of measured topics */
-.ee-legend {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 4px 0;
-}
-
-.ee-legend[hidden] {
-  display: none;
-}
-
+/* Side panel: count of measured topics */
 .ee-measured {
   margin-left: 6px;
   color: var(--text-muted);

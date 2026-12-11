@@ -106,21 +106,23 @@ sends its rate once, to every unit that takes it: its line and a bus carry that 
 many flows share it. The peripheral focused in the Explore activity (`?peripheral=`) stays marked,
 and lights its flows while nothing else is selected.
 Every stretch of a flow's way (a link, a tap of a bus, the way inside a device or through a
-switch) is one line per direction with its arrow and rate. The diagram reads as a Sankey diagram:
-a line is as wide as the bit rates of its sources together, so the lines that merge at a point add
-up to the line that leaves it; their ends stack side by side at the point, which a port shows as a
-bar of the height of the stack. A line between two columns is a band of its width in height, and a
+switch) is one line per direction with its rate. The diagram reads as a Sankey diagram:
+a line is as wide as the bit rates of its sources together on a linear scale, so the
+lines that merge at a point add up to the line that leaves it; a line takes the room of its rate
+there and is drawn at a least width; their ends stack side by side at the point, the lines into its box
+apart from those out of it, which a port shows as a bar of the height of the stack. A source keeps a band
+of its own inside every line, the share of its rate of the line's width, in the order the lines before it bring the sources. A line between two columns is a band of its width in height, and a
 line between two points of one edge (the ways through a switch with its ports on one side, a link
 between two ports of the device column, the dashed line between units of one device) turns in a
-channel of its own, so lines cross only at right angles. The side panel selects the scale of the
-width of a source and shows its legend: a linear scale, the share of the busiest line with a least
-width, or with `?scale=log` a decade per step from 10 kbit/s to 10 Gbit/s. A line without a known rate is pale and units of one device are joined by a dashed line. A link
+channel of its own, so lines cross only at right angles; the ways through a switch keep further
+apart and turn by wider corners. The legend under the diagram shows sample lines at the widths and the zoom
+the diagram draws them at: the share of the busiest line, with a least width. A line without a known rate is pale and units of one device are joined by a dashed line. A link
 is marked from 70 % of its capacity in one direction, and the taps of a bus from 70 % of its
 capacity by all its senders together. A flow without a route on the
 wiring joins its ends directly. Selecting a flow (`?flow=`, listed busiest first in the side
 panel), a unit, a device, a switch, a port of a device, a peripheral, a gateway port, a bus or a
-line lights the flows concerned: each line they go over turns pale at its full width and the share
-those flows take of it is filled, the label giving their rate over the total, while the rest dims;
+line lights the flows concerned: each line they go over turns pale at its full width and the bands
+of the sources of those flows are filled, the label giving their rate over the total, while the rest dims;
 width stands for the rate alone. The fill is coloured by direction, one colour for the flows away
 from the selection and another for those towards it: the flows from and to a unit or a device, the
 way of each flow up to a switch or a bus and on from it, the flows out of and into the device of a
@@ -135,7 +137,7 @@ window, message bytes without protocol overhead, and the connections add those f
 a record with peak loads adds the peak of each topic, and to a flow the sum of its topics' peaks, a
 bound its own peak stays under;
 a check in the side panel takes the rates off, with the count of measured topics beside it and the
-reading of the rates and of the width scale in their tooltips.
+reading of the rates in its tooltip.
 
 The node diagram draws the same loads on request (`?loads=1`, "Loads of the system measurement" in
 the Explore side panel, offered while the mode's measurement holds message sizes): each link takes

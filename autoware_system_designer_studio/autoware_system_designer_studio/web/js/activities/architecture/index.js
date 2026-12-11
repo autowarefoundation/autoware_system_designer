@@ -29,11 +29,6 @@
       icon: "M1.5 2.5H3v5H1.5zM1.5 13H3v4H1.5zM17 5.25h1.5v9.5H17zM4 2.5C10 2.5 10 5.25 16 5.25v5C10 10.25 10 7.5 4 7.5zM4 13C10 13 10 10.75 16 10.75v4C10 14.75 10 17 4 17z",
     },
   ];
-  // Scales of the line width of the flows diagram.
-  const SCALES = [
-    ["", "Linear"],
-    ["log", "Log"],
-  ];
   // What the wiring diagram lights.
   const HIGHLIGHTS = [
     ["", "None"],
@@ -734,7 +729,6 @@
         (v) => names.includes(v),
       );
       store.define("highlight", "", (v) => HIGHLIGHTS.some(([id]) => id === v));
-      store.define("scale", "", (v) => SCALES.some(([id]) => id === v));
       // View drawn: the flows, or the wiring plain or with its highlight.
       const viewOf = () =>
         store.get("ee") === "flows"
@@ -906,34 +900,6 @@
       capacity.addEventListener("change", () =>
         diagram.setView({ capacity: capacity.checked }),
       );
-      // Width scale of the flows diagram, its reading in the tooltip.
-      const widths = element("div", "ee-legend");
-      widths.title =
-        "The diagram reads as a Sankey diagram. Each direction of a stretch is a line with its arrow, as wide as the bit rates of its sources together, so the lines that merge at a port add up to the line that leaves it. A source takes its share of the busiest line on the linear scale, with a least width, or a step per decade on the log scale. +n? counts flows without a known rate; a pale line has none, a dashed line stays inside one device. Hardware traffic is on the left, topics between units on the right. A selection fills the share its flows take of every line they go over, in one colour for the flows away from it and another for those towards it; a line names its directions from its unit, else its device port, else its peripheral.";
-      const scales = segmented(SCALES, (value) =>
-        store.navigate({ scale: value }),
-      );
-      scales.element.classList.add("ee-scales");
-      const samples = element("div", "ee-legend-samples");
-      widths.append(field("Line width: bit rate", scales.element), samples);
-
-      // Sample lines of the scale the flows diagram is drawn at.
-      function showScale() {
-        const scale = flowsDiagram.scale();
-        scales.mark(store.get("scale"));
-        if (!scale) return;
-        const { base, step } = wiring.unitLineScale;
-        samples.replaceChildren(
-          scale.kind === "linear"
-            ? SD.linkLoad.legendOf(
-                SD.linkLoad
-                  .roundRates(scale.most, 4)
-                  .map((rate) => [rate, scale.width(rate)]),
-                { square: true },
-              )
-            : SD.linkLoad.legend(base, step, { square: true }),
-        );
-      }
       const note = element("p", "panel-note");
       const measureToggle = document.createElement("input");
       measureToggle.type = "checkbox";
@@ -956,7 +922,6 @@
         highlightField,
         capacityCheck,
         measureCheck,
-        widths,
         note,
         choices,
         environments,
@@ -1093,15 +1058,13 @@
         diagram.element.hidden = view === "flows";
         flowsDiagram.element.hidden = view !== "flows";
         capacityCheck.hidden = view === "flows";
-        widths.hidden = view !== "flows";
         diagram.setView({
           mode: view,
           domain: store.get("domain"),
           network: store.get("network"),
         });
         if (view === "flows") {
-          flowsDiagram.show(model, mode, { scale: store.get("scale") });
-          showScale();
+          flowsDiagram.show(model, mode);
         }
         flowsDiagram.focus(store.get("peripheral"));
         // A selection drawn in one view alone leaves with it, a connection that
@@ -1168,7 +1131,6 @@
       [
         "ee",
         "highlight",
-        "scale",
         "domain",
         "peripheral",
         "network",

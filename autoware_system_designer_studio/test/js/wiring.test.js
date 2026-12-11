@@ -1195,7 +1195,7 @@ test("the share of a line is the width of the sources of its lit flows", () => {
   };
   const share = total(wiring.toneWidths(topology, one, scale), out);
   assert.equal(share, scale.width(1e6));
-  assert.ok(share < widthOf(out));
+  assert.ok(share <= widthOf(out));
   // All flows of a line take its whole width, an unrated one the least.
   const all = wiring.flowTones(topology, { type: "segment", id: link.id });
   const widths = wiring.toneWidths(topology, all, scale);
@@ -1329,16 +1329,13 @@ test("flows diagram: a line per direction with its width from the rate and its l
   const rated = lanes.find((line) => !line.unrated);
   const unrated = lanes.find((line) => line.unrated);
   assert.equal(rated.rate, 4e6);
-  assert.equal(unrated.width, wiring.unitLineScale.base);
-  assert.ok(rated.width > unrated.width);
-  assert.notEqual(rated.arrow.y, unrated.arrow.y);
+  assert.equal(unrated.width, shape.scale.least);
+  assert.ok(rated.width >= unrated.width);
+  assert.notEqual(rated.shape.y2, unrated.shape.y1);
   assert.match(
     rated.title,
     /^ecu_1\.eth6 → hub_10g: 4M\n.*capacity 10G\n2 flows$/,
   );
-  // The way through a switch has no arrow of its own.
-  const through = shape.lines.find((line) => line.kind === "through");
-  assert.equal(through.arrow, null);
   const label = shape.labels.find((item) => item.id === link.id);
   assert.deepEqual(
     label.parts.map((part) => `${part.arrow} ${part.text}`).sort(),
@@ -1365,10 +1362,9 @@ test("flows diagram: a line per direction with its width from the rate and its l
   );
 });
 
-test("flows diagram: the widths of merging lines add up, on the linear scale to their rates", () => {
+test("flows diagram: a line is as wide as the rates of its sources together on the scale", () => {
   const { model, topology } = routed();
   const shape = wiring.unitLayout(model, "default");
-  assert.equal(shape.scale.kind, "linear");
   // The busiest line carries the LiDAR and the radar into the device's own port.
   assert.equal(shape.scale.most, 2.01e8);
   const widthOf = (test) => {
@@ -1379,27 +1375,25 @@ test("flows diagram: the widths of merging lines add up, on the linear scale to 
   const radar = widthOf((segment) => segment.connection === "c27");
   const merged = widthOf((segment) => segment.connection === "c0");
   assert.equal(lidar, shape.scale.width(2e8));
-  assert.equal(merged, lidar + radar);
+  assert.equal(merged, shape.scale.width(2.01e8));
+  assert.ok(Math.abs(merged - (lidar * 2.01) / 2) < 1e-9);
   // A small or unknown rate keeps a least width.
   assert.equal(radar, shape.scale.width(null));
   assert.ok(radar > shape.scale.width(2.01e8) / 201);
-  const log = wiring.unitLayout(model, "default", { scale: "log" });
-  assert.equal(log.scale.kind, "log");
-  const logWidth = (connection) => {
-    const segment = [...topology.segments.values()].find(
-      (item) => item.connection === connection,
-    );
-    return log.lines.find((line) => line.id === segment.id).width;
-  };
-  assert.equal(logWidth("c0"), logWidth("c18") + logWidth("c27"));
+  // A source takes the share of its rate of its line.
+  const c0 = [...topology.segments.values()].find((s) => s.connection === "c0");
+  const bands = [
+    ...shape.lines.find((line) => line.id === c0.id).bands.values(),
+  ].map((band) => band.width);
+  assert.ok(Math.abs(Math.max(...bands) - (merged * 200) / 201) < 1e-9);
   assert.deepEqual(linkLoad.roundRates(2.57e9, 4), [2e9, 1e9, 5e8, 2e8]);
   assert.deepEqual(linkLoad.roundRates(0, 4), []);
 });
 
 test("flows diagram: the ends of the lines at a point stack side by side and turns keep their own channels", () => {
   const { model } = routed();
-  ["linear", "log"].forEach((scale) => {
-    const { lines } = wiring.unitLayout(model, "default", { scale });
+  {
+    const { lines } = wiring.unitLayout(model, "default");
     // Ends by the point and the side they leave it to.
     const stacks = new Map();
     const hold = (x, y, side, half) => {
@@ -1408,14 +1402,13 @@ test("flows diagram: the ends of the lines at a point stack side by side and tur
       stacks.get(id).push([y - half, y + half]);
     };
     lines.forEach((line) => {
-      const { shape, width } = line;
-      const end = line.arrow ? line.arrow.x : shape.x2;
+      const { shape, span: width } = line;
       const side = (from, to) => shape.facing || Math.sign(to - from);
-      hold(shape.x1, shape.y1, side(shape.x1, end), width / 2);
-      hold(end, shape.y2, side(end, shape.x1), width / 2);
+      hold(shape.x1, shape.y1, side(shape.x1, shape.x2), width / 2);
+      hold(shape.x2, shape.y2, side(shape.x2, shape.x1), width / 2);
     });
     stacks.forEach((ends) => {
-      ends.sort((a, b) => a[0] - b[0]);
+      ends.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
       ends
         .slice(1)
         .forEach(([top], index) => assert.ok(top >= ends[index][1] - 1e-6));
@@ -1438,7 +1431,175 @@ test("flows diagram: the ends of the lines at a point stack side by side and tur
         );
       }),
     );
+  }
+});
+
+test("flows diagram: a source keeps a band of its own in every line, where the lines before it bring it", () => {
+  const { model } = routed();
+  const { lines, topology, scale } = wiring.unitLayout(model, "default");
+  const lineOf = new Map(lines.map((l) => [`${l.id}|${l.lane}`, l]));
+  // Height of a band at an end of its line; along a turn its outer side is up at the
+  // start of a line that falls.
+  const at = (line, band, end) => {
+    const { shape } = line;
+    const falls = shape.y2 > shape.y1 ? 1 : -1;
+    const sign = !shape.turn ? 1 : end === "start" ? -falls : falls;
+    return (end === "start" ? shape.y1 : shape.y2) + sign * band.offset;
+  };
+  let merged = 0;
+  lines.forEach((line) => {
+    const lane = topology.segments.get(line.id).lanes[line.lane];
+    assert.deepEqual(
+      [...line.bands.keys()].sort(),
+      [...lane.sources.keys()].sort(),
+    );
+    const bands = [...line.bands.values()].sort((a, b) => a.offset - b.offset);
+    let edge = -line.span / 2;
+    bands.forEach((band) => {
+      assert.ok(Math.abs(band.offset - band.width / 2 - edge) < 1e-6);
+      edge += band.width;
+    });
+    assert.ok(Math.abs(edge - line.span / 2) < 1e-6);
+    if (bands.length > 1) merged += 1;
   });
+  assert.ok(merged > 0);
+  // The band of a source starts where the band of the line before ends.
+  let joined = 0;
+  topology.paths.forEach((path) =>
+    path.forEach((step) => {
+      const before = path.find(
+        (item) =>
+          item.way === step.way &&
+          wiring.anchorKey(item.to) === wiring.anchorKey(step.from),
+      );
+      const bus = [step.from, step.to, before?.from]
+        .filter(Boolean)
+        .some((anchor) => topology.nodes.get(anchor.node).kind === "bus");
+      if (!before || bus) return;
+      const line = lineOf.get(`${step.segment}|${step.lane}`);
+      const feeder = lineOf.get(`${before.segment}|${before.lane}`);
+      const sent = topology.segments.get(before.segment).lanes[before.lane];
+      const taken = topology.segments.get(step.segment).lanes[step.lane];
+      // Lines of the same sources, so their stacks at the point are level.
+      if (sent.sources.size !== taken.sources.size) return;
+      joined += 1;
+      assert.ok(
+        Math.abs(
+          at(feeder, feeder.bands.get(step.source), "end") -
+            at(line, line.bands.get(step.source), "start"),
+        ) < 1e-6,
+      );
+    }),
+  );
+  assert.ok(joined > 0);
+
+  // The lit sources fill their own bands, neighbours of one tone as one run.
+  const wide = lines.find((line) => line.bands.size > 1);
+  const [first, second] = [...wide.bands]
+    .sort(([, a], [, b]) => a.offset - b.offset)
+    .map(([source]) => source);
+  const none = new Set();
+  const [run] = wiring.litRuns(wide.bands, {
+    in: none,
+    out: new Set([second]),
+  });
+  assert.equal(run.tone, "out");
+  assert.ok(Math.abs(run.offset - wide.bands.get(second).offset) < 1e-9);
+  assert.ok(Math.abs(run.width - wide.bands.get(second).width) < 1e-9);
+  const both = wiring.litRuns(wide.bands, {
+    in: none,
+    out: new Set([first, second]),
+  });
+  assert.equal(both.length, 1);
+  assert.ok(
+    Math.abs(
+      both[0].width -
+        wide.bands.get(first).width -
+        wide.bands.get(second).width,
+    ) < 1e-6,
+  );
+  const split = wiring.litRuns(wide.bands, {
+    in: new Set([first]),
+    out: new Set([first]),
+  });
+  assert.deepEqual(
+    split.map((item) => item.tone),
+    ["in", "out"],
+  );
+  assert.ok(scale.width(1) > 0);
+});
+
+test("flows diagram: a point stacks the lines into its box apart from those out of it, and the ways through a switch keep apart", () => {
+  const { model } = routed();
+  const { lines, topology } = wiring.unitLayout(model, "default");
+  const hub = "switch:hub_10g";
+  const through = lines.filter(
+    (line) =>
+      line.kind === "through" && topology.segments.get(line.id).a.node === hub,
+  );
+  assert.ok(through.length > 1);
+  // Ends of the ways at each port of the switch: those that start there lie apart from those that end there.
+  const ports = new Map();
+  through.forEach((line) => {
+    const segment = topology.segments.get(line.id);
+    const [from, to] =
+      line.lane === "ab" ? [segment.a, segment.b] : [segment.b, segment.a];
+    const hold = (anchor, y, starts) => {
+      const id = wiring.anchorKey(anchor);
+      if (!ports.has(id)) ports.set(id, { starts: [], ends: [] });
+      ports.get(id)[starts ? "starts" : "ends"].push(y);
+    };
+    hold(from, line.shape.y1, true);
+    hold(to, line.shape.y2, false);
+  });
+  let both = 0;
+  ports.forEach(({ starts, ends }) => {
+    if (!starts.length || !ends.length) return;
+    both += 1;
+    assert.ok(
+      Math.max(...starts) < Math.min(...ends) ||
+        Math.max(...ends) < Math.min(...starts),
+    );
+  });
+  assert.ok(both > 0);
+  const turns = through.filter((line) => line.shape.turn);
+  turns.forEach((a, index) =>
+    turns.slice(index + 1).forEach((b) => {
+      const span = ({ shape, width }) => [
+        Math.min(shape.y1, shape.y2) - width / 2,
+        Math.max(shape.y1, shape.y2) + width / 2,
+      ];
+      const [aTop, aBottom] = span(a);
+      const [bTop, bBottom] = span(b);
+      if (aBottom <= bTop + 1e-6 || bBottom <= aTop + 1e-6) return;
+      assert.ok(
+        Math.abs(a.shape.x - b.shape.x) >= (a.width + b.width) / 2 + 8 - 1e-6,
+      );
+    }),
+  );
+});
+
+test("flows diagram: the legend lies under the diagram with sample lines at the widths of the scale", () => {
+  const { model } = routed();
+  {
+    const shape = wiring.unitLayout(model, "default");
+    const { legend, scale } = shape;
+    assert.ok(legend.rows.length > 1);
+    const boxes = [...shape.devices, ...shape.peripherals, ...shape.infra];
+    assert.ok(legend.y >= Math.max(...boxes.map((box) => box.y + box.h)));
+    legend.rows.forEach((row, index) => {
+      assert.equal(row.width, scale.width(row.rate));
+      assert.ok(row.y + row.width / 2 <= shape.height);
+      if (!index) return;
+      const above = legend.rows[index - 1];
+      assert.ok(above.rate > row.rate);
+      assert.ok(above.y + above.width / 2 <= row.y - row.width / 2);
+    });
+  }
+  assert.equal(
+    wiring.unitLayout(wiring.model(DECLARED), "default").legend,
+    null,
+  );
 });
 
 test("flows diagram: a flow without a route joins its ends by ports without a name", () => {
