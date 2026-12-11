@@ -2,7 +2,7 @@ autoware_system_design_format: 0.5.0
 
 name: TypeAlpha.system
 
-description: Demo system Type Alpha - dummy sensing, map, localization, perception, planning, control, vehicle and system components spread over four onboard ECUs, a minimal risk maneuver unit in a communication domain of its own bridged to the main one, and a simulation mode that swaps the perception module.
+description: Demo system Type Alpha - dummy sensing, map, localization, perception, planning, control, vehicle and system components spread over four onboard ECUs, a minimal risk maneuver unit in a communication domain of its own bridged to the main one, debug nodes watching the traffic light recognition and the maneuver, and a simulation mode that swaps the perception module.
 
 arguments:
   - name: vehicle_id
@@ -16,6 +16,8 @@ arguments:
 variables: []
 
 variable_files: []
+
+debug_level: full
 
 modes:
   - name: default
@@ -149,6 +151,9 @@ components:
   - name: mrm
     entity: MrmDummy.node
     compute_unit: mrm
+  - name: mrm_monitor
+    entity: MrmMonitorDummy.node
+    compute_unit: vehicle_system
 
 node_groups:
   - name: pointcloud_container
@@ -209,6 +214,9 @@ connections:
     - mrm.subscriber.emergency_control_cmd
   - - mrm.publisher.control_cmd
     - control.subscriber.mrm_control_cmd
+  # a debug connection: the mrm bridge carries it at debug level full only
+  - - mrm.publisher.debug/maneuver_state
+    - mrm_monitor.subscriber.maneuver_state
 
 # mode configuration
 simulation:

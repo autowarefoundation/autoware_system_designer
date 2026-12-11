@@ -26,6 +26,7 @@
 #include <map>
 #include <memory>
 #include <random>
+#include <set>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -179,6 +180,18 @@ protected:
     };
   }
 
+  /// Outputs published only while the boolean parameter `parameter` is true, as launched; true when
+  /// it is not set.
+  void switch_outputs(const std::string & parameter, const std::vector<std::string> & outputs)
+  {
+    bool on = true;
+    get_parameter(parameter, on);
+    RCLCPP_INFO(get_logger(), "debug switch %s: %s", parameter.c_str(), on ? "on" : "off");
+    if (!on) {
+      muted_.insert(outputs.begin(), outputs.end());
+    }
+  }
+
   template <typename ServiceT>
   void server(const std::string & name)
   {
@@ -323,7 +336,9 @@ private:
     std::uniform_real_distribution<double> spread(0.75, 1.25);
     std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(process.latency_ms * spread(random_)));
     for (const auto & output : process.outputs) {
-      outputs_[output](start);
+      if (!muted_.count(output)) {
+        outputs_[output](start);
+      }
     }
     for (const auto & next : process.triggers) {
       run(next);
@@ -335,6 +350,7 @@ private:
   std::map<std::string, Port> output_ports_;
   std::map<std::string, std::function<void(const rclcpp::Time &)>> outputs_;
   std::map<std::string, Process> processes_;
+  std::set<std::string> muted_;
   std::map<std::string, std::vector<Rule>> input_rules_;
   std::map<std::string, std::vector<std::shared_ptr<Join>>> input_joins_;
   std::vector<rclcpp::SubscriptionBase::SharedPtr> subscriptions_;
