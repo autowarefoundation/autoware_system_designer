@@ -66,7 +66,7 @@ body.resizing-rows {
   white-space: nowrap;
 }
 
-/* Framed group of the top bar: the system selector and the launch bar */
+/* Framed group of the top bar: the system selector */
 .topbar-group {
   display: flex;
   align-items: center;

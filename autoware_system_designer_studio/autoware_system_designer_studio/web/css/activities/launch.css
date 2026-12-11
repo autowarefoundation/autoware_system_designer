@@ -83,10 +83,14 @@
 }
 
 /* Launch bar: the drawer toggle, launch and shutdown of every unit, then the launch state */
-/* A framed group of the top bar, as wide as its content */
 .launch-bar {
+  display: flex;
+  align-items: center;
   gap: 12px;
-  flex: 0 1 auto;
+  flex: 1;
+  min-width: 0;
+  padding-left: 10px;
+  border-left: 1px solid var(--border-color);
 }
 
 .launch-bar [hidden] {
