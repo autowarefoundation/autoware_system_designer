@@ -90,7 +90,7 @@ Represents a single ROS 2 node.
 - `param_values`: List of individual default parameters. Can be an empty list `[]`.
   - `name`: Parameter name.
   - `type`: Parameter type (`bool`, `int`, `double`, `string`, `array`, etc.).
-  - `default`: Default value.
+  - `default`: Default value. `${input port}` and `${output port}` stand for the topic of a port, `${parameter name}` for the value of another parameter of the node. `${debug}` (0.5.0) stands for the debug switch of the node, `true` or `false`, for a `bool` parameter that turns the node's debug outputs on: `false` at debug level `off`; at `full`, `true` when a launched node reads a debug output of the node; at `local`, only a reader of the node's own communication domain counts. `${debug port ...}` takes the named debug outputs only. A value a parameter set or mode gives replaces it.
   - `description`: (Optional) Brief explanation of the parameter.
 - `processes`: Execution logic / Event chains.
   - `name`: Name of the process/callback.
@@ -229,7 +229,7 @@ Top-level entry point defining the complete system.
 - `debug_level`: (Optional, 0.5.0) What runs of the debug nodes and debug ports; a mode or variant sets it under `override.debug_level`. A connection is a debug connection when it starts at a debug output or reaches debug inputs only.
   - `full` (default): debug nodes are launched and domain bridges carry debug connections.
   - `local`: debug nodes are launched; no domain bridge carries a debug connection, nor a declared rename of a debug output.
-  - `off`: as `local`, and debug nodes are not launched: they stay in the graph with their ports and get no launcher, and node groups leave them out. Debug outputs of other nodes are still published.
+  - `off`: as `local`, and debug nodes are not launched: they stay in the graph with their ports and get no launcher, and node groups leave them out. Debug outputs of other nodes are published unless a `${debug}` parameter turns them off.
   - A bare `off` is read by YAML as `false`, which stands for `off`.
 - `communication_domains`: (Optional) Communication domains of the system. Compute units of one domain exchange topics directly; units of different domains exchange only what a domain bridge of the system carries. The design connects ports across domains as usual.
   - `name`: Domain identifier referenced by `compute_units[].communication_domain` (e.g., `main`). Lowercase letters, digits and underscores, starting with a letter.

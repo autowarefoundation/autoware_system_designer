@@ -22,7 +22,10 @@ publishers:
     debug: true
 
 param_files: []
-param_values: []
+param_values:
+  - name: publish_markers
+    type: bool
+    default: ${debug markers}
 
 processes:
   - name: plan

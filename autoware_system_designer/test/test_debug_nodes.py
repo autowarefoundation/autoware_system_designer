@@ -129,6 +129,76 @@ def test_debug_level_off_launches_no_debug_node(run):
     assert "/tools/tools_container" in _entities(run.structure("default")["data"])
 
 
+def _parameter(run, mode, node, name):
+    (parameter,) = [p for p in _entities(run.structure(mode)["data"])[node]["parameters"] if p["name"] == name]
+    return parameter["value"], parameter["parameter_type"]
+
+
+def test_debug_substitution_follows_the_debug_level(run):
+    # full: the debug output is read across the bridge.
+    assert _parameter(run, "default", "/planner", "publish_markers") == (True, "DEFAULT")
+    launch = (run.launcher_dir("default") / "main_ecu" / "planner" / "planner.launch.xml").read_text()
+    assert '<param name="publish_markers" value="true"/>' in launch
+    # local: the only reader runs in another domain.
+    assert _parameter(run, "local_debug", "/planner", "publish_markers") == (False, "DEFAULT")
+    # off: switched off.
+    assert _parameter(run, "no_debug", "/planner", "publish_markers") == (False, "DEFAULT")
+
+
+def test_debug_substitution_of_all_debug_outputs(tmp_path):
+    workspace = stage_case("debug", tmp_path)
+    _edit(workspace / "debug_pkg" / "Planner.node.yaml", "${debug markers}", "${debug}")
+    run = _run(workspace, tmp_path)
+    assert _parameter(run, "default", "/planner", "publish_markers") == (True, "DEFAULT")
+
+
+def test_debug_substitution_yields_to_a_parameter_set(tmp_path):
+    workspace = stage_case("debug", tmp_path)
+    (workspace / "debug_pkg" / "Markers.parameter_set.yaml").write_text(
+        "autoware_system_design_format: 0.5.0\n\nname: Markers.parameter_set\n\nparameters:\n"
+        "  - node: /planner\n    param_files: []\n    param_values:\n"
+        "      - name: publish_markers\n        type: bool\n        value: true\n"
+    )
+    _edit(
+        workspace / "debug_pkg" / "Debug.system.yaml",
+        "    entity: Planner.node\n",
+        "    entity: Planner.node\n    parameter_set: Markers.parameter_set\n",
+    )
+    run = _run(workspace, tmp_path)
+    assert _parameter(run, "no_debug", "/planner", "publish_markers") == (True, "OVERRIDE")
+
+
+@pytest.mark.parametrize(
+    "edits, message",
+    [
+        ([("${debug markers}", "${debug trajectory}")], "which are no debug outputs of the node"),
+        ([("${debug markers}", "${debug}"), ("    debug: true\n", "")], "switches no debug output"),
+    ],
+)
+def test_debug_substitution_names_debug_outputs(tmp_path, edits, message):
+    node = stage_case("debug", tmp_path) / "debug_pkg" / "Planner.node.yaml"
+    for old, new in edits:
+        _edit(node, old, new)
+
+    (result,) = lint_files([node])
+    assert any(message in error["message"] for error in result.errors)
+
+
+def test_debug_substitution_of_a_variant_is_checked_at_build(tmp_path):
+    workspace = stage_case("debug", tmp_path)
+    (workspace / "debug_pkg" / "PlannerQuiet.node.yaml").write_text(
+        "autoware_system_design_format: 0.5.0\n\nname: PlannerQuiet.node\n\nbase: Planner.node\n\n"
+        "override:\n  param_values:\n    - name: publish_markers\n      type: bool\n"
+        "      default: ${debug trajectory}\n"
+    )
+    _edit(
+        workspace / "debug_pkg" / "Debug.system.yaml", "    entity: Planner.node\n", "    entity: PlannerQuiet.node\n"
+    )
+    with pytest.raises(SystemDesignerError) as excinfo:
+        _run(workspace, tmp_path)
+    assert "[E_DEBUG_SUBSTITUTION]" in str(excinfo.value)
+
+
 def test_component_subsystem_carries_the_debug_level(run):
     subsystem = yaml.safe_load((run.exports_dir / "subsystem" / "local_debug" / "viz.subsystem.yaml").read_text())
     assert subsystem["debug_level"] == "local"

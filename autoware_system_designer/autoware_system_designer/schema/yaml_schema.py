@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -149,7 +150,40 @@ def _node_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
                         )
                     )
 
+    issues.extend(_debug_substitution_semantics(config))
     issues.extend(_parameter_type_semantics(config.get("param_values"), base_path="/param_values"))
+    return issues
+
+
+_DEBUG_SUBSTITUTION = re.compile(r"\$\{debug(?:\s+([^}]*))?\}")
+
+
+def _debug_substitution_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
+    """A ${debug [output ...]} default names debug outputs of the node, or stands for all of them."""
+    if "publishers" not in config:
+        return []
+    publishers = [port for port in config.get("publishers") or [] if isinstance(port, dict)]
+    debug_outputs = {
+        port.get("name") for port in publishers if config.get("debug") is True or port.get("debug") is True
+    }
+    issues: List[SchemaIssue] = []
+    for idx, param in enumerate(config.get("param_values") or []):
+        if not isinstance(param, dict):
+            continue
+        for key in ("default", "value"):
+            text = param.get(key)
+            if not isinstance(text, str):
+                continue
+            for match in _DEBUG_SUBSTITUTION.finditer(text):
+                names = (match.group(1) or "").split()
+                unknown = [name for name in names if name not in debug_outputs]
+                if unknown:
+                    message = f"'{match.group(0)}' names {unknown}, which are no debug outputs of the node"
+                elif not debug_outputs:
+                    message = f"'{match.group(0)}' switches no debug output; the node has none"
+                else:
+                    continue
+                issues.append(SchemaIssue(message=message, yaml_path=f"/param_values/{idx}/{key}"))
     return issues
 
 
