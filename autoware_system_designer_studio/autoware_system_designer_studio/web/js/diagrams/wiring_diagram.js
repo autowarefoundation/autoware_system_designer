@@ -84,6 +84,34 @@
     return overlay;
   }
 
+  // Zoom per unit of wheel travel.
+  const WHEEL_ZOOM = 0.002;
+
+  // Keeps the point `at` of the window over the same place of a scroller whose content grew by `ratio`.
+  function keepPoint(scroller, at, ratio) {
+    const frame = scroller.getBoundingClientRect();
+    const x = at.x - frame.left;
+    const y = at.y - frame.top;
+    scroller.scrollLeft = (scroller.scrollLeft + x) * ratio - x;
+    scroller.scrollTop = (scroller.scrollTop + y) * ratio - y;
+  }
+
+  // The wheel with Control or Command held zooms a scroller about the pointer.
+  function wheelZoom(scroller, zoomBy) {
+    scroller.addEventListener(
+      "wheel",
+      (event) => {
+        if (!event.ctrlKey && !event.metaKey) return;
+        event.preventDefault();
+        zoomBy(Math.exp(-event.deltaY * WHEEL_ZOOM), {
+          x: event.clientX,
+          y: event.clientY,
+        });
+      },
+      { passive: false },
+    );
+  }
+
   function wiringDiagram(container, { onSelect } = {}) {
     const scroller = document.createElement("div");
     scroller.className = "wiring-scroll";
@@ -105,6 +133,15 @@
       root.setAttribute("width", layout.width * zoom);
       root.setAttribute("height", layout.height * zoom);
     }
+
+    // Zooms by `factor`, about the point `at` of the window when given.
+    function zoomBy(factor, at) {
+      const before = zoom;
+      zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * factor));
+      applyZoom();
+      if (at) wiring.keepPoint(scroller, at, zoom / before);
+    }
+    wiring.wheelZoom(scroller, zoomBy);
 
     function pick(type, id, event) {
       event.stopPropagation();
@@ -330,10 +367,7 @@
         selection = next;
         applySelection();
       },
-      zoomBy(factor) {
-        zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * factor));
-        applyZoom();
-      },
+      zoomBy,
       // Scales the drawing to the width of its container, never above its own size.
       fit() {
         if (!layout || !scroller.clientWidth) return;
@@ -350,5 +384,7 @@
 
   wiring.syncOverlay = syncOverlay;
   wiring.networkOverlay = networkOverlay;
+  wiring.keepPoint = keepPoint;
+  wiring.wheelZoom = wheelZoom;
   wiring.diagram = wiringDiagram;
 })();

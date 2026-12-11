@@ -116,7 +116,9 @@ line between two points of one edge (the ways through a switch with its ports on
 between two ports of the device column, the dashed line between units of one device) turns in a
 channel of its own, so lines cross only at right angles; the ways through a switch keep further
 apart and turn by wider corners. The legend under the diagram shows sample lines at the widths and the zoom
-the diagram draws them at: the share of the busiest line, with a least width. A line without a known rate is pale and units of one device are joined by a dashed line. A link
+the diagram draws them at: a line at the rate nine in ten of the rated lines stay within has a
+fixed width, the others the share of their rate of it, with a least width, so a few busy lines
+leave the rest their width. The wheel with Control held zooms either diagram about the pointer. A line without a known rate is pale and units of one device are joined by a dashed line. A link
 is marked from 70 % of its capacity in one direction, and the taps of a bus from 70 % of its
 capacity by all its senders together. A flow without a route on the
 wiring joins its ends directly. Selecting a flow (`?flow=`, listed busiest first in the side

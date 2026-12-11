@@ -1374,6 +1374,14 @@ test("flows diagram: a line is as wide as the rates of its sources together on t
   const lidar = widthOf((segment) => segment.connection === "c18");
   const radar = widthOf((segment) => segment.connection === "c27");
   const merged = widthOf((segment) => segment.connection === "c0");
+  // The rate nine in ten of the rated lines stay within takes the reference width.
+  const rates = shape.lines
+    .map((line) => line.rate)
+    .filter((rate) => rate > 0)
+    .sort((a, b) => a - b);
+  assert.equal(shape.scale.reference, rates[Math.ceil(0.9 * rates.length) - 1]);
+  assert.equal(shape.scale.span(shape.scale.reference), 16);
+  assert.equal(shape.scale.span(2 * shape.scale.reference), 32);
   assert.equal(lidar, shape.scale.width(2e8));
   assert.equal(merged, shape.scale.width(2.01e8));
   assert.ok(Math.abs(merged - (lidar * 2.01) / 2) < 1e-9);

@@ -89,8 +89,10 @@
     legendRow: 14,
     labelRoom: 60,
   };
-  // Width scale: the width of the busiest line, and the least width a line keeps.
-  const LINEAR_MOST = 24;
+  // Width scale: the width of the line at the reference share of the lines by rate,
+  // which the lines busier than it pass, and the least width a line keeps.
+  const REFERENCE_WIDTH = 16;
+  const REFERENCE_SHARE = 0.9;
   const LINEAR_LEAST = 1.5;
   // Utilization from which a line is marked busy.
   const BUSY = 0.7;
@@ -134,14 +136,22 @@
     return [known || (unrated ? "" : "0"), unrated].filter(Boolean).join(" ");
   }
 
-  // Width scale of a diagram, linear in the bit rate: the share of the highest rate
-  // `most` on a line. `span` is the room a bit rate takes where lines stack, none for an
+  // Width scale of a diagram, linear in the bit rate: the share of the `reference`
+  // rate, the rate the reference share of the rated lines stay within, so a few busy
+  // lines leave the others their width; `most` is the highest rate on a line. `span` is the room a bit rate takes where lines stack, none for an
   // unknown rate, so the lines that merge there add up; `width` is what it is drawn at,
   // at least the least width. `line` and `lineSpan` give those of the rate of the
   // sources of a line together.
-  function widthScale(most) {
+  function widthScale(rates) {
+    const rated = rates.filter((rate) => rate > 0).sort((a, b) => a - b);
+    const most = rated.length ? rated[rated.length - 1] : 0;
+    const reference = rated.length
+      ? rated[Math.ceil(REFERENCE_SHARE * rated.length) - 1]
+      : 0;
     const span = (rate) =>
-      typeof rate === "number" && most ? (rate / most) * LINEAR_MOST : 0;
+      typeof rate === "number" && reference
+        ? (rate / reference) * REFERENCE_WIDTH
+        : 0;
     const width = (rate) => Math.max(LINEAR_LEAST, span(rate));
     const total = (rates) => {
       const known = rates.filter((rate) => typeof rate === "number");
@@ -149,6 +159,7 @@
     };
     return {
       most,
+      reference,
       least: LINEAR_LEAST,
       width,
       span,
@@ -488,11 +499,8 @@
     // its end takes at a point per face: `out` for the lines that leave the box of the
     // point, `in` for those inside it.
     const scale = widthScale(
-      Math.max(
-        0,
-        ...[...segments.values()].flatMap((segment) =>
-          ["ab", "ba"].map((lane) => segment.lanes[lane].rate || 0),
-        ),
+      [...segments.values()].flatMap((segment) =>
+        ["ab", "ba"].map((lane) => segment.lanes[lane].rate || 0),
       ),
     );
     const faceOf = (segment) => (OUTSIDE.has(segment.kind) ? "out" : "in");
@@ -1657,6 +1665,15 @@
       root.setAttribute("height", shape.height * zoom);
     }
 
+    // Zooms by `factor`, about the point `at` of the window when given.
+    function zoomBy(factor, at) {
+      const before = zoom;
+      zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * factor));
+      applyZoom();
+      if (at) wiring.keepPoint(scroller, at, zoom / before);
+    }
+    wiring.wheelZoom(scroller, zoomBy);
+
     function pick(target, event) {
       event.stopPropagation();
       onSelect?.(target);
@@ -2085,10 +2102,7 @@
         focus = name || "";
         applySelection();
       },
-      zoomBy(factor) {
-        zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * factor));
-        applyZoom();
-      },
+      zoomBy,
       fit() {
         if (!shape || !scroller.clientWidth) return;
         zoom = Math.min(
