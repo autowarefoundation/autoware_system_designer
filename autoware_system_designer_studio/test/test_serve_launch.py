@@ -33,8 +33,9 @@ from .test_serve_jobs import _wait_job
 
 # A runtime stand-in: serves the control protocol on the --control socket. Behaviour switches come
 # in as system arguments (``--arg behaviour=...``): ``nosocket`` never serves the socket, ``big`` sends
-# a monitor snapshot far over 64 KiB. With ``--measure`` its measurement is recording, and its shutdown
-# leaves the analysis to the status file ``analysis.json`` of its log directory.
+# a monitor snapshot far over 64 KiB, ``ready`` greets as ready and sends no ``launch_ready`` event.
+# With ``--measure`` its measurement is recording, and its shutdown leaves the analysis to the status
+# file ``analysis.json`` of its log directory.
 # Fake tools run on this interpreter: the launch PATH under test holds only the fake bin.
 SHEBANG = f"#!{sys.executable}\n"
 
@@ -87,8 +88,10 @@ async def main():
 
         send({"event": "hello", "pid": os.getpid(), "methods": METHODS, "policy": "guard",
               "measure_armed": "--measure" in args, "measure": MEASURE, "monitor": True, "resources": True,
-              "tracer_options": {"sizes": False}, "members": members, "launch_ready": True,
-              "shutting_down": False, "log_dir": log_dir})
+              "tracer_options": {"sizes": False}, "members": members,
+              "launch_ready": behaviour == "ready", "shutting_down": False, "log_dir": log_dir})
+        if behaviour != "ready":
+            send({"event": "launch_ready"})
         send({"event": "member", "path": "/demo/talker", "state": "running", "detail": {"pid": 1}, "time": 1.0})
         send({"event": "member.activity", "window": 2.0, "rates": {"/demo/talker": 5120}})
         follows = set()
@@ -1036,6 +1039,13 @@ def test_a_session_keeps_the_runtime_counts_of_its_members():
     # A runtime without counts, or a malformed one, reads as no restarts.
     assert count({"path": "/a", "state": "running"})["restarts"] == 0
     assert count({"path": "/a", "restarts": "3", "respawns": -1}) == {"path": "/a", "restarts": 0, "respawns": 0}
+
+
+def test_a_launch_greeted_as_ready_is_ready_without_the_event(launching):
+    status, _ = _start(launching, mode="Runtime", args={"behaviour": "ready"})
+    assert status == 200
+    assert _wait_session(launching, _greeted, "connection")["launch_ready"] is True
+    launching.rpc({"method": "launch.shutdown", "params": {"compute_unit": "main_ecu"}})
 
 
 def test_a_monitor_snapshot_far_over_64_kib_keeps_the_channel(launching):

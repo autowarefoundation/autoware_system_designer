@@ -170,7 +170,7 @@ class Coordinator:
         self._extra_tasks: list[asyncio.Task] = []
         self._actor_pids: dict[str, int] = {}
         self._had_failure: bool = False
-        self._started_count: int = 0
+        self._started: set[str] = set()
         # Signal that started the shutdown, None when the run ended by itself or by request.
         self.stopped_by: Optional[int] = None
 
@@ -209,8 +209,9 @@ class Coordinator:
     @property
     def launch_ready(self) -> asyncio.Event:
         """Set once every regular actor (single_node, node_container, ros2_launch_file)
-        has reported its first ``Started`` event. Composable nodes loaded via
-        ``schedule_task`` are not counted; they may still be loading when this fires."""
+        has reported its first ``Started`` event, or once a member fails to start or load.
+        Composable nodes loaded via ``schedule_task`` are not counted; they may still be
+        loading when this fires."""
         return self._launch_ready
 
     # ---- main loop -------------------------------------------------------
@@ -389,8 +390,8 @@ class Coordinator:
         if isinstance(event, ev.Started):
             logger.info("[%s] started pid=%d", event.name, event.pid)
             self._actor_pids[event.name] = event.pid
-            self._started_count += 1
-            if self._started_count >= len(self._entries):
+            self._started.add(event.name)
+            if len(self._started) >= len(self._entries):
                 self._mark_launch_ready()
         elif isinstance(event, ev.Exited):
             logger.info("[%s] exited code=%s", event.name, event.exit_code)

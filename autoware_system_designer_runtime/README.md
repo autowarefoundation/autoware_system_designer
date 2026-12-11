@@ -132,6 +132,7 @@ requests and gets one response each:
    "members":[{"path":"/sensing/lidar/driver","state":"pending","detail":{},"time":0,"restarts":0,"respawns":0}],
    "launch_ready":false,"shutting_down":false}
 → {"event":"member","path":"/sensing/lidar/driver","state":"running","detail":{"pid":4310},"time":1793930000.1,"restarts":0,"respawns":0}
+→ {"event":"launch_ready"}
 → {"event":"member.log","path":"/sensing/lidar/driver","stream":"out","lines":["[INFO] ready"]}
 → {"event":"member.activity","window":2.0,"rates":{"/sensing/lidar/driver":5120}}
 → {"event":"measure","state":"running","message":"recording 12.0 s, ...","auto_open":true,
@@ -172,7 +173,9 @@ events until it unfollows or disconnects. Unfollowed members cost the channel no
 client is connected, `member.activity` reports once per window (2 s) the bytes per second each
 member's files grew by, leaving quiet members out; a window without growth is reported once. A
 client that follows the monitor gets per-node rates (see [Live rates](#live-rates)) every 2 s; the
-counters are read only while some client follows them. The
+counters are read only while some client follows them. A client whose hello reported
+`launch_ready` false gets one `launch_ready` event once every member has started, or once one has
+failed to start; member states tell the two apart. The
 hello's `log_dir` names the run's log directory, where the files outlive the runtime. Error codes
 are stable strings: `bad_request`, `invalid_params`, `unknown_method`, `not_found`,
 `unavailable`, `refused`, `payload_too_large`, `internal`.

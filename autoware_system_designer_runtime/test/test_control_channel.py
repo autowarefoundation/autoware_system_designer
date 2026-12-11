@@ -31,6 +31,8 @@ from autoware_system_designer_runtime._impl.core import control_channel as cc
 from autoware_system_designer_runtime._impl.core import events as ev
 from autoware_system_designer_runtime._impl.core.commands import CommandError, MemberStates, RuntimeCommands
 from autoware_system_designer_runtime._impl.core.control_channel import METHODS, ControlChannel
+from autoware_system_designer_runtime._impl.core.coordinator import CoordinatorBuilder
+from autoware_system_designer_runtime._impl.core.regular_actor import NodeSpec
 from autoware_system_designer_runtime._impl.core.stdin_console import _dispatch
 from autoware_system_designer_runtime._impl.ros2.launchers.container import takes_message_info
 from autoware_system_designer_runtime._impl.ros2.operation_mode import MODE_AUTONOMOUS, OperationModeGuard, is_replayed
@@ -398,6 +400,41 @@ def test_channel_greets_with_members_and_forwards_state_changes(tmp_path):
             assert reply["ok"] and reply["id"] == 1
             assert {m["path"]: m["state"] for m in reply["result"]["members"]}["/perception/detector"] == "running"
         assert not c.channel.path.exists()
+
+    _run(scenario())
+
+
+def test_a_client_connected_before_every_member_started_is_told_once_they_have(tmp_path):
+    async def scenario():
+        coord, commands = _commands()
+        async with _Channel(commands, commands._states, tmp_path) as c:
+            assert (await c.event())["launch_ready"] is False
+            coord.launch_ready.set()
+            assert await c.event() == {"event": "launch_ready"}
+            assert (await c.call("status"))["result"]["launch_ready"] is True
+
+    _run(scenario())
+
+
+def test_launch_ready_waits_for_every_member_however_often_one_respawns():
+    builder = CoordinatorBuilder()
+    builder.add_node(NodeSpec(name="/a", cmd=["true"]))
+    builder.add_node(NodeSpec(name="/b", cmd=["true"]))
+    coord = builder.build()
+    coord._log_event(ev.Started(name="/a", pid=1))
+    coord._log_event(ev.Started(name="/a", pid=2))
+    assert not coord.launch_ready.is_set()
+    coord._log_event(ev.Started(name="/b", pid=3))
+    assert coord.launch_ready.is_set()
+
+
+def test_a_client_greeted_as_ready_gets_no_launch_ready_event(tmp_path):
+    async def scenario():
+        coord, commands = _commands()
+        coord.launch_ready.set()
+        async with _Channel(commands, commands._states, tmp_path) as c:
+            assert (await c.event())["launch_ready"] is True
+            assert (await c.call("status"))["id"] == 1
 
     _run(scenario())
 
