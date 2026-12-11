@@ -1,5 +1,6 @@
 // System selector of the top bar: the shown system as a button, and the site's
-// systems grouped by package in its popover, subsystems tagged. A system opens on
+// systems grouped by package in its popover, subsystems tagged, each with the link to
+// its definition file. A system opens on
 // the rail item shown here. While a launch holds the selection, only the
 // launched system opens, on its launched mode. With a daemon, the systems of its
 // workspace that the site does not export follow; their package opens its build command.
@@ -99,11 +100,19 @@
       link.append(icon, node("span", "system-menu-name", system.name));
       if (system.kind === "subsystem")
         link.appendChild(node("span", "kind-tag", "subsystem"));
+      const row = node("div", "system-menu-row");
+      row.appendChild(link);
+      if (system.source) {
+        const source = SD.editor.sourceLink(system.source, 1);
+        source.classList.add("system-menu-source");
+        source.textContent = "source";
+        row.appendChild(source);
+      }
       if (system.id === config.systemId) {
-        link.classList.add("current");
+        row.classList.add("current");
         link.setAttribute("aria-current", "page");
       }
-      menu.appendChild(link);
+      menu.appendChild(row);
       links.push([link, system]);
     });
 

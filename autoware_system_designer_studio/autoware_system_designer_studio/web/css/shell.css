@@ -58,8 +58,8 @@ body.resizing-rows {
   }
 }
 
-/* System selector: the shown system's icon beside its name, package and source over the mode and
-   debug level */
+/* System selector: the shown system's icon beside its name and package over the mode and debug
+   level */
 #system-identity {
   gap: 10px;
   flex-shrink: 0;
@@ -157,10 +157,6 @@ body.resizing-rows {
   color: var(--text-muted);
 }
 
-.topbar-source-link {
-  font-size: 10px;
-}
-
 .topbar-selectors {
   gap: 14px;
 }
@@ -247,8 +243,25 @@ body.resizing-rows {
   opacity: 0.5;
 }
 
-.system-menu-item.current {
+/* A system's entry and the link to its definition file */
+.system-menu-row {
+  display: flex;
+  align-items: center;
+}
+
+.system-menu-row.current {
   background: var(--highlight-bg);
+}
+
+.system-menu-row > .system-menu-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.system-menu-source {
+  flex-shrink: 0;
+  padding: 6px 14px 6px 4px;
+  font-size: 11px;
 }
 
 .system-menu-section {

@@ -64,10 +64,9 @@ stylesheet per area; `pages/assets.py` declares the load order of each page.
 An activity of the workbench owns one view per slot, shown and hidden together: its options in the
 side panel, its content in the main area and, when it selects elements, the inspector. The rail
 lists the main views of every activity in captioned groups: Analyze, Launch, Monitor, Test, Experimental. The top bar holds the system
-selector, which holds the source link of the system, the mode, which every activity reads, and the
-debug level, then the launch bar; other selections
+selector, the mode, which every activity reads, and the debug level, then the launch bar; other selections
 live in the activity that uses them, as store keys mirrored in the URL. The system selector lists
-the systems of the site by package, each with its icon; a system opens on the rail item shown.
+the systems of the site by package, each with its icon and the link to its definition file; a system opens on the rail item shown.
 The debug level, shown when the mode offers more than one, takes a level at or below the one the
 mode was built at (store key `debug`, empty for the built level): the node and logic diagrams fade
 what that level does not run, debug nodes and their links at `off`, the bridge entries carrying
