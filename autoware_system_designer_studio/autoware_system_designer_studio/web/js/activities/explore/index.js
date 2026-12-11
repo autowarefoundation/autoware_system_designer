@@ -4,8 +4,10 @@
 // entities, the component list with its depth meters for diagrams that draw
 // the hierarchy cut at a level; the two share the side panel's height by a
 // draggable divider. A diagram that draws link loads gets a switch for the
-// loads of the mode's system measurement. With a daemon, the mode's
-// measurement follows the launches that record it.
+// loads of the mode's system measurement. The subsystems view of a system
+// lists the components the mode declares as subsystems, per compute unit, and
+// shows the selected one. With a daemon, the mode's measurement follows the
+// launches that record it.
 (function () {
   const SD = window.SD;
   const { element, section } = SD.widgets;
@@ -122,6 +124,62 @@
     return group;
   }
 
+  const SUBSYSTEMS_VIEW = "subsystem_interface";
+
+  // Component subsystems of the store's mode grouped by compute unit, units and
+  // components in declaration order; a click stores the component as
+  // `subsystem`. Without a stored one the first of the mode is marked.
+  function subsystemSelector(config, store) {
+    const body = element("div", "subsystem-selector");
+    function render() {
+      const records = config.componentSubsystems?.[store.get("mode")] || [];
+      const selected =
+        records.find((record) => record.name === store.get("subsystem")) ||
+        records[0];
+      body.replaceChildren();
+      if (!records.length) {
+        body.appendChild(
+          element(
+            "p",
+            "panel-empty",
+            "No component of this mode is a subsystem.",
+          ),
+        );
+        return;
+      }
+      const units = new Map();
+      records.forEach((record) => {
+        if (!units.has(record.compute_unit)) units.set(record.compute_unit, []);
+        units.get(record.compute_unit).push(record);
+      });
+      // Units in the order the system declares them; one it does not declare comes last.
+      const declared = (config.computeUnits || []).map((unit) => unit.name);
+      const rank = (unit) =>
+        declared.includes(unit) ? declared.indexOf(unit) : declared.length;
+      const ordered = [...units].sort(([a], [b]) => rank(a) - rank(b));
+      ordered.forEach(([unit, members]) => {
+        if (unit) body.appendChild(element("div", "subsystem-unit", unit));
+        const list = element("div", "panel-list");
+        members.forEach((record) => {
+          const item = element("button", "panel-list-item", record.name);
+          item.type = "button";
+          item.classList.toggle("active", record === selected);
+          item.addEventListener("click", () =>
+            store.set("subsystem", record.name),
+          );
+          list.appendChild(item);
+        });
+        body.appendChild(list);
+      });
+    }
+    store.onChange("mode", render);
+    store.onChange("subsystem", render);
+    render();
+    const pane = section("Subsystems", body);
+    pane.classList.add("subsystem-pane");
+    return pane;
+  }
+
   SD.workbench.registerActivity({
     id: "explore",
     title: "Explore",
@@ -143,6 +201,8 @@
       store.define("depth", "");
       store.define("unlinked", "");
       store.define("loads", "", (v) => v === "" || v === "1");
+      // Component shown by the subsystems view of a system.
+      store.define("subsystem", "");
       // Shared with the E/E activity: the focused peripheral.
       store.define("peripheral", "");
       store.syncUrl();
@@ -219,7 +279,8 @@
       side.classList.add("explore-side");
       const stack = element("div", "explore-side-stack");
       const foot = element("div", "explore-side-foot");
-      side.append(stack, foot);
+      const subsystems = subsystemSelector(config, store);
+      side.append(stack, subsystems, foot);
       const panes = SD.widgets.stackSplit(stack, "explore.componentShare");
       panes.upper.classList.add("component-pane");
       panes.lower.classList.add("search-pane");
@@ -233,6 +294,8 @@
         panes.lower.hidden = !diagram?.searchable;
         panes.upper.hidden = !diagram?.layered;
         stack.hidden = panes.lower.hidden && panes.upper.hidden;
+        subsystems.hidden =
+          current !== SUBSYSTEMS_VIEW || config.kind === "subsystem";
       }
 
       // The diagram locates the store's entity as a search hit when it loads
@@ -270,6 +333,9 @@
         reload();
       });
       store.onChange("mode", reload);
+      store.onChange("subsystem", () => {
+        if (store.get("diagram") === SUBSYSTEMS_VIEW) reload();
+      });
       ["depth", "unlinked"].forEach((key) =>
         store.onChange(key, () => {
           if (layered()) reload();

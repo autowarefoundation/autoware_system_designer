@@ -43,8 +43,8 @@ DATA_GLOBAL = "systemStructureData"
 # Diagrams of the Explore activity, in rail order: the rail label and icon (SVG path data), the
 # module script loaded when the diagram is first shown, whether the module locates entities
 # (``focusEntity``), which Explore search needs, and whether it draws the design hierarchy cut at
-# a depth chosen per component (the ``componentDepth`` option). ``kinds`` limits a diagram to
-# those target kinds.
+# a depth chosen per component (the ``componentDepth`` option). ``subsystems`` marks a diagram
+# offered to a subsystem and to a system that declares its components as subsystems.
 DIAGRAMS = {
     "node_diagram": {
         "label": "Node Diagram",
@@ -71,13 +71,13 @@ DIAGRAMS = {
         "layered": False,
     },
     "subsystem_interface": {
-        "label": "Subsystem Interface",
-        "short": "Interface",
+        "label": "Subsystems",
+        "short": "Subsystems",
         "icon": "M3 5V3h14v5M17 12v5H3v-2M3 11V9M1 5h4v4H1zM1 11h4v4H1zM15 8h4v4h-4z",
         "script": "js/diagrams/subsystem_interface.js",
         "searchable": False,
         "layered": False,
-        "kinds": ("subsystem",),
+        "subsystems": True,
     },
 }
 

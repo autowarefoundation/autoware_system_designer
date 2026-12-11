@@ -84,3 +84,11 @@ test("a declared port without a boundary port keeps its topic", () => {
     },
   ]);
 });
+
+test("a system shows the stored component, else the first of the mode", () => {
+  const records = [{ name: "sensing" }, { name: "perception" }];
+  assert.equal(Module.componentRecord(records, "perception"), records[1]);
+  assert.equal(Module.componentRecord(records, ""), records[0]);
+  assert.equal(Module.componentRecord(records, "gone"), records[0]);
+  assert.equal(Module.componentRecord([], "sensing"), null);
+});

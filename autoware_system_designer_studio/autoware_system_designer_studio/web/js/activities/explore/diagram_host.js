@@ -128,6 +128,12 @@
           dataBase: config.dataBase,
           latencyModes: config.latencyModes,
           subsystem: config.subsystem,
+          // A system shows one of the components it declares as subsystems.
+          componentSubsystems:
+            config.kind === "subsystem"
+              ? null
+              : config.componentSubsystems?.[mode] || [],
+          component: store.get("subsystem"),
           componentDepth: (component) =>
             levelOf(depths, component, defaultLevel(config)),
           hiddenIds: new Set(

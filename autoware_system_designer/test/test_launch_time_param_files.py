@@ -159,7 +159,7 @@ def test_included_launch_file_receives_only_launch_time_default_files(tmp_path):
     )
     run = run_pipeline(workspace, "lt_pkg/Probed.system.yaml", tmp_path)
     root = ET.parse(run.launcher_dir("default") / "main_ecu" / "probe" / "probe.launch.xml").getroot()
-    args = {arg.get("name"): arg.get("value") for arg in root.find("include").findall("arg")}
+    args = {arg.get("name"): arg.get("value") for arg in next(root.iter("include")).findall("arg")}
     assert args["vehicle_param_path"] == "$(var params_dir)/vehicle.param.yaml"
     assert "defaults_param_path" not in args
 

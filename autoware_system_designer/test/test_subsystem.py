@@ -217,6 +217,13 @@ def test_subsystem_interface_is_the_system_boundary(tmp_path):
         ({"publishers": [{"name": "markers", "topic": "/perception/markers"}]}, "'markers' not in 'pipeline'"),
         ({"system_launches": [{"package": "p", "file": "f", "scoped": "no"}]}, "'scoped' must be a boolean"),
         ({"system_launches": [{"package": "p", "file": "f", "arguments": [{"name": "a"}]}]}, "requires 'value'"),
+        ({"global_parameters": [{"name": "use_sim_time", "value": True}]}, "'global_parameters' must be a mapping"),
+        ({"global_parameters": {"values": []}}, "unknown global parameter key(s) ['values']"),
+        ({"global_parameters": {"param_files": "a.param.yaml"}}, "'param_files' must be a list"),
+        (
+            {"global_parameters": {"param_values": [{"name": "use_sim_time", "value": True}]}},
+            "must not launch autoware_global_parameter_loader",
+        ),
     ],
 )
 def test_subsystem_errors(tmp_path, changes, message):
@@ -226,6 +233,28 @@ def test_subsystem_errors(tmp_path, changes, message):
         run_pipeline(workspace, SUBSYSTEM, tmp_path, strict=True)
     assert message in str(excinfo.value)
     assert "pipeline.subsystem.yaml" in str(excinfo.value)
+
+
+def test_subsystem_global_parameters_reach_every_node(tmp_path):
+    workspace = stage_case("subsystem", tmp_path)
+    _rewrite_subsystem(
+        workspace,
+        system_launches=None,
+        global_parameters={"param_values": [{"name": "use_sim_time", "type": "bool", "value": True}]},
+    )
+    run = run_pipeline(workspace, SUBSYSTEM, tmp_path, strict=True)
+
+    def nodes(data):
+        if data.get("entity_type") == "node" and data.get("launcher", {}).get("plugin"):
+            yield data
+        for child in data.get("children", []):
+            yield from nodes(child)
+
+    launched = list(nodes(run.structure("default")["data"]))
+    assert len(launched) == 3
+    for node in launched:
+        (parameter,) = [p for p in node["launcher"]["param_values"] if p["name"] == "use_sim_time"]
+        assert (parameter["value"], parameter["parameter_type"]) == (True, "GLOBAL")
 
 
 def test_subsystem_external_group_name_resolves_variables(tmp_path):

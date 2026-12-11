@@ -40,9 +40,37 @@
   border-top: 1px solid var(--border-color);
 }
 
-.explore-side-stack[hidden] + .explore-side-foot {
+.explore-side-stack[hidden] + .subsystem-pane[hidden] + .explore-side-foot {
   flex: 1;
   border-top: none;
+}
+
+/* Subsystems of a system: the components per compute unit, scrolling over the foot */
+.subsystem-pane {
+  flex: 1 1 0;
+  min-height: 0;
+  gap: 8px;
+  padding: 8px 16px 10px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.subsystem-pane[hidden] {
+  display: none;
+}
+
+.subsystem-selector {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.subsystem-unit {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 /* Panes run to the panel's edges: the heads are inset, the bodies scroll

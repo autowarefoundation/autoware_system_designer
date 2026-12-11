@@ -86,6 +86,7 @@ def _environment(template_dirs: Tuple[str, ...]) -> Environment:
     env.filters["yaml_param_value"] = _yaml_param_value
     env.filters["set_parameter_attr"] = lambda param: to_set_parameter_attr(param["value"], param.get("type"))
     env.globals["launch_file_namespace"] = launch_file_namespace
+    env.globals["launch_file_scoped"] = launch_file_scoped
     return env
 
 
@@ -99,6 +100,15 @@ def launch_file_namespace(node: Mapping[str, Any]) -> Optional[str]:
     if namespace in (None, "", "/") or node.get("package") == GLOBAL_PARAMETER_LOADER_PACKAGE:
         return None
     return namespace
+
+
+def launch_file_scoped(node: Mapping[str, Any]) -> bool:
+    """Whether a launcher keeps an included launch file in a group of its own.
+
+    The group holds the arguments of the include and the parameters it sets; the global
+    parameter loader has none, as its parameters are for the nodes launched after it.
+    """
+    return node.get("package") != GLOBAL_PARAMETER_LOADER_PACKAGE
 
 
 def _yaml_param_value(param: Mapping[str, Any]) -> str:

@@ -26,10 +26,11 @@ import os
 import shutil
 import textwrap
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.export_layout import ExportLayout
+from autoware_system_designer.common.naming import GLOBAL_PARAMETER_LOADER_PACKAGE
 from autoware_system_designer.common.template_renderer import TemplateRenderer
 from autoware_system_designer.generator.ros2_launcher.component_map import collect_component_nodes
 from autoware_system_designer.generator.subsystem_parameters import PackagePaths, write_parameter_files
@@ -93,14 +94,6 @@ def _entity_name(data: Dict[str, Any]) -> str:
     return source[: -len(".yaml")] if source.endswith(".yaml") else source
 
 
-def _external_interfaces(subsystem: SubsystemConfig, system_data: Dict[str, Any]) -> List[_Interface]:
-    """Interface ports the caller can rewire; one exporting a global port keeps its topic and has none."""
-    fixed = {port["name"] for port in system_data.get("out_ports", []) if port.get("is_global")}
-    return [_Interface(f"input/{p.name}", p.topic) for p in subsystem.inputs] + [
-        _Interface(f"output/{p.name}", p.topic) for p in subsystem.outputs if p.name not in fixed
-    ]
-
-
 def _check_launch_names(subsystem: SubsystemConfig, external: List[_Interface]) -> None:
     """Arguments and interfaces share one launch configuration namespace; each name is declared once."""
     declared: Dict[str, str] = {}
@@ -123,7 +116,7 @@ def _with_topic_variables(node: Dict[str, Any], variables: Dict[str, str]) -> Di
     return {**node, "ports": ports, "namespace": namespace}
 
 
-def _build_tree(system_data: Dict[str, Any]) -> Tuple[_Group, List[Dict[str, Any]]]:
+def _build_tree(children: List[Dict[str, Any]]) -> Tuple[_Group, List[Dict[str, Any]]]:
     """Namespace tree labelled with the module instances, and every node."""
     root = _Group("")
     nodes: List[Dict[str, Any]] = []
@@ -135,19 +128,32 @@ def _build_tree(system_data: Dict[str, Any]) -> Tuple[_Group, List[Dict[str, Any
         for child in data.get("children", []):
             label_modules(child)
 
-    # Children of the root: the instance and the containers of the node groups.
-    for child in system_data.get("children", []):
+    for child in children:
         label_modules(child)
         nodes.extend(collect_component_nodes(child))
     return root, nodes
 
 
+def _is_global_parameter_loader(node: Dict[str, Any]) -> bool:
+    return node.get("package") == GLOBAL_PARAMETER_LOADER_PACKAGE
+
+
+def _launch_order(entry: Any) -> int:
+    """Rank of a group entry: a global parameter loader, a container, then the nodes and child groups."""
+    if not isinstance(entry, dict):
+        return 2
+    if _is_global_parameter_loader(entry):
+        return 0
+    return 1 if entry.get("launch_state") == "node_container" else 2
+
+
 def _render_group(group: _Group, render_node) -> List[str]:
-    """Blocks of a group's entries; containers come first so nodes load into a started container."""
-    is_container = [isinstance(e, dict) and e.get("launch_state") == "node_container" for e in group.entries]
-    entries = [e for e, c in zip(group.entries, is_container) if c] + [
-        e for e, c in zip(group.entries, is_container) if not c
-    ]
+    """Blocks of a group's entries.
+
+    A global parameter loader comes first so its parameters reach every node; containers come
+    next so nodes load into a started container.
+    """
+    entries = sorted(group.entries, key=_launch_order)
     blocks: List[str] = []
     for entry in entries:
         if isinstance(entry, dict):
@@ -162,6 +168,71 @@ def _render_group(group: _Group, render_node) -> List[str]:
         lines.append("</group>")
         blocks.append("\n".join(lines))
     return blocks
+
+
+def _external_interfaces(subsystem: SubsystemConfig, fixed: Iterable[str] = ()) -> List[_Interface]:
+    """Interface ports the caller can rewire; an output named in *fixed* keeps its topic and has none."""
+    fixed = set(fixed)
+    return [_Interface(f"input/{p.name}", p.topic) for p in subsystem.inputs] + [
+        _Interface(f"output/{p.name}", p.topic) for p in subsystem.outputs if p.name not in fixed
+    ]
+
+
+def component_interface_arguments(subsystem: SubsystemConfig, component_data: Dict[str, Any]) -> List[_Interface]:
+    """Interface arguments of a component launcher: the interface ports a remap of one of its nodes reads.
+
+    An included launch file takes no remap, so a port only such a node binds has no argument.
+    """
+    remapped = {
+        port.get("topic")
+        for node in collect_component_nodes(component_data)
+        if node.get("launch_state") != "ros2_launch_file"
+        for port in node.get("ports", [])
+    }
+    return [interface for interface in _external_interfaces(subsystem) if interface.topic in remapped]
+
+
+def _write_launch_file(
+    subsystem: SubsystemConfig,
+    children: List[Dict[str, Any]],
+    output_file: str,
+    source: str,
+    external: List[_Interface],
+    prepare_nodes: Optional[Callable[[List[Dict[str, Any]]], List[Dict[str, Any]]]] = None,
+) -> None:
+    """Render the launch file of *children*: the instance, and the containers a subsystem file adds.
+
+    *prepare_nodes* takes the node payloads, bound to the interface arguments, before they are rendered.
+    """
+    _check_launch_names(subsystem, external)
+    variables = {interface.topic: interface.name for interface in external}
+
+    root, nodes = _build_tree(children)
+    launched = [_with_topic_variables(node, variables) for node in nodes]
+    if prepare_nodes is not None:
+        launched = prepare_nodes(launched)
+    for node, payload in zip(nodes, launched):
+        # The global parameter loader sets parameters on the nodes launched after it, so no group holds it.
+        group = root if _is_global_parameter_loader(node) else root.at(node.get("namespace"))
+        group.entries.append(payload)
+
+    renderer = TemplateRenderer()
+    forward_args = [argument.name for argument in subsystem.arguments]
+
+    def render_node(node: Dict[str, Any]) -> str:
+        text = renderer.render_template("launch_nodes.xml.jinja2", nodes=[node], forward_args=forward_args)
+        return textwrap.dedent(text).strip("\n")
+
+    body = "\n\n".join(_render_group(root, render_node))
+    renderer.render_template_to_file(
+        "subsystem_launcher.xml.jinja2",
+        output_file,
+        source_file=source,
+        arguments=subsystem.arguments,
+        external_interfaces=external,
+        system_launches=subsystem.system_launches,
+        body=textwrap.indent(body, _INDENT),
+    )
 
 
 def generate_subsystem_launcher(
@@ -181,33 +252,36 @@ def generate_subsystem_launcher(
     param_dir_in_package = layout.config_dir_in_package
     param_dir = layout.config_dir
     shutil.rmtree(param_dir, ignore_errors=True)
-    renderer = TemplateRenderer()
 
-    external = _external_interfaces(subsystem, system_data)
-    _check_launch_names(subsystem, external)
-    variables = {interface.topic: interface.name for interface in external}
+    def prepare_nodes(nodes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        launched = [package_paths.portable(node) for node in nodes]
+        write_parameter_files(launched, param_dir, package, param_dir_in_package)
+        return launched
 
-    root, nodes = _build_tree(system_data)
-    launched = [package_paths.portable(_with_topic_variables(node, variables)) for node in nodes]
-    write_parameter_files(launched, param_dir, package, param_dir_in_package)
-    for node, payload in zip(nodes, launched):
-        root.at(node.get("namespace")).entries.append(payload)
-
-    forward_args = [argument.name for argument in subsystem.arguments]
-
-    def render_node(node: Dict[str, Any]) -> str:
-        text = renderer.render_template("launch_nodes.xml.jinja2", nodes=[node], forward_args=forward_args)
-        return textwrap.dedent(text).strip("\n")
-
-    body = "\n\n".join(_render_group(root, render_node))
-    renderer.render_template_to_file(
-        "subsystem_launcher.xml.jinja2",
+    fixed = [port["name"] for port in system_data.get("out_ports", []) if port.get("is_global")]
+    # Children of the root: the instance and the containers of the node groups.
+    _write_launch_file(
+        subsystem,
+        system_data.get("children", []),
         output_file,
-        source_file=subsystem.file_path.name,
-        arguments=subsystem.arguments,
-        external_interfaces=external,
-        system_launches=subsystem.system_launches,
-        body=textwrap.indent(body, _INDENT),
+        subsystem.file_path.name,
+        _external_interfaces(subsystem, fixed),
+        prepare_nodes,
     )
     logger.info(f"Generated subsystem launcher: {output_file}")
+    return output_file
+
+
+def generate_component_subsystem_launcher(
+    subsystem: SubsystemConfig, component_data: Dict[str, Any], output_file: str, mode: str = ""
+) -> str:
+    """Write the launch file of a system component as the subsystem it is.
+
+    The interface arguments default to the topics the system build resolved, so including the file
+    without them launches the component as the system connects it. Parameters stay in the file.
+    """
+    source = f"{subsystem.file_path.name}, component {subsystem.name}" + (f", mode {mode}" if mode else "")
+    external = component_interface_arguments(subsystem, component_data)
+    _write_launch_file(subsystem, [component_data], output_file, source, external)
+    logger.debug(f"Generated component subsystem launcher: {output_file}")
     return output_file

@@ -8,11 +8,15 @@
   <let name="root_dir" value="$(dirname)"/>
 
   <!-- Include component api -->
-  <include file="$(var root_dir)/api/api.launch.xml">
-  </include>
+  <group>
+    <include file="$(var root_dir)/api/api.launch.xml">
+    </include>
+  </group>
 
   <!-- Include component watcher -->
-  <include file="$(var root_dir)/watcher/watcher.launch.xml">
-  </include>
+  <group>
+    <include file="$(var root_dir)/watcher/watcher.launch.xml">
+    </include>
+  </group>
 
 </launch>

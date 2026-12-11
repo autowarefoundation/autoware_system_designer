@@ -202,12 +202,15 @@ class Site:
         if default_mode not in modes:
             default_mode = modes[0] if modes else ""
         special = special_topics()
+        component_subsystems = export.component_subsystems()
+        has_subsystems = export.kind == TARGET_SUBSYSTEM or any(component_subsystems.values())
         return self._env.get_template("data/deployment_config.js.jinja2").render(
             deployment_name=export.name,
             package_name=export.package,
             system_id=export.id,
             kind=export.kind,
             subsystem=export.subsystem(),
+            component_subsystems=component_subsystems,
             site_root=SYSTEM_PAGE_ROOT,
             systems=self._system_entries(),
             available_modes=modes,
@@ -223,7 +226,7 @@ class Site:
                     "layered": diagram["layered"],
                 }
                 for name, diagram in assets.DIAGRAMS.items()
-                if export.kind in diagram.get("kinds", (export.kind,))
+                if has_subsystems or not diagram.get("subsystems")
             ],
             data_base=f"{DATA_DIR}/",
             latency_modes=[m for m in modes if export.latency_file(m, self.record_root) is not None],
