@@ -19,6 +19,115 @@
           ]
         }
       }
+    },
+    "debug": {
+      "type": "boolean",
+      "description": "Debug node: removing it leaves the behavior of the system unchanged. Its ports are debug ports, and it publishes no global topic"
+    },
+    "subscribers": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "message_type"],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "message_type": {
+                "type": "string",
+                "pattern": "^[^/]+/msg/[^/]+$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "global": {
+                "type": "string"
+              },
+              "qos": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "remap_target": {
+                "type": "string"
+              },
+              "debug": {
+                "$ref": "#/definitions/debug_port"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    "publishers": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "message_type"],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "message_type": {
+                "type": "string",
+                "pattern": "^[^/]+/msg/[^/]+$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "global": {
+                "type": "string"
+              },
+              "qos": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "remap_target": {
+                "type": "string"
+              },
+              "debug": {
+                "$ref": "#/definitions/debug_port"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    "servers": {
+      "items": {
+        "properties": {
+          "debug": {
+            "$ref": "#/definitions/debug_port"
+          }
+        }
+      }
+    },
+    "clients": {
+      "items": {
+        "properties": {
+          "debug": {
+            "$ref": "#/definitions/debug_port"
+          }
+        }
+      }
+    },
+    "override": {
+      "properties": {
+        "debug": {
+          "$ref": "#/properties/debug"
+        }
+      }
+    }
+  },
+  "definitions": {
+    "debug_port": {
+      "type": "boolean",
+      "description": "Debug port: an output of data for debugging, or an input reading data for debugging. A debug output reaches debug inputs only"
     }
   }
 }

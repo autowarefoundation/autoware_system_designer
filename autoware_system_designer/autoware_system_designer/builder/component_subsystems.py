@@ -259,7 +259,7 @@ def _component_node_groups(
 
     A group is named by the path of the container the system starts for it.
     """
-    paths = [node.path for node in _iter_nodes(component) if not node.design_only]
+    paths = [node.path for node in _iter_nodes(component) if node.launched]
     groups = []
     for group in system_config.node_groups or []:
         patterns = [
@@ -340,6 +340,8 @@ def component_subsystem_files(
         instance: Dict[str, Any] = {"name": name, "entity": cfg_component.get("entity")}
         if cfg_component.get("path"):
             instance["path"] = cfg_component["path"]
+        if cfg_component.get("debug") is True:
+            instance["debug"] = True
         if references:
             instance["parameter_set"] = references
 
@@ -354,6 +356,8 @@ def component_subsystem_files(
             subsystem["variables"] = copy.deepcopy(variables)
         if system_config.global_parameters:
             subsystem["global_parameters"] = copy.deepcopy(system_config.global_parameters)
+        if system_config.debug_level:
+            subsystem["debug_level"] = system_config.debug_level
         for section in _INTERFACE_SECTIONS.values():
             if record.get(section):
                 subsystem[section] = [{"name": p["name"], "topic": p["topic"]} for p in record[section]]

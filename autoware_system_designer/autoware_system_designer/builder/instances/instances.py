@@ -21,7 +21,13 @@ from autoware_system_designer.builder.parameters.parameter_manager import Parame
 from autoware_system_designer.common.deployment_config import deploy_config
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.naming import generate_unique_id
-from autoware_system_designer.model.config import ModuleConfig, NodeConfig, ParameterSetConfig, SystemConfig
+from autoware_system_designer.model.config import (
+    DEFAULT_DEBUG_LEVEL,
+    ModuleConfig,
+    NodeConfig,
+    ParameterSetConfig,
+    SystemConfig,
+)
 from autoware_system_designer.model.namespace import Namespace
 
 
@@ -50,6 +56,9 @@ class Instance:
 
         # launch (node instances only)
         self.launch_manager: Optional[LaunchManager] = None
+
+        # Debug instance: every node below it is a debug node.
+        self.debug: bool = False
 
         # instance topology
         self.entity_type: str = None
@@ -112,6 +121,20 @@ class Instance:
     def design_only(self) -> bool:
         """A node in the graph for its ports only, as its node configuration declares."""
         return isinstance(self.configuration, NodeConfig) and self.configuration.design_only
+
+    @property
+    def debug_level(self) -> str:
+        """Debug level of the system the instance is built in."""
+        root = self
+        while root.parent is not None:
+            root = root.parent
+        configuration = root.configuration
+        return configuration.effective_debug_level if isinstance(configuration, SystemConfig) else DEFAULT_DEBUG_LEVEL
+
+    @property
+    def launched(self) -> bool:
+        """A node the deployment starts: neither design-only nor a debug node its debug level turns off."""
+        return not self.design_only and not (self.debug and self.debug_level == "off")
 
     @property
     def unique_id(self):

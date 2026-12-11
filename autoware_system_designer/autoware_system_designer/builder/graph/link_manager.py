@@ -347,6 +347,8 @@ class LinkManager:
 
             if connection.type == ConnectionType.INTERNAL_TO_EXTERNAL:
                 self._claim_export(connection, from_port, to_port)
+            elif connection.type == ConnectionType.INTERNAL_TO_INTERNAL:
+                self._check_debug_reach(connection, from_port, to_port)
 
             self.links.append(
                 Link(from_port.msg_type, from_port, to_port, self.instance.resolved_path, connection.type)
@@ -370,6 +372,20 @@ class LinkManager:
                 connection,
                 f"[E_EXPORT_TWICE] '{node_port.port_path}' is already exported as '{claimed.name}'; "
                 f"a publisher has one topic, so it leaves '{self.instance.name}' through one output",
+            )
+
+    def _check_debug_reach(self, connection: Connection, from_port: OutPort, to_port: InPort) -> None:
+        """A debug output reaches debug inputs only."""
+        node_port = from_port.get_reference_list()[0]
+        if not node_port.is_debug:
+            return
+        readers = [port for port in to_port.get_reference_list() if port.debug is False]
+        if readers:
+            raise self._connection_error(
+                connection,
+                f"[E_DEBUG_LINK] debug output '{node_port.port_path}' reaches the input(s) "
+                f"{[port.port_path for port in readers]}, which are no debug input; "
+                "mark them 'debug: true' or connect a debug input",
             )
 
     def _check_duplicate_connections(self, connection_list: List[Connection]) -> None:
@@ -558,7 +574,10 @@ class LinkManager:
         port.set_topic(topic_parts[:-1], topic_parts[-1])
 
     def initialize_node_ports(self):
-        """Create the ports a node design declares; a global port holds its topic from the start."""
+        """Create the ports a node design declares; a global port holds its topic from the start.
+
+        Every port of a debug node is a debug port, and a debug node has no global output.
+        """
         configuration = self.instance.configuration
         for port_cls, definitions, ports in (
             (InPort, configuration.inputs, self.in_ports),
@@ -572,10 +591,19 @@ class LinkManager:
                     remap_target=definition.remap_target,
                     role=definition.port_role,
                 )
+                port.debug = self.instance.debug or definition.debug
                 if definition.global_topic is not None:
                     port.is_global = True
                     topic = definition.global_topic.lstrip("/").split("/")
                     port.set_topic(topic[:-1], topic[-1])
+                    if self.instance.debug and port_cls is OutPort:
+                        source = source_from_config(configuration, f"/{definition.port_role}s")
+                        raise ValidationError(
+                            f"[E_DEBUG_GLOBAL_OUTPUT] debug node '{self.instance.path}' has the global "
+                            f"{definition.port_role} '{definition.name}' on '{definition.global_topic}'; a node "
+                            f"publishing a global topic is no debug node{format_source(source)}",
+                            source=source,
+                        )
                 ports[definition.name] = port
 
     def get_input_events(self):

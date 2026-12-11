@@ -36,6 +36,7 @@ Represents a single ROS 2 node.
 - `autoware_system_design_format`: Must be a version up to the supported `DESIGN_FORMAT_VERSION`.
 - `name`: Must match filename (e.g., `MyNode.node`).
 - `description`: (Optional) Brief explanation of the node's role.
+- `debug`: (Optional, 0.5.0) `true` for a debug node: removing it leaves the behavior of the system unchanged (visualizers, evaluators, calibration tools whose result is not fed to the driving function). All its ports are debug ports, and it publishes no global topic, so a node feeding an aggregator such as `/diagnostics` is no debug node. A variant sets it under `override.debug`.
 - `package`: Dictionary defining the ROS 2 package information.
   - `name`: ROS 2 package name.
   - `provider`: Provider of the package (e.g., `dummy`, `tier4`, `autoware`). Optional for a `design_only` node (0.5.0).
@@ -54,6 +55,7 @@ Represents a single ROS 2 node.
     - **Required when**: The node implementation uses a specific topic name that does not follow the `~/input/` convention (e.g., legacy code or global topics like `/tf`).
   - `global`: (Optional) If set, the input topic subscribes to a global topic name (e.g., `/tf`).
   - `qos`: (Optional) QoS settings (`reliability`, `durability`, etc.).
+  - `debug`: (Optional, 0.5.0) `true` for a debug input, one reading data for debugging. Servers and clients take it too.
 - `publishers`: List of output ports (publishers).
   - `name`: Port name. Can include slashes.
   - `description`: (Optional) Brief explanation of the port.
@@ -63,6 +65,7 @@ Represents a single ROS 2 node.
     - **Default**: If not provided, it defaults to `~/output/<name>`.
     - **Required when**: The node implementation uses a specific topic name that does not follow the `~/output/` convention.
   - `global`: (Optional) If set, the output topic is published to a global topic name (e.g., `/tf`).
+  - `debug`: (Optional, 0.5.0) `true` for a debug output, one publishing data for debugging. A debug output reaches debug inputs only; a connection to any other input is rejected. An unconnected debug output is expected, an unconnected functional output is not.
 - `servers`: (Optional) List of service/action servers.
   - `name`: Server name.
   - `description`: (Optional) Brief explanation of the server.
@@ -135,7 +138,8 @@ Represents a composite component containing nodes or other modules.
   - `entity`: Reference to the entity definition (e.g., `LidarDriver.node`).
   - `description`: (Optional) Brief explanation of the instance.
   - `launch`: (Optional) Override launch configurations for this instance.
-- `subscribers`: List of externally accessible input ports.
+  - `debug`: (Optional, 0.5.0) `true` makes every node below the instance a debug node, for a node or module that is a debug tool in this place only.
+- `subscribers`: List of externally accessible input ports. A module port is a debug port when every node port it stands for is one.
   - `name`: Port name.
   - `description`: (Optional) Brief explanation of the port.
 - `publishers`: List of externally accessible output ports.
@@ -222,6 +226,11 @@ Top-level entry point defining the complete system.
   - `description`: (Optional) Description of the mode.
   - `default`: (Optional) `true`/`false` to mark as default mode.
 - `parameter_sets`: List of parameter set files. Can be an empty list `[]`.
+- `debug_level`: (Optional, 0.5.0) What runs of the debug nodes and debug ports; a mode or variant sets it under `override.debug_level`. A connection is a debug connection when it starts at a debug output or reaches debug inputs only.
+  - `full` (default): debug nodes are launched and domain bridges carry debug connections.
+  - `local`: debug nodes are launched; no domain bridge carries a debug connection, nor a declared rename of a debug output.
+  - `off`: as `local`, and debug nodes are not launched: they stay in the graph with their ports and get no launcher, and node groups leave them out. Debug outputs of other nodes are still published.
+  - A bare `off` is read by YAML as `false`, which stands for `off`.
 - `communication_domains`: (Optional) Communication domains of the system. Compute units of one domain exchange topics directly; units of different domains exchange only what a domain bridge of the system carries. The design connects ports across domains as usual.
   - `name`: Domain identifier referenced by `compute_units[].communication_domain` (e.g., `main`). Lowercase letters, digits and underscores, starting with a letter.
   - `description`: (Optional) Brief explanation of the domain.
@@ -256,6 +265,7 @@ Top-level entry point defining the complete system.
   - `namespace`: ROS namespace prefix.
   - `compute_unit`: Compute unit the component runs on (e.g., `main_ecu`); a declared `compute_units` entry when the system declares any.
   - `parameter_set`: (Optional) Parameter set file name(s) to apply. Can be a string or an array of strings.
+  - `debug`: (Optional, 0.5.0) `true` makes every node of the component a debug node.
 - `global_parameters`: (Optional) Parameters every node of the system receives at the lowest priority; a node's own value of the same name wins.
   - `param_files`: Parameter files resolved at build time; the values under `/**` are applied in order.
   - `param_values`: List of `name`, `value` and optional `type`; they win over the file values.
@@ -701,7 +711,8 @@ Instantiates one system for each listed environment or vehicle.
 Launches one module or node behind a generated entry launch file with fixed topics and launch arguments. A subsystem never holds a system; a system is built through its deployments.
 
 - `name`: Launch file stem. Must match filename; lowercase letters, digits and underscores.
-- `instance`: The module or node to launch (`name`, `entity`, `path`, `parameter_set` as a list).
+- `instance`: The module or node to launch (`name`, `entity`, `path`, `parameter_set` as a list, `debug`).
+- `debug_level`: (Optional) As in a system; a component subsystem takes the one of its mode.
 - `arguments`: (Optional) Launch arguments of the generated file (`name`, `default`, `description`).
 - `variables`: (Optional) Build-time values, as in a system.
 - `subscribers` / `publishers` / `servers` / `clients`: (Optional) External interface. Each entry binds the instance port `name` to a `topic` (topic or service name).

@@ -138,6 +138,17 @@ def _node_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
             )
         )
 
+    if config.get("debug") is True:
+        for section in ("publishers", "servers"):
+            for idx, port in enumerate(config.get(section) or []):
+                if isinstance(port, dict) and port.get("global") is not None:
+                    issues.append(
+                        SchemaIssue(
+                            message=f"A debug node publishes no global topic; '{port.get('name')}' is global",
+                            yaml_path=f"/{section}/{idx}/global",
+                        )
+                    )
+
     issues.extend(_parameter_type_semantics(config.get("param_values"), base_path="/param_values"))
     return issues
 

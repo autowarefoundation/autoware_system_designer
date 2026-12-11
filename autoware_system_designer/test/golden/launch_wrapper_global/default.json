@@ -384,8 +384,9 @@
   },
   "metadata": {
     "compute_units": [],
+    "debug_level": "full",
     "mode": "default",
     "system_name": "NestedGlobal"
   },
-  "schema_version": "1.5"
+  "schema_version": "1.6"
 }

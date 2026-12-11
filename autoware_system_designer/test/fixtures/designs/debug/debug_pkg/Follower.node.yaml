@@ -1,0 +1,28 @@
+autoware_system_design_format: 0.5.0
+
+name: Follower.node
+
+description: Functional consumer of the trajectory.
+
+package:
+  name: debug_pkg
+  provider: dummy
+
+launch:
+  plugin: debug::Follower
+  executable: follower_node
+
+subscribers:
+  - name: trajectory
+    message_type: std_msgs/msg/String
+
+publishers: []
+
+param_files: []
+param_values: []
+
+processes:
+  - name: follow
+    trigger_conditions:
+      - on_input: trajectory
+    outcomes: []

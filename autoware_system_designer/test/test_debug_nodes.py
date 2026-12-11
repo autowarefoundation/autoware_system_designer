@@ -1,0 +1,243 @@
+# Copyright 2026 TIER IV, inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Debug ports, debug nodes and the debug level of a system or mode."""
+
+import shutil
+
+import pytest
+import yaml
+from pipeline_harness import run_pipeline, stage_case
+
+from autoware_system_designer.common.exceptions import SystemDesignerError
+from autoware_system_designer.linter import lint_files
+
+SYSTEM = "debug_pkg/Debug.system.yaml"
+
+
+def _run(workspace, tmp_path, **kwargs):
+    return run_pipeline(workspace, SYSTEM, tmp_path, workspace_yaml=str(workspace / "workspace.yaml"), **kwargs)
+
+
+def _entities(data, found=None):
+    """Nodes and modules of a structure by path."""
+    found = {} if found is None else found
+    if data.get("entity_type") in ("node", "module"):
+        found[data["path"]] = data
+    for child in data.get("children", []):
+        _entities(child, found)
+    return found
+
+
+def _ports(entity):
+    return {port["name"]: port.get("debug", False) for port in entity["in_ports"] + entity["out_ports"]}
+
+
+def _bridge_topics(run, mode):
+    (record,) = run.structure(mode)["metadata"]["domain_bridges"]
+    return sorted(topic["topic"] for topic in record["topics"])
+
+
+def _edit(path, old, new):
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new))
+
+
+@pytest.fixture(scope="module")
+def run(tmp_path_factory):
+    tmp_path = tmp_path_factory.mktemp("debug")
+    return _run(stage_case("debug", tmp_path), tmp_path, strict=True)
+
+
+def test_debug_flags_are_exported(run):
+    structure = run.structure("default")
+    entities = _entities(structure["data"])
+
+    assert structure["metadata"]["debug_level"] == "full"
+    # A port declared debug, and every port of a debug node.
+    assert _ports(entities["/planner"]) == {"trajectory": False, "markers": True}
+    assert entities["/viz"]["debug"] is True
+    assert set(_ports(entities["/viz"]).values()) == {True}
+    assert "debug" not in entities["/planner"] and "debug" not in entities["/follower"]
+    # A module instance marked debug makes its node a debug node; the module ports follow their node ports.
+    assert entities["/tools/evaluator"]["debug"] is True
+    assert "debug" not in entities["/tools"]
+    assert _ports(entities["/tools"]) == {"trajectory": True, "score": True}
+
+    links = {
+        (link["from_port"]["port_path"], link["to_port"]["port_path"]): link for link in structure["data"]["links"]
+    }
+    assert "debug" not in links[("/planner/output/trajectory", "/follower/input/trajectory")]
+    assert links[("/planner/output/trajectory", "/viz/input/trajectory")]["debug"] is True
+    assert links[("/planner/output/markers", "/viz/input/markers")]["debug"] is True
+
+
+def test_debug_level_full_bridges_debug_connections(run):
+    assert _bridge_topics(run, "default") == ["/planner/markers", "/planner/trajectory"]
+    assert all(
+        entity.get("launcher")
+        for entity in _entities(run.structure("default")["data"]).values()
+        if entity["entity_type"] == "node"
+    )
+
+
+def test_debug_level_local_keeps_debug_connections_off_the_bridge(run):
+    assert run.structure("local_debug")["metadata"]["debug_level"] == "local"
+    # The trajectory crosses for the follower; the markers reach debug inputs only.
+    assert _bridge_topics(run, "local_debug") == ["/planner/trajectory"]
+    config = yaml.safe_load((run.exports_dir / "domain_bridge" / "local_debug" / "sub_bridge.yaml").read_text())
+    assert list(config["topics"]) == ["/planner/trajectory"]
+    # Debug nodes run.
+    assert _entities(run.structure("local_debug")["data"])["/viz"]["launcher"]
+
+
+def test_debug_level_off_launches_no_debug_node(run):
+    structure = run.structure("no_debug")
+    entities = _entities(structure["data"])
+
+    assert structure["metadata"]["debug_level"] == "off"
+    assert _bridge_topics(run, "no_debug") == ["/planner/trajectory"]
+    # Debug nodes stay in the graph with their ports and get no launcher.
+    assert "launcher" not in entities["/viz"] and "launcher" not in entities["/tools/evaluator"]
+    assert _ports(entities["/viz"]) == {"trajectory": True, "markers": True, "image": True}
+    assert entities["/planner"]["launcher"] and entities["/follower"]["launcher"]
+
+    launch_files = sorted(
+        str(p.relative_to(run.launcher_dir("no_debug"))) for p in run.launcher_dir("no_debug").rglob("*.xml")
+    )
+    assert launch_files == [
+        "main_ecu/main_ecu.launch.xml",
+        "main_ecu/planner/planner.launch.xml",
+        "main_ecu/sub_bridge/sub_bridge.launch.xml",
+        "sub_ecu/follower/follower.launch.xml",
+        "sub_ecu/sub_ecu.launch.xml",
+    ]
+    # The node group of debug nodes only gets no container.
+    assert "/tools/tools_container" not in entities
+    assert "/tools/tools_container" in _entities(run.structure("default")["data"])
+
+
+def test_component_subsystem_carries_the_debug_level(run):
+    subsystem = yaml.safe_load((run.exports_dir / "subsystem" / "local_debug" / "viz.subsystem.yaml").read_text())
+    assert subsystem["debug_level"] == "local"
+    default = yaml.safe_load((run.exports_dir / "subsystem" / "default" / "viz.subsystem.yaml").read_text())
+    assert "debug_level" not in default
+    # A component with nothing to launch is no subsystem.
+    assert not (run.exports_dir / "subsystem" / "no_debug" / "viz.subsystem.yaml").exists()
+
+
+def test_debug_component_runs_at_its_debug_level(tmp_path):
+    workspace = stage_case("debug", tmp_path)
+    _edit(
+        workspace / SYSTEM,
+        "    entity: Follower.node\n    compute_unit: sub_ecu\n",
+        "    entity: Follower.node\n    compute_unit: sub_ecu\n    debug: true\n",
+    )
+    run = _run(workspace, tmp_path)
+
+    assert _entities(run.structure("default")["data"])["/follower"]["debug"] is True
+    assert "launcher" not in _entities(run.structure("no_debug")["data"])["/follower"]
+    # With the follower a debug node, no bridge carries the trajectory below debug level full.
+    assert _bridge_topics(run, "local_debug") == []
+    subsystem = yaml.safe_load((run.exports_dir / "subsystem" / "default" / "follower.subsystem.yaml").read_text())
+    assert subsystem["instance"]["debug"] is True
+
+
+def test_subsystem_file_builds_at_its_debug_level(run, tmp_path):
+    workspace = stage_case("debug", tmp_path)
+    design_dir = workspace / "debug_pkg" / "design"
+    design_dir.mkdir()
+    shutil.copy(run.exports_dir / "subsystem" / "local_debug" / "viz.subsystem.yaml", design_dir / "viz.subsystem.yaml")
+    (workspace / "debug_pkg" / "package.xml").write_text("<package><name>debug_pkg</name></package>")
+    alone = run_pipeline(
+        workspace,
+        "debug_pkg/design/viz.subsystem.yaml",
+        tmp_path / "alone",
+        out_root=tmp_path / "alone" / "out",
+        workspace_yaml=str(workspace / "workspace.yaml"),
+    )
+
+    structure = alone.structure("default")
+    assert structure["metadata"]["debug_level"] == "local"
+    assert _entities(structure["data"])["/viz"]["launcher"]
+
+
+def test_debug_output_into_a_functional_input_is_rejected(tmp_path):
+    workspace = stage_case("debug", tmp_path)
+    _edit(workspace / "debug_pkg" / "Visualizer.node.yaml", "debug: true\n", "")
+
+    with pytest.raises(SystemDesignerError) as excinfo:
+        _run(workspace, tmp_path)
+    message = str(excinfo.value)
+    assert "[E_DEBUG_LINK]" in message
+    assert "/planner/output/markers" in message and "/viz/input/markers" in message
+
+
+def test_debug_node_with_a_global_output_is_rejected(tmp_path):
+    node = stage_case("debug", tmp_path) / "debug_pkg" / "Visualizer.node.yaml"
+    _edit(
+        node,
+        "    message_type: std_msgs/msg/String\n\nparam_files",
+        "    message_type: std_msgs/msg/String\n    global: /image\n\nparam_files",
+    )
+
+    (result,) = lint_files([node])
+    assert any("A debug node publishes no global topic" in error["message"] for error in result.errors)
+
+
+def test_debug_instance_with_a_global_output_is_rejected(tmp_path):
+    workspace = stage_case("debug", tmp_path)
+    _edit(
+        workspace / "debug_pkg" / "Evaluator.node.yaml",
+        "    message_type: std_msgs/msg/String\n\nparam_files",
+        "    message_type: std_msgs/msg/String\n    global: /score\n\nparam_files",
+    )
+
+    with pytest.raises(SystemDesignerError) as excinfo:
+        _run(workspace, tmp_path)
+    message = str(excinfo.value)
+    assert "[E_DEBUG_GLOBAL_OUTPUT]" in message and "'/tools/evaluator'" in message
+
+
+def _lint_system(tmp_path, debug_level):
+    path = tmp_path / "Probe.system.yaml"
+    path.write_text(
+        "autoware_system_design_format: 0.5.0\n"
+        "name: Probe.system\n"
+        f"debug_level: {debug_level}\n"
+        "modes:\n  - name: lab\n"
+        "components: []\nconnections: []\n"
+        f"lab:\n  override:\n    debug_level: {debug_level}\n"
+    )
+    (result,) = lint_files([path])
+    return [error["message"] for error in result.errors]
+
+
+@pytest.mark.parametrize("debug_level", ["off", "local", "full", '"off"'])
+def test_lint_accepts_the_debug_levels(tmp_path, debug_level):
+    assert _lint_system(tmp_path, debug_level) == []
+
+
+def test_lint_rejects_an_unknown_debug_level(tmp_path):
+    assert _lint_system(tmp_path, "verbose")
+
+
+def test_unknown_debug_level_fails_the_build(tmp_path):
+    workspace = stage_case("debug", tmp_path)
+    _edit(workspace / SYSTEM, "    debug_level: local\n", "    debug_level: verbose\n")
+
+    with pytest.raises(SystemDesignerError) as excinfo:
+        _run(workspace, tmp_path)
+    assert "'verbose' is not one of" in str(excinfo.value)

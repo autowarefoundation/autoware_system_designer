@@ -34,6 +34,17 @@ class RemapEntry:
 
 COMPUTE_UNIT_KINDS = ("onboard", "offboard")
 
+# Debug levels of a system or mode: debug nodes and the connections into debug inputs run at "full";
+# at "local" no domain bridge carries such a connection; at "off" debug nodes are not launched either.
+DEBUG_LEVELS = ("off", "local", "full")
+DEFAULT_DEBUG_LEVEL = "full"
+
+
+def debug_level_value(raw: Any) -> Any:
+    """Debug level as written; YAML 1.1 reads a bare `off` as false."""
+    return "off" if raw is False else raw
+
+
 # Unit names become launcher directory and file names and runtime selectors.
 COMPUTE_UNIT_NAME_PATTERN = r"^[a-z][a-z0-9_]*$"
 
@@ -279,6 +290,8 @@ class NodeConfig(Config):
     param_files: Optional[List[ParameterFileDefinition]] = None
     param_values: Optional[List[ParameterValueDefinition]] = None
     processes: Optional[List[ProcessDict]] = None
+    # Debug node: removing it leaves the behavior of the system unchanged.
+    debug: bool = False
 
     @property
     def design_only(self) -> bool:
@@ -329,6 +342,12 @@ class SystemConfig(Config):
     outputs: Optional[List[PortDefinition]] = None
     # Parameters every node receives at the lowest priority: {"param_files": [...], "param_values": [...]}
     global_parameters: Optional[Dict[str, Any]] = None
+    # One of DEBUG_LEVELS; None runs at DEFAULT_DEBUG_LEVEL.
+    debug_level: Optional[str] = None
+
+    @property
+    def effective_debug_level(self) -> str:
+        return self.debug_level or DEFAULT_DEBUG_LEVEL
 
 
 @dataclass

@@ -25,6 +25,7 @@ from autoware_system_designer.model.config import (
     NodeConfig,
     RemapEntry,
     SystemConfig,
+    debug_level_value,
 )
 from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
 
@@ -218,6 +219,8 @@ class SystemVariantResolver(VariantResolver):
         ]
         self._resolve_merges(system_config, config_yaml, merge_specs)
         self._merge_global_parameters(system_config, override_config.get("global_parameters"))
+        if "debug_level" in override_config:
+            system_config.debug_level = debug_level_value(override_config["debug_level"])
 
         # Handle mode_configs manual merge from override.modes_config section
         if system_config.modes:
@@ -395,6 +398,8 @@ class NodeVariantResolver(VariantResolver):
             if node_config.launch is None:
                 node_config.launch = {}
             node_config.launch.update(override_config["launch"])
+        if "debug" in override_config:
+            node_config.debug = override_config["debug"] is True
 
         merge_specs = [
             {"field": "inputs", "key_field": "name", "converter": PortDefinition.from_dict},

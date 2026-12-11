@@ -113,7 +113,7 @@ def apply_bridge_names(instance: "Instance") -> None:
     for out_port, publisher, in_port, subscriber in _node_connections(instance):
         source = unit_domains.get(publisher.compute_unit)
         target = unit_domains.get(subscriber.compute_unit)
-        if in_port.is_global:
+        if in_port.is_global or not _bridged_at_debug_level(instance, out_port, in_port):
             continue
         name = out_port.get_topic()
         bridge = by_domains.get(frozenset((source, target))) if source != target else None
@@ -286,12 +286,16 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
     services: Dict[str, Dict[str, Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
     issues = carriage.issues
 
+    left_local = []
     for out_port, publisher, in_port, subscriber in _node_connections(instance):
         source = unit_domains.get(publisher.compute_unit)
         target = unit_domains.get(subscriber.compute_unit)
         if source is None or target is None or source == target:
             continue
         connection = f"'{out_port.port_path}' -> '{in_port.port_path}'"
+        if not _bridged_at_debug_level(instance, out_port, in_port):
+            left_local.append(connection)
+            continue
         crossing = f"crosses the communication domains '{source}' -> '{target}'"
         bridge = by_domains.get(frozenset((source, target)))
         if bridge is None:
@@ -353,7 +357,17 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
         )
     for issue in issues:
         logger.warning(issue)
+    if left_local:
+        logger.info(
+            f"Debug level '{instance.debug_level}': no domain bridge carries {len(left_local)} debug "
+            f"connection(s):" + "".join(f"\n  {connection}" for connection in left_local)
+        )
     return carriage
+
+
+def _bridged_at_debug_level(instance: "Instance", out_port: Any, in_port: Any) -> bool:
+    """Whether a bridge may carry a connection: one into debug inputs crosses domains at debug level full only."""
+    return instance.debug_level == "full" or not (out_port.is_debug or in_port.is_debug)
 
 
 def _node_connections(instance: "Instance") -> Iterator[Tuple[Any, "Instance", Any, "Instance"]]:
@@ -427,6 +441,8 @@ def _carry_declared_renames(
                     f"Domain bridge '{bridge.name}' renames '{rename.name}' from '{rename.origin}', "
                     "where no node publishes or serves it"
                 )
+                continue
+            if not _bridged_at_debug_level(instance, port, port):
                 continue
             entry = {"message_type": port.msg_type, "from": rename.origin, "to": target, "far_name": rename.far_name}
             if port.role == "server":
