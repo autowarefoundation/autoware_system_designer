@@ -77,6 +77,8 @@ class Port:
     role: Optional[str] = None
     # Debug flag of a node port; None on an interface port, which takes it from its node ports.
     debug: Optional[bool] = field(default=None, metadata={"exclude": True})
+    # Node port of a debug node its debug level does not launch; no connection links it.
+    idle: bool = field(default=False, metadata={"exclude": True})
 
     __serde_computed__: ClassVar[tuple] = (
         ("topic", "topic"),
@@ -104,6 +106,7 @@ class Port:
         self.remap_target = remap_target
         self.role = role
         self.debug = None
+        self.idle = False
 
     @property
     def unique_id(self):
@@ -116,6 +119,11 @@ class Port:
             return self.debug
         node_ports = [port for port in self.get_reference_list() if port.debug is not None]
         return bool(node_ports) and all(port.is_debug for port in node_ports)
+
+    @property
+    def is_idle(self) -> bool:
+        """An idle node port, or an interface port standing for idle node ports only."""
+        return all(port.idle for port in self.get_reference_list())
 
     @property
     def port_path(self):

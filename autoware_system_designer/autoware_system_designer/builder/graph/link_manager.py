@@ -349,6 +349,13 @@ class LinkManager:
                 self._claim_export(connection, from_port, to_port)
             elif connection.type == ConnectionType.INTERNAL_TO_INTERNAL:
                 self._check_debug_reach(connection, from_port, to_port)
+                # A debug node that is not launched takes no link between components.
+                if from_port.is_idle or to_port.is_idle:
+                    logger.debug(
+                        f"Not linking '{from_port.port_path}' -> '{to_port.port_path}': a debug node "
+                        f"debug level '{self.instance.debug_level}' does not launch"
+                    )
+                    continue
 
             self.links.append(
                 Link(from_port.msg_type, from_port, to_port, self.instance.resolved_path, connection.type)
@@ -577,6 +584,7 @@ class LinkManager:
         """Create the ports a node design declares; a global port holds its topic from the start.
 
         Every port of a debug node is a debug port, and a debug node has no global output.
+        The ports of a debug node its debug level does not launch are idle.
         """
         configuration = self.instance.configuration
         for port_cls, definitions, ports in (
@@ -592,6 +600,7 @@ class LinkManager:
                     role=definition.port_role,
                 )
                 port.debug = self.instance.debug or definition.debug
+                port.idle = self.instance.debug and not self.instance.launched
                 if definition.global_topic is not None:
                     port.is_global = True
                     topic = definition.global_topic.lstrip("/").split("/")

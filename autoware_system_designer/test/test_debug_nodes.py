@@ -114,6 +114,10 @@ def test_debug_level_off_launches_no_debug_node(run):
     assert "launcher" not in entities["/viz"] and "launcher" not in entities["/tools/evaluator"]
     assert _ports(entities["/viz"]) == {"trajectory": True, "markers": True, "image": True}
     assert entities["/planner"]["launcher"] and entities["/follower"]["launcher"]
+    # No connection links a debug node that is not launched, through a module port neither.
+    links = {(link["from_port"]["port_path"], link["to_port"]["port_path"]) for link in structure["data"]["links"]}
+    assert ("/planner/output/trajectory", "/follower/input/trajectory") in links
+    assert not [pair for pair in links if pair[1].startswith(("/viz/", "/tools/"))]
 
     launch_files = sorted(
         str(p.relative_to(run.launcher_dir("no_debug"))) for p in run.launcher_dir("no_debug").rglob("*.xml")
