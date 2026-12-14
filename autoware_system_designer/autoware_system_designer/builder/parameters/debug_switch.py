@@ -15,7 +15,7 @@
 """Value of a `${debug [output ...]}` substitution: whether the named debug outputs of a node are read.
 
 The outputs are all debug outputs of the node when none is named. The value is false at debug level
-"off". At "full" it is true when a launched node reads one of the outputs; at "local" only a reader of
+"off". At "full" it is true when a node reads one of the outputs, a design-only node included; at "local" only a reader of
 the node's own communication domain counts. In a subsystem build, a boundary output the subsystem
 file marks `debug_read` stands for the readers outside the subsystem.
 """
@@ -62,7 +62,7 @@ def debug_switch(
             return True
         for user in port.users:
             reader = owners.get(id(user))
-            if reader is None or not reader.launched:
+            if reader is None:
                 continue
             if level == "full" or reader.communication_domain == node.communication_domain:
                 return True
@@ -70,7 +70,9 @@ def debug_switch(
 
 
 def debug_read(node: "Instance", port: "OutPort", scope: "Instance") -> Optional[str]:
-    """Lowest debug level at which a launched node outside *scope* reads the output *port* of *node*.
+    """Lowest debug level at which a node outside *scope* reads the output *port* of *node*.
+
+    A debug node its debug level turns off reads nothing; a design-only node reads.
 
     "local" for a reader in the communication domain of *node*, "full" for readers in other domains
     only, None when none reads it.
@@ -78,7 +80,7 @@ def debug_read(node: "Instance", port: "OutPort", scope: "Instance") -> Optional
     owners = _in_port_owners(node)
     prefix = scope.path.rstrip("/") + "/"
     readers = [owners.get(id(user)) for user in port.users]
-    readers = [r for r in readers if r is not None and r.launched and not (r.path + "/").startswith(prefix)]
+    readers = [r for r in readers if r is not None and not r.debug_off and not (r.path + "/").startswith(prefix)]
     if not readers:
         return None
     return "local" if any(r.communication_domain == node.communication_domain for r in readers) else "full"

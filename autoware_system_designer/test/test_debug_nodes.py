@@ -277,6 +277,58 @@ def test_component_subsystem_marks_how_the_system_reads_its_debug_outputs(run):
     assert publishers("no_debug") == {"trajectory": None, "markers": None}
 
 
+def test_design_only_debug_node_is_linked_and_read(tmp_path):
+    workspace = stage_case("debug", tmp_path)
+    _edit(
+        workspace / "debug_pkg" / "Visualizer.node.yaml",
+        "  plugin: debug::Visualizer\n  executable: visualizer_node\n",
+        "  launch_state: design_only\n",
+    )
+    run = _run(workspace, tmp_path)
+
+    # A design-only debug node runs outside the design; its links and reads follow the debug level.
+    links = {
+        (link["from_port"]["port_path"], link["to_port"]["port_path"])
+        for link in run.structure("default")["data"]["links"]
+    }
+    assert ("/planner/output/markers", "/viz/input/markers") in links
+    assert _parameter(run, "default", "/planner", "publish_markers") == (True, "DEFAULT")
+    path = run.exports_dir / "subsystem" / "default" / "planner.subsystem.yaml"
+    publishers = {p["name"]: p.get("debug_read") for p in yaml.safe_load(path.read_text())["publishers"]}
+    assert publishers == {"trajectory": None, "markers": "full"}
+
+
+def test_untyped_debug_substitution_switches_bools(tmp_path):
+    workspace = stage_case("debug", tmp_path)
+    _edit(workspace / "debug_pkg" / "Planner.node.yaml", "    type: bool\n", "")
+    run = _run(workspace, tmp_path)
+
+    (parameter,) = [
+        p
+        for p in _entities(run.structure("default")["data"])["/planner"]["parameters"]
+        if p["name"] == "publish_markers"
+    ]
+    assert parameter["value"] is True
+    assert parameter["debug_switch"] == {"off": False, "local": False, "full": True}
+
+
+def test_debug_level_local_carries_no_rename_of_a_debug_connection(tmp_path):
+    workspace = stage_case("debug", tmp_path)
+    # Across the domains only the visualizer reads the trajectory, under a declared rename.
+    _edit(workspace / SYSTEM, "  - - planner.publisher.trajectory\n    - follower.subscriber.trajectory\n", "")
+    _edit(
+        workspace / SYSTEM,
+        "    domains: [main, sub]\n",
+        "    domains: [main, sub]\n    renames:\n      - {from: main, name: /planner/trajectory, as: /sub/trajectory}\n",
+    )
+    run = _run(workspace, tmp_path)
+
+    assert "/planner/trajectory" not in _bridge_topics(run, "local_debug")
+    (record,) = run.structure("default")["metadata"]["domain_bridges"]
+    (trajectory,) = [topic for topic in record["topics"] if topic["topic"] == "/planner/trajectory"]
+    assert trajectory["debug"] is True
+
+
 def test_subsystem_build_switches_debug_outputs_as_the_system_does(run, tmp_path):
     workspace = stage_case("debug", tmp_path)
     design_dir = workspace / "debug_pkg" / "design"

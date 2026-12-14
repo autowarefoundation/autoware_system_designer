@@ -132,9 +132,14 @@ class Instance:
         return configuration.effective_debug_level if isinstance(configuration, SystemConfig) else DEFAULT_DEBUG_LEVEL
 
     @property
+    def debug_off(self) -> bool:
+        """A debug node its debug level turns off."""
+        return self.debug and self.debug_level == "off"
+
+    @property
     def launched(self) -> bool:
         """A node the deployment starts: neither design-only nor a debug node its debug level turns off."""
-        return not self.design_only and not (self.debug and self.debug_level == "off")
+        return not self.design_only and not self.debug_off
 
     @property
     def unique_id(self):

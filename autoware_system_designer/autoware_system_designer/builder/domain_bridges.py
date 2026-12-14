@@ -287,6 +287,7 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
     issues = carriage.issues
 
     left_local = []
+    held: set = set()
     for out_port, publisher, in_port, subscriber in _node_connections(instance):
         source = unit_domains.get(publisher.compute_unit)
         target = unit_domains.get(subscriber.compute_unit)
@@ -295,6 +296,7 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
         connection = f"'{out_port.port_path}' -> '{in_port.port_path}'"
         if not _bridged_at_debug_level(instance, out_port, in_port):
             left_local.append(connection)
+            held.add((frozenset((source, target)), out_port.get_topic(), source))
             continue
         crossing = f"crosses the communication domains '{source}' -> '{target}'"
         bridge = by_domains.get(frozenset((source, target)))
@@ -333,7 +335,7 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
             entry["far_name"] = in_port.get_topic()
         _mark_debug(topics[bridge.name].setdefault((topic, source), entry), out_port, in_port)
 
-    _carry_declared_renames(instance, bridges, unit_domains, topics, services, issues)
+    _carry_declared_renames(instance, bridges, unit_domains, topics, services, held, issues)
     for entry in [
         *(e for t in topics.values() for e in t.values()),
         *(e for v in services.values() for e in v.values()),
@@ -431,10 +433,14 @@ def _carry_declared_renames(
     unit_domains: Dict[str, Optional[str]],
     topics: Dict[str, Dict[Tuple[str, str], Dict[str, Any]]],
     services: Dict[str, Dict[str, Dict[str, Any]]],
+    held: set,
     issues: List[str],
 ) -> None:
     """Carry each declared rename no connection carries: the topic of a publisher, or the service of a
-    server, in its origin domain goes to the other domain under the declared name."""
+    server, in its origin domain goes to the other domain under the declared name.
+
+    *held* lists the (bridge domains, name, origin domain) of debug connections the debug level keeps
+    in their domain; a rename of one of them is not carried."""
     sources: Dict[Tuple[str, str], Any] = {}
     for node in instance.iter_tree():
         if node.entity_type != "node":
@@ -446,6 +452,8 @@ def _carry_declared_renames(
         for rename in bridge.renames:
             target = next(domain for domain in bridge.domains if domain != rename.origin)
             if (rename.name, rename.origin) in topics[bridge.name] or rename.name in services[bridge.name]:
+                continue
+            if (frozenset(bridge.domains), rename.name, rename.origin) in held:
                 continue
             port = sources.get((rename.origin, rename.name))
             if port is None:

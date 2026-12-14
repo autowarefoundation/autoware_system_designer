@@ -77,7 +77,7 @@ class Port:
     role: Optional[str] = None
     # Debug flag of a node port; None on an interface port, which takes it from its node ports.
     debug: Optional[bool] = field(default=None, metadata={"exclude": True})
-    # Node port of a debug node its debug level does not launch; no connection links it.
+    # Node port of a debug node its debug level turns off; no connection links it.
     idle: bool = field(default=False, metadata={"exclude": True})
 
     __serde_computed__: ClassVar[tuple] = (

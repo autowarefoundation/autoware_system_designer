@@ -21,9 +21,11 @@ from autoware_system_designer.builder.parameters.debug_switch import debug_switc
 from autoware_system_designer.builder.parameters.parameter_resolver import VAR_PATTERN
 from autoware_system_designer.common.exceptions import ParameterConfigurationError, ValidationError
 from autoware_system_designer.common.parameter_types import (
+    canonical_type_name,
     coerce_numeric_value,
     has_substitution,
     normalize_type_name,
+    read_untyped_text,
     scalar_text,
 )
 from autoware_system_designer.common.source_location import SourceLocation, format_source, source_from_config
@@ -372,9 +374,14 @@ class ParameterManager:
         return "true" if value else "false"
 
     def _resolved_value(self, param) -> Any:
+        """Value with its substitutions resolved; a string without a type is read as launch reads it."""
         resolved_value = self.resolve_substitutions(param.value, source=getattr(param, "source", None))
+        if not isinstance(resolved_value, str):
+            return resolved_value
         if param.data_type == "bool" and resolved_value in ("true", "false"):
             return resolved_value == "true"
+        if not canonical_type_name(param.data_type):
+            return read_untyped_text(resolved_value)[0]
         return resolved_value
 
     def _debug_switch_values(self, param) -> Dict[str, Any]:
