@@ -136,6 +136,9 @@
       this.activeGlobalTopics = [];
       // Lines of the selected observer inputs to the outputs they observe.
       this.activeObservations = [];
+      // "from domain, to domain, name in the to domain" of each topic a drawn
+      // domain bridge carries -> the input and output port ids of its pair.
+      this.bridgePairs = new Map();
       // The mode's structure.
       this.structureRoot = null;
       // Deepest design level drawn inside a top-level component: the root is
@@ -410,33 +413,49 @@
         return null;
       };
       const added = new Set();
+      const place = (source, target) => {
+        if (!source || !target || source === target) return;
+        const from = ancestry(source);
+        const to = ancestry(target);
+        let depth = 0;
+        while (
+          depth < from.length &&
+          depth < to.length &&
+          from[depth] === to[depth]
+        )
+          depth++;
+        const holder = boxes.get(from[depth - 1]);
+        const fromBox = from[depth];
+        const toBox = to[depth];
+        if (!holder || !fromBox || !toBox) return;
+        const id = `__observes__${fromBox}__${toBox}`;
+        if (added.has(id)) return;
+        added.add(id);
+        (holder.edges = holder.edges || []).push({
+          id,
+          sources: [fromBox],
+          targets: [toBox],
+        });
+      };
       for (const [portId, data] of this.elementData) {
         if (!data?.observed || !this.portToNode.has(portId)) continue;
         const target = this.portToNode.get(portId);
         (data.connected_ids || []).forEach((sourceId) => {
           const source = drawnBox(this.portOwner.get(String(sourceId)));
-          if (!source || source === target) return;
-          const from = ancestry(source);
-          const to = ancestry(target);
-          let depth = 0;
-          while (
-            depth < from.length &&
-            depth < to.length &&
-            from[depth] === to[depth]
-          )
-            depth++;
-          const holder = boxes.get(from[depth - 1]);
-          const fromBox = from[depth];
-          const toBox = to[depth];
-          if (!holder || !fromBox || !toBox) return;
-          const id = `__observes__${fromBox}__${toBox}`;
-          if (added.has(id)) return;
-          added.add(id);
-          (holder.edges = holder.edges || []).push({
-            id,
-            sources: [fromBox],
-            targets: [toBox],
-          });
+          // An output of another domain reaches the observer through its bridge.
+          const from = this.portDomain.get(String(sourceId));
+          const to = this.portDomain.get(String(portId));
+          const pair =
+            from && to && from !== to && data.topic?.length
+              ? this.bridgePairs.get(
+                  `${from}\u0000${to}\u0000/${data.topic.join("/")}`,
+                )
+              : null;
+          const bridge = pair && this.portToNode.get(pair.in);
+          if (bridge) {
+            place(source, bridge);
+            place(bridge, target);
+          } else place(source, target);
         });
       }
     }
@@ -446,6 +465,7 @@
     // an input and an output per topic, and a link between the two domains is
     // one link into the box and one out of it.
     _routeDomainBridges(root) {
+      this.bridgePairs.clear();
       const bridges = (root?.domain_bridges || [])
         .map((bridge) => ({ ...bridge, topics: carriedBy(bridge) }))
         .filter((bridge) => bridge.topics.length);
@@ -466,6 +486,20 @@
               unitDomain.get(child.compute_unit),
             ),
         ),
+      );
+      // "domain, topic" of each observer input: a bridge carries it on no link.
+      const observedNames = new Set();
+      const walkObserved = (instance, domain) => {
+        (instance?.in_ports || []).forEach((port) => {
+          if (port.observed && port.topic?.length)
+            observedNames.add(`${domain}\u0000/${port.topic.join("/")}`);
+        });
+        (instance?.children || []).forEach((child) =>
+          walkObserved(child, domain),
+        );
+      };
+      root.children.forEach((child) =>
+        walkObserved(child, unitDomain.get(child.compute_unit)),
       );
 
       const children = [...root.children];
@@ -524,6 +558,13 @@
               in: port("in", "out"),
               out: port("out", "in"),
             });
+            this.bridgePairs.set(
+              `${entry.from}\u0000${entry.to}\u0000${entry.far_name || entry.topic}`,
+              {
+                in: `__bridge_in__${box.id}__${entry.topic}`,
+                out: `__bridge_out__${box.id}__${entry.topic}`,
+              },
+            );
           }
           return box.pairs.get(entry.topic);
         };
@@ -564,10 +605,13 @@
         });
         links = routed;
         // A carried topic on no link, a global topic or a declared rename,
-        // joins the global topic of each domain on its ports.
+        // joins the global topic of each domain on its ports; one an observer
+        // reads joins the observation lines.
         bridge.topics.forEach((entry) => {
           if (boxOf(entry).pairs.has(entry.topic)) return;
           const pair = pairOf(entry);
+          const name = entry.far_name || entry.topic;
+          if (observedNames.has(`${entry.to}\u0000${name}`)) return;
           pair.in.is_global = true;
           pair.out.is_global = true;
         });
@@ -1936,11 +1980,7 @@
 
         if (outwardInPortIds.length > 0)
           this.highlightBoundaryChain(outwardInPortIds, "upstream", "green");
-        this.highlightObservations(
-          (userData.in_ports || [])
-            .filter((p) => p.unique_id && p.observed)
-            .map((p) => String(p.unique_id)),
-        );
+        this.highlightObservationsIn(node.id);
         this.highlightObserversOf(node.id);
         if (outwardOutPortIds.length > 0)
           this.highlightBoundaryChain(
@@ -2634,11 +2674,20 @@
         const seen = new Set();
         sources.forEach((sourceId) => {
           const source = this._drawnSourceOf(sourceId, port);
-          if (!source || seen.has(source.key)) return;
-          seen.add(source.key);
+          if (!source) return;
+          const via = this._observedBridge(portId, port, sourceId);
+          const target = via ? via.in : portId;
+          const key = `${source.key}>${target}`;
+          if (seen.has(key)) return;
+          seen.add(key);
           if (source.portId)
             this._applyPortHighlight(source.portId, "orange", "downstream");
-          lines.push({ from: source.point, to: portId });
+          lines.push({ from: source.point, to: target });
+          if (!via || seen.has(via.out)) return;
+          seen.add(via.out);
+          this._applyPortHighlight(via.in, "green", "upstream");
+          this._applyPortHighlight(via.out, "orange", "downstream");
+          lines.push({ from: this.portAbsPos.get(via.out), to: portId });
         });
       });
       if (!lines.length) return;
@@ -2646,17 +2695,53 @@
       this._drawOverlay();
     }
 
+    // Whether box `id` is box `boxId` or lies inside it.
+    _isWithin(id, boxId) {
+      let at = id;
+      while (at && at !== boxId) at = this.parentOf.get(at);
+      return at === boxId;
+    }
+
+    // Observer inputs, as drawn, in box `boxId`, with the outputs outside it
+    // they observe; the ones inside are drawn as observed.
+    highlightObservationsIn(boxId) {
+      const observers = [];
+      for (const [id, data] of this.elementData)
+        if (
+          data?.observed &&
+          this.portAbsPos.has(id) &&
+          this._isWithin(this.portToNode.get(id), boxId)
+        )
+          observers.push(id);
+      this.highlightObservations(
+        observers,
+        (sourceId) => !this._isWithin(this.portOwner.get(sourceId), boxId),
+      );
+    }
+
     // Observer inputs, as drawn, of the outputs of the nodes in box `boxId`.
     highlightObserversOf(boxId) {
-      const inside = (sourceId) => {
-        let owner = this.portOwner.get(sourceId);
-        while (owner && owner !== boxId) owner = this.parentOf.get(owner);
-        return owner === boxId;
-      };
+      const inside = (sourceId) =>
+        this._isWithin(this.portOwner.get(sourceId), boxId);
       const observers = [];
       for (const [id, data] of this.elementData)
         if (data?.observed && this.portAbsPos.has(id)) observers.push(id);
       this.highlightObservations(observers, inside);
+    }
+
+    // Drawn bridge pair carrying observed output `sourceId` of another domain
+    // to observer input `portId`, which names the topic as its domain sees it.
+    _observedBridge(portId, port, sourceId) {
+      const from = this.portDomain.get(String(sourceId));
+      const to = this.portDomain.get(String(portId));
+      if (!from || !to || from === to || !port.topic?.length) return null;
+      const pair = this.bridgePairs.get(
+        `${from}\u0000${to}\u0000/${port.topic.join("/")}`,
+      );
+      if (!pair) return null;
+      return this.portAbsPos.has(pair.in) && this.portAbsPos.has(pair.out)
+        ? pair
+        : null;
     }
 
     // Where an observed output shows: its port, else the boundary output of
