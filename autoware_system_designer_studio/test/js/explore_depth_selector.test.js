@@ -94,6 +94,20 @@ test("a direct node is unlinked when no link joins its ports", () => {
   assert.deepEqual(unlinkedNodes({}), []);
 });
 
+test("an observer and the outputs it observes are linked", () => {
+  const publisher = { name: "p", out_ports: [{ unique_id: 1 }] };
+  const recorder = {
+    name: "recorder",
+    in_ports: [{ unique_id: 2, observed: true, connected_ids: [1] }],
+  };
+  const idle = {
+    name: "idle",
+    in_ports: [{ unique_id: 3, observed: true, connected_ids: [] }],
+  };
+  const root = { children: [publisher, recorder, idle], links: [] };
+  assert.deepEqual(unlinkedNodes(root), [idle]);
+});
+
 test("a domain bridge carrying a topic or service is linked", () => {
   const carrying = { name: "bridge", path: "/bridge" };
   const empty = { name: "idle_bridge", path: "/idle_bridge" };

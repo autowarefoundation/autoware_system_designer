@@ -255,30 +255,60 @@ def _node_paths(instance: Dict[str, Any], paths: Set[str]) -> Set[str]:
     return paths
 
 
+def _ports_by_id(instance: Dict[str, Any], ports: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Every port of one mode's system structure by its unique id."""
+    for port in [*(instance.get("in_ports") or []), *(instance.get("out_ports") or [])]:
+        if port.get("unique_id"):
+            ports.setdefault(port["unique_id"], port)
+    for child in instance.get("children") or []:
+        _ports_by_id(child, ports)
+    return ports
+
+
+def _observations(instance: Dict[str, Any], ports: Dict[str, Dict[str, Any]], pairs: List[Tuple[Dict, Dict]]):
+    """(publisher port, observer input) of each observed output; an observer input carries no link."""
+    for port in instance.get("in_ports") or []:
+        if not port.get("observed"):
+            continue
+        for source_id in port.get("connected_ids") or []:
+            if source_id in ports:
+                pairs.append((ports[source_id], port))
+    for child in instance.get("children") or []:
+        _observations(child, ports, pairs)
+    return pairs
+
+
 def topic_flows(structure: Dict[str, Any]) -> Dict[Tuple[str, str], List[Dict[str, Any]]]:
     """Topics of one mode's system structure published on one compute unit and subscribed on another.
 
     Keyed by (publishing unit, subscribing unit); a topic counts once per pair however many nodes subscribe,
-    with ``publishers``, the nodes of the publishing unit that publish it.
+    with ``publishers``, the nodes of the publishing unit that publish it. An observer input subscribes the
+    outputs it observes.
     """
     unit_of = _unit_of_port(structure.get("children") or [])
     rates = _publish_rates(structure, {})
     publishing = _publishers(structure, {})
     flows: Dict[Tuple[str, str], Dict[str, Dict[str, Any]]] = {}
-    for link in structure.get("links") or []:
-        source, target = link.get("from_port") or {}, link.get("to_port") or {}
+    connections = [
+        (link.get("from_port") or {}, link.get("to_port") or {}, link.get("topic") or "", link.get("msg_type"))
+        for link in structure.get("links") or []
+    ]
+    connections += [
+        (source, target, "/" + "/".join(source.get("topic") or []), source.get("msg_type"))
+        for source, target in _observations(structure, _ports_by_id(structure, {}), [])
+    ]
+    for source, target, topic, msg_type in connections:
         if (source.get("role") or "publisher") != "publisher":
             continue
         pair = (unit_of(source.get("port_path", "")), unit_of(target.get("port_path", "")))
         if None in pair or pair[0] == pair[1]:
             continue
-        topic = link.get("topic") or ""
         frequency = rates.get(topic) or (source.get("event") or {}).get("frequency")
         flows.setdefault(pair, {}).setdefault(
             topic,
             {
                 "topic": topic,
-                "msg_type": link.get("msg_type"),
+                "msg_type": msg_type,
                 "frequency": frequency or None,
                 "bitrate": None,  # known only from measurement
                 "publishers": sorted({node for node in publishing.get(topic, []) if unit_of(node) == pair[0]}),
