@@ -1728,11 +1728,15 @@
         },
       };
       // A box's width is known once laid out, and its title is sized from the
-      // widths; the second layout makes room for the titles.
-      const sized = await this.elk.layout(
-        structuredClone(graphData),
-        layoutOptions,
-      );
+      // widths; the second layout makes room for the titles. Node placement
+      // sets positions along a layer and barely moves a box's width, so the
+      // sizing layout takes the fastest one.
+      const sized = await this.elk.layout(structuredClone(graphData), {
+        layoutOptions: {
+          ...layoutOptions.layoutOptions,
+          "org.eclipse.elk.layered.nodePlacement.strategy": "SIMPLE",
+        },
+      });
       this._sizeContainerTitles(sized, graphData);
       const graph = await this.elk.layout(graphData, layoutOptions);
 
