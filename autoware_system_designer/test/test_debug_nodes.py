@@ -23,6 +23,7 @@ from pipeline_harness import run_pipeline, stage_case
 
 from autoware_system_designer.common.exceptions import SystemDesignerError
 from autoware_system_designer.linter import lint_files
+from autoware_system_designer.parser.subsystem_parser import parse_subsystem
 
 SYSTEM = "debug_pkg/Debug.system.yaml"
 
@@ -263,6 +264,52 @@ def test_subsystem_file_builds_at_its_debug_level(run, tmp_path):
     structure = alone.structure("default")
     assert structure["metadata"]["debug_level"] == "local"
     assert _entities(structure["data"])["/viz"]["launcher"]
+
+
+def test_component_subsystem_marks_how_the_system_reads_its_debug_outputs(run):
+    def publishers(mode):
+        path = run.exports_dir / "subsystem" / mode / "planner.subsystem.yaml"
+        return {p["name"]: p.get("debug_read") for p in yaml.safe_load(path.read_text())["publishers"]}
+
+    # The visualizer reads the markers from the other domain; the trajectory is no debug output.
+    assert publishers("default") == {"trajectory": None, "markers": "full"}
+    # At off the visualizer takes no link.
+    assert publishers("no_debug") == {"trajectory": None, "markers": None}
+
+
+def test_subsystem_build_switches_debug_outputs_as_the_system_does(run, tmp_path):
+    workspace = stage_case("debug", tmp_path)
+    design_dir = workspace / "debug_pkg" / "design"
+    design_dir.mkdir()
+    shutil.copy(run.exports_dir / "subsystem" / "default" / "planner.subsystem.yaml", design_dir)
+    (workspace / "debug_pkg" / "package.xml").write_text("<package><name>debug_pkg</name></package>")
+    alone = run_pipeline(
+        workspace,
+        "debug_pkg/design/planner.subsystem.yaml",
+        tmp_path / "alone",
+        out_root=tmp_path / "alone" / "out",
+        workspace_yaml=str(workspace / "workspace.yaml"),
+    )
+
+    (parameter,) = [
+        p
+        for p in _entities(alone.structure("default")["data"])["/planner"]["parameters"]
+        if p["name"] == "publish_markers"
+    ]
+    assert parameter["value"] is True
+    assert parameter["debug_switch"] == {"off": False, "local": False, "full": True}
+
+
+def test_subsystem_debug_read_is_a_publisher_level(tmp_path):
+    workspace = stage_case("debug", tmp_path)
+    path = workspace / "debug_pkg" / "planner.subsystem.yaml"
+    path.write_text(
+        "name: planner\ninstance:\n  name: planner\n  entity: Planner.node\n"
+        "publishers:\n  - name: markers\n    topic: /planner/markers\n    debug_read: everywhere\n"
+    )
+    with pytest.raises(SystemDesignerError) as excinfo:
+        parse_subsystem(str(path))
+    assert "'debug_read' is one of ['local', 'full']" in str(excinfo.value)
 
 
 def test_debug_output_into_a_functional_input_is_rejected(tmp_path):

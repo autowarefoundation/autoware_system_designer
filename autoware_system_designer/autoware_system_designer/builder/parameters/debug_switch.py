@@ -16,7 +16,8 @@
 
 The outputs are all debug outputs of the node when none is named. The value is false at debug level
 "off". At "full" it is true when a launched node reads one of the outputs; at "local" only a reader of
-the node's own communication domain counts.
+the node's own communication domain counts. In a subsystem build, a boundary output the subsystem
+file marks `debug_read` stands for the readers outside the subsystem.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from autoware_system_designer.common.source_location import SourceLocation, form
 
 if TYPE_CHECKING:
     from autoware_system_designer.builder.instances.instances import Instance
+    from autoware_system_designer.model.ports import OutPort
 
 
 def debug_switch(
@@ -53,7 +55,11 @@ def debug_switch(
     if level == "off":
         return False
     owners = _in_port_owners(node)
+    outside = _boundary_reads(node)
     for port in ports:
+        read = outside.get(id(port))
+        if read is not None and (level == "full" or read == "local"):
+            return True
         for user in port.users:
             reader = owners.get(id(user))
             if reader is None or not reader.launched:
@@ -63,11 +69,42 @@ def debug_switch(
     return False
 
 
-def _in_port_owners(node: "Instance") -> Dict[int, "Instance"]:
-    """Node owning each input port of the tree, kept on the root."""
+def debug_read(node: "Instance", port: "OutPort", scope: "Instance") -> Optional[str]:
+    """Lowest debug level at which a launched node outside *scope* reads the output *port* of *node*.
+
+    "local" for a reader in the communication domain of *node*, "full" for readers in other domains
+    only, None when none reads it.
+    """
+    owners = _in_port_owners(node)
+    prefix = scope.path.rstrip("/") + "/"
+    readers = [owners.get(id(user)) for user in port.users]
+    readers = [r for r in readers if r is not None and r.launched and not (r.path + "/").startswith(prefix)]
+    if not readers:
+        return None
+    return "local" if any(r.communication_domain == node.communication_domain for r in readers) else "full"
+
+
+def _root(node: "Instance") -> "Instance":
     root = node
     while root.parent is not None:
         root = root.parent
+    return root
+
+
+def _boundary_reads(node: "Instance") -> Dict[int, str]:
+    """`debug_read` of each boundary output of a subsystem build, by the node port it stands for."""
+    root = _root(node)
+    reads = getattr(root.configuration, "debug_reads", None) or {}
+    return {
+        id(port.get_reference_list()[0]): reads[name]
+        for name, port in root.link_manager.out_ports.items()
+        if name in reads
+    }
+
+
+def _in_port_owners(node: "Instance") -> Dict[int, "Instance"]:
+    """Node owning each input port of the tree, kept on the root."""
+    root = _root(node)
     owners = getattr(root, "_debug_in_port_owners", None)
     if owners is None:
         owners = {

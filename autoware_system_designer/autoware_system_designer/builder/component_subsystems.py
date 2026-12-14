@@ -19,8 +19,9 @@ topics the system build resolved, and the system arguments its nodes use are its
 A component that is one node no connection reaches is left out.
 The interface and the arguments derive from the system structure of a mode. The subsystem
 file of a component adds what the system gives the component: its parameter sets, narrowed
-to the entries that reach a node of the component, the variables, the global parameters and
-the node groups its nodes load into.
+to the entries that reach a node of the component, the variables, the global parameters,
+the node groups its nodes load into, and on each debug publisher how the rest of the system
+reads it (`debug_read`).
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple
 
+from autoware_system_designer.builder.parameters.debug_switch import debug_read
 from autoware_system_designer.builder.parameters.parameter_manager import ParameterManager
 from autoware_system_designer.builder.parameters.parameter_resolver import ParameterResolver
 from autoware_system_designer.model.config import SystemConfig
@@ -274,6 +276,19 @@ def _component_node_groups(
     return groups
 
 
+def _debug_read(component: "Instance", name: str) -> Optional[str]:
+    """`debug_read` of a boundary publisher of the component: how the system outside it reads a debug output."""
+    port = component.link_manager.out_ports.get(name)
+    if port is None or not port.is_debug:
+        return None
+    node_port = port.get_reference_list()[0]
+    publisher = next(
+        (node for node in _iter_nodes(component) if any(p is node_port for p in node.link_manager.out_ports.values())),
+        None,
+    )
+    return debug_read(publisher, node_port, component) if publisher is not None else None
+
+
 def _system_variables(system_config: SystemConfig, package_paths: Dict[str, str]) -> List[Dict[str, Any]]:
     """Variables of the system: the declared ones holding a value as written, then the ones its variable files hold."""
     variables = [
@@ -361,6 +376,10 @@ def component_subsystem_files(
         for section in _INTERFACE_SECTIONS.values():
             if record.get(section):
                 subsystem[section] = [{"name": p["name"], "topic": p["topic"]} for p in record[section]]
+        for entry in subsystem.get("publishers", []):
+            read = _debug_read(component, entry["name"])
+            if read:
+                entry["debug_read"] = read
         node_groups = _component_node_groups(system_instance, component, system_config)
         if node_groups:
             subsystem["node_groups"] = node_groups

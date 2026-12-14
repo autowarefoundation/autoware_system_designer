@@ -344,6 +344,9 @@ class SystemConfig(Config):
     global_parameters: Optional[Dict[str, Any]] = None
     # One of DEBUG_LEVELS; None runs at DEFAULT_DEBUG_LEVEL.
     debug_level: Optional[str] = None
+    # Subsystem boundary output -> lowest debug level at which a launched node outside the subsystem
+    # reads it: "local" for a reader in the domain of its publisher, "full" for readers in other domains.
+    debug_reads: Optional[Dict[str, str]] = None
 
     @property
     def effective_debug_level(self) -> str:

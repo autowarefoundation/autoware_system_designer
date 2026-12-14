@@ -70,6 +70,9 @@ _INSTANCE_KEYS = ("name", "entity", "path", "parameter_set", "debug")
 # Interface sections by direction, each with the port role of its entries.
 _INPUT_SECTIONS = (("subscribers", "subscriber"), ("clients", "client"))
 _OUTPUT_SECTIONS = (("publishers", "publisher"), ("servers", "server"))
+# Lowest debug level at which a launched node outside the subsystem reads a debug output it publishes:
+# "local" for a reader in the communication domain of the publisher, "full" for readers in other domains.
+DEBUG_READ_LEVELS = ("local", "full")
 _SYSTEM_LAUNCH_KEYS = ("package", "file", "scoped", "arguments")
 _GLOBAL_PARAMETER_KEYS = ("param_files", "param_values")
 
@@ -85,6 +88,8 @@ class SubsystemPort:
     name: str
     topic: str
     role: str
+    # Publisher of a debug output: "local" or "full" as DEBUG_READ_LEVELS describes, None when unread.
+    debug_read: Optional[str] = None
 
 
 @dataclass
@@ -262,8 +267,14 @@ def _parse_ports(reader: _Reader, data: Dict[str, Any], sections: Tuple[Tuple[st
                 raise reader.error(
                     f"{yaml_path}/topic", f"topic '{topic}' must be an absolute ROS name, e.g. '/foo/bar'"
                 )
+            debug_read = item.get("debug_read")
+            if debug_read is not None and (role != "publisher" or debug_read not in DEBUG_READ_LEVELS):
+                raise reader.error(
+                    f"{yaml_path}/debug_read",
+                    f"'debug_read' is one of {list(DEBUG_READ_LEVELS)}, on a publisher only",
+                )
             seen[name] = key
-            ports.append(SubsystemPort(name=name, topic=topic, role=role))
+            ports.append(SubsystemPort(name=name, topic=topic, role=role, debug_read=debug_read))
     return ports
 
 
@@ -414,4 +425,5 @@ def subsystem_system_config(subsystem: SubsystemConfig, config_registry: Any) ->
         outputs=_interface_ports(subsystem.outputs),
         global_parameters=subsystem.global_parameters,
         debug_level=subsystem.debug_level,
+        debug_reads={p.name: p.debug_read for p in subsystem.outputs if p.debug_read} or None,
     )

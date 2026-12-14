@@ -717,5 +717,6 @@ Launches one module or node behind a generated entry launch file with fixed topi
 - `arguments`: (Optional) Launch arguments of the generated file (`name`, `default`, `description`).
 - `variables`: (Optional) Build-time values, as in a system.
 - `subscribers` / `publishers` / `servers` / `clients`: (Optional) External interface. Each entry binds the instance port `name` to a `topic` (topic or service name).
+  - `debug_read`: (Optional, publishers only) For a debug output, how nodes outside the subsystem read it, which a `${debug}` parameter of its node counts as readers: `local` for a reader in the communication domain of the publishing node, `full` for readers in other domains only. The subsystem file of a system component carries it from the system build.
 - `system_launches`: (Optional) Launch files included ahead of the instance (`package`, `file`, `scoped`, `arguments`).
 - `node_groups`: (Optional) As in a system; `external: true` loads into a container the caller starts.
