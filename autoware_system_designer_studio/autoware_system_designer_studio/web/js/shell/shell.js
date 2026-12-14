@@ -28,7 +28,7 @@
   let daemonHealth = null;
   let probeDone = false;
   let shownId = null;
-  let modeSelect = null;
+  let topBarReady = false;
   // { system, mode } of the launch the selection is held to, else null.
   let launched = null;
 
@@ -41,6 +41,7 @@
   // level the mode was built at, empty for that level. The diagrams fade what
   // it does not run, and a launch runs at it.
   SD.debugLevel = {
+    all: DEBUG_LEVELS,
     // Levels the shown mode offers, lowest first; the last is the one it was built at.
     levels: () => (config?.debugLevels || {})[SD.store.get("mode")] || [],
     effective() {
@@ -337,14 +338,9 @@
     }).observe(topbar);
     SD.systemMenu.init(config);
 
-    modeSelect = SD.widgets.boundSelect(
-      "mode",
-      config.availableModes.map((mode) => [mode, mode]),
-    );
-    modeSelect.id = "mode-selector";
-    el("mode-field").appendChild(modeSelect);
+    SD.modeMatrix.init(config);
+    topBarReady = true;
     applyHold();
-    initDebugSelect();
 
     const slots = {
       bar: el("topbar-activity-bar"),
@@ -360,7 +356,7 @@
   // the launched system.
   function holdSelection(session) {
     launched = session ? { system: session.system, mode: session.mode } : null;
-    if (modeSelect) applyHold();
+    if (topBarReady) applyHold();
   }
 
   function applyHold() {
@@ -369,10 +365,11 @@
     else if (own && config.availableModes.includes(launched.mode))
       SD.store.hold("mode", launched.mode);
     else SD.store.hold("mode", SD.store.get("mode"));
-    modeSelect.disabled = !!launched;
-    modeSelect.title = launched
-      ? `${own ? launched.mode : launched.system} is launched; the mode is selectable once it has shut down.`
-      : "";
+    SD.modeMatrix.hold(
+      launched
+        ? `${own ? launched.mode : launched.system} is launched; the mode is selectable once it has shut down.`
+        : "",
+    );
     SD.systemMenu.hold(launched);
   }
 
@@ -470,40 +467,6 @@
     });
     SD.on("daemon.health", (health) => show(health?.storage));
     show(SD.daemon.health?.storage || null);
-  }
-
-  // The debug level of the shown mode; hidden while the mode offers one level only.
-  function initDebugSelect() {
-    const select = document.createElement("select");
-    select.id = "debug-selector";
-    const field = el("debug-field");
-    field.appendChild(select);
-    field.title =
-      "Debug level the diagrams show and a launch runs at: full runs debug nodes and bridges " +
-      "debug topics, local keeps debug topics off the domain bridges, off runs no debug node.";
-    select.addEventListener("change", () => {
-      const levels = SD.debugLevel.levels();
-      SD.store.set(
-        "debug",
-        select.value === levels[levels.length - 1] ? "" : select.value,
-      );
-    });
-    const render = () => {
-      const levels = SD.debugLevel.levels();
-      const built = levels[levels.length - 1];
-      field.hidden = levels.length < 2;
-      select.replaceChildren(
-        ...levels.map((level) => {
-          const option = document.createElement("option");
-          option.value = level;
-          option.textContent = level === built ? `${level} (built)` : level;
-          return option;
-        }),
-      );
-      select.value = SD.debugLevel.effective() || "";
-    };
-    ["mode", "debug"].forEach((key) => SD.store.onChange(key, render));
-    render();
   }
 
   function renderConnection(connected) {

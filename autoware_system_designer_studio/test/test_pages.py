@@ -216,7 +216,6 @@ def test_config_lists_the_systems_of_the_site_for_the_selector(tmp_path):
             "kind": "system",
             "page": f"{SITE}/index.html",
             "icon": f"{SITE}/icon.svg",
-            "source": system.system_file,
         }
     ]
 

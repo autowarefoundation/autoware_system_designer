@@ -1,6 +1,5 @@
 // System selector of the top bar: the shown system as a button, and the site's
-// systems grouped by package in its popover, subsystems tagged, each with the link to
-// its definition file. A system opens on
+// systems grouped by package in its popover, subsystems tagged. A system opens on
 // the rail item shown here. While a launch holds the selection, only the
 // launched system opens, on its launched mode. With a daemon, the systems of its
 // workspace that the site does not export follow; their package opens its build command.
@@ -81,7 +80,6 @@
     el("system-name").textContent = config.deploymentName;
     if (config.kind === "subsystem")
       el("system-name").appendChild(node("span", "kind-tag", "subsystem"));
-    el("system-package").textContent = config.packageName;
     if (own) el("system-icon").src = config.siteRoot + own.icon;
 
     links = [];
@@ -100,26 +98,14 @@
       link.append(icon, node("span", "system-menu-name", system.name));
       if (system.kind === "subsystem")
         link.appendChild(node("span", "kind-tag", "subsystem"));
-      const row = node("div", "system-menu-row");
-      row.appendChild(link);
-      if (system.source) {
-        const source = SD.editor.sourceLink(system.source, 1);
-        source.classList.add("system-menu-source");
-        source.textContent = "source";
-        row.appendChild(source);
-      }
       if (system.id === config.systemId) {
-        row.classList.add("current");
+        link.classList.add("current");
         link.setAttribute("aria-current", "page");
       }
-      menu.appendChild(row);
+      menu.appendChild(link);
       links.push([link, system]);
     });
 
-    // The icon opens the menu as the button does.
-    const icon = el("system-icon");
-    icon.addEventListener("mousedown", (event) => event.stopPropagation());
-    icon.addEventListener("click", () => button.click());
     SD.popover(button, menu, {
       onOpen() {
         // The menu hangs below the system selector, whatever precedes it in the bar.

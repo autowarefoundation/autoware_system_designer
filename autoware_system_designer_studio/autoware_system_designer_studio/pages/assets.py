@@ -96,6 +96,7 @@ SHELL_SCRIPTS = (
     "js/shell/statusbar.js",
     "js/shell/popover.js",
     "js/shell/system_menu.js",
+    "js/shell/mode_matrix.js",
     "js/shell/shell.js",
     "js/widgets/controls.js",
     "js/widgets/terminal.js",

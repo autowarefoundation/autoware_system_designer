@@ -64,21 +64,22 @@ stylesheet per area; `pages/assets.py` declares the load order of each page.
 An activity of the workbench owns one view per slot, shown and hidden together: its options in the
 side panel, its content in the main area and, when it selects elements, the inspector. The rail
 lists the main views of every activity in captioned groups: Analyze, Launch, Monitor, Test, Experimental. The top bar holds the system
-selector, the mode, which every activity reads, and the debug level, then the launch bar; other selections
-live in the activity that uses them, as store keys mirrored in the URL. The system selector lists
-the systems of the site by package, each with its icon and the link to its definition file; a system opens on the rail item shown.
-The debug level, shown when the mode offers more than one, takes a level at or below the one the
+selector, which holds the mode, which every activity reads, and the debug level, then the launch bar; other selections
+live in the activity that uses them, as store keys mirrored in the URL. The system selector shows the
+system name and lists the systems of the site by package, each with its icon; a system opens on the rail item shown.
+The mode and debug level open a matrix of the modes by the debug levels, the debug columns shown when a mode
+offers more than one level, each marking what its level runs: debug nodes, debug topics over the domain bridges. A cell takes a level at or below the one the
 mode was built at (store key `debug`, empty for the built level): the node and logic diagrams fade
 what that level does not run, debug nodes and their links at `off`, the bridge entries carrying
 debug connections only at `local` and `off`, and a launch runs at it.
 
-| Activity | Rail items                                                   | Side panel                                                                                    | Main area                                                     |
-| -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | component list with depth per component, entity search, link loads, image download (PNG, SVG) | diagram canvas; inspector shows the selected element          |
-| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                                                                          | the view of the mode                                          |
-| Replay   | Replay                                                       | scope tree (`?scope=`)                                                                        | boundary, bag match, configuration, run (daemon)              |
-| E/E      | Wiring, Flows (`?ee=`)                                       | architecture, highlight, flows, environments                                                  | wiring or flows diagram; inspector shows the selected element |
-| Build    | Build                                                        | target, compute unit, start; job list (daemon)                                                | log of the selected job (`?job=`)                             |
+| Activity | Rail items                                                   | Side panel                                                                                    | Main area                                                                                     |
+| -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | component list with depth per component, entity search, link loads, image download (PNG, SVG) | diagram canvas; inspector shows the selected element, else the system and its definition file |
+| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                                                                          | the view of the mode                                                                          |
+| Replay   | Replay                                                       | scope tree (`?scope=`)                                                                        | boundary, bag match, configuration, run (daemon)                                              |
+| E/E      | Wiring, Flows (`?ee=`)                                       | architecture, highlight, flows, environments                                                  | wiring or flows diagram; inspector shows the selected element                                 |
+| Build    | Build                                                        | target, compute unit, start; job list (daemon)                                                | log of the selected job (`?job=`)                                                             |
 
 The E/E activity draws an E/E architecture the system is declared for (`?architecture=`) from the
 record in the system's `deployment.json`, laid out from the record alone. Devices hosting an

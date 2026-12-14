@@ -158,8 +158,7 @@ class Site:
     # -- pages -------------------------------------------------------------
 
     def _system_entries(self) -> list[dict[str, str]]:
-        """Every system of the site in selector order, its page and icon relative to the site root,
-        and its definition file.
+        """Every system of the site in selector order, its page and icon relative to the site root.
 
         Within a package the systems come first, then its subsystems.
         """
@@ -171,7 +170,6 @@ class Site:
                 "kind": e.kind,
                 "page": f"{system_dir(e)}/{WORKBENCH_PAGE}",
                 "icon": f"{system_dir(e)}/{ICON_FILE}",
-                "source": e.system_file,
             }
             for e in sorted(self.systems.values(), key=lambda e: (e.package, e.kind != TARGET_SYSTEM, e.name))
         ]
