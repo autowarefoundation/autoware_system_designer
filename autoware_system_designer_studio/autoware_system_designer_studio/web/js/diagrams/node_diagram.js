@@ -2694,12 +2694,17 @@
           (source.chain || []).forEach((id) =>
             this._applyPortHighlight(id, "orange", "downstream"),
           );
-          lines.push({ from: source.point, to: target });
+          const global = this._isGlobalPort(this.structurePorts.get(sourceId));
+          lines.push({ from: source.point, to: target, global });
           if (!via || seen.has(via.out)) return;
           seen.add(via.out);
           this._applyPortHighlight(via.in, "green", "upstream");
           this._applyPortHighlight(via.out, "orange", "downstream");
-          lines.push({ from: this.portAbsPos.get(via.out), to: portId });
+          lines.push({
+            from: this.portAbsPos.get(via.out),
+            to: portId,
+            global,
+          });
         });
       });
       if (!lines.length) return;
@@ -2834,10 +2839,21 @@
     _drawObservationLines(lines) {
       const overlay = this.globalOverlay;
       if (!overlay || !lines.length) return;
-      lines.forEach(({ from, to }) => {
+      const metrics = this._globalStarMetrics();
+      // A global topic is drawn straight, as its star is.
+      lines.forEach(({ from, to, global }) => {
         const target = this.portAbsPos.get(to);
         if (!target) return;
-        overlay.appendChild(this._observationCurve(from, target, "green"));
+        overlay.appendChild(
+          global
+            ? this._globalTopicLine(
+                this._pointAlong(from, target, from.r * 1.5),
+                this._pointAlong(target, from, target.r * 1.5),
+                metrics,
+                "green",
+              )
+            : this._observationCurve(from, target, "green"),
+        );
       });
     }
 
