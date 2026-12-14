@@ -218,14 +218,17 @@ def _is_observer(instance: "Instance") -> bool:
 def build_topic_table(root: "Instance") -> Tuple[List[TopicRecord], Dict[int, Any]]:
     """Published topics of the linked system, one record per publisher, and the port of each record.
 
-    Observer nodes, domain bridge processes and debug nodes the debug level turns off are left out,
-    as publishers and as readers.
+    Domain bridge processes and debug nodes the debug level turns off are left out, as publishers and
+    as readers. An observer node publishes its declared outputs and is no reader.
     """
     system_config = root.configuration
     nodes = [inst for inst in root.iter_tree() if inst.entity_type == "node"]
-    excluded = {id(node) for node in nodes if node.domain_bridge or _is_observer(node) or node.debug_off}
+    excluded = {id(node) for node in nodes if node.domain_bridge or node.debug_off}
     in_owners = {
-        id(port): node for node in nodes if id(node) not in excluded for port in node.link_manager.in_ports.values()
+        id(port): node
+        for node in nodes
+        if id(node) not in excluded and not _is_observer(node)
+        for port in node.link_manager.in_ports.values()
     }
 
     within: Dict[int, Set[str]] = {}
@@ -325,7 +328,12 @@ def apply_observations(root: "Instance") -> List[Dict[str, Any]]:
     results = []
     for node in observers:
         domain = unit_domains.get(node.compute_unit, "")
-        visible = [record for record in records if _visible(record, domain, bridged, root.debug_level, ports)]
+        # An observer never observes its own outputs.
+        visible = [
+            record
+            for record in records
+            if record.node != node.path and _visible(record, domain, bridged, root.debug_level, ports)
+        ]
         results.append(_observe(node, domain, visible, ports, bridged).record())
 
     if system_config.domain_bridges:

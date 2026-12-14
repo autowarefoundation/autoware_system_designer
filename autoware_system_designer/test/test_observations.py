@@ -377,6 +377,27 @@ def test_value_and_selection_in_one_set_are_rejected(tmp_path):
         _run(workspace, tmp_path)
 
 
+def test_outputs_of_an_observer_are_published_and_never_observed_by_itself(tmp_path):
+    workspace = stage_case("observation", tmp_path)
+    package = workspace / "observation_pkg"
+    diagnostics = "  - name: diagnostics\n    message_type: std_msgs/msg/String\n    global: /diagnostics\n"
+    _edit(package / "TopicMonitor.node.yaml", "publishers:\n", "publishers:\n" + diagnostics)
+    _edit(package / "Planner.node.yaml", "publishers:\n", "publishers:\n" + diagnostics)
+    _edit(
+        package / "Logging.parameter_set.yaml",
+        "      all:\n        - outputs_of:\n            namespace: /perception\n"
+        "        - not:\n            message_type: sensor_msgs/msg/Image\n",
+        "      topic: /diagnostics\n",
+    )
+    _edit(package / "Logging.parameter_set.yaml", "      topic: /planner/trajectory\n", "      topic: /diagnostics\n")
+    observations = _observations(_run(workspace, tmp_path), "default")
+    (recorded,) = observations["/logging/recorder"]["topics"]
+    assert recorded["topic"] == "/diagnostics"
+    assert sorted(p.rsplit("/output/", 1)[0] for p in recorded["publishers"]) == ["/logging/monitor", "/planner"]
+    (monitored,) = observations["/logging/monitor"]["topics"]
+    assert [p.rsplit("/output/", 1)[0] for p in monitored["publishers"]] == ["/planner"]
+
+
 def test_selection_across_domains_without_a_bridge_is_rejected(tmp_path):
     workspace = stage_case("observation", tmp_path)
     system = workspace / "observation_pkg" / "Observation.system.yaml"
