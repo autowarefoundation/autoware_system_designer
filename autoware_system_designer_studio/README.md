@@ -70,7 +70,7 @@ system name and lists the systems of the site by package, each with its icon; a 
 The mode and debug level open a matrix of the modes by the debug levels, the debug columns shown when a mode
 offers more than one level, each marking what its level runs: debug nodes, debug topics over the domain bridges. A cell takes a level at or below the one the
 mode was built at (store key `debug`, empty for the built level): the node and logic diagrams fade
-what that level does not run, debug nodes and their links at `off`, the bridge entries carrying
+what that level does not run, whether the mode was built at it or a launch lowers it, debug nodes and their links at `off`, the bridge entries carrying
 debug connections only at `local` and `off`, and a launch runs at it.
 
 | Activity | Rail items                                                   | Side panel                                                                                    | Main area                                                                                     |

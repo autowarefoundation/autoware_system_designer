@@ -272,14 +272,12 @@
       );
     }
 
-    // The diagrams fade what a debug level below the built one does not run.
+    // The diagrams fade what the shown debug level does not run, whether the
+    // mode was built at it or a launch lowers it.
     function applyDebugLevel() {
-      const lowered = SD.debugLevel?.lowered();
-      ["off", "local"].forEach((level) =>
-        container.classList.toggle(
-          `debug-level-${level}`,
-          !!lowered && SD.debugLevel.effective() === level,
-        ),
+      const level = SD.debugLevel?.effective();
+      ["off", "local"].forEach((name) =>
+        container.classList.toggle(`debug-level-${name}`, level === name),
       );
     }
     ["mode", "debug"].forEach((key) => store.onChange(key, applyDebugLevel));
