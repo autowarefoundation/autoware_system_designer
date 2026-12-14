@@ -1982,6 +1982,12 @@
           this.highlightBoundaryChain(outwardInPortIds, "upstream", "green");
         this.highlightObservationsIn(node.id);
         this.highlightObserversOf(node.id);
+        if (isBridge)
+          this.highlightObservationsVia(
+            [...(userData.in_ports || []), ...(userData.out_ports || [])].map(
+              (p) => String(p.unique_id),
+            ),
+          );
         if (outwardOutPortIds.length > 0)
           this.highlightBoundaryChain(
             outwardOutPortIds,
@@ -2253,6 +2259,8 @@
         this.highlightConnected(port.id);
         if (topicEntry) this.highlightGlobalTopic(topicEntry);
         if (portData.observed) this.highlightObservations([port.id]);
+        if (portData.domain_bridge)
+          this.highlightObservationsVia([port.id, portData.bridge_peer]);
       };
 
       if (port.labels) {
@@ -2660,7 +2668,8 @@
 
     // An observer input shares no link with the outputs it observes: a line
     // goes straight from each of them, as drawn, to the input.
-    // With `sourceFilter`, only the lines from the outputs it accepts.
+    // With `sourceFilter`, only the lines from the outputs it accepts, given
+    // each output and the observer input.
     highlightObservations(portIds, sourceFilter = null) {
       const lines = [];
       portIds.forEach((portId) => {
@@ -2668,20 +2677,21 @@
         if (!port?.observed || !this.portAbsPos.has(portId)) return;
         const sources = (port.connected_ids || [])
           .map(String)
-          .filter((id) => !sourceFilter || sourceFilter(id));
+          .filter((id) => !sourceFilter || sourceFilter(id, portId));
         if (!sources.length) return;
         this._applyPortHighlight(portId, "green", "upstream");
         const seen = new Set();
         sources.forEach((sourceId) => {
-          const source = this._drawnSourceOf(sourceId, port);
-          if (!source) return;
           const via = this._observedBridge(portId, port, sourceId);
           const target = via ? via.in : portId;
+          const source = this._drawnSourceOf(sourceId, port, target);
+          if (!source) return;
           const key = `${source.key}>${target}`;
           if (seen.has(key)) return;
           seen.add(key);
-          if (source.portId)
-            this._applyPortHighlight(source.portId, "orange", "downstream");
+          (source.chain || []).forEach((id) =>
+            this._applyPortHighlight(id, "orange", "downstream"),
+          );
           lines.push({ from: source.point, to: target });
           if (!via || seen.has(via.out)) return;
           seen.add(via.out);
@@ -2719,6 +2729,22 @@
       );
     }
 
+    // Observations carried through the drawn bridge ports `bridgePortIds`.
+    highlightObservationsVia(bridgePortIds) {
+      const ports = new Set(bridgePortIds.filter(Boolean).map(String));
+      const observers = [];
+      for (const [id, data] of this.elementData)
+        if (data?.observed && this.portAbsPos.has(id)) observers.push(id);
+      this.highlightObservations(observers, (sourceId, portId) => {
+        const via = this._observedBridge(
+          portId,
+          this.elementData.get(portId),
+          sourceId,
+        );
+        return !!via && (ports.has(via.in) || ports.has(via.out));
+      });
+    }
+
     // Observer inputs, as drawn, of the outputs of the nodes in box `boxId`.
     highlightObserversOf(boxId) {
       const inside = (sourceId) =>
@@ -2746,16 +2772,33 @@
 
     // Where an observed output shows: its port, else the boundary output of
     // the entity it feeds, else the gathered global output or the box of the
-    // nearest entity drawn holding its node.
-    _drawnSourceOf(portId, observerPort) {
+    // nearest entity drawn holding its node. A drawn port leaves through the
+    // boundary outputs it feeds of the entities not holding port `targetId`,
+    // the drawn ports it passes listed as its chain.
+    _drawnSourceOf(portId, observerPort, targetId) {
       let id = portId;
       const visited = new Set();
       while (id && !this.portAbsPos.has(id) && !visited.has(id)) {
         visited.add(id);
         id = this.outerPortOf.get(id);
       }
-      if (id && this.portAbsPos.has(id))
-        return { key: id, portId: id, point: this.portAbsPos.get(id) };
+      if (id && this.portAbsPos.has(id)) {
+        const chain = [id];
+        const targetBox = this.portToNode.get(String(targetId));
+        for (
+          let outer = this.outerPortOf.get(id);
+          outer &&
+          !visited.has(outer) &&
+          this.portAbsPos.has(outer) &&
+          !this._isWithin(targetBox, this.portToNode.get(outer));
+          outer = this.outerPortOf.get(outer)
+        ) {
+          visited.add(outer);
+          chain.push(outer);
+          id = outer;
+        }
+        return { key: id, portId: id, point: this.portAbsPos.get(id), chain };
+      }
       const port = this.structurePorts.get(portId) || {};
       const domain = this.portDomain.get(portId) || "";
       const topic = (port.topic || observerPort.topic || []).join("/");
@@ -2767,6 +2810,7 @@
             key: gathered,
             portId: gathered,
             point: this.portAbsPos.get(gathered),
+            chain: [gathered],
           };
         const box = this.boxAbsPos.get(owner);
         if (box)
