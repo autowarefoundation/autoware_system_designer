@@ -140,26 +140,56 @@
     (node.children || []).reduce((sum, child) => sum + graphElements(child), 0);
 
   // Layout engine answering a repeated input from the cache, with a copy the
-  // caller owns.
-  function cachedEngine(engine, build) {
+  // caller owns. `draftEngine` opens a second engine for draft layouts, or
+  // resolves to null.
+  function cachedEngine(engine, build, draftEngine) {
+    const keyOf = (graph, options) =>
+      graphElements(graph) < LAYOUT_CACHE_MIN_ELEMENTS
+        ? null
+        : layoutDigest(JSON.stringify([build, graph, options ?? null]));
+    const held = async (key) =>
+      pageLayouts.get(key) ?? (await storedLayout(key));
+    const keep = (key, laid) => {
+      pageLayouts.delete(key);
+      pageLayouts.set(key, laid);
+      if (pageLayouts.size > LAYOUT_CACHE_SIZE)
+        pageLayouts.delete(pageLayouts.keys().next().value);
+      return structuredClone(laid);
+    };
+    const run = async (key, graph, options) => {
+      const laid = await engine.layout(structuredClone(graph), options);
+      await storeLayout(key, laid);
+      return keep(key, laid);
+    };
+
     return {
       async layout(graph, options) {
-        if (graphElements(graph) < LAYOUT_CACHE_MIN_ELEMENTS)
-          return engine.layout(graph, options);
-        const key = await layoutDigest(
-          JSON.stringify([build, graph, options ?? null]),
-        );
+        const key = await keyOf(graph, options);
         if (!key) return engine.layout(graph, options);
-        let laid = pageLayouts.get(key) ?? (await storedLayout(key));
-        if (!laid) {
-          laid = await engine.layout(structuredClone(graph), options);
-          await storeLayout(key, laid);
-        }
-        pageLayouts.delete(key);
-        pageLayouts.set(key, laid);
-        if (pageLayouts.size > LAYOUT_CACHE_SIZE)
-          pageLayouts.delete(pageLayouts.keys().next().value);
-        return structuredClone(laid);
+        const laid = await held(key);
+        return laid ? keep(key, laid) : run(key, graph, options);
+      },
+
+      // Lays out as `layout` does. A layout that is not held may take long:
+      // `draftOptions` then lay the same graph out on the draft engine at the
+      // same time, and `onDraft` gets that layout if it is the first done.
+      async layoutWithDraft(graph, options, draftOptions, onDraft) {
+        const key = await keyOf(graph, options);
+        if (!key) return engine.layout(graph, options);
+        const laid = await held(key);
+        if (laid) return keep(key, laid);
+
+        let settled = false;
+        const final = run(key, graph, options).finally(() => {
+          settled = true;
+        });
+        draftEngine()
+          .then((draft) => draft?.layout(structuredClone(graph), draftOptions))
+          .then((drafted) => {
+            if (drafted && !settled) onDraft(drafted);
+          })
+          .catch(() => {});
+        return final;
       },
     };
   }
@@ -168,19 +198,32 @@
   // falls back to the page thread.
   const WORKER_PROBE_MS = 10000;
   let sharedEngine = null;
+  let workerScript = null;
 
-  // Engine laying out on a worker thread, so the page stays live through a
-  // long layout; null when the worker script or the worker is unavailable.
+  // Object URL of the verified worker script; null when it is unavailable.
+  function workerScriptUrl() {
+    workerScript ||= fetch(DiagramBase.CDN.elkWorker, {
+      integrity: DiagramBase.CDN.elkWorkerIntegrity,
+    })
+      .then(async (response) =>
+        response.ok
+          ? URL.createObjectURL(
+              new Blob([await response.text()], { type: "text/javascript" }),
+            )
+          : null,
+      )
+      .catch(() => null);
+    return workerScript;
+  }
+
+  // Engine laying out on a worker thread of its own, so the page stays live
+  // through a long layout; null when the worker script or the worker is
+  // unavailable.
   async function workerEngine(Elk) {
     let engine = null;
     try {
-      const response = await fetch(DiagramBase.CDN.elkWorker, {
-        integrity: DiagramBase.CDN.elkWorkerIntegrity,
-      });
-      if (!response.ok) return null;
-      const url = URL.createObjectURL(
-        new Blob([await response.text()], { type: "text/javascript" }),
-      );
+      const url = await workerScriptUrl();
+      if (!url) return null;
       engine = new Elk({ workerFactory: () => new Worker(url) });
       let timer;
       const answered = await Promise.race([
@@ -198,11 +241,20 @@
     return null;
   }
 
-  // One engine for every diagram of the page.
+  // One engine for every diagram of the page. Drafts run on a second worker,
+  // started with the first draft, and only next to a worker engine: on the
+  // page thread a draft would hold the layout it stands in for.
   function layoutEngine(Elk) {
-    sharedEngine ||= workerEngine(Elk).then((engine) =>
-      cachedEngine(engine || new Elk(), DiagramBase.CDN.elk),
-    );
+    sharedEngine ||= workerEngine(Elk).then((engine) => {
+      let draft = null;
+      const draftEngine = () =>
+        (draft ||= engine ? workerEngine(Elk) : Promise.resolve(null));
+      return cachedEngine(
+        engine || new Elk(),
+        DiagramBase.CDN.elk,
+        draftEngine,
+      );
+    });
     return sharedEngine;
   }
 

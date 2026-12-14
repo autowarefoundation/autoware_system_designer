@@ -140,6 +140,8 @@
       this.grouping = "node";
       this.colorBy = "owner";
       this.showUnlinked = false;
+      // Compact node placement of the drawing's top level.
+      this.compact = false;
       this.traceMode = "both";
       this.legendOpen = false;
       this.selectedId = null;
@@ -648,9 +650,13 @@
         // Every edge still runs left to right, so the horizontal axis reads as
         // causal order; the strategy picks the layer that keeps it shortest.
         "org.eclipse.elk.layered.layering.strategy": "NETWORK_SIMPLEX",
-        // Placement minimizes the vertical run of the links, so a long chain
-        // stays level instead of stepping down at each box.
-        "org.eclipse.elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+        // Compact placement minimizes the vertical run of the links, so a
+        // long chain stays level; it takes several times longer on a large
+        // graph. The other one steps a chain down by the port offset of each
+        // box.
+        "org.eclipse.elk.layered.nodePlacement.strategy": this.compact
+          ? "NETWORK_SIMPLEX"
+          : "LINEAR_SEGMENTS",
         "org.eclipse.elk.spacing.nodeNode": String(VIEW.nodeSpacing),
         "org.eclipse.elk.layered.spacing.nodeNodeBetweenLayers": String(
           VIEW.layerSpacing,
@@ -677,14 +683,115 @@
       };
     }
 
-    async layoutAndRender() {
+    // The same drawing rules without the compact placement.
+    draftLayoutOptions() {
+      return {
+        ...this.layoutOptions(),
+        "org.eclipse.elk.layered.nodePlacement.strategy": "LINEAR_SEGMENTS",
+      };
+    }
+
+    // A compact layout that takes long is preceded by a draft of it. A layout
+    // that replaces a standing drawing, the draft or with `replace` the one
+    // drawn before, keeps the selection and the place the view was at. A newer
+    // call takes the drawing over from one still laying out.
+    async layoutAndRender(replace = false) {
+      const turn = (this.layoutTurn = (this.layoutTurn || 0) + 1);
       this.maxStep = 0;
       this.buildView();
-      const graph = await this.layoutView();
+      const show = (graph) => {
+        this.linkLength = this.measureLinks(graph);
+        this.currentGraph = graph;
+        this.render(graph);
+        this.fitToScreen();
+        this.fitTransform = { ...this.transform };
+      };
+      let standing = replace && !!this.currentGraph;
+      if (this.compact) this._setStatus("compacting…");
+      const graph = await this.layoutView(
+        this.compact && !standing
+          ? (draft) => {
+              if (turn !== this.layoutTurn) return;
+              standing = true;
+              show(draft);
+              this._setStatus("draft layout · compacting…");
+            }
+          : null,
+      );
+      if (turn !== this.layoutTurn) return;
+      if (!standing) return show(graph);
+
+      const moved = ["x", "y", "k"].some(
+        (key) => this.transform[key] !== this.fitTransform?.[key],
+      );
+      const anchor = moved ? this._viewAnchor(this.currentGraph) : null;
       this.linkLength = this.measureLinks(graph);
       this.currentGraph = graph;
-      this.render(graph);
-      this.fitToScreen();
+      this.redraw();
+      if (anchor) this._restoreViewAnchor(graph, anchor);
+      else {
+        this.fitToScreen();
+        this.fitTransform = { ...this.transform };
+      }
+    }
+
+    // Drawing position of every row of a laid-out graph.
+    _rowPositions(graph) {
+      const at = new Map();
+      const walk = (node, ox, oy) => {
+        const x = ox + (node.x || 0);
+        const y = oy + (node.y || 0);
+        if (this.vertices.has(node.id)) at.set(node.id, { x, y });
+        (node.children || []).forEach((child) => walk(child, x, y));
+      };
+      walk(graph, 0, 0);
+      return at;
+    }
+
+    // The row the view is held by and where the view shows it: the selected
+    // row when it is in view, else the row nearest the middle of the view.
+    _viewAnchor(graph) {
+      const view = this.container.getBoundingClientRect();
+      const { x, y, k } = this.transform;
+      const rows = this._rowPositions(graph);
+      const shown = (id, at) => ({ id, x: at.x * k + x, y: at.y * k + y });
+
+      const selectedId = this.selectedVertexId ?? this.selectedId;
+      const selected = rows.has(selectedId)
+        ? shown(selectedId, rows.get(selectedId))
+        : null;
+      if (
+        selected &&
+        selected.x >= 0 &&
+        selected.x <= view.width &&
+        selected.y >= 0 &&
+        selected.y <= view.height
+      )
+        return selected;
+
+      const middle = {
+        x: (view.width / 2 - x) / k,
+        y: (view.height / 2 - y) / k,
+      };
+      let anchor = null;
+      let nearest = Infinity;
+      rows.forEach((at, id) => {
+        const distance = Math.hypot(at.x - middle.x, at.y - middle.y);
+        if (distance >= nearest) return;
+        nearest = distance;
+        anchor = shown(id, at);
+      });
+      return anchor;
+    }
+
+    // Moves the view so the anchor row of `graph` is shown where it was.
+    _restoreViewAnchor(graph, anchor) {
+      const at = this._rowPositions(graph).get(anchor.id);
+      if (!at) return this.fitToScreen();
+      this.graphBBox = this.zoomLayer.getBBox();
+      this.transform.x = anchor.x - at.x * this.transform.k;
+      this.transform.y = anchor.y - at.y * this.transform.k;
+      this.updateTransform();
     }
 
     // Each box is laid out on its own, then the boxes and the rows outside them
@@ -692,12 +799,9 @@
     // is read box to box, and inside a box by the triggers its own events share.
     // The boxes carry the crossing links on ports pinned to the row each one
     // belongs to. With no box at all this collapses to one pass over the rows.
-    async layoutView() {
-      if (!this.groups.size) {
-        return this.elk.layout(this.buildFlatGraph(), {
-          layoutOptions: this.layoutOptions(),
-        });
-      }
+    async layoutView(onDraft = null) {
+      if (!this.groups.size)
+        return this._layoutOuter(this.buildFlatGraph(), onDraft);
 
       const groupIdOf = (vertexId) => {
         const key = this.vertices.get(vertexId).groupKey;
@@ -738,44 +842,53 @@
 
       // The boxes go into the second pass without their content, so the pass
       // places them without relaying out what they hold.
-      const laid = await this.elk.layout(
-        {
-          id: "logic-view",
-          children: [...groups.map((group) => group.box), ...free],
-          edges: crossing.map((edge) =>
-            this.edgeLink(
-              edge,
-              portOf.get(edge.id).source,
-              portOf.get(edge.id).target,
-            ),
-          ),
-        },
-        { layoutOptions: this.layoutOptions() },
-      );
-
       const contentOf = new Map(
         groups.map((group) => [group.box.id, group.content]),
       );
-      (laid.children || []).forEach((box) => {
-        const content = contentOf.get(box.id);
-        if (!content) return;
-        box.children = content.children;
-        box.edges = content.edges;
-      });
-      return laid;
+      const outer = {
+        id: "logic-view",
+        children: [...groups.map((group) => group.box), ...free],
+        edges: crossing.map((edge) =>
+          this.edgeLink(
+            edge,
+            portOf.get(edge.id).source,
+            portOf.get(edge.id).target,
+          ),
+        ),
+      };
+      const withContent = (laid) => {
+        (laid.children || []).forEach((box) => {
+          const content = contentOf.get(box.id);
+          if (!content) return;
+          box.children = content.children;
+          box.edges = content.edges;
+        });
+        return laid;
+      };
+      return withContent(
+        await this._layoutOuter(
+          outer,
+          onDraft && ((draft) => onDraft(withContent(draft))),
+        ),
+      );
+    }
+
+    // Lays out the drawing's top level; `onDraft` may get a draft of it first.
+    _layoutOuter(graph, onDraft) {
+      const options = { layoutOptions: this.layoutOptions() };
+      if (!onDraft) return this.elk.layout(graph, options);
+      return this.elk.layoutWithDraft(
+        graph,
+        options,
+        { layoutOptions: this.draftLayoutOptions() },
+        onDraft,
+      );
     }
 
     // Mean straight-line distance between the rows a link joins: what a cut into
     // boxes costs, in the unit the drawing is read in.
     measureLinks(graph) {
-      const at = new Map();
-      const walk = (node, ox, oy) => {
-        const x = ox + (node.x || 0);
-        const y = oy + (node.y || 0);
-        if (this.vertices.has(node.id)) at.set(node.id, { x, y });
-        (node.children || []).forEach((child) => walk(child, x, y));
-      };
-      walk(graph, 0, 0);
+      const at = this._rowPositions(graph);
 
       let total = 0;
       let counted = 0;
@@ -1835,6 +1948,13 @@
             await this.layoutAndRender();
           },
         ),
+      );
+
+      bar.appendChild(
+        toggle("compact layout", this.compact, async (checked) => {
+          this.compact = checked;
+          await this.layoutAndRender(true);
+        }),
       );
 
       bar.appendChild(this.buildRootPicker());
