@@ -246,6 +246,7 @@
         // nodes publish and subscribe.
         if (instance.children?.length > 0 && depth >= limit)
           instance = this._withInnerGlobalPorts(instance);
+        instance = this._withObservedSummary(instance);
 
         const nodeId = String(instance.unique_id);
         const style = this._styleOf(nodeId);
@@ -452,26 +453,28 @@
           },
         });
       };
-      for (const [portId, data] of this.elementData) {
-        if (!data?.observed || !this.portToNode.has(portId)) continue;
-        const target = this.portToNode.get(portId);
-        (data.connected_ids || []).forEach((sourceId) => {
-          const source = drawnBox(this.portOwner.get(String(sourceId)));
-          // An output of another domain reaches the observer through its bridge.
-          const from = this.portDomain.get(String(sourceId));
-          const to = this.portDomain.get(String(portId));
-          const pair =
-            from && to && from !== to && data.topic?.length
-              ? this.bridgePairs.get(
-                  `${from}\u0000${to}\u0000/${data.topic.join("/")}`,
-                )
-              : null;
-          const bridge = pair && this.portToNode.get(pair.in);
-          if (bridge) {
-            place(source, bridge);
-            place(bridge, target);
-          } else place(source, target);
-        });
+      for (const [drawnId, drawnData] of this.elementData) {
+        if (!drawnData?.observed || !this.portToNode.has(drawnId)) continue;
+        const target = this.portToNode.get(drawnId);
+        this._observedMembers(drawnId).forEach(({ id: portId, data }) =>
+          (data.connected_ids || []).forEach((sourceId) => {
+            const source = drawnBox(this.portOwner.get(String(sourceId)));
+            // An output of another domain reaches the observer through its bridge.
+            const from = this.portDomain.get(String(sourceId));
+            const to = this.portDomain.get(String(portId));
+            const pair =
+              from && to && from !== to && data.topic?.length
+                ? this.bridgePairs.get(
+                    `${from}\u0000${to}\u0000/${data.topic.join("/")}`,
+                  )
+                : null;
+            const bridge = pair && this.portToNode.get(pair.in);
+            if (bridge) {
+              place(source, bridge);
+              place(bridge, target);
+            } else place(source, target);
+          }),
+        );
       }
     }
 
@@ -965,6 +968,40 @@
         in_ports: [...(instance.in_ports || []), ...inPorts],
         out_ports: [...(instance.out_ports || []), ...outPorts],
       };
+    }
+
+    // Copy of a box whose observer inputs show as one port standing for all
+    // of them; the box keeps a single observer input as it is.
+    _withObservedSummary(instance) {
+      const ports = instance.in_ports || [];
+      const observed = ports.filter((port) => port.observed && port.unique_id);
+      if (observed.length < 2) return instance;
+      return {
+        ...instance,
+        in_ports: [
+          ...ports.filter((port) => !observed.includes(port)),
+          {
+            unique_id: `__observed_summary__${instance.unique_id}`,
+            name: `observed ×${observed.length}`,
+            msg_type: "observed topics",
+            observed: true,
+            observed_members: observed,
+            port_path: instance.path || "",
+          },
+        ],
+      };
+    }
+
+    // Observer inputs drawn port `portId` stands for, with their data.
+    _observedMembers(portId) {
+      const data = this.elementData.get(String(portId));
+      if (!data?.observed) return [];
+      return data.observed_members
+        ? data.observed_members.map((member) => ({
+            id: String(member.unique_id),
+            data: member,
+          }))
+        : [{ id: String(portId), data }];
     }
 
     // A remap owns the topic of the port it rewrites, so it takes the global key's
@@ -1704,6 +1741,7 @@
     }
 
     renderNodeDiagram(graph) {
+      this._closeObservationPopup();
       this.globalOverlay = null;
       this.activeGlobalTopics = [];
       this.activeObservations = [];
@@ -2009,6 +2047,12 @@
             "downstream",
             "orange",
           );
+        if (this.activeObservations.length)
+          this.updateInfoPanel(
+            { ...userData, observations: this.observationList() },
+            isBridge ? "Domain bridge" : "Node",
+            userData,
+          );
       };
 
       return rect;
@@ -2276,6 +2320,11 @@
         if (portData.observed) this.highlightObservations([port.id]);
         if (portData.domain_bridge)
           this.highlightObservationsVia([port.id, portData.bridge_peer]);
+        if (portData.observed && this.activeObservations.length)
+          this.updateInfoPanel(
+            { ...portData, observations: this.observationList() },
+            "Port",
+          );
       };
 
       if (port.labels) {
@@ -2419,6 +2468,7 @@
       this.nodeConnectionDirections.clear();
       this.activeGlobalTopics = [];
       this.activeObservations = [];
+      this._closeObservationPopup();
       if (this.globalOverlay) this.globalOverlay.replaceChildren();
 
       const scope = this.currentSvgRoot || this.container;
@@ -2684,41 +2734,62 @@
     // An observer input shares no link with the outputs it observes: a line
     // goes straight from each of them, as drawn, to the input.
     // With `sourceFilter`, only the lines from the outputs it accepts, given
-    // each output and the observer input.
-    highlightObservations(portIds, sourceFilter = null) {
+    // each output and the observer input. `tone` is the side of the selection:
+    // green when it is the observer, orange when it is what is observed.
+    highlightObservations(portIds, sourceFilter = null, tone = "green") {
+      const direction = tone === "green" ? "upstream" : "downstream";
       const lines = [];
       portIds.forEach((portId) => {
-        const port = this.elementData.get(portId);
-        if (!port?.observed || !this.portAbsPos.has(portId)) return;
-        const sources = (port.connected_ids || [])
-          .map(String)
-          .filter((id) => !sourceFilter || sourceFilter(id, portId));
-        if (!sources.length) return;
-        this._applyPortHighlight(portId, "green", "upstream");
+        if (!this.portAbsPos.has(portId)) return;
         const seen = new Set();
-        sources.forEach((sourceId) => {
-          const via = this._observedBridge(portId, port, sourceId);
-          const target = via ? via.in : portId;
-          const source = this._drawnSourceOf(sourceId, port, target);
-          if (!source) return;
-          const key = `${source.key}>${target}`;
-          if (seen.has(key)) return;
-          seen.add(key);
-          (source.chain || []).forEach((id) =>
-            this._applyPortHighlight(id, "orange", "downstream"),
-          );
-          const global = this._isGlobalPort(this.structurePorts.get(sourceId));
-          lines.push({ from: source.point, to: target, global });
-          if (!via || seen.has(via.out)) return;
-          seen.add(via.out);
-          this._applyPortHighlight(via.in, "green", "upstream");
-          this._applyPortHighlight(via.out, "orange", "downstream");
-          lines.push({
-            from: this.portAbsPos.get(via.out),
-            to: portId,
-            global,
-          });
-        });
+        this._observedMembers(portId).forEach(
+          ({ id: memberId, data: port }) => {
+            const topic = port.topic?.length
+              ? `/${port.topic.join("/")}`
+              : port.name || "";
+            (port.connected_ids || [])
+              .map(String)
+              .filter((id) => !sourceFilter || sourceFilter(id, memberId, port))
+              .forEach((sourceId) => {
+                const via = this._observedBridge(memberId, port, sourceId);
+                const target = via ? via.in : portId;
+                const source = this._drawnSourceOf(sourceId, port, target);
+                if (!source) return;
+                this._applyPortHighlight(portId, tone, direction);
+                const key = `${source.key}>${target}>${topic}`;
+                if (seen.has(key)) return;
+                seen.add(key);
+                (source.chain || []).forEach((id) =>
+                  this._applyPortHighlight(id, tone, direction),
+                );
+                const global = this._isGlobalPort(
+                  this.structurePorts.get(sourceId),
+                );
+                lines.push({
+                  from: source.point,
+                  fromBox: source.portId
+                    ? this.portToNode.get(source.portId)
+                    : source.key,
+                  to: target,
+                  global,
+                  topic,
+                  tone,
+                });
+                if (!via || seen.has(`${via.out}>${topic}`)) return;
+                seen.add(`${via.out}>${topic}`);
+                this._applyPortHighlight(via.in, tone, direction);
+                this._applyPortHighlight(via.out, tone, direction);
+                lines.push({
+                  from: this.portAbsPos.get(via.out),
+                  fromBox: this.portToNode.get(via.out),
+                  to: portId,
+                  global,
+                  topic,
+                  tone,
+                });
+              });
+          },
+        );
       });
       if (!lines.length) return;
       this.activeObservations = this.activeObservations.concat(lines);
@@ -2755,12 +2826,8 @@
       const observers = [];
       for (const [id, data] of this.elementData)
         if (data?.observed && this.portAbsPos.has(id)) observers.push(id);
-      this.highlightObservations(observers, (sourceId, portId) => {
-        const via = this._observedBridge(
-          portId,
-          this.elementData.get(portId),
-          sourceId,
-        );
+      this.highlightObservations(observers, (sourceId, memberId, member) => {
+        const via = this._observedBridge(memberId, member, sourceId);
         return !!via && (ports.has(via.in) || ports.has(via.out));
       });
     }
@@ -2772,7 +2839,7 @@
       const observers = [];
       for (const [id, data] of this.elementData)
         if (data?.observed && this.portAbsPos.has(id)) observers.push(id);
-      this.highlightObservations(observers, inside);
+      this.highlightObservations(observers, inside, "orange");
     }
 
     // Drawn bridge pair carrying observed output `sourceId` of another domain
@@ -2849,25 +2916,312 @@
       return null;
     }
 
+    // Observations gather per source component: the outermost box around
+    // the source not holding the observer gets one badge, the observer box
+    // one inlet, and one curve joins each pair. A source inside the observer
+    // box keeps its own line. Each badge lists its topics on click.
+    _observationGroups(lines) {
+      const components = new Map();
+      const inlets = new Map();
+      const direct = new Map();
+      const entryOf = (map, key, make) => {
+        if (!map.has(key)) map.set(key, make());
+        return map.get(key);
+      };
+      lines.forEach((line) => {
+        const target = this.portAbsPos.get(line.to);
+        if (!target) return;
+        const targetBox = this.portToNode.get(String(line.to));
+        const component = this._observedComponent(line.fromBox, targetBox);
+        if (!component || !this.boxAbsPos.has(targetBox)) {
+          direct.set(`${line.tone}|${line.from.x},${line.from.y}|${line.to}`, {
+            ...line,
+            target,
+          });
+          return;
+        }
+        const source = entryOf(components, `${line.tone}|${component}`, () => ({
+          box: component,
+          tone: line.tone,
+          rows: new Map(),
+        }));
+        source.rows.set(`${line.topic}|${targetBox}`, {
+          name: line.topic,
+          path: this._boxName(targetBox),
+          inlet: `${line.tone}|${targetBox}`,
+        });
+        const inlet = entryOf(inlets, `${line.tone}|${targetBox}`, () => ({
+          box: targetBox,
+          tone: line.tone,
+          ports: new Set(),
+          rows: new Map(),
+        }));
+        inlet.ports.add(line.to);
+        inlet.rows.set(`${line.topic}|${component}`, {
+          name: line.topic,
+          path: this._boxName(component),
+        });
+      });
+      return { components, inlets, direct: [...direct.values()] };
+    }
+
     _drawObservationLines(lines) {
       const overlay = this.globalOverlay;
       if (!overlay || !lines.length) return;
       const metrics = this._globalStarMetrics();
-      // A global topic is drawn straight, as its star is.
-      lines.forEach(({ from, to, global }) => {
-        const target = this.portAbsPos.get(to);
-        if (!target) return;
-        overlay.appendChild(
-          global
-            ? this._globalTopicLine(
-                this._pointAlong(from, target, from.r * 1.5),
-                this._pointAlong(target, from, target.r * 1.5),
-                metrics,
-                "green",
-              )
-            : this._observationCurve(from, target, "green"),
-        );
+      const { components, inlets, direct } = this._observationGroups(lines);
+
+      direct.forEach(({ from, target, global, tone }) => {
+        const line = global
+          ? this._globalTopicLine(
+              this._pointAlong(from, target, from.r * 1.5),
+              this._pointAlong(target, from, target.r * 1.5),
+              metrics,
+              tone,
+            )
+          : this._observationCurve(from, target, tone);
+        line.classList.add("observation-line");
+        overlay.appendChild(line);
       });
+
+      const radius = metrics.hubRadius;
+      const topicCount = (rows) =>
+        new Set([...rows.values()].map((row) => row.name)).size;
+      // A curve meets a badge at its rim; `r` is what the curve keeps clear.
+      const rim = (count) =>
+        (this._badgeSize(count, metrics).width / 2 + metrics.lineWidth * 2) /
+        1.5;
+      const sourcePoint = (entry) => {
+        const box = this.boxAbsPos.get(entry.box);
+        return {
+          x: box.x + box.width,
+          y: box.y + Math.min(box.height / 2, radius * 3),
+          r: rim(topicCount(entry.rows)),
+          side: "EAST",
+        };
+      };
+      // One target port takes the inlet beside it, several the box edge.
+      const inletPoint = (inlet) => {
+        const r = rim(topicCount(inlet.rows));
+        if (inlet.ports.size === 1) {
+          const port = this.portAbsPos.get([...inlet.ports][0]);
+          return {
+            x: port.x - (port.r || 0) * 1.5 - r * 1.5,
+            y: port.y,
+            r,
+            side: "WEST",
+          };
+        }
+        const box = this.boxAbsPos.get(inlet.box);
+        return {
+          x: box.x,
+          y: box.y + Math.min(box.height / 2, radius * 3),
+          r,
+          side: "WEST",
+        };
+      };
+      const inletPoints = new Map();
+      inlets.forEach((inlet, key) => inletPoints.set(key, inletPoint(inlet)));
+
+      const badges = [];
+      components.forEach((entry) => {
+        const from = sourcePoint(entry);
+        const reached = new Set(
+          [...entry.rows.values()].map((row) => row.inlet),
+        );
+        reached.forEach((key) => {
+          const curve = this._observationCurve(
+            from,
+            inletPoints.get(key),
+            entry.tone,
+          );
+          curve.classList.add("observation-line");
+          overlay.appendChild(curve);
+        });
+        const topics = new Set([...entry.rows.values()].map((r) => r.name));
+        badges.push({
+          point: from,
+          tone: entry.tone,
+          count: topics.size,
+          title: `Observed from ${this._boxName(entry.box)}`,
+          rows: [...entry.rows.values()],
+        });
+      });
+      inlets.forEach((inlet, key) => {
+        const topics = new Set([...inlet.rows.values()].map((r) => r.name));
+        badges.push({
+          point: inletPoints.get(key),
+          tone: inlet.tone,
+          count: topics.size,
+          title: `Observed by ${this._boxName(inlet.box)}`,
+          rows: [...inlet.rows.values()],
+        });
+      });
+      badges.forEach((badge) =>
+        this._appendObservationBadge(overlay, badge, metrics),
+      );
+    }
+
+    // Topics of the drawn observations, grouped by the box at the far side
+    // of the selection, for the inspector.
+    observationList() {
+      const { components, direct } = this._observationGroups(
+        this.activeObservations,
+      );
+      const groups = new Map();
+      const add = (title, row) => {
+        if (!groups.has(title)) groups.set(title, new Map());
+        groups.get(title).set(`${row.name}|${row.path}`, row);
+      };
+      components.forEach((entry) =>
+        entry.rows.forEach((row) =>
+          entry.tone === "orange"
+            ? add(`Observed by ${row.path}`, {
+                name: row.name,
+                path: this._boxName(entry.box),
+              })
+            : add(`Observed from ${this._boxName(entry.box)}`, {
+                name: row.name,
+                path: row.path,
+              }),
+        ),
+      );
+      direct.forEach((line) => {
+        const observer = this._boxName(this.portToNode.get(String(line.to)));
+        add(`Observed by ${observer}`, {
+          name: line.topic,
+          path: this._boxName(line.fromBox),
+        });
+      });
+      return [...groups.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([title, rows]) => ({
+          title,
+          entries: [...rows.values()].sort((a, b) =>
+            a.name.localeCompare(b.name),
+          ),
+        }));
+    }
+
+    // Outermost box holding `fromBox` that does not hold `targetBox`.
+    _observedComponent(fromBox, targetBox) {
+      if (!fromBox || !targetBox || this._isWithin(targetBox, fromBox))
+        return null;
+      let at = fromBox;
+      for (
+        let parent = this.parentOf.get(at);
+        parent &&
+        this.boxAbsPos.has(parent) &&
+        !this._isWithin(targetBox, parent);
+        parent = this.parentOf.get(parent)
+      )
+        at = parent;
+      return this.boxAbsPos.has(at) ? at : null;
+    }
+
+    _boxName(boxId) {
+      const data = this.elementData.get(boxId) || {};
+      return data.name || data.label || boxId || "";
+    }
+
+    _appendObservationBadge(overlay, badge, metrics) {
+      const { point, count, title, tone } = badge;
+      const color = this.colorPresets[tone].edge;
+      const background = this.isDarkMode()
+        ? this.styleDefaults.dark.rootBg
+        : this.styleDefaults.light.rootBg;
+      const g = document.createElementNS(SVG_NS, "g");
+      g.classList.add("observation-badge");
+      const tip = document.createElementNS(SVG_NS, "title");
+      tip.textContent = `${title}: ${count} topics`;
+      g.appendChild(tip);
+      const { width, height, fontSize } = this._badgeSize(count, metrics);
+      const text = String(count);
+      const rect = document.createElementNS(SVG_NS, "rect");
+      rect.setAttribute("x", point.x - width / 2);
+      rect.setAttribute("y", point.y - height / 2);
+      rect.setAttribute("width", width);
+      rect.setAttribute("height", height);
+      rect.setAttribute("rx", height / 2);
+      rect.style.fill = background;
+      rect.style.stroke = color;
+      rect.style.strokeWidth = metrics.lineWidth + "px";
+      g.appendChild(rect);
+      const label = document.createElementNS(SVG_NS, "text");
+      label.setAttribute("x", point.x);
+      label.setAttribute("y", point.y);
+      label.textContent = text;
+      label.classList.add("global-topic-label");
+      label.style.fontSize = fontSize + "px";
+      label.style.fill = color;
+      g.appendChild(label);
+      g.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this._showObservationPopup(e, badge);
+      });
+      overlay.appendChild(g);
+    }
+
+    _badgeSize(count, metrics) {
+      const fontSize = metrics.fontSize * 0.9;
+      const height = fontSize * 1.6;
+      const width = Math.max(
+        height,
+        this.measureTextWidth(String(count), fontSize) + fontSize,
+      );
+      return { width, height, fontSize };
+    }
+
+    // Floating list of the topics a badge stands for.
+    _showObservationPopup(event, { title, rows }) {
+      this._closeObservationPopup();
+      const popup = document.createElement("div");
+      popup.className = "observation-popup";
+      popup.addEventListener("click", (e) => e.stopPropagation());
+      popup.addEventListener("wheel", (e) => e.stopPropagation());
+      const head = document.createElement("div");
+      head.className = "observation-popup-title";
+      head.textContent = `${title} (${new Set(rows.map((r) => r.name)).size})`;
+      const close = document.createElement("button");
+      close.className = "observation-popup-close";
+      close.textContent = "×";
+      close.addEventListener("click", () => this._closeObservationPopup());
+      head.appendChild(close);
+      popup.appendChild(head);
+      const list = document.createElement("div");
+      list.className = "observation-popup-list";
+      [...rows]
+        .sort(
+          (a, b) =>
+            a.name.localeCompare(b.name) || a.path.localeCompare(b.path),
+        )
+        .forEach((row) => {
+          const entry = document.createElement("div");
+          entry.className = "observation-popup-row";
+          const name = document.createElement("div");
+          name.className = "observation-popup-topic";
+          name.textContent = row.name;
+          const path = document.createElement("div");
+          path.className = "observation-popup-path";
+          path.textContent = row.path;
+          entry.append(name, path);
+          list.appendChild(entry);
+        });
+      popup.appendChild(list);
+      popup.style.left = `${event.clientX + 8}px`;
+      popup.style.top = `${event.clientY + 8}px`;
+      document.body.appendChild(popup);
+      const bounds = popup.getBoundingClientRect();
+      if (bounds.right > window.innerWidth)
+        popup.style.left = `${Math.max(0, window.innerWidth - bounds.width - 8)}px`;
+      if (bounds.bottom > window.innerHeight)
+        popup.style.top = `${Math.max(0, window.innerHeight - bounds.height - 8)}px`;
+      this.observationPopup = popup;
+    }
+
+    _closeObservationPopup() {
+      this.observationPopup?.remove();
+      this.observationPopup = null;
     }
 
     // Curve leaving `from` and entering `to` along the outward normal of the

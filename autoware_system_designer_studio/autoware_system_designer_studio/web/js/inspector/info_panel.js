@@ -23,6 +23,8 @@
     "parameters",
     "topic",
     "global_topic",
+    "observations",
+    "observed_members",
     "event",
     "chain",
     "latency",
@@ -132,6 +134,29 @@
     }
     if (!groups.length) return null;
     return card(`Global Topic ${globalTopic.topic}`, ...groups);
+  }
+
+  // Topics an observation selection reads, grouped by the box at the far side.
+  function observationsCard(groups) {
+    if (!groups.length) return null;
+    const count = new Set(
+      groups.flatMap((group) => group.entries.map((entry) => entry.name)),
+    ).size;
+    return card(
+      `Observations (${count} topics)`,
+      ...groups.map((group) => {
+        const box = element("div", "info-group");
+        box.appendChild(element("div", "info-subtitle", group.title));
+        group.entries.forEach((peer) => {
+          const entry = element("div", "port-entry");
+          entry.appendChild(element("div", "port-name", peer.name));
+          if (peer.path)
+            entry.appendChild(element("div", "port-type", peer.path));
+          box.appendChild(entry);
+        });
+        return box;
+      }),
+    );
   }
 
   // One event of the trigger graph: what fires it, at what declared rate and,
@@ -553,6 +578,7 @@
           )
         : null,
       data.global_topic ? globalTopicCard(data.global_topic) : null,
+      data.observations ? observationsCard(data.observations) : null,
       data.event ? eventCard(data.event) : null,
       data.latency ? latencyCard(data.latency) : null,
       data.measurement ? measurementCard(data.measurement) : null,
