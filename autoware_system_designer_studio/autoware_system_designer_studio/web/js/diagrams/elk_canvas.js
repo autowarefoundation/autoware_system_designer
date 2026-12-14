@@ -49,6 +49,163 @@
     queue: "queue",
   };
 
+  // Laid-out graphs keyed by a digest of the layout input and the engine
+  // build: held for the page, and stored across visits, up to
+  // LAYOUT_CACHE_SIZE entries each, the least recently used dropped first.
+  // Only a graph of LAYOUT_CACHE_MIN_ELEMENTS boxes, ports and links or more
+  // is kept. Without a digest or a store the layout runs every time.
+  const LAYOUT_CACHE_DB = "asd-layout-cache";
+  const LAYOUT_CACHE_STORE = "layouts";
+  const LAYOUT_CACHE_SIZE = 40;
+  const LAYOUT_CACHE_MIN_ELEMENTS = 200;
+  const pageLayouts = new Map();
+  let layoutStore = null;
+
+  function openLayoutStore() {
+    layoutStore ||= new Promise((resolve) => {
+      try {
+        const request = indexedDB.open(LAYOUT_CACHE_DB, 1);
+        request.onupgradeneeded = () =>
+          request.result
+            .createObjectStore(LAYOUT_CACHE_STORE)
+            .createIndex("used", "used");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+    return layoutStore;
+  }
+
+  function storeRequest(db, mode, run) {
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(LAYOUT_CACHE_STORE, mode);
+        const request = run(tx.objectStore(LAYOUT_CACHE_STORE));
+        tx.oncomplete = () => resolve(request?.result ?? null);
+        tx.onerror = tx.onabort = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  async function layoutDigest(text) {
+    if (!globalThis.crypto?.subtle) return null;
+    const hash = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(text),
+    );
+    return Array.from(new Uint8Array(hash), (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("");
+  }
+
+  async function storedLayout(key) {
+    const db = await openLayoutStore();
+    if (!db) return null;
+    const entry = await storeRequest(db, "readonly", (store) => store.get(key));
+    if (entry)
+      storeRequest(db, "readwrite", (store) =>
+        store.put({ ...entry, used: Date.now() }, key),
+      );
+    return entry?.graph ?? null;
+  }
+
+  async function storeLayout(key, graph) {
+    const db = await openLayoutStore();
+    if (!db) return;
+    await storeRequest(db, "readwrite", (store) =>
+      store.put({ graph, used: Date.now() }, key),
+    );
+    storeRequest(db, "readonly", (store) =>
+      store.index("used").getAllKeys(),
+    ).then((keys) => {
+      const stale = (keys || []).slice(
+        0,
+        Math.max(0, (keys || []).length - LAYOUT_CACHE_SIZE),
+      );
+      if (stale.length)
+        storeRequest(db, "readwrite", (store) =>
+          stale.forEach((k) => store.delete(k)),
+        );
+    });
+  }
+
+  const graphElements = (node) =>
+    1 +
+    (node.ports?.length || 0) +
+    (node.edges?.length || 0) +
+    (node.children || []).reduce((sum, child) => sum + graphElements(child), 0);
+
+  // Layout engine answering a repeated input from the cache, with a copy the
+  // caller owns.
+  function cachedEngine(engine, build) {
+    return {
+      async layout(graph, options) {
+        if (graphElements(graph) < LAYOUT_CACHE_MIN_ELEMENTS)
+          return engine.layout(graph, options);
+        const key = await layoutDigest(
+          JSON.stringify([build, graph, options ?? null]),
+        );
+        if (!key) return engine.layout(graph, options);
+        let laid = pageLayouts.get(key) ?? (await storedLayout(key));
+        if (!laid) {
+          laid = await engine.layout(structuredClone(graph), options);
+          await storeLayout(key, laid);
+        }
+        pageLayouts.delete(key);
+        pageLayouts.set(key, laid);
+        if (pageLayouts.size > LAYOUT_CACHE_SIZE)
+          pageLayouts.delete(pageLayouts.keys().next().value);
+        return structuredClone(laid);
+      },
+    };
+  }
+
+  // Time a layout worker has to answer its first layout before the layout
+  // falls back to the page thread.
+  const WORKER_PROBE_MS = 10000;
+  let sharedEngine = null;
+
+  // Engine laying out on a worker thread, so the page stays live through a
+  // long layout; null when the worker script or the worker is unavailable.
+  async function workerEngine(Elk) {
+    let engine = null;
+    try {
+      const response = await fetch(DiagramBase.CDN.elkWorker, {
+        integrity: DiagramBase.CDN.elkWorkerIntegrity,
+      });
+      if (!response.ok) return null;
+      const url = URL.createObjectURL(
+        new Blob([await response.text()], { type: "text/javascript" }),
+      );
+      engine = new Elk({ workerFactory: () => new Worker(url) });
+      let timer;
+      const answered = await Promise.race([
+        engine.layout({ id: "probe", children: [] }).then(() => true),
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve(false), WORKER_PROBE_MS);
+        }),
+      ]);
+      clearTimeout(timer);
+      if (answered) return engine;
+    } catch {
+      // Falls through to the page-thread engine.
+    }
+    engine?.terminateWorker?.();
+    return null;
+  }
+
+  // One engine for every diagram of the page.
+  function layoutEngine(Elk) {
+    sharedEngine ||= workerEngine(Elk).then((engine) =>
+      cachedEngine(engine || new Elk(), DiagramBase.CDN.elk),
+    );
+    return sharedEngine;
+  }
+
   class ElkCanvas extends DiagramBase {
     static SVG_NS = SVG_NS;
     static TYPE_SHAPES = TYPE_SHAPES;
@@ -87,7 +244,7 @@
       }
 
       try {
-        this.elk = new elkConstructor();
+        this.elk = await layoutEngine(elkConstructor);
       } catch (e) {
         throw new Error("Failed to create ELK instance: " + e.message);
       }

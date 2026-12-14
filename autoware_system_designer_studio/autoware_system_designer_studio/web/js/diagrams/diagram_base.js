@@ -7,6 +7,10 @@
     // fallbacks that run when a tag is unavailable request the same builds.
     static CDN = {
       elk: "https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js",
+      elkWorker:
+        "https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk-worker.min.js",
+      elkWorkerIntegrity:
+        "sha384-krWW8kcE0D8WZKEQPuApawsSqLV3wFD/Nd/BROoNv/IZaQkCWbX2Td4YWASx2IDR",
     };
 
     // Page global the data scripts fill, keyed by mode; kept in sync with
