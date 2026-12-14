@@ -14,6 +14,9 @@ that does what its design declares, with generated messages:
 - a node starts its timers after a random launch delay of up to 1 s, and each `periodic` timer
   first ticks after a further random phase within its period (`launch delay`, `timer of <process>`
   in the log);
+- a `bool` parameter defaulting to `${debug [output ...]}` switches the named debug outputs, every
+  debug output of the node without names: they publish only while it is `true` (`debug switch
+<parameter>` in the log);
 - each port logs one message every five seconds (`said <port> #<count>`, `heard <port> #<count>`).
 
 The message types are `std_msgs` (text, numbers, arrays, `Header`, `ColorRGBA`), `tf2_msgs` for

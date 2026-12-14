@@ -431,6 +431,7 @@ class LaunchManager:
         measure: bool = False,
         respawn: bool = False,
         launch_id: Optional[str] = None,
+        debug_level: Optional[str] = None,
     ) -> LaunchSession:
         if self.launcher is None:
             raise api.ApiError(api.UNAVAILABLE, f"{LAUNCHER} not found on the launch PATH or under the install tree")
@@ -462,6 +463,8 @@ class LaunchManager:
             argv.append("--measure")
         if respawn:
             argv.append("--respawn")
+        if debug_level:
+            argv += ["--debug-level", debug_level]
         try:
             run_dir = await asyncio.to_thread(new_run_dir, self.storage.launch_logs)
         except OSError as exc:
@@ -486,6 +489,7 @@ class LaunchManager:
                 "policy": policy,
                 "measure": measure,
                 "respawn": respawn,
+                "debug_level": debug_level,
             },
             detail={"socket": str(socket)},
             on_exit=lambda job: self._on_exit(session),

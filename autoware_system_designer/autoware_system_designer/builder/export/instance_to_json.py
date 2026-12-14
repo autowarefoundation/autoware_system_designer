@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Dict
 
 from autoware_system_designer.builder.compute_units import compute_unit_records
 from autoware_system_designer.builder.ee_architecture import peripheral_nodes
+from autoware_system_designer.model.config import SystemConfig
 from autoware_system_designer.model.export_schema import (
     SCHEMA_VERSION,
     EventData,
@@ -51,6 +52,8 @@ def serialize_port(port, is_outward: bool = True) -> PortData:
     # Base ports carry no server/user references.
     data.setdefault("connected_ids", [])
     data["is_outward"] = is_outward
+    if port.is_debug:
+        data["debug"] = True
     return data
 
 
@@ -85,14 +88,17 @@ def collect_instance_data(instance: "Instance") -> InstanceData:
     # Names of the instance and of its ports are unique within this communication domain.
     if instance.communication_domain:
         data["communication_domain"] = instance.communication_domain
+    if instance.debug:
+        data["debug"] = True
 
     if instance.entity_type == "node":
         data["package"] = instance.launch_manager.package_name
         data["parameter_files_all"] = _collect_parameter_files(instance)
-        # A design-only node is launched outside the design and carries no launcher.
+        # A design-only node is launched outside the design; it and a debug node the debug level
+        # turns off carry no launcher.
         if instance.design_only:
             data["design_only"] = True
-        else:
+        elif instance.launched:
             data["launcher"] = collect_launcher_data(instance)
 
     return data
@@ -126,6 +132,8 @@ def _collect_links(instance: "Instance") -> list[Dict[str, Any]]:
         data = dump(link)
         data["from_port"] = serialize_port(link.from_port, is_outward=(link.from_port.namespace == boundary_path))
         data["to_port"] = serialize_port(link.to_port, is_outward=(link.to_port.namespace == boundary_path))
+        if link.is_debug:
+            data["debug"] = True
         result.append(data)
     return result
 
@@ -185,6 +193,9 @@ def collect_system_structure(instance: "Instance", system_name: str, mode: str) 
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "compute_units": _collect_compute_units(instance),
     }
+    configuration = getattr(instance, "configuration", None)
+    if isinstance(configuration, SystemConfig):
+        metadata["debug_level"] = configuration.effective_debug_level
     # A deployment instance holds what its bridges carry once its connections are set.
     carriage = getattr(instance, "domain_bridges", None)
     if carriage is not None and carriage.records:

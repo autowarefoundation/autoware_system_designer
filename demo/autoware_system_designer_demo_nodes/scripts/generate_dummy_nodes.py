@@ -27,6 +27,8 @@ design's processes become firing rules:
   input that has delivered a message has a new one.
 - ``to_output`` publishes, ``to_trigger`` and ``on_trigger`` run the triggered process.
 - A run takes the process's ``expected_latency_ms``, else a processing time of the node.
+- A ``bool`` parameter defaulting to ``${debug [output ...]}`` switches the named debug outputs,
+  every debug output without names: they publish while the parameter is true.
 """
 
 from __future__ import annotations
@@ -107,6 +109,22 @@ def condition_rules(condition: Any) -> Tuple[List[Rule], List[List[str]]]:
     return [], []
 
 
+DEBUG_SWITCH = re.compile(r"^\$\{debug((?:\s+[^\s}]+)*)\s*\}$")
+
+
+def debug_switches(design: dict) -> List[Tuple[str, List[str]]]:
+    """Each ``${debug}`` parameter with the debug outputs it switches."""
+    debug_outputs = [
+        port["name"] for port in design.get("publishers") or [] if port.get("debug") or design.get("debug")
+    ]
+    switches = []
+    for parameter in design.get("param_values") or []:
+        match = DEBUG_SWITCH.match(str(parameter.get("default", "")).strip())
+        if match:
+            switches.append((parameter["name"], match.group(1).split() or debug_outputs))
+    return switches
+
+
 def rule_expression(process: str, rule: Rule) -> str:
     gates = ", ".join("{" + ", ".join(quoted(name) for name in group) + "}" for group in rule.gates)
     return f"Rule{{{quoted(process)}, {{{gates}}}, {'true' if rule.once else 'false'}, false}}"
@@ -136,6 +154,8 @@ def generate_class(design: dict, path: Path, headers: set) -> Tuple[str, str, st
         header, message = cpp_type(port["message_type"])
         headers.add(header)
         body.append(f"output<{message}>({quoted(port['name'])}, {qos_expression(port, False)});")
+    for parameter, outputs in debug_switches(design):
+        body.append(f"switch_outputs({quoted(parameter)}, {{{', '.join(quoted(o) for o in outputs)}}});")
     for port in design.get("servers") or []:
         header, service = cpp_type(port["message_type"])
         headers.add(header)

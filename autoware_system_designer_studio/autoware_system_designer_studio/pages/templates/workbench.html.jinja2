@@ -27,7 +27,7 @@
         {% endfor %}
         <span class="studio-brand-title">Autoware System Designer</span>
       </div>
-      <div id="system-identity">
+      <div id="system-identity" class="topbar-group">
         <button
           id="system-menu-button"
           class="system-button"
@@ -37,17 +37,23 @@
           title="Select a system"
         >
           <img id="system-icon" class="system-icon" alt="" />
-          <span class="system-button-text">
-            <span id="system-name" class="topbar-system"></span>
-            <span id="system-package" class="topbar-package"></span>
-          </span>
+          <span id="system-name" class="topbar-system"></span>
           <svg class="caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
             <path d="M2 3.5l3 3 3-3" />
           </svg>
         </button>
-      </div>
-      <div class="topbar-selectors">
-        <label class="topbar-field" id="mode-field">Mode</label>
+        <button
+          id="mode-matrix-button"
+          class="system-button mode-matrix-button"
+          type="button"
+          aria-haspopup="true"
+          aria-expanded="false"
+        >
+          <span id="mode-matrix-value" class="mode-matrix-value"></span>
+          <svg class="caret" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path d="M2 3.5l3 3 3-3" />
+          </svg>
+        </button>
       </div>
       <div id="topbar-activity-bar"></div>
       <div class="topbar-actions">
@@ -86,6 +92,7 @@
       </div>
     </header>
     <div id="system-menu" class="topbar-popover" role="menu" hidden></div>
+    <div id="mode-matrix" class="topbar-popover" role="dialog" aria-label="Mode and debug level" hidden></div>
     <div id="topbar-drawer" class="topbar-popover" hidden></div>
 
     <div id="workbench-body">

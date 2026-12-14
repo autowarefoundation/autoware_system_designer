@@ -1,0 +1,31 @@
+autoware_system_design_format: 0.5.0
+
+name: Evaluator.node
+
+description: Scores the trajectory.
+
+package:
+  name: eval_pkg
+  provider: dummy
+
+launch:
+  plugin: debug::Evaluator
+  executable: evaluator_node
+
+subscribers:
+  - name: trajectory
+    message_type: std_msgs/msg/String
+
+publishers:
+  - name: score
+    message_type: std_msgs/msg/String
+
+param_files: []
+param_values: []
+
+processes:
+  - name: score
+    trigger_conditions:
+      - on_input: trajectory
+    outcomes:
+      - to_output: score

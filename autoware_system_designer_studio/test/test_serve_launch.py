@@ -694,6 +694,27 @@ def test_a_subsystem_launches_as_one_unit_of_its_name_with_its_arguments(launchi
     launching.rpc({"method": "launch.shutdown", "params": {"compute_unit": "sensing"}})
 
 
+def test_a_launch_lowers_the_debug_level_of_the_mode(launching):
+    status, body = _start(launching, mode="Runtime", debug_level="local", args={"behaviour": "nosocket"})
+    assert status == 200, body
+
+    _, job = launching.rpc({"method": "jobs.get", "params": {"job": body["result"]["job"]}})
+    argv = job["result"]["job"]["argv"]
+    assert argv[argv.index("--debug-level") + 1] == "local"
+    assert job["result"]["job"]["params"]["debug_level"] == "local"
+    launching.rpc({"method": "launch.shutdown", "params": {"compute_unit": "main_ecu"}})
+
+
+def test_a_launch_cannot_raise_the_debug_level_of_the_mode(launching):
+    export = launching.daemon.install_root / PKG / "share" / PKG / "exports" / SYSTEM
+    manifest = json.loads((export / "deployment.json").read_text())
+    (export / "deployment.json").write_text(json.dumps({**manifest, "debug_levels": {"Runtime": "local"}}))
+
+    status, body = _start(launching, mode="Runtime", debug_level="full")
+    assert body["error"]["code"] == api.INVALID_PARAMS, body
+    assert "off, local" in body["error"]["message"]
+
+
 def test_shutdown_of_a_launch_without_a_channel_cancels_its_job(launching):
     status, body = _start(launching, args={"behaviour": "nosocket"})
     assert status == 200, body
@@ -720,6 +741,7 @@ def test_shutdown_of_a_launch_without_a_channel_cancels_its_job(launching):
         ({"measure": "yes"}, api.INVALID_PARAMS),
         ({"args": "x=1"}, api.INVALID_PARAMS),
         ({"launch": "a/b"}, api.INVALID_PARAMS),
+        ({"debug_level": "verbose"}, api.INVALID_PARAMS),
         ({"system": "x:y"}, api.NOT_FOUND),
     ],
 )

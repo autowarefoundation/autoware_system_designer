@@ -1,0 +1,69 @@
+autoware_system_design_format: 0.5.0
+
+name: Debug.system
+
+description: Planner and evaluation tools on main_ecu; follower and visualizer on sub_ecu, across a domain bridge.
+
+modes:
+  - name: default
+    default: true
+  - name: local_debug
+  - name: no_debug
+
+communication_domains:
+  - name: main
+    id: 1
+    prefix: /main
+  - name: sub
+    id: 2
+    prefix: /sub
+
+domain_bridges:
+  - name: sub_bridge
+    type: ros2_domain_bridge
+    compute_unit: main_ecu
+    domains: [main, sub]
+
+compute_units:
+  - name: main_ecu
+    communication_domain: main
+  - name: sub_ecu
+    communication_domain: sub
+
+components:
+  - name: planner
+    entity: Planner.node
+    compute_unit: main_ecu
+  - name: follower
+    entity: Follower.node
+    compute_unit: sub_ecu
+  - name: viz
+    entity: Visualizer.node
+    compute_unit: sub_ecu
+  - name: tools
+    entity: Tools.module
+    compute_unit: main_ecu
+
+connections:
+  - - planner.publisher.trajectory
+    - follower.subscriber.trajectory
+  - - planner.publisher.trajectory
+    - viz.subscriber.trajectory
+  - - planner.publisher.markers
+    - viz.subscriber.markers
+  - - planner.publisher.trajectory
+    - tools.subscriber.trajectory
+
+node_groups:
+  - name: tools_container
+    type: ros2_component_container
+    nodes:
+      - /tools/*
+
+local_debug:
+  override:
+    debug_level: local
+
+no_debug:
+  override:
+    debug_level: off

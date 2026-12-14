@@ -1,0 +1,32 @@
+autoware_system_design_format: 0.5.0
+
+name: MrmMonitorDummy.node
+
+description: Dummy debug node that shows the minimal risk maneuver state.
+
+package:
+  name: autoware_system_designer_demo_nodes
+  provider: dummy
+
+launch:
+  plugin: autoware::system_designer_demo_nodes::MrmMonitorDummy
+  executable: mrm_monitor_node
+
+debug: true
+
+# interfaces
+subscribers:
+  - name: maneuver_state
+    message_type: std_msgs/msg/String
+
+publishers: []
+
+param_files: []
+param_values: []
+
+# processes
+processes:
+  - name: show_state
+    trigger_conditions:
+      - on_input: maneuver_state
+    outcomes: []

@@ -254,6 +254,7 @@ class Site:
                 v["name"]: v["ee_architecture"] for v in export.deploy_variants() if v["ee_architecture"]
             },
             launch_commands=launch_command_records(export),
+            debug_levels={mode: export.launch_debug_levels(mode) for mode in modes},
         )
 
     def _icon(self, export: SystemExport) -> str:

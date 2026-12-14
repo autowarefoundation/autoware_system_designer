@@ -191,3 +191,10 @@ svg.lod-rate .logic-vertex-sub {
   margin-top: 4px;
   color: var(--text-muted);
 }
+
+/* Debug nodes and the edges into them, faded at debug level off */
+.debug-level-off .logic-group.debug,
+.debug-level-off .logic-vertex.debug,
+.debug-level-off .logic-edge.debug {
+  opacity: 0.2;
+}

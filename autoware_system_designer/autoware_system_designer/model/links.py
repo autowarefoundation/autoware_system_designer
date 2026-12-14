@@ -61,6 +61,11 @@ class Link:
         return generate_unique_id(self.namespace, "link", self.from_port.unique_id, self.to_port.unique_id)
 
     @property
+    def is_debug(self) -> bool:
+        """A connection from a debug output or into debug inputs only."""
+        return self.from_port.is_debug or self.to_port.is_debug
+
+    @property
     def topic(self):
         """Topic of the node port the from-port stands for."""
         return self.from_port.get_reference_list()[0].get_topic()

@@ -1,0 +1,35 @@
+autoware_system_design_format: 0.5.0
+
+name: Visualizer.node
+
+description: Debug node drawing the trajectory and the markers.
+
+debug: true
+
+package:
+  name: viz_pkg
+  provider: dummy
+
+launch:
+  plugin: debug::Visualizer
+  executable: visualizer_node
+
+subscribers:
+  - name: trajectory
+    message_type: std_msgs/msg/String
+  - name: markers
+    message_type: std_msgs/msg/String
+
+publishers:
+  - name: image
+    message_type: std_msgs/msg/String
+
+param_files: []
+param_values: []
+
+processes:
+  - name: draw
+    trigger_conditions:
+      - on_input: markers
+    outcomes:
+      - to_output: image

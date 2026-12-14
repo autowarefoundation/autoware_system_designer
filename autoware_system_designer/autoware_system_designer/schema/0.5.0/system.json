@@ -167,6 +167,9 @@
       "properties": {
         "global_parameters": {
           "$ref": "#/properties/global_parameters"
+        },
+        "debug_level": {
+          "$ref": "#/properties/debug_level"
         }
       }
     },
@@ -174,6 +177,20 @@
       "properties": {
         "global_parameters": {
           "$ref": "#/definitions/global_parameter_removal"
+        }
+      }
+    },
+    "debug_level": {
+      "enum": ["off", "local", "full", false],
+      "description": "Debug level of the system: full runs debug nodes and the connections into debug inputs; local keeps such connections off the domain bridges; off also leaves the debug nodes unlaunched. Default full. A bare off reads as false, which stands for off"
+    },
+    "components": {
+      "items": {
+        "properties": {
+          "debug": {
+            "type": "boolean",
+            "description": "Debug component: every node of it is a debug node"
+          }
         }
       }
     }
@@ -184,6 +201,9 @@
         "properties": {
           "global_parameters": {
             "$ref": "#/properties/global_parameters"
+          },
+          "debug_level": {
+            "$ref": "#/properties/debug_level"
           }
         }
       },

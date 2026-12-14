@@ -33,6 +33,7 @@ from autoware_system_designer.model.config import (
     ParameterSetConfig,
     RemapEntry,
     SystemConfig,
+    debug_level_value,
 )
 from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
 from autoware_system_designer.parser.data_validator import ValidatorFactory, entity_name_decode
@@ -278,6 +279,7 @@ class ConfigParser:
                 param_files=[ParameterFileDefinition.from_dict(p) for p in param_files] if param_files else None,
                 param_values=[ParameterValueDefinition.from_dict(p) for p in param_values] if param_values else None,
                 processes=config.get("processes"),
+                debug=config.get("debug") is True,
             )
         elif entity_type == ConfigType.MODULE:
             sub_type = ConfigSubType.VARIANT if base_name else ConfigSubType.BASE
@@ -347,6 +349,7 @@ class ConfigParser:
                 node_groups=config.get("node_groups"),
                 remaps=[RemapEntry.from_dict(r) for r in raw_remaps],
                 global_parameters=config.get("global_parameters"),
+                debug_level=debug_level_value(config.get("debug_level")),
             )
         elif entity_type == ConfigType.EE_ARCHITECTURE:
             return EeArchitectureConfig(

@@ -516,8 +516,9 @@
         "requires": []
       }
     ],
+    "debug_level": "full",
     "mode": "default",
     "system_name": "Multi"
   },
-  "schema_version": "1.5"
+  "schema_version": "1.6"
 }

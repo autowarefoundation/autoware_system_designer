@@ -116,7 +116,7 @@ class Daemon:
         return next((v["name"] for v in system["deploy_variants"] if v["ee_architecture"] == architecture), DEPLOY)
 
     def launch(self, unit: str) -> None:
-        self.rpc("launch.start", system=SYSTEM, compute_unit=unit, mode="default", deploy=self.deploy())
+        self.rpc("launch.start", system=SYSTEM, compute_unit=unit, mode="runtime", deploy=self.deploy())
 
     def shutdown(self, unit: str) -> None:
         self.rpc("launch.shutdown", compute_unit=unit)

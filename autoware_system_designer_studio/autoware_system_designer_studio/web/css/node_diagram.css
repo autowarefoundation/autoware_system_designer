@@ -58,6 +58,21 @@
   stroke: var(--border-hover);
 }
 
+/* Debug link: into debug inputs only */
+.edge-path.debug {
+  stroke-dasharray: 4 3;
+}
+
+/* What the debug level does not run: debug nodes, ports and links at off,
+   bridge entries carrying debug connections only at local and off */
+.debug-level-off .node-group.debug,
+.debug-level-off .edge-path.debug,
+.debug-level-off g.debug > .port-rect,
+.debug-level-off .debug-bridged,
+.debug-level-local .debug-bridged {
+  opacity: 0.2;
+}
+
 /* Cross-domain link no domain bridge carries */
 .edge-path.cross-domain.unbridged {
   stroke: var(--error-color);

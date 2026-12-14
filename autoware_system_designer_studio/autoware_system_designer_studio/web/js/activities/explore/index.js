@@ -14,24 +14,34 @@
   const { diagramHost, entitySearch, depthSelector, measureFollow } =
     SD.activities.explore;
 
-  // Inspector view: the selected element's info cards, or a prompt when nothing is selected.
+  // Inspector view: the selected element's info cards, or, when nothing is selected, the
+  // shown system's with its definition file and a prompt.
   // A gateway node gets a card of its peripherals, each opening in the E/E view.
-  function inspectorView(slot, openPeripheral) {
+  function inspectorView(slot, config, openPeripheral) {
     const empty = element(
       "p",
       "panel-empty",
       "Select an element on the diagram.",
     );
     const infoPanel = element("div", "info-panel");
-    infoPanel.hidden = true;
     slot.append(empty, infoPanel);
+    function showSystem() {
+      empty.hidden = false;
+      SD.InfoPanel.render(
+        infoPanel,
+        {
+          system: config.deploymentName,
+          package: config.packageName,
+          kind: config.kind,
+          source_file: config.systemDefinitionFile,
+        },
+        "System",
+      );
+    }
+    showSystem();
     return {
-      reset() {
-        infoPanel.hidden = true;
-        empty.hidden = false;
-      },
+      reset: showSystem,
       show(data, type, peripherals = []) {
-        infoPanel.hidden = false;
         empty.hidden = true;
         SD.InfoPanel.render(infoPanel, data, type);
         if (!peripherals.length) return;
@@ -216,7 +226,7 @@
       }
       const host = diagramHost(
         main,
-        inspectorView(inspector, openPeripheral),
+        inspectorView(inspector, config, openPeripheral),
         config,
         store,
         openPeripheral,

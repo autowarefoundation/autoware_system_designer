@@ -92,7 +92,6 @@
 }
 
 /* Side-panel controls */
-.topbar-field select,
 .side-panel-section select {
   padding: 4px 8px;
   border: 1px solid var(--border-color);

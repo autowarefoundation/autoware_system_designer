@@ -12,12 +12,13 @@ units, exchanging `std_msgs` messages, every unit subscribing topics published o
 | `sensing_perception` | sensing, perception, robot state publisher | 8781        |
 | `map_localization`   | map, localization                          | 8782        |
 | `planning_control`   | planning, control                          | 8783        |
-| `vehicle_system`     | vehicle, system monitor                    | 8784        |
+| `vehicle_system`     | vehicle, system monitor, mrm monitor       | 8784        |
 | `mrm`                | minimal risk maneuver, mrm bridge          | 8784        |
 
 The units run in the communication domains of the system design, `main` (1) and `mrm` (3), whatever
 `ASD_ROS_DOMAIN_ID` is. `mrm` runs in the environment of `vehicle_system`; the
-domain bridge `mrm_bridge` on `mrm` carries its inputs and its control command between the domains.
+domain bridge `mrm_bridge` on `mrm` carries its inputs and its control command between the domains,
+and, at debug level `full` (mode `simulation`; mode `runtime` runs at `off`), its maneuver state to the mrm monitor, a debug node.
 
 In `TypeAlphaSharedEnvironment` one daemon on port 8782 serves `map_localization` and `planning_control`.
 
@@ -113,7 +114,7 @@ the variant of another architecture):
 
 ```bash
 curl -s http://127.0.0.1:8781/api/rpc -H 'Content-Type: application/json' -H 'X-System-Designer-Client: shell' \
-    -d '{"id": 1, "method": "launch.start", "params": {"system": "autoware_system_designer_demo_systems:TypeAlpha", "compute_unit": "map_localization", "mode": "default", "deploy": "vehicle_x"}}'
+    -d '{"id": 1, "method": "launch.start", "params": {"system": "autoware_system_designer_demo_systems:TypeAlpha", "compute_unit": "map_localization", "mode": "runtime", "deploy": "vehicle_x"}}'
 ```
 
 | Variable                 | Default                             | Role                                            |

@@ -113,7 +113,7 @@ def apply_bridge_names(instance: "Instance") -> None:
     for out_port, publisher, in_port, subscriber in _node_connections(instance):
         source = unit_domains.get(publisher.compute_unit)
         target = unit_domains.get(subscriber.compute_unit)
-        if in_port.is_global:
+        if in_port.is_global or not _bridged_at_debug_level(instance, out_port, in_port):
             continue
         name = out_port.get_topic()
         bridge = by_domains.get(frozenset((source, target))) if source != target else None
@@ -286,12 +286,18 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
     services: Dict[str, Dict[str, Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
     issues = carriage.issues
 
+    left_local = []
+    held: set = set()
     for out_port, publisher, in_port, subscriber in _node_connections(instance):
         source = unit_domains.get(publisher.compute_unit)
         target = unit_domains.get(subscriber.compute_unit)
         if source is None or target is None or source == target:
             continue
         connection = f"'{out_port.port_path}' -> '{in_port.port_path}'"
+        if not _bridged_at_debug_level(instance, out_port, in_port):
+            left_local.append(connection)
+            held.add((frozenset((source, target)), out_port.get_topic(), source))
+            continue
         crossing = f"crosses the communication domains '{source}' -> '{target}'"
         bridge = by_domains.get(frozenset((source, target)))
         if bridge is None:
@@ -303,6 +309,7 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
             if in_port.get_topic() != service:
                 entry["far_name"] = in_port.get_topic()
             known = services[bridge.name].setdefault(service, entry)
+            _mark_debug(known, out_port, in_port)
             if known["from"] != source:
                 raise ValidationError(
                     f"Service '{service}' has servers in the communication domains '{source}' and "
@@ -326,9 +333,15 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
         entry = {"topic": topic, "message_type": out_port.msg_type, "from": source, "to": target}
         if not shared:
             entry["far_name"] = in_port.get_topic()
-        topics[bridge.name].setdefault((topic, source), entry)
+        _mark_debug(topics[bridge.name].setdefault((topic, source), entry), out_port, in_port)
 
-    _carry_declared_renames(instance, bridges, unit_domains, topics, services, issues)
+    _carry_declared_renames(instance, bridges, unit_domains, topics, services, held, issues)
+    for entry in [
+        *(e for t in topics.values() for e in t.values()),
+        *(e for v in services.values() for e in v.values()),
+    ]:
+        if entry.get("debug") is False:
+            del entry["debug"]
     for bridge in bridges:
         _check_one_way(bridge, list(topics[bridge.name].values()))
 
@@ -353,7 +366,22 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
         )
     for issue in issues:
         logger.warning(issue)
+    if left_local:
+        logger.info(
+            f"Debug level '{instance.debug_level}': no domain bridge carries {len(left_local)} debug "
+            f"connection(s):" + "".join(f"\n  {connection}" for connection in left_local)
+        )
     return carriage
+
+
+def _mark_debug(entry: Dict[str, Any], out_port: Any, in_port: Any) -> None:
+    """A bridge entry is debug when every connection it carries is a debug connection."""
+    entry["debug"] = entry.get("debug", True) and (out_port.is_debug or in_port.is_debug)
+
+
+def _bridged_at_debug_level(instance: "Instance", out_port: Any, in_port: Any) -> bool:
+    """Whether a bridge may carry a connection: one into debug inputs crosses domains at debug level full only."""
+    return instance.debug_level == "full" or not (out_port.is_debug or in_port.is_debug)
 
 
 def _node_connections(instance: "Instance") -> Iterator[Tuple[Any, "Instance", Any, "Instance"]]:
@@ -405,10 +433,14 @@ def _carry_declared_renames(
     unit_domains: Dict[str, Optional[str]],
     topics: Dict[str, Dict[Tuple[str, str], Dict[str, Any]]],
     services: Dict[str, Dict[str, Dict[str, Any]]],
+    held: set,
     issues: List[str],
 ) -> None:
     """Carry each declared rename no connection carries: the topic of a publisher, or the service of a
-    server, in its origin domain goes to the other domain under the declared name."""
+    server, in its origin domain goes to the other domain under the declared name.
+
+    *held* lists the (bridge domains, name, origin domain) of debug connections the debug level keeps
+    in their domain; a rename of one of them is not carried."""
     sources: Dict[Tuple[str, str], Any] = {}
     for node in instance.iter_tree():
         if node.entity_type != "node":
@@ -421,6 +453,8 @@ def _carry_declared_renames(
             target = next(domain for domain in bridge.domains if domain != rename.origin)
             if (rename.name, rename.origin) in topics[bridge.name] or rename.name in services[bridge.name]:
                 continue
+            if (frozenset(bridge.domains), rename.name, rename.origin) in held:
+                continue
             port = sources.get((rename.origin, rename.name))
             if port is None:
                 issues.append(
@@ -428,7 +462,11 @@ def _carry_declared_renames(
                     "where no node publishes or serves it"
                 )
                 continue
+            if not _bridged_at_debug_level(instance, port, port):
+                continue
             entry = {"message_type": port.msg_type, "from": rename.origin, "to": target, "far_name": rename.far_name}
+            if port.is_debug:
+                entry["debug"] = True
             if port.role == "server":
                 services[bridge.name][rename.name] = {"service": rename.name, **entry}
             else:

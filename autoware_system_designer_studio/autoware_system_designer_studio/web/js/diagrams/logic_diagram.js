@@ -937,6 +937,7 @@
       g.setAttribute("id", node.id);
       g.setAttribute("transform", `translate(${origin.x},${origin.y})`);
       g.classList.add("logic-group");
+      if (instance.debug) g.classList.add("debug");
 
       const rect = document.createElementNS(SVG_NS, "rect");
       rect.setAttribute("width", node.width || 0);
@@ -996,6 +997,8 @@
       g.setAttribute("transform", `translate(${origin.x},${origin.y})`);
       g.classList.add("logic-vertex");
       if (!vertex.clocked) g.classList.add("logic-unclocked");
+      if (this.graph.instances.get(vertex.ownerId)?.data.debug)
+        g.classList.add("debug");
       g.style.cursor = "pointer";
 
       const body = document.createElementNS(SVG_NS, "rect");
@@ -1139,6 +1142,9 @@
       );
       if (edge.read) path.classList.add("logic-edge-read");
       if (!to.clocked) path.classList.add("logic-unclocked");
+      // An edge into a debug node runs only when the node does.
+      if (this.graph.instances.get(to.ownerId)?.data.debug)
+        path.classList.add("debug");
       if (!crossesInstance && !edge.read) {
         const w = parseFloat(style.edgeW);
         path.setAttribute("stroke-dasharray", `${w * 4} ${w * 3}`);

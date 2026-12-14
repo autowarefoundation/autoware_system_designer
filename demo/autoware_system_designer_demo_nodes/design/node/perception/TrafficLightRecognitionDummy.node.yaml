@@ -1,8 +1,8 @@
-autoware_system_design_format: 0.4.0
+autoware_system_design_format: 0.5.0
 
 name: TrafficLightRecognitionDummy.node
 
-description: Dummy traffic light recognition node that recognizes traffic lights in the camera image along the route, publishing car/pedestrian traffic signals, detection ROIs and traffic signal groups.
+description: Dummy traffic light recognition node that recognizes traffic lights in the camera image along the route, publishing car/pedestrian traffic signals and traffic signal groups, and the detection ROIs for debugging.
 
 package:
   name: autoware_system_designer_demo_nodes
@@ -40,6 +40,7 @@ publishers:
       durability: transient_local
   - name: traffic_signal_rois
     message_type: std_msgs/msg/UInt16MultiArray
+    debug: true
     qos:
       reliability: reliable
       durability: transient_local
@@ -47,7 +48,11 @@ publishers:
     message_type: std_msgs/msg/ColorRGBA
 
 param_files: []
-param_values: []
+param_values:
+  - name: publish_debug_rois
+    type: bool
+    default: ${debug}
+    description: Publish the detection ROIs, a debug output.
 
 # processes
 processes:

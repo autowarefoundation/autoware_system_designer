@@ -1,0 +1,36 @@
+autoware_system_design_format: 0.5.0
+
+name: Planner.node
+
+description: Functional planner with a debug output of markers.
+
+package:
+  name: debug_pkg
+  provider: dummy
+
+launch:
+  plugin: debug::Planner
+  executable: planner_node
+
+subscribers: []
+
+publishers:
+  - name: trajectory
+    message_type: std_msgs/msg/String
+  - name: markers
+    message_type: std_msgs/msg/String
+    debug: true
+
+param_files: []
+param_values:
+  - name: publish_markers
+    type: bool
+    default: ${debug markers}
+
+processes:
+  - name: plan
+    trigger_conditions:
+      - periodic: 10.0
+    outcomes:
+      - to_output: trajectory
+      - to_output: markers

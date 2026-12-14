@@ -28,11 +28,33 @@
   let daemonHealth = null;
   let probeDone = false;
   let shownId = null;
-  let modeSelect = null;
+  let topBarReady = false;
   // { system, mode } of the launch the selection is held to, else null.
   let launched = null;
 
   const el = (id) => document.getElementById(id);
+
+  // Debug levels, lowest first.
+  const DEBUG_LEVELS = ["off", "local", "full"];
+
+  // Debug level of the shown mode: the store key `debug` names one below the
+  // level the mode was built at, empty for that level. The diagrams fade what
+  // it does not run, and a launch runs at it.
+  SD.debugLevel = {
+    all: DEBUG_LEVELS,
+    // Levels the shown mode offers, lowest first; the last is the one it was built at.
+    levels: () => (config?.debugLevels || {})[SD.store.get("mode")] || [],
+    effective() {
+      const levels = SD.debugLevel.levels();
+      const chosen = SD.store.get("debug");
+      return levels.includes(chosen) ? chosen : levels[levels.length - 1];
+    },
+    // Whether the level is below the one the mode was built at.
+    lowered() {
+      const levels = SD.debugLevel.levels();
+      return SD.debugLevel.effective() !== levels[levels.length - 1];
+    },
+  };
 
   // Parts an activity's scripts share before its entry registers it, keyed by activity id.
   SD.activities = {};
@@ -315,20 +337,9 @@
       );
     }).observe(topbar);
     SD.systemMenu.init(config);
-    if (config.systemDefinitionFile) {
-      const link = SD.editor.sourceLink(config.systemDefinitionFile, 1);
-      link.classList.add("topbar-source-link");
-      link.title = config.systemDefinitionFile;
-      link.textContent = "source";
-      el("system-identity").appendChild(link);
-    }
 
-    modeSelect = SD.widgets.boundSelect(
-      "mode",
-      config.availableModes.map((mode) => [mode, mode]),
-    );
-    modeSelect.id = "mode-selector";
-    el("mode-field").appendChild(modeSelect);
+    SD.modeMatrix.init(config);
+    topBarReady = true;
     applyHold();
 
     const slots = {
@@ -345,7 +356,7 @@
   // the launched system.
   function holdSelection(session) {
     launched = session ? { system: session.system, mode: session.mode } : null;
-    if (modeSelect) applyHold();
+    if (topBarReady) applyHold();
   }
 
   function applyHold() {
@@ -354,10 +365,11 @@
     else if (own && config.availableModes.includes(launched.mode))
       SD.store.hold("mode", launched.mode);
     else SD.store.hold("mode", SD.store.get("mode"));
-    modeSelect.disabled = !!launched;
-    modeSelect.title = launched
-      ? `${own ? launched.mode : launched.system} is launched; the mode is selectable once it has shut down.`
-      : "";
+    SD.modeMatrix.hold(
+      launched
+        ? `${own ? launched.mode : launched.system} is launched; the mode is selectable once it has shut down.`
+        : "",
+    );
     SD.systemMenu.hold(launched);
   }
 
@@ -470,6 +482,7 @@
     SD.statusbar.selection([
       SD.store.get("mode"),
       SD.store.get("deploy"),
+      SD.debugLevel.lowered() ? `debug ${SD.debugLevel.effective()}` : "",
       ...(status ? status(SD.store) : []),
     ]);
   }
@@ -490,6 +503,7 @@
     SD.store.define("entity", "");
     // Selected topic, by name, shared by the activities.
     SD.store.define("topic", "");
+    SD.store.define("debug", "", (v) => DEBUG_LEVELS.includes(v));
     activities.forEach((activity) => {
       const views = activity.def.views?.(config);
       if (!views) return;
@@ -507,7 +521,7 @@
     SD.layout.init();
 
     SD.store.onChange("activity", showActivity);
-    ["mode", "unit", "deploy"].forEach((key) =>
+    ["mode", "unit", "deploy", "debug"].forEach((key) =>
       SD.store.onChange(key, renderSelectionStatus),
     );
     SD.on("daemon.health", (health) => {

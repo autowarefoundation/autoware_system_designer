@@ -80,7 +80,6 @@
     el("system-name").textContent = config.deploymentName;
     if (config.kind === "subsystem")
       el("system-name").appendChild(node("span", "kind-tag", "subsystem"));
-    el("system-package").textContent = config.packageName;
     if (own) el("system-icon").src = config.siteRoot + own.icon;
 
     links = [];
@@ -109,8 +108,8 @@
 
     SD.popover(button, menu, {
       onOpen() {
-        // The menu hangs below the system button, whatever precedes it in the bar.
-        menu.style.left = `${button.getBoundingClientRect().left}px`;
+        // The menu hangs below the system selector, whatever precedes it in the bar.
+        menu.style.left = `${el("system-identity").getBoundingClientRect().left}px`;
         renderLinks();
       },
     });

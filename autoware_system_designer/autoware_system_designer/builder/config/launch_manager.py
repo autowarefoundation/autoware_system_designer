@@ -85,7 +85,7 @@ class LaunchManager:
         """Build full launcher dict for this node instance (for generation/serialization); empty when nothing is launched."""
 
         cfg = self.launch_config
-        if instance.design_only:
+        if not instance.launched:
             return {}
         resolved_args = cfg.args if cfg.launch_time_args else instance.parameter_manager.resolve_substitutions(cfg.args)
 

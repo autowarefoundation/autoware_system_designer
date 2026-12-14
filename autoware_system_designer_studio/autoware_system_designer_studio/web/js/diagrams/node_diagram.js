@@ -27,6 +27,14 @@
     })),
   ];
 
+  // Debug marks of a drawn element: `debug` for a debug node, port or link,
+  // `debug-bridged` for a bridge entry that carries debug connections only.
+  // The debug level the diagram host sets fades what that level does not run.
+  const debugClasses = (element, data) => {
+    if (data.debug) element.classList.add("debug");
+    if (data.debug_bridged) element.classList.add("debug-bridged");
+  };
+
   // Direction priority of one link per pair of linked boxes. Cycle breaking
   // weighs links by it, so the boxes are ordered by the peers they feed and
   // are fed by; parallel links between one pair count once.
@@ -446,6 +454,7 @@
                 .filter(Boolean),
               communication_domain: side === "in" ? entry.from : entry.to,
               domain_bridge: bridge.name,
+              ...(entry.debug ? { debug_bridged: true } : {}),
             });
             box.pairs.set(entry.topic, {
               in: port("in", "out"),
@@ -468,6 +477,7 @@
           const mark = {
             domain_bridge: bridge.name,
             communication_domains: `${label(entry.from)} \u2192 ${label(entry.to)}`,
+            ...(entry.debug ? { debug_bridged: true } : {}),
           };
           // Several subscribers of one publisher share the link into the bridge.
           const feed = `${link.from_port.unique_id}>${entry.topic}`;
@@ -1598,6 +1608,7 @@
       g.setAttribute("id", node.id);
       g.setAttribute("data-step", step);
       g.classList.add("node-group");
+      debugClasses(g, userData);
 
       if (userData.domain_bridge)
         g.appendChild(this._buildBridgeTone(node, userData, style));
@@ -2029,6 +2040,7 @@
       prect.appendChild(title);
 
       const pg = document.createElementNS(SVG_NS, "g");
+      debugClasses(pg, portData);
       pg.setAttribute("id", port.id);
       pg.setAttribute("transform", `translate(${port.x},${port.y})`);
       pg.style.cursor = "pointer";
@@ -2099,6 +2111,7 @@
       path.setAttribute("id", edge.id);
       path.setAttribute("d", d);
       path.classList.add("edge-path");
+      debugClasses(path, edgeData);
       path.setAttribute("data-step", String(step));
       path.setAttribute("stroke-width", style.edgeW);
 

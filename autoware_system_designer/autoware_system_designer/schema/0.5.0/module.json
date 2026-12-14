@@ -1,4 +1,16 @@
 {
   "$base": "0.4.0",
-  "title": "Module Entity Schema 0.5.0"
+  "title": "Module Entity Schema 0.5.0",
+  "properties": {
+    "instances": {
+      "items": {
+        "properties": {
+          "debug": {
+            "type": "boolean",
+            "description": "Debug instance: every node below it is a debug node"
+          }
+        }
+      }
+    }
+  }
 }

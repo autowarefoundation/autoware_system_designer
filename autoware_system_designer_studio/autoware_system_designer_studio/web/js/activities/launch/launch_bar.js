@@ -177,11 +177,14 @@
       },
     });
 
-    // The drawer hangs below the bar, over the bar's width.
+    // The drawer hangs below the bar, from its left edge to the right end of the top bar.
     function placeDrawer() {
       const box = root.getBoundingClientRect();
+      const right =
+        document.getElementById("topbar")?.getBoundingClientRect().right ??
+        box.right;
       slots.drawer.style.left = `${box.left}px`;
-      slots.drawer.style.width = `${box.width}px`;
+      slots.drawer.style.width = `${right - box.left}px`;
     }
     const replace = () => {
       if (popover.isOpen()) placeDrawer();

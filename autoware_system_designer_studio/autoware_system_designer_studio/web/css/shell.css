@@ -39,15 +39,15 @@ body.resizing-rows {
 }
 
 .studio-brand-icon {
-  height: 34px;
+  height: 44px;
 }
 
 /* One word per line, stacked to the icon's height */
 .studio-brand-title {
   width: min-content;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  line-height: 1.1;
+  line-height: 1.15;
   white-space: normal;
   color: var(--text-primary);
 }
@@ -58,22 +58,38 @@ body.resizing-rows {
   }
 }
 
+/* System selector: the shown system's icon, its name, then the mode and debug level */
 #system-identity {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
+  gap: 6px;
   flex-shrink: 0;
   white-space: nowrap;
 }
 
-/* System selector: the shown system's icon and name, opening the system menu */
+/* Framed group of the top bar, as tall as its content: the system selector */
+.topbar-group {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 6px 8px 6px 8px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+#system-menu-button > .system-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+}
+
+/* The system icon and name, opening the system menu */
 .system-button {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 3px 8px 3px 4px;
+  padding: 3px 8px 3px 3px;
   background: none;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -84,8 +100,12 @@ body.resizing-rows {
 
 .system-button:hover,
 .system-button[aria-expanded="true"] {
-  background: var(--bg-sidebar);
+  background: var(--bg-sidebar-header);
   border-color: var(--border-color);
+}
+
+.system-button .caret {
+  margin-left: auto;
 }
 
 .system-button .caret path {
@@ -104,38 +124,205 @@ body.resizing-rows {
   object-fit: contain;
 }
 
-.system-button-text {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
-  line-height: 1.15;
-}
-
 .topbar-system {
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
 }
 
-.topbar-package {
-  font-size: 10px;
+/* The shown mode and debug level, opening the mode matrix across the row */
+.mode-matrix-button {
+  padding: 2px 6px 2px 8px;
+  background: var(--bg-secondary);
+  border-color: var(--border-color);
+}
+
+/* The mode over the debug level */
+.mode-matrix-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  line-height: 1.2;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.mode-matrix-level {
+  padding: 0 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  font-size: 9px;
   color: var(--text-muted);
 }
 
-.topbar-source-link {
+.mode-matrix-level.lowered {
+  border-color: var(--state-warning);
+  color: var(--state-warning);
+}
+
+/* Modes by debug levels; a cell selects the pair, the built level marked */
+#mode-matrix {
+  min-width: 220px;
+  max-width: 480px;
+  max-height: 70vh;
+  padding: 8px 10px;
+  border-radius: 0 0 8px 8px;
+}
+
+/* Level columns are bands, apart side by side and continuous down the rows */
+.mode-matrix-table {
+  border-collapse: separate;
+  border-spacing: 4px 0;
   font-size: 12px;
 }
 
-.topbar-selectors {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-shrink: 0;
+.mode-matrix-level-col {
+  background: var(--bg-secondary);
 }
 
-.topbar-selectors select {
-  max-width: 150px;
+.mode-matrix-table td {
+  padding: 2px 4px;
+  text-align: center;
+}
+
+.mode-matrix-table th {
+  padding: 2px 6px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.mode-matrix-table th.mode-matrix-label {
+  padding-right: 10px;
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--bg-sidebar);
+}
+
+/* Axis heading over the level columns */
+.mode-matrix-table th.mode-matrix-axis {
+  padding: 4px 6px 3px;
+  background: var(--bg-sidebar-header);
+  border-radius: 6px 6px 0 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+/* Heading row: the mode column caption level with the level names, one size */
+.mode-matrix-table th.mode-matrix-level-head,
+.mode-matrix-table th.mode-matrix-head {
+  padding-top: 5px;
+  padding-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.mode-matrix-table th.mode-matrix-head {
+  color: var(--text-secondary);
+}
+
+/* Effect rows: what each level runs, a mark per column */
+.mode-matrix-effect th.mode-matrix-label {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.mode-matrix-mark {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  line-height: 18px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.mode-matrix-mark.on {
+  background: var(--flow-in-bg);
+  color: var(--state-ok);
+}
+
+.mode-matrix-mark.off {
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+
+.mode-matrix-table th.mode-matrix-caption {
+  padding-top: 10px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.mode-matrix-caption-row td {
+  height: 6px;
+}
+
+.mode-matrix-effect:last-child td {
+  padding-bottom: 6px;
+}
+
+/* A mode at a level: radio mark and level name, alike for every selectable level */
+.mode-matrix-cell {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 72px;
+  height: 26px;
+  padding: 0 7px;
+  background: none;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.mode-matrix-cell:hover:not(:disabled) {
+  border-color: var(--border-hover);
+  background: var(--bg-tertiary);
+}
+
+.mode-matrix-radio {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  border: 1.5px solid var(--text-muted);
+  border-radius: 50%;
+}
+
+.mode-matrix-cell.current {
+  background: var(--highlight-bg);
+  border-color: var(--highlight);
+  color: var(--text-primary);
+}
+
+.mode-matrix-cell.current .mode-matrix-radio {
+  border: 3px solid var(--highlight);
+}
+
+/* The level the mode was built at, the highest selectable */
+.mode-matrix-built {
+  margin-left: auto;
+  font-size: 9px;
+  color: var(--text-muted);
+}
+
+.mode-matrix-cell:disabled {
+  border-style: dashed;
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* Parts of the top bar the activities own, taking the room between the selectors and the actions */
@@ -235,19 +422,6 @@ body.resizing-rows {
   border-radius: 0 0 8px 8px;
 }
 
-.topbar-field {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-
-.topbar-field[hidden] {
-  display: none;
-}
-
 .topbar-actions {
   display: flex;
   align-items: center;
@@ -260,15 +434,20 @@ body.resizing-rows {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 5px;
+  padding: 7px;
   background: none;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
   color: var(--text-muted);
   transition:
     color 0.2s,
     background 0.2s;
+}
+
+.topbar-icon-btn svg {
+  width: 18px;
+  height: 18px;
 }
 
 .topbar-icon-btn svg path {
