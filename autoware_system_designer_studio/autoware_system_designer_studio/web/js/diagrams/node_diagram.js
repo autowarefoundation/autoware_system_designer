@@ -395,7 +395,9 @@
     // Layout-only edge from the box holding each observed output to the box
     // holding its observer, between the two boxes side by side in the graph
     // holding both, so an observer is placed downstream of what it observes.
-    // They are never drawn.
+    // Each pair of boxes counts once, as a link does: a pair already linked
+    // gets no edge, the others one edge of the link priority. They are never
+    // drawn.
     _addObservationEdges(rootNode) {
       if (!rootNode) return;
       const boxes = new Map();
@@ -433,10 +435,21 @@
         const id = `__observes__${fromBox}__${toBox}`;
         if (added.has(id)) return;
         added.add(id);
-        (holder.edges = holder.edges || []).push({
+        holder.edges = holder.edges || [];
+        const linked = holder.edges.some(
+          (edge) =>
+            this.portToNode.get(String(edge.sources?.[0])) === fromBox &&
+            this.portToNode.get(String(edge.targets?.[0])) === toBox,
+        );
+        if (linked) return;
+        holder.edges.push({
           id,
           sources: [fromBox],
           targets: [toBox],
+          properties: {
+            "org.eclipse.elk.layered.priority.direction":
+              String(PEER_LINK_PRIORITY),
+          },
         });
       };
       for (const [portId, data] of this.elementData) {
