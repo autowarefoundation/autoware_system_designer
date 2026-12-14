@@ -1,0 +1,12 @@
+autoware_system_design_format: 0.5.0
+
+name: FixedTopics.parameter_set
+
+description: A fixed topic list, set as a value.
+
+parameters:
+  - node: /logging/recorder
+    param_values:
+      - name: record.topics
+        type: string_array
+        value: [/planner/trajectory]

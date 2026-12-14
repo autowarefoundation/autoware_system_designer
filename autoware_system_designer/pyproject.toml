@@ -42,6 +42,7 @@ dev = [
 
 [project.scripts]
 autoware-system-designer-lint = "autoware_system_designer.linter.run_lint:main"
+autoware-system-designer-selection = "autoware_system_designer.selection_report:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

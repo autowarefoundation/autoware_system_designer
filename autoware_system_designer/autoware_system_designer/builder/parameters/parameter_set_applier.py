@@ -1,6 +1,7 @@
 import logging
 from typing import TYPE_CHECKING
 
+from autoware_system_designer.builder.observations import record_observations
 from autoware_system_designer.common.exceptions import ValidationError, error_context
 from autoware_system_designer.common.parameter_types import scalar_text
 from autoware_system_designer.common.source_location import format_source, source_from_config
@@ -169,3 +170,13 @@ def apply_parameter_set(
                     logger.debug(
                         f"Applied parameters to node '{node_namespace}' from set '{param_set_name}' files={len(param_files)} configs={len(param_values)}"
                     )
+
+            def in_scope(node_path: str) -> bool:
+                return isinstance(node_path, str) and (
+                    is_root_namespace(node_path)
+                    or namespace_path_is_descendant(node_path, target_instance.resolved_path, include_self=True)
+                )
+
+            record_observations(
+                target_instance, cfg_param_set, param_set_name, direct_parameter_type, check_namespace, in_scope
+            )

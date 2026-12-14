@@ -16,7 +16,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, TypedDict, Union
 
-from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
+from autoware_system_designer.model.domain import (
+    ObserverDefinition,
+    ParameterFileDefinition,
+    ParameterValueDefinition,
+    PortDefinition,
+)
 from autoware_system_designer.model.execution import LaunchState
 
 
@@ -223,6 +228,13 @@ class ParameterSetItemDict(TypedDict, total=False):
     param_values: List[Dict[str, Any]]
 
 
+class ObservationDict(TypedDict, total=False):
+    node: str
+    description: str
+    select: Any
+    expect: str
+
+
 DEVICE_ROLES = ("ecu", "switch", "router", "sensor", "actuator", "other")
 
 # Design files of the experimental E/E architecture; a failure in one warns and leaves the file out.
@@ -292,6 +304,8 @@ class NodeConfig(Config):
     processes: Optional[List[ProcessDict]] = None
     # Debug node: removing it leaves the behavior of the system unchanged.
     debug: bool = False
+    # Observer node: subscribes the topics a parameter set selects for it.
+    observer: Optional[ObserverDefinition] = None
 
     @property
     def design_only(self) -> bool:
@@ -316,6 +330,8 @@ class ParameterSetConfig(Config):
 
     parameters: Optional[List[ParameterSetItemDict]] = None
     local_variables: Optional[List[VariableDict]] = None
+    # Topic selection of observer nodes.
+    observations: Optional[List[ObservationDict]] = None
 
 
 @dataclass

@@ -24,6 +24,9 @@
       "type": "boolean",
       "description": "Debug node: removing it leaves the behavior of the system unchanged. Its ports are debug ports, and it publishes no global topic"
     },
+    "observer": {
+      "$ref": "#/definitions/observer"
+    },
     "subscribers": {
       "oneOf": [
         {
@@ -120,6 +123,9 @@
       "properties": {
         "debug": {
           "$ref": "#/properties/debug"
+        },
+        "observer": {
+          "$ref": "#/properties/observer"
         }
       }
     }
@@ -128,6 +134,43 @@
     "debug_port": {
       "type": "boolean",
       "description": "Debug port: an output of data for debugging, or an input reading data for debugging. A debug output reaches debug inputs only"
+    },
+    "observer": {
+      "type": "object",
+      "description": "Observer node: it subscribes the topics a parameter set selects for it in 'observations', and receives them through its delivery parameters",
+      "required": ["mode", "param_values"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["set", "single"],
+          "description": "set: zero or more topics, ${observed topics} is their list; single: exactly one topic, ${observed topic} is its name and ${observed message_type} its message type"
+        },
+        "description": {
+          "type": "string"
+        },
+        "param_values": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Delivery parameters: parameters of the node whose value holds an ${observed ...} substitution",
+          "items": {
+            "type": "object",
+            "required": ["name", "value"],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

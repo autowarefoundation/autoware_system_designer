@@ -1,0 +1,31 @@
+autoware_system_design_format: 0.5.0
+
+name: Planner.node
+
+description: Plans a trajectory around the tracks.
+
+package:
+  name: observation_pkg
+  provider: dummy
+
+launch:
+  plugin: observation::Planner
+  executable: planner_node
+
+subscribers:
+  - name: tracks
+    message_type: std_msgs/msg/String
+
+publishers:
+  - name: trajectory
+    message_type: std_msgs/msg/String
+
+param_files: []
+param_values: []
+
+processes:
+  - name: plan
+    trigger_conditions:
+      - on_input: tracks
+    outcomes:
+      - to_output: trajectory

@@ -13,7 +13,7 @@
 # limitations under the License.
 
 import logging
-from typing import Callable, Dict
+from typing import Callable, Dict, List
 
 from autoware_system_designer.builder.compute_units import (
     apply_default_communication_domain,
@@ -30,6 +30,7 @@ from autoware_system_designer.builder.domain_bridges import (
 )
 from autoware_system_designer.builder.instances.instance_tree import set_instances
 from autoware_system_designer.builder.instances.instances import Instance
+from autoware_system_designer.builder.observations import apply_observations
 from autoware_system_designer.builder.parameters.parameter_resolver import ParameterResolver
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.source_location import SourceLocation
@@ -54,6 +55,8 @@ class DeploymentInstance(Instance):
         self.defaulted_compute_units: Dict[str, str] = {}
         # What the domain bridges carry; empty until the connections are set.
         self.domain_bridges = DomainBridgeCarriage()
+        # Export record of each observer node; empty until the observations are wired.
+        self.observations: List[Dict] = []
 
     def set_system(
         self,
@@ -129,6 +132,9 @@ class DeploymentInstance(Instance):
             apply_bridge_names(self)
             self.check_duplicate_port_path()
             self.check_ports()
+            # Selections see the linked system; the bridges then carry what the observers read.
+            current_step = "observations"
+            self.observations = apply_observations(self)
             self.domain_bridges = carry_domain_bridges(self)
             _snapshot("2_connections")
 

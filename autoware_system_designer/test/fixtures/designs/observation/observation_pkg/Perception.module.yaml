@@ -1,0 +1,25 @@
+autoware_system_design_format: 0.5.0
+
+name: Perception.module
+
+description: Detection and tracking.
+
+instances:
+  - name: detector
+    entity: Detector.node
+  - name: tracker
+    entity: Tracker.node
+
+subscribers:
+  - name: points
+
+publishers:
+  - name: tracks
+
+connections:
+  - - subscriber.points
+    - detector.subscriber.points
+  - - detector.publisher.objects
+    - tracker.subscriber.objects
+  - - tracker.publisher.tracks
+    - publisher.tracks

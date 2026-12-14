@@ -36,7 +36,9 @@ from typing import Any, Dict
 #      a debug node the debug level turns off carries no `launcher`; a parameter resolved from a
 #      `${debug}` default carries its `debug_switch` value per debug level up to the one of the mode, and a
 #      bridge topic or service carrying debug connections only carries `debug: true`.
-SCHEMA_VERSION = "1.6"
+# 1.7: metadata lists the `observations` of the observer nodes: the topics each subscribes and the
+#      parameters delivering them; an observation input carries `observed: true`.
+SCHEMA_VERSION = "1.7"
 
 # Serialized record shapes (JSON objects), keyed as written by model.serde.
 EventData = Dict[str, Any]

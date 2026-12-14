@@ -2,7 +2,7 @@ autoware_system_design_format: 0.5.0
 
 name: TypeAlpha.system
 
-description: Demo system Type Alpha - dummy sensing, map, localization, perception, planning, control, vehicle and system components spread over four onboard ECUs, a minimal risk maneuver unit in a communication domain of its own bridged to the main one, debug nodes watching the traffic light recognition and the maneuver, and a simulation mode that swaps the perception module.
+description: Demo system Type Alpha - dummy sensing, map, localization, perception, planning, control, vehicle and system components spread over four onboard ECUs, a minimal risk maneuver unit in a communication domain of its own bridged to the main one, debug nodes watching the traffic light recognition and the maneuver, a recorder and a control command monitor subscribing the topics a parameter set selects, and a simulation mode that swaps the perception module.
 
 arguments:
   - name: vehicle_id
@@ -155,6 +155,14 @@ components:
     entity: MrmMonitorDummy.node
     compute_unit: vehicle_system
     debug: true
+  - name: recorder
+    entity: RecorderDummy.node
+    compute_unit: vehicle_system
+    parameter_set: [Observation.parameter_set]
+  - name: control_cmd_monitor
+    entity: TopicRateMonitorDummy.node
+    compute_unit: mrm
+    parameter_set: [Observation.parameter_set]
 
 node_groups:
   - name: pointcloud_container

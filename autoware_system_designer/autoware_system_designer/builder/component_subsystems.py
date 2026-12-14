@@ -232,7 +232,8 @@ def _narrowed_parameter_set(
     config = config_registry.get_parameter_set(qualified_name)
     entries = [entry for entry in config.parameters or [] if isinstance(entry, dict)]
     kept = [entry for entry in entries if _entry_reaches(component, entry.get("node"), check_namespace)]
-    if not kept:
+    observations = _delivered_observations(component, config, qualified_name, check_namespace)
+    if not kept and not observations:
         return None, None
     kept_ids = {id(entry) for entry in kept}
     shared = any(
@@ -241,7 +242,7 @@ def _narrowed_parameter_set(
         and system_instance.parameter_manager.find_matching_nodes(entry["node"])
         for entry in entries
     )
-    if not shared:
+    if not shared and not config.observations:
         return reference, None
     data: Dict[str, Any] = {}
     format_version = (config.config or {}).get("autoware_system_design_format")
@@ -250,8 +251,29 @@ def _narrowed_parameter_set(
     data["name"] = f"{narrowed_name}{PARAMETER_SET_SUFFIX}"
     if config.local_variables:
         data["local_variables"] = copy.deepcopy(config.local_variables)
-    data["parameters"] = copy.deepcopy(kept)
+    data["parameters"] = copy.deepcopy(kept) + observations
     return data["name"], data
+
+
+def _delivered_observations(
+    component: "Instance", config: Any, qualified_name: str, check_namespace: bool
+) -> List[Dict[str, Any]]:
+    """Entries setting the values the observations of a set delivered to the nodes of the component.
+
+    A selection reads the whole system, which a subsystem build does not hold; the subsystem takes
+    the values it resolved to. An observation another set replaced, or a value dropped, gives none.
+    """
+    set_name = f"{qualified_name}{PARAMETER_SET_SUFFIX}"
+    entries = []
+    for idx, entry in enumerate(config.observations or []):
+        if not isinstance(entry, dict) or not _entry_reaches(component, entry.get("node"), check_namespace):
+            continue
+        for node in component.parameter_manager.find_matching_nodes(entry["node"]):
+            delivery = node.observation_delivery
+            if delivery and delivery["parameter_set"] == set_name and delivery["yaml_path"] == f"/observations/{idx}":
+                values = [copy.deepcopy(value) for value in delivery["param_values"]]
+                entries.append({"node": entry["node"], "param_values": values})
+    return entries
 
 
 def _component_node_groups(

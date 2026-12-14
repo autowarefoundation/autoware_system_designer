@@ -14,9 +14,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, List, Optional
 
 
 class ParameterType(Enum):
@@ -92,4 +92,28 @@ class ParameterValueDefinition:
             name=d["name"],
             value=value,
             type=d.get("type"),
+        )
+
+
+OBSERVER_MODES = ("set", "single")
+
+
+@dataclass
+class ObserverDefinition:
+    """Observer of a node design: it subscribes the topics a parameter set selects for it.
+
+    *mode* "set" takes zero or more topics, "single" exactly one. *param_values* are the delivery
+    parameters, each holding an `${observed ...}` substitution.
+    """
+
+    mode: str
+    param_values: List[ParameterValueDefinition] = field(default_factory=list)
+    description: str = ""
+
+    @classmethod
+    def from_dict(cls, d: dict) -> ObserverDefinition:
+        return cls(
+            mode=d.get("mode", ""),
+            param_values=[ParameterValueDefinition.from_dict(p) for p in d.get("param_values") or []],
+            description=d.get("description", ""),
         )

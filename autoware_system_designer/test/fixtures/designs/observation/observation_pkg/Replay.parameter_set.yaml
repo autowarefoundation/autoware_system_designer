@@ -1,0 +1,11 @@
+autoware_system_design_format: 0.5.0
+
+name: Replay.parameter_set
+
+description: Records the inputs of perception, for replay.
+
+observations:
+  - node: /logging/recorder
+    select:
+      inputs_of:
+        component: perception

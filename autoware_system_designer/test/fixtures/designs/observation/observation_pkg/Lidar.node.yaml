@@ -1,0 +1,29 @@
+autoware_system_design_format: 0.5.0
+
+name: Lidar.node
+
+description: Point cloud source.
+
+package:
+  name: observation_pkg
+  provider: dummy
+
+launch:
+  plugin: observation::Lidar
+  executable: lidar_node
+
+subscribers: []
+
+publishers:
+  - name: points
+    message_type: sensor_msgs/msg/PointCloud2
+
+param_files: []
+param_values: []
+
+processes:
+  - name: scan
+    trigger_conditions:
+      - periodic: 10.0
+    outcomes:
+      - to_output: points

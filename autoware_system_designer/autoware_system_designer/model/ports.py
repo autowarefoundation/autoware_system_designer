@@ -79,6 +79,8 @@ class Port:
     debug: Optional[bool] = field(default=None, metadata={"exclude": True})
     # Node port of a debug node its debug level turns off; no connection links it.
     idle: bool = field(default=False, metadata={"exclude": True})
+    # Input of an observer node subscribing a topic its selection matches; no connection links it.
+    observed: bool = field(default=False, metadata={"omit_default": True})
 
     __serde_computed__: ClassVar[tuple] = (
         ("topic", "topic"),
@@ -107,6 +109,7 @@ class Port:
         self.role = role
         self.debug = None
         self.idle = False
+        self.observed = False
 
     @property
     def unique_id(self):

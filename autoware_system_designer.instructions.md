@@ -37,6 +37,11 @@ Represents a single ROS 2 node.
 - `name`: Must match filename (e.g., `MyNode.node`).
 - `description`: (Optional) Brief explanation of the node's role.
 - `debug`: (Optional, 0.5.0) `true` for a debug node: removing it leaves the behavior of the system unchanged (visualizers, evaluators, calibration tools whose result is not fed to the driving function). All its ports are debug ports, and it publishes no global topic, so a node feeding an aggregator such as `/diagnostics` is no debug node. A variant sets it under `override.debug`.
+- `observer`: (Optional, 0.5.0) The node subscribes the topics a parameter set selects for it (`observations`, Section 4.4), such as a recorder or a topic monitor. A variant sets it under `override.observer`.
+  - `mode`: `set` for zero or more topics, `single` for exactly one.
+  - `description`: (Optional) What the node observes.
+  - `param_values`: The delivery parameters: each `name` (and optional `type`) with a `value` holding the substitution its mode gives: `${observed topics}` (`set`), the list of the observed topic names, as the whole value; `${observed topic}` and `${observed message_type}` (`single`), the name and message type of the observed topic, within any text.
+  - The observed topics take no remap at launch: the node reads them from its delivery parameters. They are linked in the graph and carried by domain bridges, and they trigger no process, so they stay out of event chains.
 - `package`: Dictionary defining the ROS 2 package information.
   - `name`: ROS 2 package name.
   - `provider`: Provider of the package (e.g., `dummy`, `tier4`, `autoware`). Optional for a `design_only` node (0.5.0).
@@ -302,6 +307,23 @@ Overrides parameters for specific nodes within the system hierarchy.
     - `name`: Parameter name.
     - `type`: Parameter type (`bool`, `int`, `double`, `string`, etc.).
     - `value`: Override value (not `default`).
+- `observations`: (Optional, 0.5.0) Topic selection of observer nodes. From 0.5.0 a set holds `parameters`, `observations` or both.
+  - `node`: Path of one observer node, no pattern; a set gives a node one entry.
+  - `description`: (Optional) What the selection is for.
+  - `select`: The selector, a condition on a published topic. A mapping holds one condition; a list is `any` of its conditions.
+    - `all`, `any`: a list of conditions, all or any of which hold. `not`: a condition that does not hold.
+    - `topic`: glob of the topic name, as the observer's communication domain names it (the far-side name across a domain bridge); a topic of a domain no bridge joins to the observer's has no name there. `*` matches within one level, `**` any depth.
+    - `message_type`: glob of the message type (e.g. `sensor_msgs/msg/*`).
+    - `signature`: the publishing port by its node design: `entity` (e.g. `Tracker.node`), `package`, `port`; globs, one or more of them.
+    - `node`: glob of the publisher node path.
+    - `within`, `outputs_of`, `inputs_of`: a scope, `namespace: <path>` or `component: <reference glob>`, the reference being a system component name or a dotted path of instances below it (e.g. `perception.detector`).
+      - With `namespace`: `within` is a topic published inside the namespace; `outputs_of` one published inside and read by a node outside; `inputs_of` one published outside and read by a node inside.
+      - With `component`: `within` is a topic published by a node of the instance; `outputs_of` and `inputs_of` follow the declared ports of the instance.
+    - `domain`, `compute_unit`: the communication domain or compute unit of the publisher, a name or a list of names.
+  - `expect`: (Optional) `required` (default): a selection matching no topic is an error; `optional`: a warning.
+  - The selection sees every publisher of the built system but observer nodes and domain bridges, after the connections are linked: observer nodes neither publish nor read for a selector. A condition outside `not` matching no topic is reported as a warning. A topic of another communication domain needs a domain bridge joining the two. An observation naming a node of no instance the set applies to is skipped, as a `parameters` entry is. A `single` observer needs exactly one topic.
+  - A set of higher priority, or a later set of equal priority, replaces the selection of a node (a system or mode set over a component set). The delivery parameters take the priority of the set holding the selection; a value set for one of them at a higher priority, or later at the same priority, wins, and the selection is dropped with a warning. A set gives a delivery parameter by a selection or a value, not both. An observer without selection observes no topic, with a warning; a `single` one is an error, unless parameter sets give all its delivery parameters.
+  - The subsystem file of a system component sets the values a selection delivered, since a subsystem holds part of the system.
 
 ### 4.5. E/E Architecture Configuration (`.ee_architecture.yaml`)
 
@@ -624,6 +646,28 @@ parameters:
       - name: build_only
         type: bool
         value: false
+```
+
+### Observer Example (0.5.0)
+
+```yaml
+# Recorder.node.yaml
+observer:
+  mode: set
+  param_values:
+    - name: record.topics
+      type: string_array
+      value: ${observed topics}
+
+# Logging.parameter_set.yaml
+observations:
+  - node: /logging/recorder
+    select:
+      all:
+        - outputs_of:
+            namespace: /perception
+        - not:
+            topic: "**/cuda"
 ```
 
 ### E/E Architecture Example (0.5.0)

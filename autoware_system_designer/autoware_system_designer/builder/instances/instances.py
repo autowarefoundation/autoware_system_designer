@@ -59,6 +59,10 @@ class Instance:
 
         # Debug instance: every node below it is a debug node.
         self.debug: bool = False
+        # Selection a parameter set gives an observer node (builder.observations.ObservationRecord).
+        self.observation = None
+        # Delivery parameter values the selection resolved to, by the set and entry that gave it.
+        self.observation_delivery: Optional[Dict] = None
 
         # instance topology
         self.entity_type: str = None
