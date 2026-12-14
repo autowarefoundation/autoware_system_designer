@@ -30,11 +30,16 @@ COMBINATORS = ("all", "any", "not")
 SCOPE_ATOMS = ("within", "outputs_of", "inputs_of")
 SCOPE_KINDS = ("namespace", "component")
 SIGNATURE_KEYS = ("entity", "package", "port")
-ATOMS = ("topic", "message_type", "signature", "node", *SCOPE_ATOMS, "domain", "compute_unit")
+ATOMS = ("topic", "message_type", "signature", "publisher", *SCOPE_ATOMS, "domain", "compute_unit")
 
-# `${observed topics}` of a set observer, `${observed topic}` and `${observed message_type}` of a single one.
+# `${observed topics}` and `${observed message_types}` of a multiple observer, index-paired lists;
+# `${observed topic}` and `${observed message_type}` of a single one.
 OBSERVED_PATTERN = re.compile(r"\$\{observed\s+([^}]*)\}")
-OBSERVED_KEYS = {"set": ("topics",), "single": ("topic", "message_type")}
+OBSERVED_KEYS = {"multiple": ("topics", "message_types"), "single": ("topic", "message_type")}
+# Substitutions giving a list, so each is the whole value.
+OBSERVED_LIST_KEYS = ("topics", "message_types")
+# Substitutions giving the observed topic names.
+OBSERVED_TOPIC_KEYS = ("topics", "topic")
 
 
 class SelectorError(ValueError):
@@ -131,7 +136,7 @@ def parse_selector(raw: Any, path: str = "") -> Selector:
         return Selector(key, children=children, path=path)
     if key == "not":
         return Selector("not", children=(parse_selector(value, child_path),), path=path)
-    if key in ("topic", "message_type", "node"):
+    if key in ("topic", "message_type", "publisher"):
         return Selector(key, _text(value, key, child_path), path=path)
     if key == "signature":
         if not isinstance(value, dict) or not value or set(value) - set(SIGNATURE_KEYS):
@@ -232,7 +237,7 @@ def _atom_matches(atom: Selector, record: TopicRecord, domain: Optional[str]) ->
         return name is not None and glob_match(value, name)
     if kind == "message_type":
         return glob_match(value, record.message_type)
-    if kind == "node":
+    if kind == "publisher":
         return glob_match(value, record.node)
     if kind == "signature":
         fields = {"entity": _entity(record.entity), "package": record.package, "port": record.port}

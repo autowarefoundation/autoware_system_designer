@@ -76,7 +76,10 @@ def explain(structure: Dict[str, Any], node: Optional[str]) -> List[str]:
         lines.extend(f"      published by {publisher}" for publisher in topic["publishers"])
     if entry.get("parameters"):
         lines.append("  delivered parameters:")
-        lines.extend(f"    {p['name']}: {json.dumps(p['value'])}" for p in entry["parameters"])
+        lines.extend(
+            f"    {p['name']}: {json.dumps(p['value'])}" + (" (parameter set value)" if p.get("overridden") else "")
+            for p in entry["parameters"]
+        )
     for warning in entry.get("warnings", []):
         lines.append(f"  warning: {warning}")
     return lines
@@ -91,7 +94,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     explain_parser = commands.add_parser("explain", help="What an observer node subscribes, and why")
     explain_parser.add_argument("system", help="Export directory of the system, or a system structure file")
     explain_parser.add_argument("node", nargs="?", help="Path of the observer node; all observer nodes without it")
-    explain_parser.add_argument("--mode", help="Mode of the system (default: default)")
+    explain_parser.add_argument("--mode", help="Mode of the system (default: the default mode of the deployment)")
     args = parser.parse_args(argv)
 
     path = structure_file(args.system, args.mode)

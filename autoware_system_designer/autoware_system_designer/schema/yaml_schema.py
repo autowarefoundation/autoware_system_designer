@@ -9,6 +9,7 @@ import jsonschema
 from autoware_system_designer.common.parameter_types import is_supported_parameter_type, normalize_type_name
 from autoware_system_designer.common.selectors import (
     OBSERVED_KEYS,
+    OBSERVED_LIST_KEYS,
     OBSERVED_PATTERN,
     SelectorError,
     parse_selector,
@@ -168,7 +169,7 @@ def _node_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
 def _observer_semantics(observer: Any, base_path: str) -> Iterable[SchemaIssue]:
     """Each delivery parameter of an observer holds `${observed ...}` substitutions of its mode.
 
-    `${observed topics}` is a list, so it is the whole value.
+    `${observed topics}` and `${observed message_types}` are lists, so each is the whole value.
     """
     if not isinstance(observer, dict):
         return []
@@ -207,13 +208,14 @@ def _observer_semantics(observer: Any, base_path: str) -> Iterable[SchemaIssue]:
                         yaml_path=f"{yaml_path}/value",
                     )
                 )
-        if "topics" in found and value.strip() != "${observed topics}":
-            issues.append(
-                SchemaIssue(
-                    message="'${observed topics}' is a list, so it is the whole value",
-                    yaml_path=f"{yaml_path}/value",
+        for key in OBSERVED_LIST_KEYS:
+            if key in found and value.strip() != f"${{observed {key}}}":
+                issues.append(
+                    SchemaIssue(
+                        message=f"'${{observed {key}}}' is a list, so it is the whole value",
+                        yaml_path=f"{yaml_path}/value",
+                    )
                 )
-            )
     return issues
 
 

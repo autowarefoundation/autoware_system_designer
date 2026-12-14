@@ -4,6 +4,8 @@ name: SubMonitor.parameter_set
 
 description: Monitors the trajectory from the sub domain.
 
+parameters: []
+
 observations:
   - node: /trajectory_monitor
     select:

@@ -13,20 +13,20 @@ launch:
   executable: recorder_node
 
 observer:
-  mode: set
+  mode: multiple
   description: Topics to record.
   param_values:
     - name: record.topics
       type: string_array
       value: ${observed topics}
+    - name: record.types
+      type: string_array
+      value: ${observed message_types}
 
 subscribers: []
 publishers: []
 
 param_files: []
-param_values:
-  - name: record.topics
-    type: string_array
-    default: []
+param_values: []
 
 processes: []

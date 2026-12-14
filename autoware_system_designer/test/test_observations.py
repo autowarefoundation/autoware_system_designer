@@ -122,7 +122,7 @@ def test_combinators_and_atoms():
         "/perception/objects",
     ]
     assert _topics({"signature": {"entity": "Detector.node", "port": "obj*"}}) == ["/perception/objects"]
-    assert _topics({"node": "/perception/*"}) == [
+    assert _topics({"publisher": "/perception/*"}) == [
         "/perception/tracks",
         "/perception/objects",
         "/perception/detector/image/cuda",
@@ -169,7 +169,7 @@ def test_unmatched_atoms_outside_not_are_reported():
 @pytest.mark.parametrize(
     "raw, path",
     [
-        ({"topic": "/a", "node": "/b"}, ""),
+        ({"topic": "/a", "publisher": "/b"}, ""),
         ({"topics": "/a"}, "/topics"),
         ({"all": [{"within": {"namespace": "perception"}}]}, "/all/0/within/namespace"),
         ({"any": []}, "/any"),
@@ -221,7 +221,7 @@ def run(tmp_path_factory):
     return _run(stage_case("observation", tmp_path), tmp_path, strict=True)
 
 
-def test_set_observer_receives_the_selected_topics(run):
+def test_multiple_observer_receives_the_selected_topics_and_their_types(run):
     recorder = _observations(run, "default")["/logging/recorder"]
     assert recorder["parameter_set"] == "Logging.parameter_set"
     assert recorder["priority"] == "OVERRIDE"
@@ -235,6 +235,7 @@ def test_set_observer_receives_the_selected_topics(run):
     ]
     node = _nodes(run.structure("default")["data"])["/logging/recorder"]
     assert _values(node)["record.topics"] == ["/perception/tracks"]
+    assert _values(node)["record.types"] == ["std_msgs/msg/String"]
 
 
 def test_observation_inputs_are_linked_and_take_no_remap(run):
@@ -290,7 +291,10 @@ def test_component_subsystem_takes_the_delivered_values(run, tmp_path):
     )
     assert "observations" not in narrowed
     assert {entry["node"]: entry["param_values"] for entry in narrowed["parameters"]} == {
-        "/logging/recorder": [{"name": "record.topics", "type": "string_array", "value": ["/perception/tracks"]}],
+        "/logging/recorder": [
+            {"name": "record.topics", "type": "string_array", "value": ["/perception/tracks"]},
+            {"name": "record.types", "type": "string_array", "value": ["std_msgs/msg/String"]},
+        ],
         "/logging/monitor": [
             {"name": "topic", "type": "string", "value": "/planner/trajectory"},
             {"name": "topic_type", "type": "string", "value": "std_msgs/msg/String"},
@@ -394,16 +398,38 @@ def test_debug_observer_sees_no_other_domain_below_debug_level_full(tmp_path):
         _run(workspace, tmp_path)
 
 
-def test_value_and_selection_in_one_set_are_rejected(tmp_path):
+def test_value_in_the_set_of_the_selection_overrides_its_delivery_parameter(tmp_path):
     workspace = stage_case("observation", tmp_path)
-    path = workspace / "observation_pkg" / "Logging.parameter_set.yaml"
-    path.write_text(
-        path.read_text()
-        + "\nparameters:\n  - node: /logging/recorder\n    param_values:\n"
-        + "      - name: record.topics\n        type: string_array\n        value: [/a]\n"
+    _edit(
+        workspace / "observation_pkg" / "Logging.parameter_set.yaml",
+        "parameters: []\n",
+        "parameters:\n  - node: /logging/monitor\n    param_values:\n      - name: diag_name\n        value: trajectory\n",
     )
-    with pytest.raises(SystemDesignerError, match="E_OBSERVATION_PARAMETER"):
-        _run(workspace, tmp_path)
+    run = _run(workspace, tmp_path)
+    monitor = _observations(run, "default")["/logging/monitor"]
+    assert "dropped" not in monitor
+    assert monitor["parameters"] == [
+        {"name": "topic", "value": "/planner/trajectory"},
+        {"name": "topic_type", "value": "std_msgs/msg/String"},
+        {"name": "diag_name", "value": "trajectory", "overridden": True},
+    ]
+    node = _nodes(run.structure("default")["data"])["/logging/monitor"]
+    assert len(node["in_ports"]) == 1
+    assert _values(node)["diag_name"] == "trajectory"
+
+
+def test_value_of_the_topics_in_the_set_of_the_selection_drops_it(tmp_path):
+    workspace = stage_case("observation", tmp_path)
+    _edit(
+        workspace / "observation_pkg" / "Logging.parameter_set.yaml",
+        "parameters: []\n",
+        "parameters:\n  - node: /logging/recorder\n    param_values:\n"
+        "      - name: record.topics\n        type: string_array\n        value: [/a]\n",
+    )
+    run = _run(workspace, tmp_path)
+    recorder = _observations(run, "default")["/logging/recorder"]
+    assert recorder["dropped"] is True
+    assert _nodes(run.structure("default")["data"])["/logging/recorder"]["in_ports"] == []
 
 
 def test_outputs_of_an_observer_are_published_and_never_observed_by_itself(tmp_path):
@@ -467,7 +493,10 @@ def test_selection_explain(run, capsys):
 
 
 def _lint(tmp_path, name, text):
-    path = tmp_path / name
+    # A directory per call: the parser cache keys a file by its mtime and size.
+    directory = tmp_path / f"lint_{len(list(tmp_path.glob('lint_*')))}"
+    directory.mkdir()
+    path = directory / name
     path.write_text(text)
     (result,) = lint_files([path])
     return [issue["message"] for issue in result.errors + result.warnings]
@@ -478,11 +507,17 @@ def test_lint_checks_the_delivery_parameters(tmp_path):
     messages = _lint(
         tmp_path, "Recorder.node.yaml", source.replace("value: ${observed topics}", "value: ${observed topic}")
     )
-    assert any("is not given to a 'set' observer" in m for m in messages)
+    assert any("is not given to a 'multiple' observer" in m for m in messages)
     messages = _lint(
         tmp_path, "Recorder.node.yaml", source.replace("value: ${observed topics}", "value: x${observed topics}")
     )
     assert any("is the whole value" in m for m in messages)
+    messages = _lint(
+        tmp_path,
+        "Recorder.node.yaml",
+        source.replace("value: ${observed message_types}", "value: x${observed message_types}"),
+    )
+    assert any("'${observed message_types}' is a list" in m for m in messages)
     messages = _lint(tmp_path, "Recorder.node.yaml", source.replace("value: ${observed topics}", "value: none"))
     assert any("delivers nothing" in m for m in messages)
 

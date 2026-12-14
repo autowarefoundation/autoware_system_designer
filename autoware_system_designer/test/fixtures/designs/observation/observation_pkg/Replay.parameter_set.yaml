@@ -4,6 +4,8 @@ name: Replay.parameter_set
 
 description: Records the inputs of perception, for replay.
 
+parameters: []
+
 observations:
   - node: /logging/recorder
     select:

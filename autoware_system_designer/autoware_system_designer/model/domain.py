@@ -95,14 +95,14 @@ class ParameterValueDefinition:
         )
 
 
-OBSERVER_MODES = ("set", "single")
+OBSERVER_MODES = ("multiple", "single")
 
 
 @dataclass
 class ObserverDefinition:
     """Observer of a node design: it subscribes the topics a parameter set selects for it.
 
-    *mode* "set" takes zero or more topics, "single" exactly one. *param_values* are the delivery
+    *mode* "multiple" takes zero or more topics, "single" exactly one. *param_values* are the delivery
     parameters, each holding an `${observed ...}` substitution.
     """
 

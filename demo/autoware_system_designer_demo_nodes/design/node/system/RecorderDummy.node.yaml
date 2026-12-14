@@ -13,7 +13,7 @@ launch:
   executable: recorder_node
 
 observer:
-  mode: set
+  mode: multiple
   description: Topics to record.
   param_values:
     - name: record_topics

@@ -142,8 +142,8 @@
       "properties": {
         "mode": {
           "type": "string",
-          "enum": ["set", "single"],
-          "description": "set: zero or more topics, ${observed topics} is their list; single: exactly one topic, ${observed topic} is its name and ${observed message_type} its message type"
+          "enum": ["multiple", "single"],
+          "description": "multiple: zero or more topics, ${observed topics} and ${observed message_types} are the lists of their names and message types, in the same order; single: exactly one topic, ${observed topic} is its name and ${observed message_type} its message type"
         },
         "description": {
           "type": "string"

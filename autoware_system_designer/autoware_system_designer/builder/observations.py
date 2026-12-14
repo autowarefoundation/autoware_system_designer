@@ -31,6 +31,7 @@ from autoware_system_designer.builder.domain_bridges import apply_bridge_names, 
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.selectors import (
     OBSERVED_PATTERN,
+    OBSERVED_TOPIC_KEYS,
     Selector,
     SelectorError,
     TopicRecord,
@@ -41,7 +42,6 @@ from autoware_system_designer.common.selectors import (
 from autoware_system_designer.common.source_location import SourceLocation, format_source, source_from_config
 from autoware_system_designer.model.config import ParameterSetConfig
 from autoware_system_designer.model.domain import ParameterType
-from autoware_system_designer.model.parameters import next_setting_order
 from autoware_system_designer.model.ports import InPort
 
 if TYPE_CHECKING:
@@ -55,12 +55,11 @@ _PUBLISHER_ROLES = (None, "publisher")
 
 @dataclass
 class ObservationRecord:
-    """Selection a parameter set gives an observer node, with the priority and order it was applied at."""
+    """Selection a parameter set gives an observer node, with the priority it was applied at."""
 
     selector: Selector
     expect: str
     priority: ParameterType
-    order: int
     parameter_set: str
     config: ParameterSetConfig
     yaml_path: str
@@ -109,12 +108,6 @@ class ObservationResult:
 # -------------------------------------------------------------------------
 
 
-def _root(instance: "Instance") -> "Instance":
-    while instance.parent is not None:
-        instance = instance.parent
-    return instance
-
-
 def record_observations(
     target_instance: "Instance",
     cfg_param_set: ParameterSetConfig,
@@ -158,13 +151,10 @@ def record_observations(
             raise ValidationError(
                 f"[E_OBSERVATION_SELECTOR] {exc.message}{format_source(select_source)}", source=select_source
             ) from exc
-        _check_same_set_values(node, observer, cfg_param_set, param_set_name, source)
-
         record = ObservationRecord(
             selector=selector,
             expect=entry.get("expect", "required"),
             priority=priority,
-            order=next_setting_order(),
             parameter_set=f"{param_set_name}.parameter_set",
             config=cfg_param_set,
             yaml_path=yaml_path,
@@ -177,24 +167,6 @@ def record_observations(
                     f"Selection of '{node.path}' from '{current.parameter_set}' is replaced by '{param_set_name}'"
                 )
             node.observation = record
-
-
-def _check_same_set_values(node: "Instance", observer, cfg_param_set, param_set_name: str, source) -> None:
-    """A set gives a delivery parameter by an observation or by a value, not both."""
-    delivered = {param.name for param in observer.param_values}
-    root = _root(node)
-    for p_idx, entry in enumerate(cfg_param_set.parameters or []):
-        if not isinstance(entry, dict) or not isinstance(entry.get("node"), str):
-            continue
-        names = [p.get("name") for p in entry.get("param_values") or [] if isinstance(p, dict)]
-        clash = sorted(delivered.intersection(names))
-        if clash and node in root.parameter_manager.find_matching_nodes(entry["node"]):
-            raise ValidationError(
-                f"[E_OBSERVATION_PARAMETER] Parameter set '{param_set_name}' gives node '{node.path}' a selection "
-                f"and values of its delivery parameter(s) {clash} (/parameters/{p_idx}); the selection delivers "
-                f"them{format_source(source)}",
-                source=source,
-            )
 
 
 # -------------------------------------------------------------------------
@@ -385,7 +357,7 @@ def _observe(
         message = f"Observer node '{node.path}' has no selection; it observes no topic{format_source(source)}"
         logger.warning(message)
         result.warnings.append(message)
-        _deliver(node, observer, [], None, None, ParameterType.DEFAULT, None, result)
+        _deliver(node, observer, [], None, ParameterType.DEFAULT, None, result)
         return result
 
     result.parameter_set = record.parameter_set
@@ -453,7 +425,7 @@ def _observe(
         )
     result.topics = topics
 
-    if _deliver(node, observer, topics, record, record.order, record.priority, record.source, result):
+    if _deliver(node, observer, topics, record, record.priority, record.source, result):
         if not node.debug_off:
             _wire(node, grouped, ports)
     return result
@@ -489,46 +461,59 @@ def _wire(node: "Instance", grouped: Dict[str, List[TopicRecord]], ports: Dict[i
         node.link_manager.in_ports[port_name] = in_port
 
 
+def _delivers_topics(definition) -> bool:
+    """Whether a delivery parameter names the topics the node subscribes: its whole value is the topic name(s)."""
+    value = definition.value.strip() if isinstance(definition.value, str) else ""
+    return any(value == f"${{observed {key}}}" for key in OBSERVED_TOPIC_KEYS)
+
+
 def _deliver(
     node: "Instance",
     observer,
     topics: List[Dict[str, Any]],
     record: Optional[ObservationRecord],
-    order: Optional[int],
     priority: ParameterType,
     source: Optional[SourceLocation],
     result: ObservationResult,
 ) -> bool:
-    """Set the delivery parameters of the observer at *priority*; False when a value of a set wins over one.
+    """Set the delivery parameters of the observer at *priority*; False when the selection is dropped.
 
-    A value set at a higher priority, or later at the same priority, wins, and the selection is dropped.
+    A parameter set value at the priority of the selection or higher overrides its delivery parameter.
+    A value overriding the parameter naming the subscribed topics drops the selection: the node reads the
+    topics the value names.
     """
     parameters = node.parameter_manager.parameters
-    values = []
-    for definition in observer.param_values:
-        current = next((p for p in parameters.list if p.name == definition.name), None)
-        if (
-            record is not None
-            and current is not None
-            and (
-                current.parameter_type.value > priority.value
-                or (current.parameter_type == priority and current.order > order)
-            )
-        ):
-            message = (
-                f"Selection of '{node.path}' in '{record.parameter_set}' is dropped: parameter "
-                f"'{definition.name}' takes the value {current.value!r} at priority {current.parameter_type.name}"
-                f"{format_source(current.source)}"
-            )
-            logger.warning(message)
-            result.warnings.append(message)
-            result.dropped = True
-            result.topics = []
-            return False
-        values.append((definition, _render(definition.value, topics)))
+    overrides = {}
+    if record is not None:
+        for definition in observer.param_values:
+            current = next((p for p in parameters.list if p.name == definition.name), None)
+            if current is not None and current.parameter_type.value >= priority.value:
+                overrides[definition.name] = current
+    topic_overrides = [d.name for d in observer.param_values if d.name in overrides and _delivers_topics(d)]
+    if topic_overrides:
+        current = overrides[topic_overrides[0]]
+        message = (
+            f"Selection of '{node.path}' in '{record.parameter_set}' is dropped: parameter "
+            f"'{current.name}' takes the value {current.value!r} at priority {current.parameter_type.name}"
+            f"{format_source(current.source)}"
+        )
+        logger.warning(message)
+        result.warnings.append(message)
+        result.dropped = True
+        result.topics = []
+        return False
 
     delivered = []
-    for definition, value in values:
+    for definition in observer.param_values:
+        current = overrides.get(definition.name)
+        if current is not None:
+            logger.info(
+                f"Delivery parameter '{definition.name}' of '{node.path}' takes the value {current.value!r} "
+                f"at priority {current.parameter_type.name}{format_source(current.source)}"
+            )
+            result.parameters.append({"name": definition.name, "value": current.value, "overridden": True})
+            continue
+        value = _render(definition.value, topics)
         data_type = definition.type or ("string_array" if isinstance(value, list) else "string")
         parameters.set_parameter(definition.name, value, data_type=data_type, parameter_type=priority, source=source)
         result.parameters.append({"name": definition.name, "value": value})
@@ -543,11 +528,14 @@ def _deliver(
 
 
 def _render(template: Any, topics: List[Dict[str, Any]]) -> Any:
-    """Value of a delivery parameter: `${observed topics}` the list, `${observed topic|message_type}` the one."""
+    """Value of a delivery parameter: `${observed topics|message_types}` the lists,
+    `${observed topic|message_type}` the one."""
     if not isinstance(template, str):
         return template
     if template.strip() == "${observed topics}":
         return [topic["topic"] for topic in topics]
+    if template.strip() == "${observed message_types}":
+        return [topic["message_type"] for topic in topics]
 
     def substitute(match) -> str:
         key = match.group(1).strip()

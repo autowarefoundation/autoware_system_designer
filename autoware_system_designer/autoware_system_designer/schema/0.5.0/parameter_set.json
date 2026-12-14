@@ -1,7 +1,6 @@
 {
   "$base": "0.4.0",
   "title": "Parameter Set Entity Schema 0.5.0",
-  "required": ["name"],
   "properties": {
     "observations": {
       "type": "array",
@@ -87,7 +86,7 @@
               },
               "additionalProperties": false
             },
-            "node": {
+            "publisher": {
               "type": "string",
               "description": "Glob of the publisher node path"
             },

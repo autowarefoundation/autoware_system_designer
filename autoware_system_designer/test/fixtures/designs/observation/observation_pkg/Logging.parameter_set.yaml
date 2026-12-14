@@ -4,6 +4,8 @@ name: Logging.parameter_set
 
 description: Records the perception outputs; monitors the trajectory.
 
+parameters: []
+
 observations:
   - node: /logging/recorder
     description: Perception exports, the debug image aside.

@@ -4,6 +4,8 @@ name: Observation.parameter_set
 
 description: Topic selections of the recorder and the control command monitor.
 
+parameters: []
+
 observations:
   - node: /recorder
     description: Outputs of object recognition and planning, and the control command.

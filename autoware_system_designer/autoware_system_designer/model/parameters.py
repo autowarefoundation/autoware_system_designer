@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import itertools
 import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
@@ -98,12 +97,9 @@ class Parameter:
     source: Optional[SourceLocation] = None
     # Value per debug level, up to the one of the system, of a value resolved from ${debug ...}
     debug_switch: Optional[Dict[str, Any]] = field(default=None, metadata={"omit_default": True})
-    # Position of the latest setting in the order parameter sets apply; ties of priority go to the later one.
-    order: int = field(default=0, metadata={"exclude": True})
 
     def __post_init__(self):
         self.assign(self.value, self.data_type)
-        self.order = next_setting_order()
 
     def assign(self, value: Any, data_type: Optional[str]) -> None:
         """Store a value with its canonical type name; a string without a type is read as launch reads it."""
@@ -112,14 +108,6 @@ class Parameter:
         else:
             self.data_type = canonical_parameter_type(data_type, value)
         self.value = value
-
-
-_SETTING_ORDER = itertools.count(1)
-
-
-def next_setting_order() -> int:
-    """Next position in the order parameter values are set in."""
-    return next(_SETTING_ORDER)
 
 
 class ParameterList:
@@ -176,7 +164,6 @@ class ParameterList:
                     parameter.schema_path = schema_path
                     parameter.allow_substs = allow_substs
                     parameter.parameter_type = parameter_type
-                    parameter.order = next_setting_order()
                     if source is not None:
                         parameter.source = source
                 # If lower priority, don't update (higher priority takes precedence)
