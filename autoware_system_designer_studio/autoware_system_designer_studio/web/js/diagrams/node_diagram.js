@@ -6,6 +6,8 @@
   const STAR_LINE_WIDTH = 1.4;
   const STAR_HUB_RADIUS = 7;
   const STAR_FONT_SIZE = 11;
+  // Observation curves are thin solid lines, also in screen pixels.
+  const OBSERVATION_LINE_WIDTH = 1;
 
   // A focused entity fills at most this fraction of the viewport, zoomed in no further than the cap.
   const FOCUS_VIEW_FRACTION = 0.25;
@@ -2832,19 +2834,38 @@
     _drawObservationLines(lines) {
       const overlay = this.globalOverlay;
       if (!overlay || !lines.length) return;
-      const metrics = this._globalStarMetrics();
       lines.forEach(({ from, to }) => {
         const target = this.portAbsPos.get(to);
         if (!target) return;
-        overlay.appendChild(
-          this._globalTopicLine(
-            this._pointAlong(from, target, from.r * 1.5),
-            this._pointAlong(target, from, target.r * 1.5),
-            metrics,
-            "green",
-          ),
-        );
+        overlay.appendChild(this._observationCurve(from, target, "green"));
       });
+    }
+
+    // Curve leaving `from` and entering `to` along the outward normal of the
+    // side each port sits on, as a link leaves and enters its ports.
+    _observationCurve(from, to, colorPreset) {
+      const normal = (point) => (point.side === "WEST" ? -1 : 1);
+      const start = {
+        x: from.x + normal(from) * (from.r || 0) * 1.5,
+        y: from.y,
+      };
+      const end = { x: to.x + normal(to) * (to.r || 0) * 1.5, y: to.y };
+      const reach = Math.max(
+        Math.hypot(end.x - start.x, end.y - start.y) * 0.15,
+        ((from.r || 0) + (to.r || 0)) * 2,
+      );
+      const path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute(
+        "d",
+        `M ${start.x} ${start.y} C ${start.x + normal(from) * reach} ${start.y}` +
+          ` ${end.x + normal(to) * reach} ${end.y} ${end.x} ${end.y}`,
+      );
+      path.classList.add("global-topic-line");
+      path.style.stroke = this.colorPresets[colorPreset].edge;
+      path.style.strokeWidth =
+        OBSERVATION_LINE_WIDTH / (this.transform.k || 1) + "px";
+      path.setAttribute("marker-end", `url(#arrowhead-global-${colorPreset})`);
+      return path;
     }
 
     _drawGlobalTopicStar(overlay, entry, caption) {
