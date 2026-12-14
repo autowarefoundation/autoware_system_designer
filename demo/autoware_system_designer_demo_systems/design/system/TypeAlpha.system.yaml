@@ -17,11 +17,11 @@ variables: []
 
 variable_files: []
 
-debug_level: full
+debug_level: off
 
 modes:
-  - name: default
-    description: Default mode
+  - name: runtime
+    description: Runtime mode
     default: true
   - name: simulation
     description: Simulation mode
@@ -154,6 +154,7 @@ components:
   - name: mrm_monitor
     entity: MrmMonitorDummy.node
     compute_unit: vehicle_system
+    debug: true
 
 node_groups:
   - name: pointcloud_container
@@ -214,7 +215,7 @@ connections:
     - mrm.subscriber.emergency_control_cmd
   - - mrm.publisher.control_cmd
     - control.subscriber.mrm_control_cmd
-  # a debug connection: the mrm bridge carries it at debug level full only
+  # a debug connection: linked at debug levels local and full, bridged at full only
   - - mrm.publisher.debug/maneuver_state
     - mrm_monitor.subscriber.maneuver_state
 
@@ -225,6 +226,7 @@ simulation:
       param_values:
         - use_hardware_timestamp
   override:
+    debug_level: full
     global_parameters:
       param_values:
         - name: use_sim_time
