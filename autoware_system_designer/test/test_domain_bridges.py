@@ -284,6 +284,24 @@ def test_bridge_echoing_a_topic_back_is_rejected(tmp_path):
         run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "echo")
 
 
+def test_bridge_writing_two_topics_under_one_name_is_rejected(tmp_path):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    plain = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "plain")
+    (topic,) = plain.structure("default")["metadata"]["domain_bridges"][0]["topics"]
+
+    # A second publisher of ``main`` renamed to the name the bridge gives the first in ``sub``.
+    _add_components(
+        workspace,
+        "  - name: talker_other\n    entity: Talker.node\n    path: /other\n    compute_unit: main_ecu\n",
+        "",
+    )
+    _declare_bridge_field(
+        workspace, f"    renames:\n      - {{from: main, name: /other/chatter, as: {topic['far_name']}}}\n"
+    )
+    with pytest.raises(Exception, match=r"writes both .* into 'sub' as '/main.*'; a name carries one topic"):
+        run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "twice")
+
+
 def test_subscriber_fed_from_two_domains_is_rejected(tmp_path):
     workspace = _stage_multi_with_bridge(tmp_path)
     _add_components(
