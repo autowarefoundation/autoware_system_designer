@@ -365,6 +365,35 @@ def test_optional_selection_matching_nothing_warns(tmp_path):
     assert "E_OBSERVATION_EMPTY" in recorder["warnings"][1]
 
 
+def test_selection_faults_of_an_observer_turned_off_are_warnings(tmp_path):
+    workspace = stage_case("observation", tmp_path)
+    package = workspace / "observation_pkg"
+    _edit(package / "Logging.parameter_set.yaml", "      topic: /planner/trajectory", "      topic: /nothing")
+    _edit(
+        package / "Logging.module.yaml",
+        "    entity: TopicMonitor.node\n",
+        "    entity: TopicMonitor.node\n    debug: true\n",
+    )
+    _edit(package / "Observation.system.yaml", "modes:\n", "debug_level: off\n\nmodes:\n")
+    run = _run(workspace, tmp_path)
+    monitor = _observations(run, "default")["/logging/monitor"]
+    assert monitor["topics"] == []
+    assert "E_OBSERVATION_EMPTY" in monitor["warnings"][0]
+
+
+def test_debug_observer_sees_no_other_domain_below_debug_level_full(tmp_path):
+    workspace = stage_case("observation", tmp_path)
+    system = workspace / "observation_pkg" / "Observation.system.yaml"
+    _edit(
+        system,
+        "    compute_unit: sub_ecu\n    parameter_set:",
+        "    compute_unit: sub_ecu\n    debug: true\n    parameter_set:",
+    )
+    _edit(system, "modes:\n", "debug_level: local\n\nmodes:\n")
+    with pytest.raises(SystemDesignerError, match="E_OBSERVATION_EMPTY"):
+        _run(workspace, tmp_path)
+
+
 def test_value_and_selection_in_one_set_are_rejected(tmp_path):
     workspace = stage_case("observation", tmp_path)
     path = workspace / "observation_pkg" / "Logging.parameter_set.yaml"

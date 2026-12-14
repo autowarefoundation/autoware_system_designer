@@ -332,17 +332,28 @@ def apply_observations(root: "Instance") -> List[Dict[str, Any]]:
         visible = [
             record
             for record in records
-            if record.node != node.path and _visible(record, domain, bridged, root.debug_level, ports)
+            if record.node != node.path and _visible(record, domain, bridged, root.debug_level, ports, node.debug)
         ]
-        results.append(_observe(node, domain, visible, ports, bridged).record())
+        try:
+            result = _observe(node, domain, visible, ports, bridged)
+        except ValidationError as exc:
+            if not node.debug_off:
+                raise
+            # A debug observer the debug level turns off is never launched: its selection faults are warnings.
+            logger.warning(str(exc))
+            result = ObservationResult(node=node.path, mode=node.configuration.observer.mode, warnings=[str(exc)])
+        results.append(result.record())
 
     if system_config.domain_bridges:
         apply_bridge_names(root)
     return results
 
 
-def _visible(record: TopicRecord, domain: str, bridged: Set[frozenset], level: str, ports: Dict[int, Any]) -> bool:
-    """A topic of another domain is visible across a bridge; a debug output only at debug level full.
+def _visible(
+    record: TopicRecord, domain: str, bridged: Set[frozenset], level: str, ports: Dict[int, Any], debug: bool
+) -> bool:
+    """A topic of another domain is visible across a bridge; a debug output, or any to a debug observer,
+    only at debug level full.
 
     A topic of a domain no bridge joins stays visible, so selecting it is reported.
     """
@@ -350,7 +361,7 @@ def _visible(record: TopicRecord, domain: str, bridged: Set[frozenset], level: s
         return True
     if frozenset((record.domain, domain)) not in bridged:
         return True
-    return level == "full" or not ports[id(record)].is_debug
+    return level == "full" or not (debug or ports[id(record)].is_debug)
 
 
 def _observe(
