@@ -1714,11 +1714,11 @@
           "org.eclipse.elk.direction": "RIGHT",
           "org.eclipse.elk.edgeRouting": "ORTHOGONAL",
           // Layer assignment minimizes total edge length, so connected boxes stay
-          // adjacent. Placement treats a chain of boxes as one segment, which
-          // draws the stack together; the boxes carry ports, so what the chain
-          // gains in height the links between the levels pay for in corners.
+          // adjacent. Placement minimizes the vertical run of the links between
+          // ports, so a long chain of boxes stays level instead of stepping
+          // down by the port offset of each box.
           "org.eclipse.elk.layered.layering.strategy": "NETWORK_SIMPLEX",
-          "org.eclipse.elk.layered.nodePlacement.strategy": "LINEAR_SEGMENTS",
+          "org.eclipse.elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
           // Horizontal compaction pass over the placed graph. SCANLINE
           // constraints reject this graph's hitboxes.
           "org.eclipse.elk.layered.compaction.postCompaction.strategy": "LEFT",

@@ -648,10 +648,9 @@
         // Every edge still runs left to right, so the horizontal axis reads as
         // causal order; the strategy picks the layer that keeps it shortest.
         "org.eclipse.elk.layered.layering.strategy": "NETWORK_SIMPLEX",
-        // Boxes joined by a chain are placed as one segment, which pulls the
-        // stack together without costing the link a corner. The strategies that
-        // pack tighter cost either the corners or the layout time.
-        "org.eclipse.elk.layered.nodePlacement.strategy": "LINEAR_SEGMENTS",
+        // Placement minimizes the vertical run of the links, so a long chain
+        // stays level instead of stepping down at each box.
+        "org.eclipse.elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
         "org.eclipse.elk.spacing.nodeNode": String(VIEW.nodeSpacing),
         "org.eclipse.elk.layered.spacing.nodeNodeBetweenLayers": String(
           VIEW.layerSpacing,
