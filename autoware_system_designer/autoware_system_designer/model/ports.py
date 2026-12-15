@@ -69,13 +69,13 @@ class Port:
     # Topic owned by a node port; interface ports of modules hold none and resolve
     # theirs from the publishing node port.
     own_topic: List[str] = field(default_factory=list, metadata={"exclude": True})
-    event: Optional[Event] = None
+    event: Optional[Event] = field(default=None, metadata={"omit_none": True})
     is_global: bool = False
     # True when topic is set by a system remap entry
     is_remapped: bool = False
-    remap_target: Optional[str] = None
+    remap_target: Optional[str] = field(default=None, metadata={"omit_none": True})
     # ROS interface kind: publisher/subscriber/server/client
-    role: Optional[str] = None
+    role: Optional[str] = field(default=None, metadata={"omit_none": True})
     # Debug flag of a node port; None on an interface port, which takes it from its node ports.
     debug: Optional[bool] = field(default=None, metadata={"exclude": True})
     # Node port of a debug node its debug level turns off; no connection links it.

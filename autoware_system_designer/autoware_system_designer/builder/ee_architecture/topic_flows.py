@@ -57,7 +57,7 @@ def _publish_rates(instance: Dict[str, Any], rates: Dict[str, float]) -> Dict[st
     """Rate of each topic, from the output event of the node port that publishes it."""
     if instance.get("entity_type") == "node":
         for port in instance.get("out_ports") or []:
-            frequency = (port.get("event") or {}).get("frequency")
+            frequency = (port.get("event") or {}).get("frequency_hz")
             if frequency and port.get("topic"):
                 rates.setdefault(port["topic"], frequency)
     for child in instance.get("children") or []:
@@ -132,7 +132,7 @@ def topic_flows(structure: Dict[str, Any]) -> Dict[Tuple[str, str], List[Dict[st
         pair = (unit_of(source.get("port_path", "")), unit_of(target.get("port_path", "")))
         if None in pair or pair[0] == pair[1]:
             continue
-        frequency = rates.get(topic) or (source.get("event") or {}).get("frequency")
+        frequency = rates.get(topic) or (source.get("event") or {}).get("frequency_hz")
         flows.setdefault(pair, {}).setdefault(
             topic,
             {

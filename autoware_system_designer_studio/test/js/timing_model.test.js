@@ -40,7 +40,6 @@ function build({ nodes, links = [] }) {
         action_ids: [],
         read_ids: [],
         reader_ids: [],
-        frequency: null,
       });
     }
     return events.get(id);
@@ -71,7 +70,7 @@ function build({ nodes, links = [] }) {
     }));
     const processes = (node.processes || []).map((p) => {
       const e = event(`${node.name}.${p.name}`, p.name, p.type ?? null);
-      if (p.frequency !== undefined) e.frequency = p.frequency;
+      if (p.frequency !== undefined) e.frequency_hz = p.frequency;
       if (p.latency !== undefined) e.expected_latency_ms = p.latency;
       if (p.condition) e.process_event = false;
       return e;

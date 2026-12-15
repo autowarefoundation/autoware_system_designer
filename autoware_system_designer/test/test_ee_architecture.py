@@ -773,7 +773,7 @@ def _structure(nodes=("/talker", "/listener")) -> dict:
         "port_path": "/talker/output/chatter",
         "topic": "/chatter",
         "message_type": "std_msgs/msg/String",
-        "event": {"frequency": 10.0},
+        "event": {"frequency_hz": 10.0},
     }
     input_ = {"unique_id": "in_chatter", "role": "subscriber", "port_path": "/listener/input/chatter"}
     ports = {"/talker": {"out_ports": [output]}, "/listener": {"in_ports": [input_]}}
@@ -875,7 +875,7 @@ def test_topic_flows_count_the_outputs_an_observer_input_observes():
                 "port_path": "/detector/output/objects",
                 "topic": "/perception/objects",
                 "message_type": "std_msgs/msg/String",
-                "event": {"frequency": 10.0},
+                "event": {"frequency_hz": 10.0},
             }
         ],
     }

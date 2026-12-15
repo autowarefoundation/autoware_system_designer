@@ -10,18 +10,13 @@
             "action_ids": [
               "id_11899dc5d83f2896"
             ],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": null,
             "latch_ids": [],
             "name": "publish",
             "process_event": true,
             "read_ids": [],
-            "timeout": null,
             "trigger_ids": [],
             "type": "or",
-            "unique_id": "id_608583f5023b734e",
-            "warn_rate": null
+            "unique_id": "id_608583f5023b734e"
           }
         ],
         "in_ports": [],
@@ -70,20 +65,15 @@
             "connected_ids": [],
             "event": {
               "action_ids": [],
-              "error_rate": null,
-              "expected_latency_ms": null,
-              "frequency": null,
               "latch_ids": [],
               "name": "output_status",
               "process_event": false,
               "read_ids": [],
-              "timeout": null,
               "trigger_ids": [
                 "id_608583f5023b734e"
               ],
               "type": "to_output",
-              "unique_id": "id_11899dc5d83f2896",
-              "warn_rate": null
+              "unique_id": "id_11899dc5d83f2896"
             },
             "is_global": false,
             "is_remapped": false,

@@ -37,7 +37,7 @@ def save_system_structure(output_path: str, payload: SystemStructurePayload, wor
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
     try:
         with open(output_path, "w") as f:
-            json.dump(contract_workspace_paths(payload, workspace_root), f, indent=2, ensure_ascii=True)
+            json.dump(contract_workspace_paths(payload, workspace_root), f, separators=(",", ":"), ensure_ascii=True)
         logger.info(f"Saved system structure JSON: {output_path}")
     except Exception as e:
         src = SourceLocation(file_path=Path(output_path))

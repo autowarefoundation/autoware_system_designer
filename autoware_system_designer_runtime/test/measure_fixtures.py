@@ -132,7 +132,7 @@ def process(name: str, event_id: str, type_: str, triggers: list[str], actions: 
         "unique_id": event_id,
         "trigger_ids": triggers,
         "action_ids": actions,
-        "frequency": frequency,
+        "frequency_hz": frequency,
     }
 
 

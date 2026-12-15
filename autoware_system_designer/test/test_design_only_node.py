@@ -85,7 +85,7 @@ def test_design_only_events_fire_once_and_end_at_inputs(run):
     events = {event["name"]: event for event in nodes["tool"]["events"]}
 
     assert events["design_only_output"]["type"] == "once"
-    assert events["design_only_output"]["frequency"] == 0.0
+    assert events["design_only_output"]["frequency_hz"] == 0.0
     assert events["design_only_input_current_pose"]["action_ids"] == []
 
 

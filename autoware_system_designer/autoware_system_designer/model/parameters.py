@@ -97,14 +97,14 @@ class Parameter:
     name: str
     value: Any = field(metadata={"dump": _json_value})
     # Canonical type name; None for a string whose type is only known at launch.
-    data_type: Optional[str] = field(default=None, metadata={"alias": "type"})
+    data_type: Optional[str] = field(default=None, metadata={"alias": "type", "omit_none": True})
     # path to the schema file if available
     schema_path: Optional[str] = field(default=None, metadata={"exclude": True})
     # whether to allow substitutions in ROS launch; exported only when False
     allow_substs: bool = field(default=True, metadata={"omit_default": True})
     # Parameter type with priority
     parameter_type: ParameterType = ParameterType.DEFAULT
-    source: Optional[SourceLocation] = field(default=None, metadata={"dump": source_record})
+    source: Optional[SourceLocation] = field(default=None, metadata={"dump": source_record, "omit_none": True})
     # Value per debug level, up to the one of the system, of a value resolved from ${debug ...}
     debug_switch: Optional[Dict[str, Any]] = field(default=None, metadata={"omit_default": True})
 
@@ -206,7 +206,7 @@ class ParameterFile:
     # True for override parameter files, False for default
     is_override: bool = field(default=False, metadata={"exclude": True})
     parameter_type: ParameterType = ParameterType.DEFAULT_FILE
-    source: Optional[SourceLocation] = field(default=None, metadata={"dump": source_record})
+    source: Optional[SourceLocation] = field(default=None, metadata={"dump": source_record, "omit_none": True})
 
 
 class ParameterFileList:

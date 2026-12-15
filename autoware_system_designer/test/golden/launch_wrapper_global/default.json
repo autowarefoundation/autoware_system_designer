@@ -10,18 +10,13 @@
             "action_ids": [
               "id_bfabddf7b3e114eb"
             ],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": null,
             "latch_ids": [],
             "name": "load",
             "process_event": true,
             "read_ids": [],
-            "timeout": null,
             "trigger_ids": [],
             "type": "or",
-            "unique_id": "id_ed0dbbef50615526",
-            "warn_rate": null
+            "unique_id": "id_ed0dbbef50615526"
           }
         ],
         "in_ports": [],
@@ -74,20 +69,15 @@
               "action_ids": [
                 "id_0f747866032a06a9"
               ],
-              "error_rate": null,
-              "expected_latency_ms": null,
-              "frequency": null,
               "latch_ids": [],
               "name": "output_vector_map",
               "process_event": false,
               "read_ids": [],
-              "timeout": null,
               "trigger_ids": [
                 "id_ed0dbbef50615526"
               ],
               "type": "to_output",
-              "unique_id": "id_bfabddf7b3e114eb",
-              "warn_rate": null
+              "unique_id": "id_bfabddf7b3e114eb"
             },
             "is_global": false,
             "is_remapped": false,
@@ -124,20 +114,15 @@
         "events": [
           {
             "action_ids": [],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": null,
             "latch_ids": [],
             "name": "consume",
             "process_event": true,
             "read_ids": [],
-            "timeout": null,
             "trigger_ids": [
               "id_0f747866032a06a9"
             ],
             "type": "on_input",
-            "unique_id": "id_ea6043f919d5a417",
-            "warn_rate": null
+            "unique_id": "id_ea6043f919d5a417"
           }
         ],
         "in_ports": [
@@ -149,20 +134,15 @@
               "action_ids": [
                 "id_ea6043f919d5a417"
               ],
-              "error_rate": null,
-              "expected_latency_ms": null,
-              "frequency": null,
               "latch_ids": [],
               "name": "input_vector_map",
               "process_event": false,
               "read_ids": [],
-              "timeout": null,
               "trigger_ids": [
                 "id_bfabddf7b3e114eb"
               ],
               "type": "on_input",
-              "unique_id": "id_0f747866032a06a9",
-              "warn_rate": null
+              "unique_id": "id_0f747866032a06a9"
             },
             "is_global": false,
             "is_remapped": false,

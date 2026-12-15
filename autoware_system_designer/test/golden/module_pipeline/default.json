@@ -10,18 +10,13 @@
             "action_ids": [
               "id_18f50af36c8979a4"
             ],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": null,
             "latch_ids": [],
             "name": "capture",
             "process_event": true,
             "read_ids": [],
-            "timeout": null,
             "trigger_ids": [],
             "type": "or",
-            "unique_id": "id_38242bb2b53cdf1e",
-            "warn_rate": null
+            "unique_id": "id_38242bb2b53cdf1e"
           }
         ],
         "in_ports": [],
@@ -58,20 +53,15 @@
                 "id_c4b21ed742016d26",
                 "id_322c582a8701f017"
               ],
-              "error_rate": null,
-              "expected_latency_ms": null,
-              "frequency": null,
               "latch_ids": [],
               "name": "output_pointcloud",
               "process_event": false,
               "read_ids": [],
-              "timeout": null,
               "trigger_ids": [
                 "id_38242bb2b53cdf1e"
               ],
               "type": "to_output",
-              "unique_id": "id_18f50af36c8979a4",
-              "warn_rate": null
+              "unique_id": "id_18f50af36c8979a4"
             },
             "is_global": false,
             "is_remapped": false,
@@ -102,20 +92,15 @@
                 "action_ids": [
                   "id_2663caa227eef79c"
                 ],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
                 "latch_ids": [],
                 "name": "detect",
                 "process_event": true,
                 "read_ids": [],
-                "timeout": null,
                 "trigger_ids": [
                   "id_c4b21ed742016d26"
                 ],
                 "type": "on_input",
-                "unique_id": "id_748817e93f2d4436",
-                "warn_rate": null
+                "unique_id": "id_748817e93f2d4436"
               }
             ],
             "in_ports": [
@@ -127,20 +112,15 @@
                   "action_ids": [
                     "id_748817e93f2d4436"
                   ],
-                  "error_rate": null,
-                  "expected_latency_ms": null,
-                  "frequency": null,
                   "latch_ids": [],
                   "name": "input_pointcloud",
                   "process_event": false,
                   "read_ids": [],
-                  "timeout": null,
                   "trigger_ids": [
                     "id_18f50af36c8979a4"
                   ],
                   "type": "on_input",
-                  "unique_id": "id_c4b21ed742016d26",
-                  "warn_rate": null
+                  "unique_id": "id_c4b21ed742016d26"
                 },
                 "is_global": false,
                 "is_remapped": false,
@@ -197,20 +177,15 @@
                   "action_ids": [
                     "id_ff267d71fa342146"
                   ],
-                  "error_rate": null,
-                  "expected_latency_ms": null,
-                  "frequency": null,
                   "latch_ids": [],
                   "name": "output_objects",
                   "process_event": false,
                   "read_ids": [],
-                  "timeout": null,
                   "trigger_ids": [
                     "id_748817e93f2d4436"
                   ],
                   "type": "to_output",
-                  "unique_id": "id_2663caa227eef79c",
-                  "warn_rate": null
+                  "unique_id": "id_2663caa227eef79c"
                 },
                 "is_global": false,
                 "is_remapped": false,
@@ -259,20 +234,15 @@
                 "action_ids": [
                   "id_7897856f8263f415"
                 ],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
                 "latch_ids": [],
                 "name": "detect",
                 "process_event": true,
                 "read_ids": [],
-                "timeout": null,
                 "trigger_ids": [
                   "id_322c582a8701f017"
                 ],
                 "type": "on_input",
-                "unique_id": "id_7839d3dadf463b85",
-                "warn_rate": null
+                "unique_id": "id_7839d3dadf463b85"
               }
             ],
             "in_ports": [
@@ -284,20 +254,15 @@
                   "action_ids": [
                     "id_7839d3dadf463b85"
                   ],
-                  "error_rate": null,
-                  "expected_latency_ms": null,
-                  "frequency": null,
                   "latch_ids": [],
                   "name": "input_pointcloud",
                   "process_event": false,
                   "read_ids": [],
-                  "timeout": null,
                   "trigger_ids": [
                     "id_18f50af36c8979a4"
                   ],
                   "type": "on_input",
-                  "unique_id": "id_322c582a8701f017",
-                  "warn_rate": null
+                  "unique_id": "id_322c582a8701f017"
                 },
                 "is_global": false,
                 "is_remapped": false,
@@ -354,20 +319,15 @@
                   "action_ids": [
                     "id_5ca16973dbf6225f"
                   ],
-                  "error_rate": null,
-                  "expected_latency_ms": null,
-                  "frequency": null,
                   "latch_ids": [],
                   "name": "output_objects",
                   "process_event": false,
                   "read_ids": [],
-                  "timeout": null,
                   "trigger_ids": [
                     "id_7839d3dadf463b85"
                   ],
                   "type": "to_output",
-                  "unique_id": "id_7897856f8263f415",
-                  "warn_rate": null
+                  "unique_id": "id_7897856f8263f415"
                 },
                 "is_global": false,
                 "is_remapped": false,
@@ -416,21 +376,16 @@
                 "action_ids": [
                   "id_740e3caab1cbd9ba"
                 ],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
                 "latch_ids": [],
                 "name": "merge",
                 "process_event": true,
                 "read_ids": [],
-                "timeout": null,
                 "trigger_ids": [
                   "id_ff267d71fa342146",
                   "id_5ca16973dbf6225f"
                 ],
                 "type": "or",
-                "unique_id": "id_0f995ca16525da61",
-                "warn_rate": null
+                "unique_id": "id_0f995ca16525da61"
               }
             ],
             "in_ports": [
@@ -442,20 +397,15 @@
                   "action_ids": [
                     "id_0f995ca16525da61"
                   ],
-                  "error_rate": null,
-                  "expected_latency_ms": null,
-                  "frequency": null,
                   "latch_ids": [],
                   "name": "input_objects1",
                   "process_event": false,
                   "read_ids": [],
-                  "timeout": null,
                   "trigger_ids": [
                     "id_2663caa227eef79c"
                   ],
                   "type": "on_input",
-                  "unique_id": "id_ff267d71fa342146",
-                  "warn_rate": null
+                  "unique_id": "id_ff267d71fa342146"
                 },
                 "is_global": false,
                 "is_remapped": false,
@@ -475,20 +425,15 @@
                   "action_ids": [
                     "id_0f995ca16525da61"
                   ],
-                  "error_rate": null,
-                  "expected_latency_ms": null,
-                  "frequency": null,
                   "latch_ids": [],
                   "name": "input_objects2",
                   "process_event": false,
                   "read_ids": [],
-                  "timeout": null,
                   "trigger_ids": [
                     "id_7897856f8263f415"
                   ],
                   "type": "on_input",
-                  "unique_id": "id_5ca16973dbf6225f",
-                  "warn_rate": null
+                  "unique_id": "id_5ca16973dbf6225f"
                 },
                 "is_global": false,
                 "is_remapped": false,
@@ -543,20 +488,15 @@
                   "action_ids": [
                     "id_479e63bffcf97b31"
                   ],
-                  "error_rate": null,
-                  "expected_latency_ms": null,
-                  "frequency": null,
                   "latch_ids": [],
                   "name": "output_objects",
                   "process_event": false,
                   "read_ids": [],
-                  "timeout": null,
                   "trigger_ids": [
                     "id_0f995ca16525da61"
                   ],
                   "type": "to_output",
-                  "unique_id": "id_740e3caab1cbd9ba",
-                  "warn_rate": null
+                  "unique_id": "id_740e3caab1cbd9ba"
                 },
                 "is_global": false,
                 "is_remapped": false,
@@ -587,18 +527,13 @@
             ],
             "event": {
               "action_ids": [],
-              "error_rate": null,
-              "expected_latency_ms": null,
-              "frequency": null,
               "latch_ids": [],
               "name": "input_pointcloud",
               "process_event": false,
               "read_ids": [],
-              "timeout": null,
               "trigger_ids": [],
               "type": "on_input",
-              "unique_id": "id_f5ffc893ab0543ea",
-              "warn_rate": null
+              "unique_id": "id_f5ffc893ab0543ea"
             },
             "is_global": false,
             "is_remapped": false,
@@ -657,18 +592,13 @@
             ],
             "event": {
               "action_ids": [],
-              "error_rate": null,
-              "expected_latency_ms": null,
-              "frequency": null,
               "latch_ids": [],
               "name": "output_objects",
               "process_event": false,
               "read_ids": [],
-              "timeout": null,
               "trigger_ids": [],
               "type": "to_output",
-              "unique_id": "id_d6e16c6292f9d49c",
-              "warn_rate": null
+              "unique_id": "id_d6e16c6292f9d49c"
             },
             "is_global": false,
             "is_remapped": false,
@@ -693,20 +623,15 @@
         "events": [
           {
             "action_ids": [],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": null,
             "latch_ids": [],
             "name": "consume",
             "process_event": true,
             "read_ids": [],
-            "timeout": null,
             "trigger_ids": [
               "id_479e63bffcf97b31"
             ],
             "type": "on_input",
-            "unique_id": "id_98bfa6ee123bc340",
-            "warn_rate": null
+            "unique_id": "id_98bfa6ee123bc340"
           }
         ],
         "in_ports": [
@@ -718,20 +643,15 @@
               "action_ids": [
                 "id_98bfa6ee123bc340"
               ],
-              "error_rate": null,
-              "expected_latency_ms": null,
-              "frequency": null,
               "latch_ids": [],
               "name": "input_objects",
               "process_event": false,
               "read_ids": [],
-              "timeout": null,
               "trigger_ids": [
                 "id_740e3caab1cbd9ba"
               ],
               "type": "on_input",
-              "unique_id": "id_479e63bffcf97b31",
-              "warn_rate": null
+              "unique_id": "id_479e63bffcf97b31"
             },
             "is_global": false,
             "is_remapped": false,

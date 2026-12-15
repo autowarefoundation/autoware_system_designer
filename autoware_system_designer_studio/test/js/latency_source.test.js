@@ -27,7 +27,7 @@ function graph() {
     unique_id: "a.scan",
     name: "scan",
     type: "periodic",
-    frequency: 10,
+    frequency_hz: 10,
     trigger_ids: [],
     action_ids: ["a.out"],
   };
@@ -247,7 +247,7 @@ function graphV2({ latched = false } = {}) {
             unique_id: "a.scan",
             name: "scan",
             type: "periodic",
-            frequency: 10,
+            frequency_hz: 10,
             trigger_ids: [],
             action_ids: ["a.out"],
           },

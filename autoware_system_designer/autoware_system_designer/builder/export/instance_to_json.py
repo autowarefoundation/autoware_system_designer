@@ -42,12 +42,6 @@ if TYPE_CHECKING:
     from autoware_system_designer.builder.instances import Instance
 
 
-def serialize_event(event) -> EventData | None:
-    if not event:
-        return None
-    return dump(event)
-
-
 def serialize_port(port) -> PortData:
     data = dump(port)
     # Base ports carry no server/user references.
@@ -141,9 +135,9 @@ def _collect_links(instance: "Instance") -> list[Dict[str, Any]]:
     return result
 
 
-def _collect_events(instance: "Instance") -> list[EventData | None]:
+def _collect_events(instance: "Instance") -> list[EventData]:
     """Collect and serialize all events."""
-    return [serialize_event(e) for e in instance.event_manager.get_all_events()]
+    return [dump(e) for e in instance.event_manager.get_all_events() if e]
 
 
 def _local_source(record: Dict[str, Any], instance: "Instance") -> Dict[str, Any]:

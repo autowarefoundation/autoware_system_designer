@@ -49,9 +49,9 @@ def test_queue_read_keeps_reader_on_its_own_clock(tmp_path):
     assert events["undistort"]["read_ids"] == [queue["unique_id"]]
 
     # The IMU chain paces the queue; the lidar chain alone paces the reader.
-    assert events["queue_imu"]["frequency"] == 100.0
-    assert queue["frequency"] == 100.0
-    assert events["undistort"]["frequency"] == 10.0
+    assert events["queue_imu"]["frequency_hz"] == 100.0
+    assert queue["frequency_hz"] == 100.0
+    assert events["undistort"]["frequency_hz"] == 10.0
 
 
 def test_from_queue_without_a_filler_is_rejected(tmp_path):

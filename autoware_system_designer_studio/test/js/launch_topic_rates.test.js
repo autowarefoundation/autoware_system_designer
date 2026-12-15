@@ -57,7 +57,7 @@ function node(
 const ENTITIES = [
   node("/sensing/lidar/driver", {
     outs: [port("/sensing/lidar/points", "d.out", ["d.tick"])],
-    events: [{ unique_id: "d.tick", type: "periodic", frequency: 10 }],
+    events: [{ unique_id: "d.tick", type: "periodic", frequency_hz: 10 }],
   }),
   node("/perception/detector", {
     ins: [port("/sensing/lidar/points", "p.in")],
@@ -65,22 +65,22 @@ const ENTITIES = [
     events: [{ unique_id: "p.run", type: "on_input" }],
   }),
   node("/map", {
-    outs: [port("/map/vector_map", "m.out", ["m.once"], { frequency: 0 })],
+    outs: [port("/map/vector_map", "m.out", ["m.once"], { frequency_hz: 0 })],
     events: [{ unique_id: "m.once", type: "once" }],
   }),
   node("/control", {
     outs: [
       port("/control/cmd", "c.out", ["c.run"], {
-        frequency: 10,
-        warn_rate: 3.3,
-        error_rate: 2,
+        frequency_hz: 10,
+        warn_rate_hz: 3.3,
+        error_rate_hz: 2,
       }),
     ],
     events: [{ unique_id: "c.run", type: "on_input" }],
   }),
   node("/perception/filter", {
     outs: [port("/perception/filtered", "f.out", ["f.tick"])],
-    events: [{ unique_id: "f.tick", type: "periodic", frequency: 10 }],
+    events: [{ unique_id: "f.tick", type: "periodic", frequency_hz: 10 }],
     intra: true,
   }),
   node("/planning/planner", {
@@ -188,7 +188,9 @@ test("a topic of several publishers compares each with its own declared rate", (
   const sources = ["/a", "/b", "/c"].map((path, index) =>
     node(path, {
       outs: [port("/diagnostics", `${path}.out`, [`${path}.tick`])],
-      events: [{ unique_id: `${path}.tick`, type: "periodic", frequency: 10 }],
+      events: [
+        { unique_id: `${path}.tick`, type: "periodic", frequency_hz: 10 },
+      ],
     }),
   );
   const design = launch.designTopics(sources);

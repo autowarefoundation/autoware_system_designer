@@ -179,7 +179,7 @@ class NodeGraph:
                 id=str(event["unique_id"]),
                 name=event.get("name", ""),
                 type=event.get("type"),
-                frequency=event.get("frequency"),
+                frequency=event.get("frequency_hz"),
                 trigger_ids=[str(i) for i in event.get("trigger_ids", [])],
                 action_ids=[str(i) for i in event.get("action_ids", [])],
                 latch_ids=[str(i) for i in event.get("latch_ids", [])],

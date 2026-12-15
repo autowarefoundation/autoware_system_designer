@@ -123,7 +123,7 @@
   // monitor checks; `once` for a port declared to publish once.
   function declaredRates(entity, port) {
     const event = port.event || {};
-    let hz = positive(event.frequency);
+    let hz = positive(event.frequency_hz);
     if (hz === null) {
       const producers = new Set((event.trigger_ids || []).map(String));
       (entity.events || []).forEach((process) => {
@@ -135,16 +135,16 @@
         if (
           producing &&
           process.type === "periodic" &&
-          positive(process.frequency)
+          positive(process.frequency_hz)
         )
-          hz = Math.max(hz || 0, process.frequency);
+          hz = Math.max(hz || 0, process.frequency_hz);
       });
     }
     return {
       declaredHz: hz,
-      warnHz: hz === null ? null : positive(event.warn_rate),
-      errorHz: hz === null ? null : positive(event.error_rate),
-      once: event.frequency === 0,
+      warnHz: hz === null ? null : positive(event.warn_rate_hz),
+      errorHz: hz === null ? null : positive(event.error_rate_hz),
+      once: event.frequency_hz === 0,
     };
   }
 
