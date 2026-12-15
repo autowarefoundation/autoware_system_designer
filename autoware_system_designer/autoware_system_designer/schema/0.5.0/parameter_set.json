@@ -1,4 +1,144 @@
 {
   "$base": "0.4.0",
-  "title": "Parameter Set Entity Schema 0.5.0"
+  "title": "Parameter Set Entity Schema 0.5.0",
+  "properties": {
+    "observations": {
+      "type": "array",
+      "description": "Topic selection of observer nodes",
+      "items": {
+        "type": "object",
+        "required": ["node", "select"],
+        "properties": {
+          "node": {
+            "type": "string",
+            "description": "Path of one observer node"
+          },
+          "description": {
+            "type": "string"
+          },
+          "select": {
+            "$ref": "#/definitions/selector"
+          },
+          "expect": {
+            "type": "string",
+            "enum": ["required", "optional"],
+            "description": "required (default): a selection matching no topic is an error; optional: a warning"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "definitions": {
+    "selector": {
+      "description": "A condition on a published topic. A list is any of its conditions; a mapping holds one condition",
+      "oneOf": [
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/selector"
+          }
+        },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "properties": {
+            "all": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/selector"
+              }
+            },
+            "any": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/selector"
+              }
+            },
+            "not": {
+              "$ref": "#/definitions/selector"
+            },
+            "topic": {
+              "type": "string",
+              "description": "Glob of the topic name: '*' any text within one level, '?' one character within one level, '**' any depth"
+            },
+            "message_type": {
+              "type": "string",
+              "description": "Glob of the message type"
+            },
+            "signature": {
+              "type": "object",
+              "minProperties": 1,
+              "properties": {
+                "entity": {
+                  "type": "string"
+                },
+                "package": {
+                  "type": "string"
+                },
+                "port": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "publisher": {
+              "type": "string",
+              "description": "Glob of the publisher node path"
+            },
+            "within": {
+              "$ref": "#/definitions/scope"
+            },
+            "outputs_of": {
+              "$ref": "#/definitions/scope"
+            },
+            "inputs_of": {
+              "$ref": "#/definitions/scope"
+            },
+            "domain": {
+              "$ref": "#/definitions/names"
+            },
+            "compute_unit": {
+              "$ref": "#/definitions/names"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "scope": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "properties": {
+        "namespace": {
+          "type": "string",
+          "description": "Namespace path"
+        },
+        "component": {
+          "type": "string",
+          "description": "Glob of a component reference: a system component name, or a dotted path of instances below it"
+        }
+      },
+      "additionalProperties": false
+    },
+    "names": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  }
 }

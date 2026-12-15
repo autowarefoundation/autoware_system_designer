@@ -1,0 +1,23 @@
+autoware_system_design_format: 0.5.0
+
+name: Observation.parameter_set
+
+description: Topic selections of the recorder and the control command monitor.
+
+parameters: []
+
+observations:
+  - node: /recorder
+    description: Outputs of object recognition and planning, and the control command.
+    select:
+      - outputs_of:
+          component: object_recognition
+      - outputs_of:
+          component: planning
+      - topic: /control/command/control_cmd
+  - node: /control_cmd_monitor
+    description: Control command, watched from the minimal risk maneuver domain.
+    select:
+      signature:
+        entity: ControlDummy.node
+        port: command/control_cmd

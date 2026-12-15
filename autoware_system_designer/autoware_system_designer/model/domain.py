@@ -14,9 +14,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, List, Optional
 
 
 class ParameterType(Enum):
@@ -93,3 +93,15 @@ class ParameterValueDefinition:
             value=value,
             type=d.get("type"),
         )
+
+
+@dataclass
+class ObserverDefinition:
+    """Observer of a node design: its parameters holding `${observed ...}` substitutions.
+
+    *mode* "multiple" takes zero or more topics, "single" exactly one. *param_values* are the delivery
+    parameters, the node parameters whose default holds a substitution.
+    """
+
+    mode: str
+    param_values: List[ParameterValueDefinition] = field(default_factory=list)

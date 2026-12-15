@@ -192,6 +192,31 @@ protected:
     }
   }
 
+  /// Subscribes the topics the parameter `topics` names, a list or one name, as an observer does: by
+  /// the type the parameter `type` names, or the type the graph shows once the topic is published.
+  void observe(const std::string & topics, const std::string & type)
+  {
+    std::vector<std::string> names;
+    rclcpp::Parameter parameter;
+    if (get_parameter(topics, parameter)) {
+      if (parameter.get_type() == rclcpp::ParameterType::PARAMETER_STRING_ARRAY) {
+        names = parameter.as_string_array();
+      } else if (parameter.get_type() == rclcpp::ParameterType::PARAMETER_STRING && !parameter.as_string().empty()) {
+        names.push_back(parameter.as_string());
+      }
+    }
+    std::string message_type;
+    if (!type.empty() && get_parameter(type, parameter) &&
+        parameter.get_type() == rclcpp::ParameterType::PARAMETER_STRING) {
+      message_type = parameter.as_string();
+    }
+    for (const auto & name : names) {
+      observed_[name] = message_type;
+    }
+    RCLCPP_INFO(get_logger(), "observing %zu topic(s)", names.size());
+    timers_.push_back(create_wall_timer(std::chrono::seconds(1), [this]() { subscribe_observed(); }));
+  }
+
   template <typename ServiceT>
   void server(const std::string & name)
   {
@@ -346,6 +371,38 @@ private:
     process.running = false;
   }
 
+  /// Subscribes each observed topic whose type is known, from its parameter or from the graph.
+  void subscribe_observed()
+  {
+    const auto graph = get_topic_names_and_types();
+    for (auto & [name, type] : observed_) {
+      if (subscribed_.count(name)) {
+        continue;
+      }
+      if (type.empty()) {
+        const auto found = graph.find(name);
+        if (found == graph.end() || found->second.empty()) {
+          continue;
+        }
+        type = found->second.front();
+      }
+      const std::string label = "observed " + name;
+      subscriptions_.push_back(create_generic_subscription(
+        name, type, rclcpp::QoS(10), [this, label](std::shared_ptr<rclcpp::SerializedMessage> message) {
+          Port & port = inputs_[label];
+          ++port.count;
+          if (due(port)) {
+            RCLCPP_INFO(
+              get_logger(), "heard %s #%lu: %zu bytes", label.c_str(), port.count, message->size());
+          }
+        }));
+      subscribed_.insert(name);
+      RCLCPP_INFO(get_logger(), "subscribed %s [%s]", name.c_str(), type.c_str());
+    }
+  }
+
+  std::map<std::string, std::string> observed_;
+  std::set<std::string> subscribed_;
   std::map<std::string, Port> inputs_;
   std::map<std::string, Port> output_ports_;
   std::map<std::string, std::function<void(const rclcpp::Time &)>> outputs_;

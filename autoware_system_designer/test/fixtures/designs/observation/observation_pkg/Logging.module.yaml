@@ -1,0 +1,17 @@
+autoware_system_design_format: 0.5.0
+
+name: Logging.module
+
+description: Recorder and topic monitor.
+
+instances:
+  - name: recorder
+    entity: Recorder.node
+  - name: monitor
+    entity: TopicMonitor.node
+
+subscribers: []
+
+publishers: []
+
+connections: []

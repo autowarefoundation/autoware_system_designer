@@ -1,0 +1,27 @@
+autoware_system_design_format: 0.5.0
+
+name: Recorder.node
+
+description: Records the topics its selection matches.
+
+package:
+  name: observation_pkg
+  provider: dummy
+
+launch:
+  plugin: observation::Recorder
+  executable: recorder_node
+
+subscribers: []
+publishers: []
+
+param_files: []
+param_values:
+  - name: record.topics
+    type: string_array
+    default: ${observed topic_list}
+  - name: record.types
+    type: string_array
+    default: ${observed message_type_list}
+
+processes: []

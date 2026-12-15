@@ -308,7 +308,12 @@ class ConfigParser:
                             else f"/parameters/{idx}/parameters"
                         ),
                     )
-            return ParameterSetConfig(**base_data, parameters=parameters, local_variables=config.get("local_variables"))
+            return ParameterSetConfig(
+                **base_data,
+                parameters=parameters or [],
+                local_variables=config.get("local_variables"),
+                observations=config.get("observations"),
+            )
         elif entity_type == ConfigType.SYSTEM:
             sub_type = ConfigSubType.VARIANT if base_name else ConfigSubType.BASE
 

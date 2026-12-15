@@ -16,7 +16,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, TypedDict, Union
 
-from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
+from autoware_system_designer.common.exceptions import ValidationError
+from autoware_system_designer.common.selectors import OBSERVED_KEYS, OBSERVED_PATTERN, observed_mode
+from autoware_system_designer.model.domain import (
+    ObserverDefinition,
+    ParameterFileDefinition,
+    ParameterValueDefinition,
+    PortDefinition,
+)
 from autoware_system_designer.model.execution import LaunchState
 
 
@@ -223,6 +230,13 @@ class ParameterSetItemDict(TypedDict, total=False):
     param_values: List[Dict[str, Any]]
 
 
+class ObservationDict(TypedDict, total=False):
+    node: str
+    description: str
+    select: Any
+    expect: str
+
+
 DEVICE_ROLES = ("ecu", "switch", "router", "sensor", "actuator", "other")
 
 # Design files of the experimental E/E architecture; a failure in one warns and leaves the file out.
@@ -298,6 +312,35 @@ class NodeConfig(Config):
         """Ports only; the process serving them is started outside the design."""
         return LaunchState.from_config(self.launch) == LaunchState.DESIGN_ONLY
 
+    @property
+    def observer(self) -> Optional[ObserverDefinition]:
+        """Observer node: a parameter default holds `${observed ...}`; it subscribes the topics a parameter
+        set selects for it."""
+        delivery = []
+        keys = []
+        for definition in self.param_values or []:
+            if isinstance(definition.value, str):
+                found = [match.group(1).strip() for match in OBSERVED_PATTERN.finditer(definition.value)]
+                if found:
+                    delivery.append(definition)
+                    keys.extend(found)
+        known = [key for mode_keys in OBSERVED_KEYS.values() for key in mode_keys]
+        unknown = sorted({key for key in keys if key not in known})
+        if unknown:
+            raise ValidationError(
+                f"[E_OBSERVER_SUBSTITUTION] Node '{self.name}' holds {', '.join(f'${{observed {k}}}' for k in unknown)}; "
+                f"one of {', '.join(f'${{observed {k}}}' for k in known)} is expected"
+            )
+        mode = observed_mode(keys)
+        if mode is None:
+            return None
+        if mode == "mixed":
+            raise ValidationError(
+                f"[E_OBSERVER_MODE] Node '{self.name}' mixes the substitutions of a multiple observer "
+                f"({', '.join(OBSERVED_KEYS['multiple'])}) and of a single one ({', '.join(OBSERVED_KEYS['single'])})"
+            )
+        return ObserverDefinition(mode=mode, param_values=delivery)
+
 
 @dataclass
 class ModuleConfig(Config):
@@ -316,6 +359,8 @@ class ParameterSetConfig(Config):
 
     parameters: Optional[List[ParameterSetItemDict]] = None
     local_variables: Optional[List[VariableDict]] = None
+    # Topic selection of observer nodes.
+    observations: Optional[List[ObservationDict]] = None
 
 
 @dataclass

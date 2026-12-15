@@ -1,0 +1,35 @@
+autoware_system_design_format: 0.5.0
+
+name: Detector.node
+
+description: Detects objects in the point cloud.
+
+package:
+  name: observation_pkg
+  provider: dummy
+
+launch:
+  plugin: observation::Detector
+  executable: detector_node
+
+subscribers:
+  - name: points
+    message_type: sensor_msgs/msg/PointCloud2
+
+publishers:
+  - name: objects
+    message_type: std_msgs/msg/String
+  - name: image
+    message_type: sensor_msgs/msg/Image
+    debug: true
+
+param_files: []
+param_values: []
+
+processes:
+  - name: detect
+    trigger_conditions:
+      - on_input: points
+    outcomes:
+      - to_output: objects
+      - to_output: image

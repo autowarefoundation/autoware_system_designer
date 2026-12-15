@@ -858,6 +858,45 @@ def test_topic_flows_name_the_publishing_nodes_behind_a_module_port():
     assert topic["publishers"] == ["/sensing/lidar/driver"]
 
 
+def test_topic_flows_count_the_outputs_an_observer_input_observes():
+    # An observer input carries no link; its connected output feeds it across the units.
+    detector = {
+        "path": "/detector",
+        "entity_type": "node",
+        "compute_unit": "perception_ecu",
+        "out_ports": [
+            {
+                "unique_id": "out_objects",
+                "role": "publisher",
+                "port_path": "/detector/output/objects",
+                "topic": ["perception", "objects"],
+                "msg_type": "std_msgs/msg/String",
+                "event": {"frequency": 10.0},
+            }
+        ],
+    }
+    recorder = {
+        "path": "/recorder",
+        "entity_type": "node",
+        "compute_unit": "logging_ecu",
+        "in_ports": [
+            {
+                "unique_id": "in_objects",
+                "role": "subscriber",
+                "port_path": "/recorder/input/observed.perception.objects",
+                "observed": True,
+                "connected_ids": ["out_objects"],
+            }
+        ],
+    }
+    structure = {"children": [detector, recorder], "links": []}
+    [topic] = topic_flows(structure)[("perception_ecu", "logging_ecu")]
+    assert topic["topic"] == "/perception/objects"
+    assert topic["msg_type"] == "std_msgs/msg/String"
+    assert topic["frequency"] == 10.0
+    assert topic["publishers"] == ["/detector"]
+
+
 def _analysed(tmp_path: Path, lidar_rate: str) -> dict:
     text = WIRED.replace(
         "{name: eth, network: sensor, address: 10.0.3.9}",

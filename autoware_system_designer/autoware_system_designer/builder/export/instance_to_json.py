@@ -203,6 +203,9 @@ def collect_system_structure(instance: "Instance", system_name: str, mode: str) 
     peripherals = _collect_peripherals(instance)
     if peripherals:
         metadata["peripherals"] = peripherals
+    observations = getattr(instance, "observations", None)
+    if observations:
+        metadata["observations"] = observations
     return {
         "schema_version": SCHEMA_VERSION,
         "metadata": metadata,

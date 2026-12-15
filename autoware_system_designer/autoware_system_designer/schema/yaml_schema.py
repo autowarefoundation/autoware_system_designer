@@ -7,6 +7,14 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 import jsonschema
 
 from autoware_system_designer.common.parameter_types import is_supported_parameter_type, normalize_type_name
+from autoware_system_designer.common.selectors import (
+    OBSERVED_KEYS,
+    OBSERVED_LIST_KEYS,
+    OBSERVED_PATTERN,
+    SelectorError,
+    observed_mode,
+    parse_selector,
+)
 from autoware_system_designer.schema.format_version import (
     FormatVersionError,
     check_format_version,
@@ -152,6 +160,57 @@ def _node_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
 
     issues.extend(_debug_substitution_semantics(config))
     issues.extend(_parameter_type_semantics(config.get("param_values"), base_path="/param_values"))
+    issues.extend(_observed_substitution_semantics(config.get("param_values"), "/param_values"))
+    override = config.get("override")
+    if isinstance(override, dict):
+        issues.extend(_observed_substitution_semantics(override.get("param_values"), "/override/param_values"))
+    return issues
+
+
+def _observed_substitution_semantics(param_values: Any, base_path: str) -> Iterable[SchemaIssue]:
+    """`${observed ...}` substitutions of a node are those of one observer mode; a list one is the whole value."""
+    if not isinstance(param_values, list):
+        return []
+    issues: List[SchemaIssue] = []
+    keys: List[str] = []
+    known = [key for mode_keys in OBSERVED_KEYS.values() for key in mode_keys]
+    for idx, param in enumerate(param_values):
+        if not isinstance(param, dict):
+            continue
+        for field_name in ("default", "value"):
+            value = param.get(field_name)
+            if not isinstance(value, str):
+                continue
+            yaml_path = f"{base_path}/{idx}/{field_name}"
+            for match in OBSERVED_PATTERN.finditer(value):
+                key = match.group(1).strip()
+                if key not in known:
+                    issues.append(
+                        SchemaIssue(
+                            message=f"'${{observed {key}}}' is unknown; one of "
+                            + ", ".join(f"${{observed {k}}}" for k in known),
+                            yaml_path=yaml_path,
+                        )
+                    )
+                    continue
+                keys.append(key)
+                if key in OBSERVED_LIST_KEYS and value.strip() != match.group(0):
+                    issues.append(
+                        SchemaIssue(
+                            message=f"'${{observed {key}}}' is a list, so it is the whole value", yaml_path=yaml_path
+                        )
+                    )
+    if observed_mode(keys) == "mixed":
+        issues.append(
+            SchemaIssue(
+                message="A node takes the substitutions of a multiple observer ("
+                + ", ".join(f"${{observed {k}}}" for k in OBSERVED_KEYS["multiple"])
+                + ") or of a single one ("
+                + ", ".join(f"${{observed {k}}}" for k in OBSERVED_KEYS["single"])
+                + "), not both",
+                yaml_path=base_path,
+            )
+        )
     return issues
 
 
@@ -196,7 +255,7 @@ def _declares_at_least(config: Dict[str, Any], version: Tuple[int, int, int]) ->
 
 
 def _parameter_set_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
-    issues: List[SchemaIssue] = []
+    issues: List[SchemaIssue] = list(_observation_semantics(config.get("observations")))
     parameters = config.get("parameters")
     if not isinstance(parameters, list):
         return issues
@@ -210,6 +269,40 @@ def _parameter_set_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
                 base_path=f"/parameters/{idx}/param_values",
             )
         )
+    return issues
+
+
+def _observation_semantics(observations: Any) -> Iterable[SchemaIssue]:
+    """An observation names one node by its path, once per set, and its selector parses."""
+    if not isinstance(observations, list):
+        return []
+    issues: List[SchemaIssue] = []
+    seen = set()
+    for idx, entry in enumerate(observations):
+        if not isinstance(entry, dict):
+            continue
+        node = entry.get("node")
+        if isinstance(node, str):
+            if any(ch in node for ch in "*?["):
+                issues.append(
+                    SchemaIssue(
+                        message=f"Observation node '{node}' is a pattern; an observation names one node",
+                        yaml_path=f"/observations/{idx}/node",
+                    )
+                )
+            elif node in seen:
+                issues.append(
+                    SchemaIssue(
+                        message=f"Node '{node}' has two observations; a set gives a node one selection",
+                        yaml_path=f"/observations/{idx}/node",
+                    )
+                )
+            seen.add(node)
+        if "select" in entry:
+            try:
+                parse_selector(entry["select"])
+            except SelectorError as exc:
+                issues.append(SchemaIssue(message=exc.message, yaml_path=f"/observations/{idx}/select{exc.path}"))
     return issues
 
 

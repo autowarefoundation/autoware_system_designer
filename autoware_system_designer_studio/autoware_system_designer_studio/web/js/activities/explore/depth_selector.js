@@ -67,13 +67,23 @@
 
   // Direct nodes of `root` with no port on a link. A domain bridge that
   // carries a topic or service counts as linked: the node diagram routes the
-  // links it carries through it.
+  // links it carries through it. An observer input links its node to the
+  // outputs it observes.
   function unlinkedNodes(root) {
     const linked = new Set();
     (root?.links || []).forEach((link) => {
       linked.add(String(link.from_port?.unique_id));
       linked.add(String(link.to_port?.unique_id));
     });
+    const observe = (instance) => {
+      (instance?.in_ports || []).forEach((port) => {
+        if (!port.observed || !port.connected_ids?.length) return;
+        linked.add(String(port.unique_id));
+        port.connected_ids.forEach((id) => linked.add(String(id)));
+      });
+      (instance?.children || []).forEach(observe);
+    };
+    observe(root);
     const bridges = new Set(
       (root?.domain_bridges || [])
         .filter((bridge) => bridge.topics?.length || bridge.services?.length)

@@ -1,0 +1,14 @@
+autoware_system_design_format: 0.5.0
+
+name: SubMonitor.parameter_set
+
+description: Monitors the trajectory from the sub domain.
+
+parameters: []
+
+observations:
+  - node: /trajectory_monitor
+    select:
+      signature:
+        entity: Planner
+        port: trajectory

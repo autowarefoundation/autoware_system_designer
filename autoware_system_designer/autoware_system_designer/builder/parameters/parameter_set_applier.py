@@ -1,6 +1,7 @@
 import logging
 from typing import TYPE_CHECKING
 
+from autoware_system_designer.builder.observations import record_observations
 from autoware_system_designer.common.exceptions import ValidationError, error_context
 from autoware_system_designer.common.parameter_types import scalar_text
 from autoware_system_designer.common.source_location import format_source, source_from_config
@@ -62,6 +63,14 @@ def apply_parameter_set(
                 )
 
             cfg_param_set = config_registry.get_parameter_set(param_set_name)
+
+            def in_scope(node_path: str) -> bool:
+                """Whether a node path lies under the instance the set is applied to."""
+                return isinstance(node_path, str) and (
+                    is_root_namespace(node_path)
+                    or namespace_path_is_descendant(node_path, target_instance.resolved_path, include_self=True)
+                )
+
             node_params = cfg_param_set.parameters
             logger.info(f"Applying parameter set '{param_set_name}' to component '{target_instance.name}'")
 
@@ -84,14 +93,7 @@ def apply_parameter_set(
                     target_namespace = _resolve_parameter_target_namespace(node_namespace)
 
                     # Only apply if the target node or wildcard prefix is under this component's namespace
-                    if check_namespace and not (
-                        is_root_namespace(target_namespace)
-                        or namespace_path_is_descendant(
-                            target_namespace,
-                            target_instance.resolved_path,
-                            include_self=True,
-                        )
-                    ):
+                    if check_namespace and not in_scope(target_namespace):
                         logger.debug(
                             f"Parameter set '{param_set_name}' skip node '{node_namespace}' (component path '{target_instance.path}')"
                         )
@@ -169,3 +171,7 @@ def apply_parameter_set(
                     logger.debug(
                         f"Applied parameters to node '{node_namespace}' from set '{param_set_name}' files={len(param_files)} configs={len(param_values)}"
                     )
+
+            record_observations(
+                target_instance, cfg_param_set, param_set_name, direct_parameter_type, check_namespace, in_scope
+            )

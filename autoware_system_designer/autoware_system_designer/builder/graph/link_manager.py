@@ -680,7 +680,8 @@ class LinkManager:
         ports: List[LauncherPortData] = []
 
         for port in self.in_ports.values():
-            if port.get_topic() == "":
+            # An observer node receives its observed topics through its parameters.
+            if port.get_topic() == "" or port.observed:
                 continue
             ports.append(
                 {

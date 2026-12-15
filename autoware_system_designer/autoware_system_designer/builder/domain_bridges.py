@@ -407,7 +407,8 @@ def _populated_domains(instance: "Instance", unit_domains: Dict[str, Optional[st
 
 
 def _check_one_way(bridge: DomainBridge, entries: List[Dict[str, Any]]) -> None:
-    """A bridge carries a topic in one direction, and never out of a domain what it writes into it."""
+    """A bridge carries a topic in one direction, writes one topic under a name, and never out of a domain
+    what it writes into it."""
     origins: Dict[str, str] = {}
     written: Dict[Tuple[str, str], str] = {}
     for entry in entries:
@@ -417,7 +418,13 @@ def _check_one_way(bridge: DomainBridge, entries: List[Dict[str, Any]]) -> None:
                 f"Topic '{entry['topic']}' crosses domain bridge '{bridge.name}' from both '{origin}' and "
                 f"'{entry['from']}'; a bridge carries a topic one way"
             )
-        written[(entry["to"], entry.get("far_name") or entry["topic"])] = entry["topic"]
+        far_name = entry.get("far_name") or entry["topic"]
+        other = written.setdefault((entry["to"], far_name), entry["topic"])
+        if other != entry["topic"]:
+            raise ValidationError(
+                f"Domain bridge '{bridge.name}' writes both '{other}' and '{entry['topic']}' into "
+                f"'{entry['to']}' as '{far_name}'; a name carries one topic"
+            )
     for entry in entries:
         echoed = written.get((entry["from"], entry["topic"]))
         if echoed is not None:
