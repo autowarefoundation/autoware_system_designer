@@ -80,3 +80,9 @@ def select_modes(system_config: SystemConfig) -> Tuple[List[str], str]:
         return mode_names, default_mode
 
     return ["default"], "default"
+
+
+def mode_configurations(system_config: SystemConfig) -> List[SystemConfig]:
+    """System configuration of each mode of a system, in the order the modes are built."""
+    mode_names, _ = select_modes(system_config)
+    return [apply_mode_configuration(system_config, mode_name) for mode_name in mode_names]

@@ -1280,6 +1280,16 @@ def test_link_inside_a_device_entity_may_name_a_switch_part_without_a_port(tmp_p
     ]
 
 
+def test_given_mode_configurations_resolve_as_the_modes_of_the_system(tmp_path):
+    from autoware_system_designer.builder.modes import mode_configurations
+
+    system = _system()
+    architecture = _architecture(tmp_path, TWO_DEVICES)
+    given = resolve_ee_architecture(architecture, system, mode_configs=mode_configurations(system))
+    assert given == resolve_ee_architecture(architecture, system)
+    assert cross_unit_pairs(system, mode_configurations(system)) == cross_unit_pairs(system)
+
+
 def test_malformed_architecture_warns_and_is_left_out(tmp_path, monkeypatch):
     workspace = _stage_with_deployment(tmp_path, "[Bench.ee_architecture]")
 

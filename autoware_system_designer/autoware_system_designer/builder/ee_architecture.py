@@ -35,7 +35,7 @@ import re
 from collections import deque
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
-from autoware_system_designer.builder.modes import apply_mode_configuration, select_modes
+from autoware_system_designer.builder.modes import mode_configurations
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.quantity import parse_scaled
 from autoware_system_designer.common.source_location import format_source, source_from_config
@@ -74,11 +74,11 @@ def _duplicates(names: Iterable[Any]) -> List[Any]:
     return repeated
 
 
-def system_units(system_config: SystemConfig) -> Dict[str, str]:
+def system_units(system_config: SystemConfig, mode_configs: Optional[List[SystemConfig]] = None) -> Dict[str, str]:
     """Kind of each compute unit of a system; the units its components name in any mode when it declares none."""
     if system_config.compute_units:
         return {unit.name: unit.kind for unit in system_config.compute_units}
-    return {unit: KIND_ONBOARD for units in component_units(system_config).values() for unit in units}
+    return {unit: KIND_ONBOARD for units in component_units(system_config, mode_configs).values() for unit in units}
 
 
 def system_requirements(system_config: SystemConfig) -> Dict[str, List[str]]:
@@ -86,12 +86,15 @@ def system_requirements(system_config: SystemConfig) -> Dict[str, List[str]]:
     return {unit.name: list(unit.requires) for unit in system_config.compute_units or []}
 
 
-def component_units(system_config: SystemConfig) -> Dict[str, List[str]]:
-    """Compute units each top-level component runs on, over all modes of the system."""
-    mode_names, _ = select_modes(system_config)
+def component_units(
+    system_config: SystemConfig, mode_configs: Optional[List[SystemConfig]] = None
+) -> Dict[str, List[str]]:
+    """Compute units each top-level component runs on, over all modes of the system.
+
+    *mode_configs* holds the configuration of each mode; without it the modes are resolved from the system.
+    """
     units: Dict[str, List[str]] = {}
-    for mode_name in mode_names:
-        mode_config = apply_mode_configuration(system_config, mode_name)
+    for mode_config in mode_configs if mode_configs is not None else mode_configurations(system_config):
         for component in mode_config.components or []:
             if not isinstance(component, dict) or not component.get("name"):
                 continue
@@ -102,12 +105,12 @@ def component_units(system_config: SystemConfig) -> Dict[str, List[str]]:
     return units
 
 
-def cross_unit_pairs(system_config: SystemConfig) -> Set[Tuple[str, str]]:
+def cross_unit_pairs(
+    system_config: SystemConfig, mode_configs: Optional[List[SystemConfig]] = None
+) -> Set[Tuple[str, str]]:
     """Pairs of compute units a connection crosses, in any mode of the system."""
-    mode_names, _ = select_modes(system_config)
     pairs: Set[Tuple[str, str]] = set()
-    for mode_name in mode_names:
-        mode_config = apply_mode_configuration(system_config, mode_name)
+    for mode_config in mode_configs if mode_configs is not None else mode_configurations(system_config):
         unit_of = {
             component.get("name"): component.get("compute_unit")
             for component in mode_config.components or []
@@ -133,12 +136,11 @@ def _under(path: str, prefix: str) -> bool:
     return prefix == "/" or path == prefix or path.startswith(prefix.rstrip("/") + "/")
 
 
-def node_component(system_config: SystemConfig, node: str) -> Optional[str]:
-    """Top-level component the node path lies in, over all modes of the system; the deepest one."""
-    mode_names, _ = select_modes(system_config)
+def node_component(mode_configs: List[SystemConfig], node: str) -> Optional[str]:
+    """Top-level component the node path lies in, over the given modes of a system; the deepest one."""
     found: Dict[str, str] = {}
-    for mode_name in mode_names:
-        for component in apply_mode_configuration(system_config, mode_name).components or []:
+    for mode_config in mode_configs:
+        for component in mode_config.components or []:
             if isinstance(component, dict) and component.get("name"):
                 path = _component_path(component)
                 if _under(node, path):
@@ -1319,6 +1321,7 @@ def resolve_ee_architecture(
     system_config: SystemConfig,
     device_lookup: Optional[DeviceLookup] = None,
     structures: Optional[Dict[str, Dict[str, Any]]] = None,
+    mode_configs: Optional[List[SystemConfig]] = None,
 ) -> Dict[str, Any]:
     """Check an E/E architecture against a system and return its export record.
 
@@ -1331,12 +1334,15 @@ def resolve_ee_architecture(
 
     device_lookup returns the device entity of a name, for instances that are of one.
     structures holds the built system structure of each mode, whose cross-unit topics the analysis reads.
+    mode_configs holds the system configuration of each mode; without it the modes are resolved from the system.
     """
+    if mode_configs is None:
+        mode_configs = mode_configurations(system_config)
     resolver = _Resolver(architecture, device_lookup)
     resolver.read_networks()
     resolver.read_devices()
     resolver.read_connections()
-    resolver.bind(system_units(system_config), system_requirements(system_config), system_config.name)
+    resolver.bind(system_units(system_config, mode_configs), system_requirements(system_config), system_config.name)
     held: Dict[str, str] = {}
     for structure in (structures or {}).values():
         for path, child in _held_paths(structure.get("children") or []).items():
@@ -1344,9 +1350,9 @@ def resolve_ee_architecture(
                 held.setdefault(path, child["name"])
     peripherals = resolver.bind_peripherals(
         system_config.peripherals or [],
-        component_units(system_config),
+        component_units(system_config, mode_configs),
         system_config.name,
-        lambda node: held.get(node) or node_component(system_config, node),
+        lambda node: held.get(node) or node_component(mode_configs, node),
     )
     time_sync = resolver.time_sync()
     resolver.warn_time_sync(peripherals, time_sync)
@@ -1355,7 +1361,7 @@ def resolve_ee_architecture(
     for peripheral in peripherals:
         for host in peripheral["hosts"]:
             host.pop("hops")
-    for warning in resolver.warn_shared_memory(cross_unit_pairs(system_config)):
+    for warning in resolver.warn_shared_memory(cross_unit_pairs(system_config, mode_configs)):
         logger.warning(warning)
     return {
         "name": architecture.name,

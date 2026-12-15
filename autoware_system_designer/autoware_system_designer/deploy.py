@@ -264,6 +264,7 @@ class DeploymentBuilder:
                     system_config,
                     local.get_device,
                     self._structures,
+                    list(self._mode_configs.values()),
                 )
             except ValidationError as exc:
                 logger.warning(f"E/E architecture '{name}' is left out of the build: {exc}")
