@@ -160,11 +160,11 @@ def test_subsystem_interface_is_the_system_boundary(tmp_path):
     workspace = stage_case("subsystem", tmp_path)
     run = run_pipeline(workspace, SUBSYSTEM, tmp_path, strict=True)
     root = run.structure("default")["data"]
-    assert {p["name"]: (p["role"], "/" + "/".join(p["topic"])) for p in root["in_ports"]} == {
+    assert {p["name"]: (p["role"], p["topic"]) for p in root["in_ports"]} == {
         "pointcloud": ("subscriber", "/sensing/lidar/concatenated/pointcloud"),
         "get_config": ("client", "/api/perception/get_config"),
     }
-    assert {p["name"]: (p["role"], "/" + "/".join(p["topic"])) for p in root["out_ports"]} == {
+    assert {p["name"]: (p["role"], p["topic"]) for p in root["out_ports"]} == {
         "objects": ("publisher", "/perception/objects"),
         "reset": ("server", "/perception/pipeline/reset"),
     }

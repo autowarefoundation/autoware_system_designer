@@ -196,8 +196,8 @@ def test_a_node_owning_only_lifecycle_endpoints_is_not_initialized(tmp_path):
         "out_ports": [
             {
                 "name": "out",
-                "msg_type": "std_msgs/msg/String",
-                "topic": ["g_out"],
+                "message_type": "std_msgs/msg/String",
+                "topic": "/g_out",
                 "event": {"unique_id": "g.out", "type": "to_output", "trigger_ids": [], "action_ids": []},
             }
         ],

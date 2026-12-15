@@ -97,8 +97,8 @@ def gid(n: int) -> str:
 def out_port(name: str, topic: str, event_id: str, producers: list[str], msg: str = "std_msgs/msg/String") -> dict:
     return {
         "name": name,
-        "msg_type": msg,
-        "topic": topic.strip("/").split("/"),
+        "message_type": msg,
+        "topic": topic,
         "event": {
             "name": f"output_{name}",
             "type": "to_output",
@@ -112,8 +112,8 @@ def out_port(name: str, topic: str, event_id: str, producers: list[str], msg: st
 def in_port(name: str, topic: str, event_id: str, msg: str = "std_msgs/msg/String") -> dict:
     return {
         "name": name,
-        "msg_type": msg,
-        "topic": topic.strip("/").split("/"),
+        "message_type": msg,
+        "topic": topic,
         "event": {
             "name": f"input_{name}",
             "type": "on_input",

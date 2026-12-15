@@ -22,7 +22,7 @@ Field metadata keys:
   ``dump``     value converter applied before the generic rules
 
 A class-level ``__serde_computed__`` tuple of ``(attribute, key)`` pairs exports
-derived values (typically properties such as ``unique_id``) alongside the fields.
+derived values (properties such as ``unique_id``, or methods without arguments) alongside the fields.
 """
 
 from dataclasses import fields, is_dataclass
@@ -74,7 +74,8 @@ def _dump_record(record: Any) -> Dict[str, JsonValue]:
             raw = converter(raw)
         data[key] = _dump_value(raw)
     for attribute, key in getattr(record, "__serde_computed__", ()):
-        data[key or attribute] = _dump_value(getattr(record, attribute))
+        value = getattr(record, attribute)
+        data[key or attribute] = _dump_value(value() if callable(value) else value)
     return data
 
 

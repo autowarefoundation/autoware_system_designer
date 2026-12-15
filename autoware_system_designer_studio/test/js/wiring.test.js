@@ -552,14 +552,14 @@ const MEASURED = {
           topics: [
             {
               topic: "/cloud",
-              msg_type: "T",
+              message_type: "T",
               frequency: 10,
               bitrate: null,
               publishers: ["/a", "/b"],
             },
             {
               topic: "/state",
-              msg_type: "T",
+              message_type: "T",
               frequency: 50,
               bitrate: null,
               publishers: ["/a"],

@@ -27,8 +27,8 @@ const launch = global.window.SD.activities.launch.topicModel;
 function port(topic, eventId, triggers = [], rates = {}) {
   return {
     name: topic,
-    msg_type: "std_msgs/msg/String",
-    topic: topic.split("/").filter(Boolean),
+    message_type: "std_msgs/msg/String",
+    topic,
     event: {
       unique_id: eventId,
       trigger_ids: triggers,
@@ -489,8 +489,8 @@ test("a selected topic marks its publishers' interfaces by direction", () => {
 test("services are told from topics by the port role, else by the type", () => {
   const srv = (name, role) => ({
     name,
-    msg_type: "std_srvs/srv/Trigger",
-    topic: name.split("/").filter(Boolean),
+    message_type: "std_srvs/srv/Trigger",
+    topic: name,
     event: { unique_id: `${name}.${role}`, trigger_ids: [], action_ids: [] },
     ...(role ? { role } : {}),
   });
@@ -505,7 +505,7 @@ test("services are told from topics by the port role, else by the type", () => {
     node("/old", { outs: [srv("/old/reset")] }),
   ];
   assert.equal(
-    launch.isService({ msg_type: "a/srv/B", role: "publisher" }),
+    launch.isService({ message_type: "a/srv/B", role: "publisher" }),
     false,
   );
   const rows = launch.topicRows(launch.designTopics(entities), new Map());

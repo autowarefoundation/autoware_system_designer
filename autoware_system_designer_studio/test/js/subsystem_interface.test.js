@@ -27,7 +27,7 @@ const port = (id, name, portPath, msgType = "") => ({
   unique_id: id,
   name,
   port_path: portPath,
-  msg_type: msgType,
+  message_type: msgType,
 });
 
 test("port rows carry the boundary port and the instance ports linked to it", () => {

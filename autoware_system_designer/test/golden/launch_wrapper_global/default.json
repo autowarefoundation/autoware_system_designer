@@ -92,20 +92,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+            "message_type": "autoware_map_msgs/msg/LaneletMapBin",
             "name": "vector_map",
-            "namespace": [
-              "map",
-              "vector_map_loader"
-            ],
             "port_path": "/map/vector_map_loader/output/vector_map",
             "remap_target": "~/output/vector_map",
             "role": "publisher",
-            "topic": [
-              "map",
-              "vector_map_loader",
-              "vector_map"
-            ],
+            "topic": "/map/vector_map_loader/vector_map",
             "unique_id": "id_bfabddf7b3e114eb"
           }
         ],
@@ -179,19 +171,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+            "message_type": "autoware_map_msgs/msg/LaneletMapBin",
             "name": "vector_map",
-            "namespace": [
-              "user"
-            ],
             "port_path": "/user/input/vector_map",
             "remap_target": "~/input/vector_map",
             "role": "subscriber",
-            "topic": [
-              "map",
-              "vector_map_loader",
-              "vector_map"
-            ],
+            "topic": "/map/vector_map_loader/vector_map",
             "unique_id": "id_0f747866032a06a9"
           }
         ],
@@ -314,23 +299,15 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+          "message_type": "autoware_map_msgs/msg/LaneletMapBin",
           "name": "vector_map",
-          "namespace": [
-            "map",
-            "vector_map_loader"
-          ],
           "port_path": "/map/vector_map_loader/output/vector_map",
           "remap_target": "~/output/vector_map",
           "role": "publisher",
-          "topic": [
-            "map",
-            "vector_map_loader",
-            "vector_map"
-          ],
+          "topic": "/map/vector_map_loader/vector_map",
           "unique_id": "id_bfabddf7b3e114eb"
         },
-        "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+        "message_type": "autoware_map_msgs/msg/LaneletMapBin",
         "to_port": {
           "connected_ids": [
             "id_bfabddf7b3e114eb"
@@ -357,19 +334,12 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+          "message_type": "autoware_map_msgs/msg/LaneletMapBin",
           "name": "vector_map",
-          "namespace": [
-            "user"
-          ],
           "port_path": "/user/input/vector_map",
           "remap_target": "~/input/vector_map",
           "role": "subscriber",
-          "topic": [
-            "map",
-            "vector_map_loader",
-            "vector_map"
-          ],
+          "topic": "/map/vector_map_loader/vector_map",
           "unique_id": "id_0f747866032a06a9"
         },
         "topic": "/map/vector_map_loader/vector_map",

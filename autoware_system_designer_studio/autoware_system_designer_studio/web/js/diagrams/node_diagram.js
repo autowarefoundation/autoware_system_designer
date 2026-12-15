@@ -107,8 +107,7 @@
   // Growth of a link's width per decade of its bit rate, in its plain width.
   const LOAD_STEP = 0.8;
 
-  const topicName = (port) =>
-    port.topic?.length ? "/" + port.topic.join("/") : "";
+  const topicName = (port) => port.topic || "";
 
   class NodeDiagramModule extends ElkCanvas {
     // ── Initialization ──────────────────────────────────────────────────────────
@@ -464,9 +463,7 @@
             const to = this.portDomain.get(String(portId));
             const pair =
               from && to && from !== to && data.topic?.length
-                ? this.bridgePairs.get(
-                    `${from}\u0000${to}\u0000/${data.topic.join("/")}`,
-                  )
+                ? this.bridgePairs.get(`${from}\u0000${to}\u0000${data.topic}`)
                 : null;
             const bridge = pair && this.portToNode.get(pair.in);
             if (bridge) {
@@ -510,7 +507,7 @@
       const walkObserved = (instance, domain) => {
         (instance?.in_ports || []).forEach((port) => {
           if (port.observed && port.topic?.length)
-            observedNames.add(`${domain}\u0000/${port.topic.join("/")}`);
+            observedNames.add(`${domain}\u0000${port.topic}`);
         });
         (instance?.children || []).forEach((child) =>
           walkObserved(child, domain),
@@ -561,7 +558,7 @@
               bridge_peer: `__bridge_${peer}__${box.id}__${entry.topic}`,
               name:
                 side === "out" && entry.far_name ? entry.far_name : entry.topic,
-              msg_type: entry.message_type,
+              message_type: entry.message_type,
               topic: (side === "out" && entry.far_name
                 ? entry.far_name
                 : entry.topic
@@ -839,7 +836,7 @@
         let entry = this.globalTopics.get(topicKey);
         if (!entry) {
           entry = {
-            topic: "/" + data.topic.join("/"),
+            topic: data.topic,
             communication_domain: data.communication_domain || "",
             members: [],
             publishers: [],
@@ -874,7 +871,7 @@
           (inst.in_ports || []).forEach((port) => {
             if (!port.observed || !port.topic?.length) return;
             const domain = this.portDomain.get(String(port.unique_id)) || "";
-            const key = `${domain}\u0000/${port.topic.join("/")}`;
+            const key = `${domain}\u0000${port.topic}`;
             if (!observed.has(key))
               observed.set(key, {
                 domain,
@@ -895,7 +892,7 @@
             (inst[side] || []).forEach((port) => {
               if (!this._isGlobalPort(port)) return;
               const domain = this.portDomain.get(String(port.unique_id)) || "";
-              const key = `${domain}\u0000/${port.topic.join("/")}`;
+              const key = `${domain}\u0000${port.topic}`;
               if (!ports.has(key)) ports.set(key, { domain, port, inner: [] });
               ports.get(key).inner.push({
                 name: port.name || "Port",
@@ -917,12 +914,12 @@
         [...gathered[side].entries()]
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([, { domain, port, inner }]) => {
-            const id = `__global_${side}__${ownerId}__${domain}__${port.topic.join("/")}`;
+            const id = `__global_${side}__${ownerId}__${domain}__${port.topic.slice(1)}`;
             if (domain) this.portDomain.set(id, domain);
             return {
               unique_id: id,
-              name: `/${port.topic.join("/")}`,
-              msg_type: port.msg_type,
+              name: `${port.topic}`,
+              message_type: port.message_type,
               role: port.role,
               topic: port.topic,
               is_global: true,
@@ -944,12 +941,12 @@
         }))
         .filter(({ sources }) => sources.length)
         .map(({ domain, port, inner, sources }) => {
-          const id = `__observed__${ownerId}__${domain}__${port.topic.join("/")}`;
+          const id = `__observed__${ownerId}__${domain}__${port.topic.slice(1)}`;
           if (domain) this.portDomain.set(id, domain);
           return {
             unique_id: id,
-            name: `/${port.topic.join("/")}`,
-            msg_type: port.msg_type,
+            name: `${port.topic}`,
+            message_type: port.message_type,
             role: port.role,
             topic: port.topic,
             observed: true,
@@ -983,7 +980,7 @@
           {
             unique_id: `__observed_summary__${instance.unique_id}`,
             name: `observed ×${observed.length}`,
-            msg_type: "observed topics",
+            message_type: "observed topics",
             observed: true,
             observed_members: observed,
             port_path: instance.path || "",
@@ -1023,7 +1020,7 @@
     // A global topic is one per communication domain and name.
     _globalTopicKey(portId, portData) {
       const domain = this.portDomain.get(String(portId)) || "";
-      return `${domain}\u0000/${portData.topic.join("/")}`;
+      return `${domain}\u0000${portData.topic}`;
     }
 
     getContainerTarget(data) {
@@ -1101,7 +1098,7 @@
       remappedPortEntries.forEach(({ id, data }) => {
         const hubPortId = `__remap_hub_port__${id}`;
         const topicName = data.topic?.length
-          ? "/" + data.topic.join("/")
+          ? data.topic
           : data.name || "unknown";
         maxTopicW = Math.max(
           maxTopicW,
@@ -1114,7 +1111,7 @@
           is_remap_hub_port: true,
           original_port_id: id,
           topic: data.topic,
-          msg_type: data.msg_type || "remap",
+          message_type: data.message_type || "remap",
         });
         this.portToNode.set(hubPortId, remapNodeId);
 
@@ -2290,9 +2287,7 @@
       if (isGlobal && !isRemapped) prect.classList.add("port-global");
 
       const topicHint =
-        !isRemapHub && portData.topic?.length
-          ? " → /" + portData.topic.join("/")
-          : "";
+        !isRemapHub && portData.topic?.length ? " → " + portData.topic : "";
       const titlePrefix = isRemapHub
         ? "[remap-topic]"
         : isRemapped
@@ -2757,7 +2752,7 @@
         this._observedMembers(portId).forEach(
           ({ id: memberId, data: port }) => {
             const topic = port.topic?.length
-              ? `/${port.topic.join("/")}`
+              ? `${port.topic}`
               : port.name || "";
             (port.connected_ids || [])
               .map(String)
@@ -2856,7 +2851,7 @@
       const to = this.portDomain.get(String(portId));
       if (!from || !to || from === to || !port.topic?.length) return null;
       const pair = this.bridgePairs.get(
-        `${from}\u0000${to}\u0000/${port.topic.join("/")}`,
+        `${from}\u0000${to}\u0000${port.topic}`,
       );
       if (!pair) return null;
       return this.portAbsPos.has(pair.in) && this.portAbsPos.has(pair.out)
@@ -3393,7 +3388,7 @@
     }
 
     _isPort(data) {
-      return !!(data.msg_type && !data.from_port);
+      return !!(data.message_type && !data.from_port);
     }
 
     _isEdge(data) {

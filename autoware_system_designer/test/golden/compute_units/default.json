@@ -82,18 +82,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "std_msgs/msg/String",
+            "message_type": "std_msgs/msg/String",
             "name": "chatter",
-            "namespace": [
-              "talker"
-            ],
             "port_path": "/talker/output/chatter",
             "remap_target": "~/output/chatter",
             "role": "publisher",
-            "topic": [
-              "talker",
-              "chatter"
-            ],
+            "topic": "/talker/chatter",
             "unique_id": "id_4f980bd05c17c117"
           }
         ],
@@ -167,18 +161,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "std_msgs/msg/String",
+            "message_type": "std_msgs/msg/String",
             "name": "chatter",
-            "namespace": [
-              "listener"
-            ],
             "port_path": "/listener/input/chatter",
             "remap_target": "~/input/chatter",
             "role": "subscriber",
-            "topic": [
-              "talker",
-              "chatter"
-            ],
+            "topic": "/talker/chatter",
             "unique_id": "id_2ba48ca93bc5634d"
           }
         ],
@@ -261,19 +249,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "std_msgs/msg/String",
+            "message_type": "std_msgs/msg/String",
             "name": "chatter",
-            "namespace": [
-              "sim",
-              "monitor"
-            ],
             "port_path": "/sim/monitor/input/chatter",
             "remap_target": "~/input/chatter",
             "role": "subscriber",
-            "topic": [
-              "talker",
-              "chatter"
-            ],
+            "topic": "/talker/chatter",
             "unique_id": "id_12b449e1df45f8cc"
           }
         ],
@@ -342,21 +323,15 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "std_msgs/msg/String",
+          "message_type": "std_msgs/msg/String",
           "name": "chatter",
-          "namespace": [
-            "talker"
-          ],
           "port_path": "/talker/output/chatter",
           "remap_target": "~/output/chatter",
           "role": "publisher",
-          "topic": [
-            "talker",
-            "chatter"
-          ],
+          "topic": "/talker/chatter",
           "unique_id": "id_4f980bd05c17c117"
         },
-        "msg_type": "std_msgs/msg/String",
+        "message_type": "std_msgs/msg/String",
         "to_port": {
           "connected_ids": [
             "id_4f980bd05c17c117"
@@ -383,18 +358,12 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "std_msgs/msg/String",
+          "message_type": "std_msgs/msg/String",
           "name": "chatter",
-          "namespace": [
-            "listener"
-          ],
           "port_path": "/listener/input/chatter",
           "remap_target": "~/input/chatter",
           "role": "subscriber",
-          "topic": [
-            "talker",
-            "chatter"
-          ],
+          "topic": "/talker/chatter",
           "unique_id": "id_2ba48ca93bc5634d"
         },
         "topic": "/talker/chatter",
@@ -430,21 +399,15 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "std_msgs/msg/String",
+          "message_type": "std_msgs/msg/String",
           "name": "chatter",
-          "namespace": [
-            "talker"
-          ],
           "port_path": "/talker/output/chatter",
           "remap_target": "~/output/chatter",
           "role": "publisher",
-          "topic": [
-            "talker",
-            "chatter"
-          ],
+          "topic": "/talker/chatter",
           "unique_id": "id_4f980bd05c17c117"
         },
-        "msg_type": "std_msgs/msg/String",
+        "message_type": "std_msgs/msg/String",
         "to_port": {
           "connected_ids": [
             "id_4f980bd05c17c117"
@@ -471,19 +434,12 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "std_msgs/msg/String",
+          "message_type": "std_msgs/msg/String",
           "name": "chatter",
-          "namespace": [
-            "sim",
-            "monitor"
-          ],
           "port_path": "/sim/monitor/input/chatter",
           "remap_target": "~/input/chatter",
           "role": "subscriber",
-          "topic": [
-            "talker",
-            "chatter"
-          ],
+          "topic": "/talker/chatter",
           "unique_id": "id_12b449e1df45f8cc"
         },
         "topic": "/talker/chatter",

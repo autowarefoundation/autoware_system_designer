@@ -254,7 +254,7 @@
 
     // The message type a port event carries; a process event carries none.
     msgType(event) {
-      return event?.port?.msg_type || null;
+      return event?.port?.message_type || null;
     }
 
     // The queues an event reads when it runs, and the events reading a queue.

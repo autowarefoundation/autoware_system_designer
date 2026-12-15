@@ -59,7 +59,7 @@ def _publish_rates(instance: Dict[str, Any], rates: Dict[str, float]) -> Dict[st
         for port in instance.get("out_ports") or []:
             frequency = (port.get("event") or {}).get("frequency")
             if frequency and port.get("topic"):
-                rates.setdefault("/" + "/".join(port["topic"]), frequency)
+                rates.setdefault(port["topic"], frequency)
     for child in instance.get("children") or []:
         _publish_rates(child, rates)
     return rates
@@ -70,7 +70,7 @@ def _publishers(instance: Dict[str, Any], nodes: Dict[str, List[str]]) -> Dict[s
     if instance.get("entity_type") == "node" and instance.get("path"):
         for port in instance.get("out_ports") or []:
             if port.get("topic"):
-                nodes.setdefault("/" + "/".join(port["topic"]), []).append(instance["path"])
+                nodes.setdefault(port["topic"], []).append(instance["path"])
     for child in instance.get("children") or []:
         _publishers(child, nodes)
     return nodes
@@ -120,14 +120,14 @@ def topic_flows(structure: Dict[str, Any]) -> Dict[Tuple[str, str], List[Dict[st
     publishing = _publishers(structure, {})
     flows: Dict[Tuple[str, str], Dict[str, Dict[str, Any]]] = {}
     connections = [
-        (link.get("from_port") or {}, link.get("to_port") or {}, link.get("topic") or "", link.get("msg_type"))
+        (link.get("from_port") or {}, link.get("to_port") or {}, link.get("topic") or "", link.get("message_type"))
         for link in structure.get("links") or []
     ]
     connections += [
-        (source, target, "/" + "/".join(source.get("topic") or []), source.get("msg_type"))
+        (source, target, source.get("topic") or "", source.get("message_type"))
         for source, target in _observations(structure, _ports_by_id(structure, {}), [])
     ]
-    for source, target, topic, msg_type in connections:
+    for source, target, topic, message_type in connections:
         if (source.get("role") or "publisher") != "publisher":
             continue
         pair = (unit_of(source.get("port_path", "")), unit_of(target.get("port_path", "")))
@@ -138,7 +138,7 @@ def topic_flows(structure: Dict[str, Any]) -> Dict[Tuple[str, str], List[Dict[st
             topic,
             {
                 "topic": topic,
-                "msg_type": msg_type,
+                "message_type": message_type,
                 "frequency": frequency or None,
                 "bitrate": None,  # known only from measurement
                 "publishers": sorted({node for node in publishing.get(topic, []) if unit_of(node) == pair[0]}),

@@ -80,18 +80,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+            "message_type": "autoware_map_msgs/msg/LaneletMapBin",
             "name": "vector_map",
-            "namespace": [
-              "map"
-            ],
             "port_path": "/map/output/vector_map",
             "remap_target": "~/output/vector_map",
             "role": "publisher",
-            "topic": [
-              "map",
-              "vector_map"
-            ],
+            "topic": "/map/vector_map",
             "unique_id": "id_b589da255604a9e8"
           }
         ],
@@ -165,18 +159,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+            "message_type": "autoware_map_msgs/msg/LaneletMapBin",
             "name": "vector_map",
-            "namespace": [
-              "user"
-            ],
             "port_path": "/user/input/vector_map",
             "remap_target": "~/input/vector_map",
             "role": "subscriber",
-            "topic": [
-              "map",
-              "vector_map"
-            ],
+            "topic": "/map/vector_map",
             "unique_id": "id_0f747866032a06a9"
           }
         ],
@@ -243,21 +231,15 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+          "message_type": "autoware_map_msgs/msg/LaneletMapBin",
           "name": "vector_map",
-          "namespace": [
-            "map"
-          ],
           "port_path": "/map/output/vector_map",
           "remap_target": "~/output/vector_map",
           "role": "publisher",
-          "topic": [
-            "map",
-            "vector_map"
-          ],
+          "topic": "/map/vector_map",
           "unique_id": "id_b589da255604a9e8"
         },
-        "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+        "message_type": "autoware_map_msgs/msg/LaneletMapBin",
         "to_port": {
           "connected_ids": [
             "id_b589da255604a9e8"
@@ -284,18 +266,12 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "autoware_map_msgs/msg/LaneletMapBin",
+          "message_type": "autoware_map_msgs/msg/LaneletMapBin",
           "name": "vector_map",
-          "namespace": [
-            "user"
-          ],
           "port_path": "/user/input/vector_map",
           "remap_target": "~/input/vector_map",
           "role": "subscriber",
-          "topic": [
-            "map",
-            "vector_map"
-          ],
+          "topic": "/map/vector_map",
           "unique_id": "id_0f747866032a06a9"
         },
         "topic": "/map/vector_map",

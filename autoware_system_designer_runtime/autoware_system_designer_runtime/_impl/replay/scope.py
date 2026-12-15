@@ -249,7 +249,7 @@ def _service_ports(entity: Mapping[str, Any]) -> Iterable[tuple[str, str, str]]:
             if name is None:
                 continue
             role = port.get("role") if port.get("role") in ("client", "server") else fallback
-            yield name, str(port.get("msg_type", "")), role
+            yield name, str(port.get("message_type", "")), role
 
 
 def compute_boundary(data: Mapping[str, Any], scope: Scope, *, ecu: Optional[str] = None) -> Boundary:

@@ -62,7 +62,7 @@ function graph() {
         path: "/sensing/a",
         entity_type: "node",
         in_ports: [],
-        out_ports: [{ name: "cloud", topic: ["sensing", "cloud"], event: out }],
+        out_ports: [{ name: "cloud", topic: "/sensing/cloud", event: out }],
         events: [scan],
       },
       {
@@ -70,9 +70,7 @@ function graph() {
         name: "b",
         path: "/perception/b",
         entity_type: "node",
-        in_ports: [
-          { name: "cloud", topic: ["sensing", "cloud"], event: input },
-        ],
+        in_ports: [{ name: "cloud", topic: "/sensing/cloud", event: input }],
         out_ports: [],
         events: [run],
       },
@@ -234,7 +232,7 @@ function graphV2({ latched = false } = {}) {
         out_ports: [
           {
             name: "cloud",
-            topic: ["sensing", "cloud"],
+            topic: "/sensing/cloud",
             event: {
               unique_id: "a.out",
               name: "output_cloud",
@@ -263,7 +261,7 @@ function graphV2({ latched = false } = {}) {
         in_ports: [
           {
             name: "cloud",
-            topic: ["sensing", "cloud"],
+            topic: "/sensing/cloud",
             event: {
               unique_id: "b.in",
               name: "input_cloud",
@@ -276,7 +274,7 @@ function graphV2({ latched = false } = {}) {
         out_ports: [
           {
             name: "objects",
-            topic: ["perception", "objects"],
+            topic: "/perception/objects",
             event: {
               unique_id: "b.out",
               name: "output_objects",

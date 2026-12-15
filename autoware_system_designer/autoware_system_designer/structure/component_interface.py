@@ -31,8 +31,7 @@ def _launcher_nodes(component: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def _topic(port: Dict[str, Any]) -> str:
-    topic = port.get("topic")
-    return "/" + "/".join(topic) if isinstance(topic, list) else str(topic or "")
+    return str(port.get("topic") or "")
 
 
 def component_interface(component: Dict[str, Any]) -> Tuple[List[SubsystemPort], List[SubsystemPort]]:

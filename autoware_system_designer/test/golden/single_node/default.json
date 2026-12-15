@@ -88,18 +88,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "std_msgs/msg/String",
+            "message_type": "std_msgs/msg/String",
             "name": "status",
-            "namespace": [
-              "talker"
-            ],
             "port_path": "/talker/output/status",
             "remap_target": "~/output/status",
             "role": "publisher",
-            "topic": [
-              "talker",
-              "status"
-            ],
+            "topic": "/talker/status",
             "unique_id": "id_11899dc5d83f2896"
           }
         ],

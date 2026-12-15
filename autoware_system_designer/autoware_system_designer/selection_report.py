@@ -52,7 +52,7 @@ def explain(structure: Dict[str, Any], node: Optional[str]) -> List[str]:
         if not observations:
             return [f"Mode '{mode}' has no observer node."]
         return [f"Observer nodes of mode '{mode}':"] + [
-            f"  {path} ({entry['mode']}): {len(entry['topics'])} topic(s)"
+            f"  {path} ({entry['observer_mode']}): {len(entry['topics'])} topic(s)"
             + (f" from {entry['parameter_set']}" if entry.get("parameter_set") else ", no selection")
             + (", dropped" if entry.get("dropped") else "")
             for path, entry in observations.items()
@@ -61,11 +61,13 @@ def explain(structure: Dict[str, Any], node: Optional[str]) -> List[str]:
     if entry is None:
         known = ", ".join(observations) or "(none)"
         return [f"'{node}' is no observer node of mode '{mode}'. Observer nodes: {known}"]
-    lines = [f"Observer node {node} ({entry['mode']}), mode '{mode}'"]
+    lines = [f"Observer node {node} ({entry['observer_mode']}), mode '{mode}'"]
     if entry.get("parameter_set"):
-        lines.append(f"  selection: {entry['parameter_set']} at priority {entry['priority']}")
+        lines.append(f"  selection: {entry['parameter_set']} at priority {entry['parameter_type']}")
         if entry.get("source"):
-            lines.append(f"  source: {entry['source']}")
+            source = entry["source"]
+            line = f":{source['line']}" if "line" in source else ""
+            lines.append(f"  source: {source['file_path']}{line}")
     else:
         lines.append("  selection: none")
     if entry.get("dropped"):

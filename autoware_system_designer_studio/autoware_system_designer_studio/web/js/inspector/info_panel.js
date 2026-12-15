@@ -76,8 +76,7 @@
   // A topic name is unique within its communication domain.
   function topicCard(topic, domain) {
     const row = element("div", "info-row");
-    const value = Array.isArray(topic) ? "/" + topic.join("/") : topic;
-    row.appendChild(element("span", "info-value info-value-full", value));
+    row.appendChild(element("span", "info-value info-value-full", topic));
     return card(domain ? `Topic in ${domain}` : "Topic", row);
   }
 
@@ -103,7 +102,7 @@
     ports.forEach((port) => {
       const entry = element("div", "port-entry");
       entry.appendChild(element("div", "port-name", port.name || "Unnamed"));
-      const type = port.msg_type || "";
+      const type = port.message_type || "";
       if (type) entry.appendChild(element("div", "port-type", type));
       group.appendChild(entry);
     });

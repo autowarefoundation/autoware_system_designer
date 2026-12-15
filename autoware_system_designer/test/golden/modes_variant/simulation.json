@@ -80,18 +80,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "sensor_msgs/msg/LaserScan",
+            "message_type": "sensor_msgs/msg/LaserScan",
             "name": "scan",
-            "namespace": [
-              "sensor"
-            ],
             "port_path": "/sensor/output/scan",
             "remap_target": "~/output/scan",
             "role": "publisher",
-            "topic": [
-              "sensor",
-              "scan"
-            ],
+            "topic": "/sensor/scan",
             "unique_id": "id_3201bc3bcf81555e"
           }
         ],
@@ -165,18 +159,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "sensor_msgs/msg/LaserScan",
+            "message_type": "sensor_msgs/msg/LaserScan",
             "name": "scan",
-            "namespace": [
-              "consumer"
-            ],
             "port_path": "/consumer/input/scan",
             "remap_target": "~/input/scan",
             "role": "subscriber",
-            "topic": [
-              "sensor",
-              "scan"
-            ],
+            "topic": "/sensor/scan",
             "unique_id": "id_b6a70d0602b75ceb"
           }
         ],
@@ -257,21 +245,15 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "sensor_msgs/msg/LaserScan",
+          "message_type": "sensor_msgs/msg/LaserScan",
           "name": "scan",
-          "namespace": [
-            "sensor"
-          ],
           "port_path": "/sensor/output/scan",
           "remap_target": "~/output/scan",
           "role": "publisher",
-          "topic": [
-            "sensor",
-            "scan"
-          ],
+          "topic": "/sensor/scan",
           "unique_id": "id_3201bc3bcf81555e"
         },
-        "msg_type": "sensor_msgs/msg/LaserScan",
+        "message_type": "sensor_msgs/msg/LaserScan",
         "to_port": {
           "connected_ids": [
             "id_3201bc3bcf81555e"
@@ -298,18 +280,12 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "sensor_msgs/msg/LaserScan",
+          "message_type": "sensor_msgs/msg/LaserScan",
           "name": "scan",
-          "namespace": [
-            "consumer"
-          ],
           "port_path": "/consumer/input/scan",
           "remap_target": "~/input/scan",
           "role": "subscriber",
-          "topic": [
-            "sensor",
-            "scan"
-          ],
+          "topic": "/sensor/scan",
           "unique_id": "id_b6a70d0602b75ceb"
         },
         "topic": "/sensor/scan",

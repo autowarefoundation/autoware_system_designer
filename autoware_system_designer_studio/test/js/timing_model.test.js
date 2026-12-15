@@ -59,14 +59,14 @@ function build({ nodes, links = [] }) {
   const children = nodes.map((node) => {
     const inPorts = (node.inputs || []).map(port).map(({ name, type }) => ({
       name,
-      msg_type: type,
-      topic: [`${node.name}_${name}`],
+      message_type: type,
+      topic: `/${node.name}_${name}`,
       event: event(`${node.name}.in.${name}`, `input_${name}`, "on_input"),
     }));
     const outPorts = (node.outputs || []).map(port).map(({ name, type }) => ({
       name,
-      msg_type: type,
-      topic: [`${node.name}_${name}`],
+      message_type: type,
+      topic: `/${node.name}_${name}`,
       event: event(`${node.name}.out.${name}`, `output_${name}`, "to_output"),
     }));
     const processes = (node.processes || []).map((p) => {

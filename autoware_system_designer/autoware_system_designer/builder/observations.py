@@ -86,15 +86,15 @@ class ObservationResult:
     parameters: List[Dict[str, Any]] = field(default_factory=list)
     parameter_set: Optional[str] = None
     priority: Optional[str] = None
-    source: Optional[str] = None
+    source: Optional[Dict[str, Any]] = None
     warnings: List[str] = field(default_factory=list)
     dropped: bool = False
 
     def record(self) -> Dict[str, Any]:
-        data: Dict[str, Any] = {"node": self.node, "mode": self.mode}
+        data: Dict[str, Any] = {"node": self.node, "observer_mode": self.mode}
         if self.parameter_set:
             data["parameter_set"] = self.parameter_set
-            data["priority"] = self.priority
+            data["parameter_type"] = self.priority
         if self.source:
             data["source"] = self.source
         data["topics"] = self.topics
@@ -505,10 +505,13 @@ def _delivery_source(node: "Instance", observer) -> SourceLocation:
     return source_from_config(node.configuration, f"/param_values/{idx}" if idx is not None else None)
 
 
-def _location(source: SourceLocation) -> Optional[str]:
+def _location(source: SourceLocation) -> Optional[Dict[str, Any]]:
     if source.file_path is None:
         return None
-    return f"{source.file_path}:{source.line}" if source.line is not None else str(source.file_path)
+    location: Dict[str, Any] = {"file_path": str(source.file_path)}
+    if source.line is not None:
+        location["line"] = source.line
+    return location
 
 
 def _wire(node: "Instance", grouped: Dict[str, List[TopicRecord]], ports: Dict[int, Any]) -> None:

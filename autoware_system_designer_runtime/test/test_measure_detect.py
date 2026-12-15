@@ -95,8 +95,8 @@ def test_diff_node_reports_inputs_that_feed_nothing_and_never_taken(tmp_path):
     b["in_ports"].append(
         {
             "name": "z",
-            "msg_type": "std_msgs/msg/String",
-            "topic": ["z"],
+            "message_type": "std_msgs/msg/String",
+            "topic": "/z",
             "event": {"unique_id": "b.z", "type": "on_input", "trigger_ids": [], "action_ids": []},
         }
     )
@@ -122,8 +122,8 @@ def test_diff_node_reports_declared_outputs_never_advertised(tmp_path):
     b["out_ports"].append(
         {
             "name": "debug",
-            "msg_type": "std_msgs/msg/String",
-            "topic": ["b_debug"],
+            "message_type": "std_msgs/msg/String",
+            "topic": "/b_debug",
             "event": {"unique_id": "b.debug", "type": "to_output", "trigger_ids": ["b.run"], "action_ids": []},
         }
     )

@@ -94,7 +94,7 @@
       return {
         ...port,
         data,
-        msgType: data?.msg_type || "",
+        msgType: data?.message_type || "",
         peers: data ? peers.get(String(data.unique_id)) || [] : [],
       };
     });

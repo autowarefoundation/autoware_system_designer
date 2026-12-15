@@ -59,8 +59,9 @@ class PortEvent(Event):
 @dataclass(init=False, eq=False, repr=False)
 class Port:
     name: str
-    msg_type: str
-    namespace: List[str] = field(default_factory=list)
+    msg_type: str = field(metadata={"alias": "message_type"})
+    # Path segments of the owning instance; the port path carries them.
+    namespace: List[str] = field(default_factory=list, metadata={"exclude": True})
     # Reference list: ports that this port points to (for hierarchical port connections).
     # OutPort (publisher) can have at most 1 reference (one topic published by one node).
     # InPort (subscriber) can have multiple references (one topic subscribed by multiple nodes).
@@ -83,7 +84,7 @@ class Port:
     observed: bool = field(default=False, metadata={"omit_default": True})
 
     __serde_computed__: ClassVar[tuple] = (
-        ("topic", "topic"),
+        ("get_topic", "topic"),
         ("unique_id", "unique_id"),
         ("port_path", "port_path"),
     )

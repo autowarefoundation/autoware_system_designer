@@ -131,22 +131,12 @@
                 "is_global": false,
                 "is_outward": true,
                 "is_remapped": false,
-                "msg_type": "can_msgs/msg/Frame",
+                "message_type": "can_msgs/msg/Frame",
                 "name": "frames",
-                "namespace": [
-                  "vehicle",
-                  "can",
-                  "receiver"
-                ],
                 "port_path": "/vehicle/can/receiver/output/frames",
                 "remap_target": "~/output/frames",
                 "role": "publisher",
-                "topic": [
-                  "vehicle",
-                  "can",
-                  "receiver",
-                  "frames"
-                ],
+                "topic": "/vehicle/can/receiver/frames",
                 "unique_id": "id_1ab9ba4cff572ddb"
               }
             ],
@@ -220,22 +210,12 @@
                 "is_global": false,
                 "is_outward": true,
                 "is_remapped": false,
-                "msg_type": "can_msgs/msg/Frame",
+                "message_type": "can_msgs/msg/Frame",
                 "name": "frames",
-                "namespace": [
-                  "vehicle",
-                  "can",
-                  "user"
-                ],
                 "port_path": "/vehicle/can/user/input/frames",
                 "remap_target": "~/input/frames",
                 "role": "subscriber",
-                "topic": [
-                  "vehicle",
-                  "can",
-                  "receiver",
-                  "frames"
-                ],
+                "topic": "/vehicle/can/receiver/frames",
                 "unique_id": "id_94e6462675662c6a"
               }
             ],
@@ -302,25 +282,15 @@
               "is_global": false,
               "is_outward": false,
               "is_remapped": false,
-              "msg_type": "can_msgs/msg/Frame",
+              "message_type": "can_msgs/msg/Frame",
               "name": "frames",
-              "namespace": [
-                "vehicle",
-                "can",
-                "receiver"
-              ],
               "port_path": "/vehicle/can/receiver/output/frames",
               "remap_target": "~/output/frames",
               "role": "publisher",
-              "topic": [
-                "vehicle",
-                "can",
-                "receiver",
-                "frames"
-              ],
+              "topic": "/vehicle/can/receiver/frames",
               "unique_id": "id_1ab9ba4cff572ddb"
             },
-            "msg_type": "can_msgs/msg/Frame",
+            "message_type": "can_msgs/msg/Frame",
             "to_port": {
               "connected_ids": [
                 "id_1ab9ba4cff572ddb"
@@ -347,22 +317,12 @@
               "is_global": false,
               "is_outward": false,
               "is_remapped": false,
-              "msg_type": "can_msgs/msg/Frame",
+              "message_type": "can_msgs/msg/Frame",
               "name": "frames",
-              "namespace": [
-                "vehicle",
-                "can",
-                "user"
-              ],
               "port_path": "/vehicle/can/user/input/frames",
               "remap_target": "~/input/frames",
               "role": "subscriber",
-              "topic": [
-                "vehicle",
-                "can",
-                "receiver",
-                "frames"
-              ],
+              "topic": "/vehicle/can/receiver/frames",
               "unique_id": "id_94e6462675662c6a"
             },
             "topic": "/vehicle/can/receiver/frames",

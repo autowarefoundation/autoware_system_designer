@@ -767,7 +767,7 @@ def test_peripheral_parameter_rules(tmp_path, peripherals, expected):
 def _structure(nodes=("/talker", "/listener")) -> dict:
     """System structure of one mode: the talker on main_ecu publishing to the listener on sub_ecu."""
     units = {"/talker": "main_ecu", "/listener": "sub_ecu"}
-    outputs = {"/talker": [{"port_path": "/talker/output/chatter", "topic": ["chatter"]}]}
+    outputs = {"/talker": [{"port_path": "/talker/output/chatter", "topic": "/chatter"}]}
     return {
         "children": [
             {"path": path, "entity_type": "node", "compute_unit": units[path], "out_ports": outputs.get(path, [])}
@@ -776,7 +776,7 @@ def _structure(nodes=("/talker", "/listener")) -> dict:
         "links": [
             {
                 "topic": "/chatter",
-                "msg_type": "std_msgs/msg/String",
+                "message_type": "std_msgs/msg/String",
                 "from_port": {
                     "role": "publisher",
                     "port_path": "/talker/output/chatter",
@@ -826,13 +826,13 @@ def test_topic_flows_name_the_publishing_nodes_behind_a_module_port():
         "path": "/sensing/lidar/driver",
         "entity_type": "node",
         "compute_unit": "sub_ecu",
-        "out_ports": [{"port_path": "/sensing/lidar/driver/output/points", "topic": ["sensing", "lidar", "points"]}],
+        "out_ports": [{"port_path": "/sensing/lidar/driver/output/points", "topic": "/sensing/lidar/points"}],
     }
     relay = {
         "path": "/relay",
         "entity_type": "node",
         "compute_unit": "main_ecu",
-        "out_ports": [{"port_path": "/relay/output/points", "topic": ["sensing", "lidar", "points"]}],
+        "out_ports": [{"port_path": "/relay/output/points", "topic": "/sensing/lidar/points"}],
     }
     structure = {
         "children": [
@@ -869,8 +869,8 @@ def test_topic_flows_count_the_outputs_an_observer_input_observes():
                 "unique_id": "out_objects",
                 "role": "publisher",
                 "port_path": "/detector/output/objects",
-                "topic": ["perception", "objects"],
-                "msg_type": "std_msgs/msg/String",
+                "topic": "/perception/objects",
+                "message_type": "std_msgs/msg/String",
                 "event": {"frequency": 10.0},
             }
         ],
@@ -892,7 +892,7 @@ def test_topic_flows_count_the_outputs_an_observer_input_observes():
     structure = {"children": [detector, recorder], "links": []}
     [topic] = topic_flows(structure)[("perception_ecu", "logging_ecu")]
     assert topic["topic"] == "/perception/objects"
-    assert topic["msg_type"] == "std_msgs/msg/String"
+    assert topic["message_type"] == "std_msgs/msg/String"
     assert topic["frequency"] == 10.0
     assert topic["publishers"] == ["/detector"]
 

@@ -83,18 +83,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "std_msgs/msg/String",
+            "message_type": "std_msgs/msg/String",
             "name": "output",
-            "namespace": [
-              "feeder"
-            ],
             "port_path": "/feeder/output/output",
             "remap_target": "~/output/output",
             "role": "publisher",
-            "topic": [
-              "feeder",
-              "output"
-            ],
+            "topic": "/feeder/output",
             "unique_id": "id_84305ff8ee3fd5b8"
           }
         ],
@@ -170,20 +164,12 @@
                 "is_global": false,
                 "is_outward": true,
                 "is_remapped": false,
-                "msg_type": "std_msgs/msg/String",
+                "message_type": "std_msgs/msg/String",
                 "name": "input",
-                "namespace": [
-                  "app",
-                  "duo",
-                  "worker_a"
-                ],
                 "port_path": "/app/duo/worker_a/input/input",
                 "remap_target": "~/input/input",
                 "role": "subscriber",
-                "topic": [
-                  "feeder",
-                  "output"
-                ],
+                "topic": "/feeder/output",
                 "unique_id": "id_63ab045c521e3470"
               }
             ],
@@ -320,20 +306,12 @@
                 "is_global": false,
                 "is_outward": true,
                 "is_remapped": false,
-                "msg_type": "std_msgs/msg/String",
+                "message_type": "std_msgs/msg/String",
                 "name": "input",
-                "namespace": [
-                  "app",
-                  "duo",
-                  "worker_b"
-                ],
                 "port_path": "/app/duo/worker_b/input/input",
                 "remap_target": "~/input/input",
                 "role": "subscriber",
-                "topic": [
-                  "feeder",
-                  "output"
-                ],
+                "topic": "/feeder/output",
                 "unique_id": "id_a31b807e35cc996c"
               }
             ],
@@ -447,19 +425,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "std_msgs/msg/String",
+            "message_type": "std_msgs/msg/String",
             "name": "input",
-            "namespace": [
-              "app",
-              "duo"
-            ],
             "port_path": "/app/duo/input/input",
             "remap_target": "~/input/input",
             "role": "subscriber",
-            "topic": [
-              "feeder",
-              "output"
-            ],
+            "topic": "/feeder/output",
             "unique_id": "id_564b69da424ea0a7"
           }
         ],
@@ -488,22 +459,15 @@
               "is_global": false,
               "is_outward": true,
               "is_remapped": false,
-              "msg_type": "std_msgs/msg/String",
+              "message_type": "std_msgs/msg/String",
               "name": "input",
-              "namespace": [
-                "app",
-                "duo"
-              ],
               "port_path": "/app/duo/input/input",
               "remap_target": "~/input/input",
               "role": "subscriber",
-              "topic": [
-                "feeder",
-                "output"
-              ],
+              "topic": "/feeder/output",
               "unique_id": "id_564b69da424ea0a7"
             },
-            "msg_type": "std_msgs/msg/String",
+            "message_type": "std_msgs/msg/String",
             "to_port": {
               "connected_ids": [
                 "id_84305ff8ee3fd5b8"
@@ -530,20 +494,12 @@
               "is_global": false,
               "is_outward": false,
               "is_remapped": false,
-              "msg_type": "std_msgs/msg/String",
+              "message_type": "std_msgs/msg/String",
               "name": "input",
-              "namespace": [
-                "app",
-                "duo",
-                "worker_a"
-              ],
               "port_path": "/app/duo/worker_a/input/input",
               "remap_target": "~/input/input",
               "role": "subscriber",
-              "topic": [
-                "feeder",
-                "output"
-              ],
+              "topic": "/feeder/output",
               "unique_id": "id_63ab045c521e3470"
             },
             "topic": "/feeder/output",
@@ -573,22 +529,15 @@
               "is_global": false,
               "is_outward": true,
               "is_remapped": false,
-              "msg_type": "std_msgs/msg/String",
+              "message_type": "std_msgs/msg/String",
               "name": "input",
-              "namespace": [
-                "app",
-                "duo"
-              ],
               "port_path": "/app/duo/input/input",
               "remap_target": "~/input/input",
               "role": "subscriber",
-              "topic": [
-                "feeder",
-                "output"
-              ],
+              "topic": "/feeder/output",
               "unique_id": "id_564b69da424ea0a7"
             },
-            "msg_type": "std_msgs/msg/String",
+            "message_type": "std_msgs/msg/String",
             "to_port": {
               "connected_ids": [
                 "id_84305ff8ee3fd5b8"
@@ -615,20 +564,12 @@
               "is_global": false,
               "is_outward": false,
               "is_remapped": false,
-              "msg_type": "std_msgs/msg/String",
+              "message_type": "std_msgs/msg/String",
               "name": "input",
-              "namespace": [
-                "app",
-                "duo",
-                "worker_b"
-              ],
               "port_path": "/app/duo/worker_b/input/input",
               "remap_target": "~/input/input",
               "role": "subscriber",
-              "topic": [
-                "feeder",
-                "output"
-              ],
+              "topic": "/feeder/output",
               "unique_id": "id_a31b807e35cc996c"
             },
             "topic": "/feeder/output",
@@ -680,21 +621,15 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "std_msgs/msg/String",
+          "message_type": "std_msgs/msg/String",
           "name": "output",
-          "namespace": [
-            "feeder"
-          ],
           "port_path": "/feeder/output/output",
           "remap_target": "~/output/output",
           "role": "publisher",
-          "topic": [
-            "feeder",
-            "output"
-          ],
+          "topic": "/feeder/output",
           "unique_id": "id_84305ff8ee3fd5b8"
         },
-        "msg_type": "std_msgs/msg/String",
+        "message_type": "std_msgs/msg/String",
         "to_port": {
           "connected_ids": [
             "id_84305ff8ee3fd5b8"
@@ -717,19 +652,12 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "std_msgs/msg/String",
+          "message_type": "std_msgs/msg/String",
           "name": "input",
-          "namespace": [
-            "app",
-            "duo"
-          ],
           "port_path": "/app/duo/input/input",
           "remap_target": "~/input/input",
           "role": "subscriber",
-          "topic": [
-            "feeder",
-            "output"
-          ],
+          "topic": "/feeder/output",
           "unique_id": "id_564b69da424ea0a7"
         },
         "topic": "/feeder/output",

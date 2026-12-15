@@ -285,7 +285,7 @@
         .filter((t) => t && typeof t === "object" && text(t.topic))
         .map((t) => ({
           topic: t.topic,
-          msgType: text(t.msg_type),
+          msgType: text(t.message_type),
           frequency: rate(t.frequency),
           bitrate: rate(t.bitrate),
           publishers: list(t.publishers).filter((n) => typeof n === "string"),

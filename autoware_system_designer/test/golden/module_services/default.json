@@ -87,19 +87,12 @@
                 "is_global": false,
                 "is_outward": true,
                 "is_remapped": false,
-                "msg_type": "std_msgs/msg/String",
+                "message_type": "std_msgs/msg/String",
                 "name": "status",
-                "namespace": [
-                  "api",
-                  "provider"
-                ],
                 "port_path": "/api/provider/output/status",
                 "remap_target": "~/output/status",
                 "role": "publisher",
-                "topic": [
-                  "api",
-                  "status"
-                ],
+                "topic": "/api/status",
                 "unique_id": "id_ba3f3b9a856b0a9b"
               },
               {
@@ -128,19 +121,12 @@
                 "is_global": false,
                 "is_outward": true,
                 "is_remapped": false,
-                "msg_type": "std_srvs/srv/SetBool",
+                "message_type": "std_srvs/srv/SetBool",
                 "name": "set_mode",
-                "namespace": [
-                  "api",
-                  "provider"
-                ],
                 "port_path": "/api/provider/output/set_mode",
                 "remap_target": "~/output/set_mode",
                 "role": "server",
-                "topic": [
-                  "api",
-                  "set_mode"
-                ],
+                "topic": "/api/set_mode",
                 "unique_id": "id_3c5169a9ffdd939d"
               },
               {
@@ -169,19 +155,12 @@
                 "is_global": false,
                 "is_outward": true,
                 "is_remapped": false,
-                "msg_type": "std_srvs/srv/Trigger",
+                "message_type": "std_srvs/srv/Trigger",
                 "name": "reset",
-                "namespace": [
-                  "api",
-                  "provider"
-                ],
                 "port_path": "/api/provider/output/reset",
                 "remap_target": "~/output/reset",
                 "role": "server",
-                "topic": [
-                  "api",
-                  "reset"
-                ],
+                "topic": "/api/reset",
                 "unique_id": "id_0af2f1410d28129f"
               }
             ],
@@ -242,19 +221,12 @@
                 "is_global": false,
                 "is_outward": true,
                 "is_remapped": false,
-                "msg_type": "std_msgs/msg/String",
+                "message_type": "std_msgs/msg/String",
                 "name": "status",
-                "namespace": [
-                  "api",
-                  "consumer"
-                ],
                 "port_path": "/api/consumer/input/status",
                 "remap_target": "~/input/status",
                 "role": "subscriber",
-                "topic": [
-                  "api",
-                  "status"
-                ],
+                "topic": "/api/status",
                 "unique_id": "id_5f58bfa9a6854ab8"
               },
               {
@@ -281,19 +253,12 @@
                 "is_global": false,
                 "is_outward": true,
                 "is_remapped": false,
-                "msg_type": "std_srvs/srv/SetBool",
+                "message_type": "std_srvs/srv/SetBool",
                 "name": "set_mode",
-                "namespace": [
-                  "api",
-                  "consumer"
-                ],
                 "port_path": "/api/consumer/input/set_mode",
                 "remap_target": "~/input/set_mode",
                 "role": "client",
-                "topic": [
-                  "api",
-                  "set_mode"
-                ],
+                "topic": "/api/set_mode",
                 "unique_id": "id_cba889a22f44c1d7"
               },
               {
@@ -320,19 +285,12 @@
                 "is_global": false,
                 "is_outward": true,
                 "is_remapped": false,
-                "msg_type": "std_srvs/srv/Trigger",
+                "message_type": "std_srvs/srv/Trigger",
                 "name": "reset",
-                "namespace": [
-                  "api",
-                  "consumer"
-                ],
                 "port_path": "/api/consumer/input/reset",
                 "remap_target": "~/input/reset",
                 "role": "client",
-                "topic": [
-                  "api",
-                  "reset"
-                ],
+                "topic": "/api/reset",
                 "unique_id": "id_cd63ec35f995fecc"
               }
             ],
@@ -411,22 +369,15 @@
               "is_global": false,
               "is_outward": false,
               "is_remapped": false,
-              "msg_type": "std_msgs/msg/String",
+              "message_type": "std_msgs/msg/String",
               "name": "status",
-              "namespace": [
-                "api",
-                "provider"
-              ],
               "port_path": "/api/provider/output/status",
               "remap_target": "~/output/status",
               "role": "publisher",
-              "topic": [
-                "api",
-                "status"
-              ],
+              "topic": "/api/status",
               "unique_id": "id_ba3f3b9a856b0a9b"
             },
-            "msg_type": "std_msgs/msg/String",
+            "message_type": "std_msgs/msg/String",
             "to_port": {
               "connected_ids": [
                 "id_ba3f3b9a856b0a9b"
@@ -453,19 +404,12 @@
               "is_global": false,
               "is_outward": false,
               "is_remapped": false,
-              "msg_type": "std_msgs/msg/String",
+              "message_type": "std_msgs/msg/String",
               "name": "status",
-              "namespace": [
-                "api",
-                "consumer"
-              ],
               "port_path": "/api/consumer/input/status",
               "remap_target": "~/input/status",
               "role": "subscriber",
-              "topic": [
-                "api",
-                "status"
-              ],
+              "topic": "/api/status",
               "unique_id": "id_5f58bfa9a6854ab8"
             },
             "topic": "/api/status",
@@ -499,22 +443,15 @@
               "is_global": false,
               "is_outward": false,
               "is_remapped": false,
-              "msg_type": "std_srvs/srv/SetBool",
+              "message_type": "std_srvs/srv/SetBool",
               "name": "set_mode",
-              "namespace": [
-                "api",
-                "provider"
-              ],
               "port_path": "/api/provider/output/set_mode",
               "remap_target": "~/output/set_mode",
               "role": "server",
-              "topic": [
-                "api",
-                "set_mode"
-              ],
+              "topic": "/api/set_mode",
               "unique_id": "id_3c5169a9ffdd939d"
             },
-            "msg_type": "std_srvs/srv/SetBool",
+            "message_type": "std_srvs/srv/SetBool",
             "to_port": {
               "connected_ids": [
                 "id_3c5169a9ffdd939d"
@@ -539,19 +476,12 @@
               "is_global": false,
               "is_outward": false,
               "is_remapped": false,
-              "msg_type": "std_srvs/srv/SetBool",
+              "message_type": "std_srvs/srv/SetBool",
               "name": "set_mode",
-              "namespace": [
-                "api",
-                "consumer"
-              ],
               "port_path": "/api/consumer/input/set_mode",
               "remap_target": "~/input/set_mode",
               "role": "client",
-              "topic": [
-                "api",
-                "set_mode"
-              ],
+              "topic": "/api/set_mode",
               "unique_id": "id_cba889a22f44c1d7"
             },
             "topic": "/api/set_mode",
@@ -585,22 +515,15 @@
               "is_global": false,
               "is_outward": false,
               "is_remapped": false,
-              "msg_type": "std_srvs/srv/Trigger",
+              "message_type": "std_srvs/srv/Trigger",
               "name": "reset",
-              "namespace": [
-                "api",
-                "provider"
-              ],
               "port_path": "/api/provider/output/reset",
               "remap_target": "~/output/reset",
               "role": "server",
-              "topic": [
-                "api",
-                "reset"
-              ],
+              "topic": "/api/reset",
               "unique_id": "id_0af2f1410d28129f"
             },
-            "msg_type": "std_srvs/srv/Trigger",
+            "message_type": "std_srvs/srv/Trigger",
             "to_port": {
               "connected_ids": [
                 "id_0af2f1410d28129f"
@@ -625,19 +548,12 @@
               "is_global": false,
               "is_outward": false,
               "is_remapped": false,
-              "msg_type": "std_srvs/srv/Trigger",
+              "message_type": "std_srvs/srv/Trigger",
               "name": "reset",
-              "namespace": [
-                "api",
-                "consumer"
-              ],
               "port_path": "/api/consumer/input/reset",
               "remap_target": "~/input/reset",
               "role": "client",
-              "topic": [
-                "api",
-                "reset"
-              ],
+              "topic": "/api/reset",
               "unique_id": "id_cd63ec35f995fecc"
             },
             "topic": "/api/reset",
@@ -673,22 +589,15 @@
               "is_global": false,
               "is_outward": false,
               "is_remapped": false,
-              "msg_type": "std_msgs/msg/String",
+              "message_type": "std_msgs/msg/String",
               "name": "status",
-              "namespace": [
-                "api",
-                "provider"
-              ],
               "port_path": "/api/provider/output/status",
               "remap_target": "~/output/status",
               "role": "publisher",
-              "topic": [
-                "api",
-                "status"
-              ],
+              "topic": "/api/status",
               "unique_id": "id_ba3f3b9a856b0a9b"
             },
-            "msg_type": "std_msgs/msg/String",
+            "message_type": "std_msgs/msg/String",
             "to_port": {
               "connected_ids": [
                 "id_4a79de18e4f9eb20"
@@ -711,18 +620,12 @@
               "is_global": false,
               "is_outward": true,
               "is_remapped": false,
-              "msg_type": "std_msgs/msg/String",
+              "message_type": "std_msgs/msg/String",
               "name": "status",
-              "namespace": [
-                "api"
-              ],
               "port_path": "/api/output/status",
               "remap_target": "~/output/status",
               "role": "publisher",
-              "topic": [
-                "api",
-                "status"
-              ],
+              "topic": "/api/status",
               "unique_id": "id_b955c14ca2ce8384"
             },
             "topic": "/api/status",
@@ -756,22 +659,15 @@
               "is_global": false,
               "is_outward": false,
               "is_remapped": false,
-              "msg_type": "std_srvs/srv/SetBool",
+              "message_type": "std_srvs/srv/SetBool",
               "name": "set_mode",
-              "namespace": [
-                "api",
-                "provider"
-              ],
               "port_path": "/api/provider/output/set_mode",
               "remap_target": "~/output/set_mode",
               "role": "server",
-              "topic": [
-                "api",
-                "set_mode"
-              ],
+              "topic": "/api/set_mode",
               "unique_id": "id_3c5169a9ffdd939d"
             },
-            "msg_type": "std_srvs/srv/SetBool",
+            "message_type": "std_srvs/srv/SetBool",
             "to_port": {
               "connected_ids": [
                 "id_ff3c5abe0a5ff8b4"
@@ -794,18 +690,12 @@
               "is_global": false,
               "is_outward": true,
               "is_remapped": false,
-              "msg_type": "std_srvs/srv/SetBool",
+              "message_type": "std_srvs/srv/SetBool",
               "name": "set_mode",
-              "namespace": [
-                "api"
-              ],
               "port_path": "/api/output/set_mode",
               "remap_target": "~/output/set_mode",
               "role": "server",
-              "topic": [
-                "api",
-                "set_mode"
-              ],
+              "topic": "/api/set_mode",
               "unique_id": "id_55394dbc3ca101a2"
             },
             "topic": "/api/set_mode",
@@ -839,22 +729,15 @@
               "is_global": false,
               "is_outward": false,
               "is_remapped": false,
-              "msg_type": "std_srvs/srv/Trigger",
+              "message_type": "std_srvs/srv/Trigger",
               "name": "reset",
-              "namespace": [
-                "api",
-                "provider"
-              ],
               "port_path": "/api/provider/output/reset",
               "remap_target": "~/output/reset",
               "role": "server",
-              "topic": [
-                "api",
-                "reset"
-              ],
+              "topic": "/api/reset",
               "unique_id": "id_0af2f1410d28129f"
             },
-            "msg_type": "std_srvs/srv/Trigger",
+            "message_type": "std_srvs/srv/Trigger",
             "to_port": {
               "connected_ids": [
                 "id_43a940fd98d50ec8"
@@ -877,18 +760,12 @@
               "is_global": false,
               "is_outward": true,
               "is_remapped": false,
-              "msg_type": "std_srvs/srv/Trigger",
+              "message_type": "std_srvs/srv/Trigger",
               "name": "reset",
-              "namespace": [
-                "api"
-              ],
               "port_path": "/api/output/reset",
               "remap_target": "~/output/reset",
               "role": "server",
-              "topic": [
-                "api",
-                "reset"
-              ],
+              "topic": "/api/reset",
               "unique_id": "id_450ed52fc655cc48"
             },
             "topic": "/api/reset",
@@ -920,18 +797,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "std_msgs/msg/String",
+            "message_type": "std_msgs/msg/String",
             "name": "status",
-            "namespace": [
-              "api"
-            ],
             "port_path": "/api/output/status",
             "remap_target": "~/output/status",
             "role": "publisher",
-            "topic": [
-              "api",
-              "status"
-            ],
+            "topic": "/api/status",
             "unique_id": "id_b955c14ca2ce8384"
           },
           {
@@ -956,18 +827,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "std_srvs/srv/SetBool",
+            "message_type": "std_srvs/srv/SetBool",
             "name": "set_mode",
-            "namespace": [
-              "api"
-            ],
             "port_path": "/api/output/set_mode",
             "remap_target": "~/output/set_mode",
             "role": "server",
-            "topic": [
-              "api",
-              "set_mode"
-            ],
+            "topic": "/api/set_mode",
             "unique_id": "id_55394dbc3ca101a2"
           },
           {
@@ -992,18 +857,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "std_srvs/srv/Trigger",
+            "message_type": "std_srvs/srv/Trigger",
             "name": "reset",
-            "namespace": [
-              "api"
-            ],
             "port_path": "/api/output/reset",
             "remap_target": "~/output/reset",
             "role": "server",
-            "topic": [
-              "api",
-              "reset"
-            ],
+            "topic": "/api/reset",
             "unique_id": "id_450ed52fc655cc48"
           }
         ],
@@ -1062,18 +921,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "std_msgs/msg/String",
+            "message_type": "std_msgs/msg/String",
             "name": "status",
-            "namespace": [
-              "watcher"
-            ],
             "port_path": "/watcher/input/status",
             "remap_target": "~/input/status",
             "role": "subscriber",
-            "topic": [
-              "api",
-              "status"
-            ],
+            "topic": "/api/status",
             "unique_id": "id_4a79de18e4f9eb20"
           },
           {
@@ -1100,18 +953,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "std_srvs/srv/SetBool",
+            "message_type": "std_srvs/srv/SetBool",
             "name": "set_mode",
-            "namespace": [
-              "watcher"
-            ],
             "port_path": "/watcher/input/set_mode",
             "remap_target": "~/input/set_mode",
             "role": "client",
-            "topic": [
-              "api",
-              "set_mode"
-            ],
+            "topic": "/api/set_mode",
             "unique_id": "id_ff3c5abe0a5ff8b4"
           },
           {
@@ -1138,18 +985,12 @@
             "is_global": false,
             "is_outward": true,
             "is_remapped": false,
-            "msg_type": "std_srvs/srv/Trigger",
+            "message_type": "std_srvs/srv/Trigger",
             "name": "reset",
-            "namespace": [
-              "watcher"
-            ],
             "port_path": "/watcher/input/reset",
             "remap_target": "~/input/reset",
             "role": "client",
-            "topic": [
-              "api",
-              "reset"
-            ],
+            "topic": "/api/reset",
             "unique_id": "id_43a940fd98d50ec8"
           }
         ],
@@ -1222,21 +1063,15 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "std_msgs/msg/String",
+          "message_type": "std_msgs/msg/String",
           "name": "status",
-          "namespace": [
-            "api"
-          ],
           "port_path": "/api/output/status",
           "remap_target": "~/output/status",
           "role": "publisher",
-          "topic": [
-            "api",
-            "status"
-          ],
+          "topic": "/api/status",
           "unique_id": "id_b955c14ca2ce8384"
         },
-        "msg_type": "std_msgs/msg/String",
+        "message_type": "std_msgs/msg/String",
         "to_port": {
           "connected_ids": [
             "id_ba3f3b9a856b0a9b"
@@ -1263,18 +1098,12 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "std_msgs/msg/String",
+          "message_type": "std_msgs/msg/String",
           "name": "status",
-          "namespace": [
-            "watcher"
-          ],
           "port_path": "/watcher/input/status",
           "remap_target": "~/input/status",
           "role": "subscriber",
-          "topic": [
-            "api",
-            "status"
-          ],
+          "topic": "/api/status",
           "unique_id": "id_4a79de18e4f9eb20"
         },
         "topic": "/api/status",
@@ -1304,21 +1133,15 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "std_srvs/srv/SetBool",
+          "message_type": "std_srvs/srv/SetBool",
           "name": "set_mode",
-          "namespace": [
-            "api"
-          ],
           "port_path": "/api/output/set_mode",
           "remap_target": "~/output/set_mode",
           "role": "server",
-          "topic": [
-            "api",
-            "set_mode"
-          ],
+          "topic": "/api/set_mode",
           "unique_id": "id_55394dbc3ca101a2"
         },
-        "msg_type": "std_srvs/srv/SetBool",
+        "message_type": "std_srvs/srv/SetBool",
         "to_port": {
           "connected_ids": [
             "id_3c5169a9ffdd939d"
@@ -1343,18 +1166,12 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "std_srvs/srv/SetBool",
+          "message_type": "std_srvs/srv/SetBool",
           "name": "set_mode",
-          "namespace": [
-            "watcher"
-          ],
           "port_path": "/watcher/input/set_mode",
           "remap_target": "~/input/set_mode",
           "role": "client",
-          "topic": [
-            "api",
-            "set_mode"
-          ],
+          "topic": "/api/set_mode",
           "unique_id": "id_ff3c5abe0a5ff8b4"
         },
         "topic": "/api/set_mode",
@@ -1384,21 +1201,15 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "std_srvs/srv/Trigger",
+          "message_type": "std_srvs/srv/Trigger",
           "name": "reset",
-          "namespace": [
-            "api"
-          ],
           "port_path": "/api/output/reset",
           "remap_target": "~/output/reset",
           "role": "server",
-          "topic": [
-            "api",
-            "reset"
-          ],
+          "topic": "/api/reset",
           "unique_id": "id_450ed52fc655cc48"
         },
-        "msg_type": "std_srvs/srv/Trigger",
+        "message_type": "std_srvs/srv/Trigger",
         "to_port": {
           "connected_ids": [
             "id_0af2f1410d28129f"
@@ -1423,18 +1234,12 @@
           "is_global": false,
           "is_outward": false,
           "is_remapped": false,
-          "msg_type": "std_srvs/srv/Trigger",
+          "message_type": "std_srvs/srv/Trigger",
           "name": "reset",
-          "namespace": [
-            "watcher"
-          ],
           "port_path": "/watcher/input/reset",
           "remap_target": "~/input/reset",
           "role": "client",
-          "topic": [
-            "api",
-            "reset"
-          ],
+          "topic": "/api/reset",
           "unique_id": "id_43a940fd98d50ec8"
         },
         "topic": "/api/reset",

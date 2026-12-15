@@ -26,27 +26,16 @@
   };
 
   function resolveTopic(port) {
-    const topic = port.topic;
-    if (Array.isArray(topic)) {
-      const parts = topic
-        .filter(Boolean)
-        .map((part) => String(part).replace(/^\/+|\/+$/g, ""));
-      return parts.length ? `/${parts.join("/")}` : null;
-    }
-    if (typeof topic === "string" && topic)
-      return topic.startsWith("/") ? topic : `/${topic}`;
-    return null;
+    return port.topic || null;
   }
 
   function isTopicPort(port) {
-    const type = String(port.msg_type || "");
+    const type = String(port.message_type || "");
     return !type.includes("/srv/") && !type.includes("/action/");
   }
 
   function fqn(entity) {
-    const namespace = Array.isArray(entity.namespace)
-      ? entity.namespace.join("/")
-      : String(entity.namespace || "");
+    const namespace = String(entity.namespace || "");
     const parts = namespace.split("/").filter(Boolean);
     if (parts[parts.length - 1] === entity.name) parts.pop();
     return `/${[...parts, entity.name].join("/")}`;
@@ -86,7 +75,7 @@
           (entity[side] || []).forEach((port) => {
             const name = resolveTopic(port);
             if (name === null) return;
-            const type = String(port.msg_type || "");
+            const type = String(port.message_type || "");
             if (isTopicPort(port)) {
               if (!topics.has(name)) {
                 topics.set(name, type);

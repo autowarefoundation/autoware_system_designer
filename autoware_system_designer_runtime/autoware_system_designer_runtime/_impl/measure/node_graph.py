@@ -123,17 +123,11 @@ class LinkInfo:
 
 
 def resolve_topic(port: Mapping[str, Any]) -> Optional[str]:
-    topic = port.get("topic")
-    if isinstance(topic, list):
-        parts = [str(p).strip("/") for p in topic if p]
-        return "/" + "/".join(parts) if parts else None
-    if isinstance(topic, str) and topic:
-        return topic if topic.startswith("/") else "/" + topic
-    return None
+    return port.get("topic") or None
 
 
 def is_topic_port(port: Mapping[str, Any]) -> bool:
-    return "/srv/" not in str(port.get("msg_type", "")) and "/action/" not in str(port.get("msg_type", ""))
+    return "/srv/" not in str(port.get("message_type", "")) and "/action/" not in str(port.get("message_type", ""))
 
 
 class NodeGraph:
@@ -238,7 +232,7 @@ class NodeGraph:
         return PortInfo(
             name=port.get("name", ""),
             topic=topic,
-            msg_type=str(port.get("msg_type", "")),
+            msg_type=str(port.get("message_type", "")),
             event_id=str(event["unique_id"]) if event.get("unique_id") else None,
             process_ids=[str(i) for i in event.get("trigger_ids", [])] if producers else [],
         )

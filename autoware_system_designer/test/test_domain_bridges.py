@@ -321,7 +321,7 @@ def test_subscriber_fed_from_two_domains_is_rejected(tmp_path):
     _declare_bridge_field(workspace, f"    shared_names: [{topic['topic']}]\n")
     run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path / "shared")
     listener = next(child for child in run.structure("default")["data"]["children"] if child["name"] == "listener")
-    assert "/" + "/".join(listener["in_ports"][0]["topic"]) == topic["topic"]
+    assert listener["in_ports"][0]["topic"] == topic["topic"]
 
 
 _SERVICE_NODE = """\
@@ -544,9 +544,9 @@ def test_module_input_names_the_topic_in_its_domain(tmp_path):
     (topic,) = run.structure("default")["metadata"]["domain_bridges"][0]["topics"]
     box = next(child for child in children if child["name"] == "listener")
     assert box["communication_domain"] == "sub"
-    assert "/" + "/".join(box["in_ports"][0]["topic"]) == topic["far_name"] == "/main" + topic["topic"]
+    assert box["in_ports"][0]["topic"] == topic["far_name"] == "/main" + topic["topic"]
     node = box["children"][0]
-    assert "/" + "/".join(node["in_ports"][0]["topic"]) == topic["far_name"]
+    assert node["in_ports"][0]["topic"] == topic["far_name"]
 
 
 def test_copy_of_a_path_stays_in_its_domain():

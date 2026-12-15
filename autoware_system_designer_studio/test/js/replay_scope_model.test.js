@@ -37,7 +37,7 @@ const model = global.window.SD.activities.replay.model;
 const STRING = "std_msgs/msg/String";
 
 function port(topic, type = STRING, extra = {}) {
-  return { name: topic, topic, msg_type: type, ...extra };
+  return { name: topic, topic, message_type: type, ...extra };
 }
 
 function node(nodePath, inPorts, outPorts, launcher = {}) {
