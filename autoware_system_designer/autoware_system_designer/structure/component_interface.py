@@ -20,13 +20,9 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from autoware_system_designer.model.config import SystemConfig
-from autoware_system_designer.parser.subsystem_parser import (
-    SubsystemArgument,
-    SubsystemConfig,
-    SubsystemPort,
-    subsystem_record,
-)
 from autoware_system_designer.structure.launcher_args import required_system_arguments
+from autoware_system_designer.subsystem.reader import SubsystemArgument, SubsystemConfig, SubsystemPort
+from autoware_system_designer.subsystem.system import subsystem_record
 
 
 def _component_nodes(component: Dict[str, Any]) -> Iterator[Dict[str, Any]]:

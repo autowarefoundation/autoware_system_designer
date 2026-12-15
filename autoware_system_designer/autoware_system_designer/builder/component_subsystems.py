@@ -36,7 +36,8 @@ from autoware_system_designer.common.naming import PARAMETER_SET_SUFFIX
 from autoware_system_designer.model.config import SystemConfig, component_parameter_sets
 from autoware_system_designer.model.namespace import node_group_pattern_matches, node_target_in_scope
 from autoware_system_designer.parser.data_validator import entity_name_decode, split_package_qualifier
-from autoware_system_designer.parser.subsystem_parser import SUBSYSTEM_NAME_PATTERN, ComponentSubsystemFiles
+from autoware_system_designer.subsystem.reader import SUBSYSTEM_NAME_PATTERN
+from autoware_system_designer.subsystem.system import ComponentSubsystemFiles
 
 if TYPE_CHECKING:
     from autoware_system_designer.builder.config.config_registry import ConfigRegistry

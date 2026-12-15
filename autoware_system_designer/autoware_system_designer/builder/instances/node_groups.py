@@ -10,7 +10,7 @@ from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.source_location import SourceLocation
 from autoware_system_designer.model.execution import LaunchConfig, LaunchState
 from autoware_system_designer.model.namespace import node_group_pattern_matches, resolve_common_namespace_from_paths
-from autoware_system_designer.parser.subsystem_parser import is_subsystem_file
+from autoware_system_designer.subsystem.reader import is_subsystem_file
 
 if TYPE_CHECKING:
     from autoware_system_designer.builder.instances.instances import Instance

@@ -16,26 +16,18 @@ from __future__ import annotations
 
 import logging
 import os
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.path_utils import canonical_path
-from autoware_system_designer.model.config import SystemConfig
 from autoware_system_designer.parser.data_validator import entity_name_decode, split_package_qualifier
-from autoware_system_designer.parser.subsystem_parser import (
-    SubsystemConfig,
-    is_subsystem_file,
-    parse_subsystem,
-    subsystem_system_config,
-)
 from autoware_system_designer.parser.yaml_parser import yaml_parser
 
 logger = logging.getLogger(__name__)
 
 
-def _normalize_system_name(system_ref: str) -> str:
+def normalize_system_name(system_ref: str) -> str:
     """System name of a target; a package-qualified entity reference keeps its qualifier."""
     package, bare_ref = split_package_qualifier(system_ref)
     if package is None or bare_ref.endswith(".yaml"):
@@ -47,7 +39,7 @@ def _normalize_system_name(system_ref: str) -> str:
     return f"{package}/{bare_ref}" if package else bare_ref
 
 
-def _resolve_deployments_path(input_path: str) -> str:
+def resolve_deployments_path(input_path: str) -> str:
     candidate = Path(input_path)
     if candidate.suffix != ".yaml":
         candidate = Path(f"{input_path}.yaml")
@@ -61,7 +53,7 @@ def _resolve_deployments_path(input_path: str) -> str:
     )
 
 
-def _parse_deployments_list(deployments_path: str) -> Tuple[str, List[Dict[str, Any]], List[str]]:
+def parse_deployments_list(deployments_path: str) -> Tuple[str, List[Dict[str, Any]], List[str]]:
     config_yaml = yaml_parser.load_config(deployments_path)
     if not isinstance(config_yaml, dict):
         raise ValidationError(f"Invalid deployments table format: {deployments_path}")
@@ -113,40 +105,3 @@ def _parse_deployments_list(deployments_path: str) -> Tuple[str, List[Dict[str, 
     ee_architectures = named
 
     return base, deploy_list, ee_architectures
-
-
-@dataclass
-class BuildTarget:
-    """What a build input designates: a system, with the deploys of its table or the subsystem it is built from."""
-
-    system_name: str
-    deploy_list: List[Dict[str, Any]] = field(default_factory=list)
-    # E/E architecture entities a deployments table declares the system for.
-    ee_architectures: List[str] = field(default_factory=list)
-    # Deployments table or subsystem file; None for a system-only target.
-    file_path: Optional[str] = None
-    subsystem: Optional[SubsystemConfig] = None
-
-
-def parse_build_target(input_path: str) -> BuildTarget:
-    """Read a build input: a deployments table ('*.deployments[.yaml]'), a subsystem file or a system reference."""
-    if is_subsystem_file(input_path):
-        subsystem = parse_subsystem(input_path)
-        return BuildTarget(system_name=subsystem.name, file_path=subsystem.file_path.as_posix(), subsystem=subsystem)
-    if input_path.endswith(".deployments") or input_path.endswith(".deployments.yaml"):
-        table_path = _resolve_deployments_path(input_path)
-        base_name, deploy_list, ee_architectures = _parse_deployments_list(table_path)
-        return BuildTarget(
-            system_name=_normalize_system_name(base_name),
-            deploy_list=deploy_list,
-            ee_architectures=ee_architectures,
-            file_path=table_path,
-        )
-    return BuildTarget(system_name=_normalize_system_name(input_path))
-
-
-def target_system_config(target: BuildTarget, config_registry: Any) -> SystemConfig:
-    """System a target builds: the named system, or the system of the one instance of a subsystem."""
-    if target.subsystem is not None:
-        return subsystem_system_config(target.subsystem, config_registry)
-    return config_registry.get_system(target.system_name)

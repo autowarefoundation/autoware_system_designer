@@ -34,7 +34,8 @@ from autoware_system_designer.common.path_utils import (
 )
 from autoware_system_designer.model import serde
 from autoware_system_designer.model.export_schema import SCHEMA_VERSION
-from autoware_system_designer.parser.subsystem_parser import KIND_SYSTEM, ComponentSubsystemFiles, SubsystemConfig
+from autoware_system_designer.subsystem.reader import KIND_SYSTEM, SubsystemConfig
+from autoware_system_designer.subsystem.system import ComponentSubsystemFiles
 
 
 @dataclass

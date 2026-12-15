@@ -34,13 +34,14 @@ from autoware_system_designer.generator.ros2_launcher.domain_bridge_config impor
 from autoware_system_designer.generator.ros2_launcher.generate_module_launcher import generate_module_launch_file
 from autoware_system_designer.generator.subsystem_launcher import generate_subsystem_launcher
 from autoware_system_designer.generator.subsystem_parameters import PackagePaths
-from autoware_system_designer.parser.subsystem_parser import SUBSYSTEM_SUFFIX, subsystem_launch_file
 from autoware_system_designer.structure.json_io import (
     compute_unit_domain_ids,
     iter_mode_data,
     iter_mode_payloads,
     launcher_compute_units,
 )
+from autoware_system_designer.subsystem.reader import SUBSYSTEM_SUFFIX
+from autoware_system_designer.subsystem.system import subsystem_launch_file
 
 logger = logging.getLogger(__name__)
 

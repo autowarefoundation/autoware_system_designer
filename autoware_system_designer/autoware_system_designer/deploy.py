@@ -46,13 +46,6 @@ from autoware_system_designer.common.path_utils import canonical_path, export_pa
 from autoware_system_designer.common.source_location import SourceLocation
 from autoware_system_designer.model.config import EXPERIMENTAL_FILE_SUFFIXES, NodeConfig, SystemConfig
 from autoware_system_designer.parser.data_validator import split_package_qualifier
-from autoware_system_designer.parser.deployment_parser import BuildTarget, parse_build_target, target_system_config
-from autoware_system_designer.parser.subsystem_parser import (
-    KIND_SUBSYSTEM,
-    KIND_SYSTEM,
-    SUBSYSTEM_SUFFIX,
-    subsystem_record,
-)
 from autoware_system_designer.structure.component_interface import component_subsystem_records
 from autoware_system_designer.structure.json_io import (
     extract_system_structure_data,
@@ -60,7 +53,10 @@ from autoware_system_designer.structure.json_io import (
     save_system_structure,
 )
 from autoware_system_designer.structure.launcher_args import launcher_var_names
+from autoware_system_designer.subsystem.reader import KIND_SUBSYSTEM, KIND_SYSTEM, SUBSYSTEM_SUFFIX
+from autoware_system_designer.subsystem.system import subsystem_record
 from autoware_system_designer.workspace.manifest import load_workspace_manifest
+from autoware_system_designer.workspace.target import BuildTarget, parse_build_target, target_system_config
 
 logger = logging.getLogger(__name__)
 

@@ -34,7 +34,7 @@ from autoware_system_designer.common.naming import GLOBAL_PARAMETER_LOADER_PACKA
 from autoware_system_designer.common.template_renderer import TemplateRenderer
 from autoware_system_designer.generator.ros2_launcher.component_map import collect_component_nodes
 from autoware_system_designer.generator.subsystem_parameters import PackagePaths, write_parameter_files
-from autoware_system_designer.parser.subsystem_parser import SubsystemConfig
+from autoware_system_designer.subsystem.reader import SubsystemConfig
 
 logger = logging.getLogger(__name__)
 

@@ -30,7 +30,7 @@ from autoware_system_designer.generator.pipeline import (
     generate_launchers,
     generate_subsystem_launch_file,
 )
-from autoware_system_designer.parser.subsystem_parser import is_subsystem_file
+from autoware_system_designer.subsystem.reader import is_subsystem_file
 
 # Stable name whether imported or executed as a script.
 _logger = logging.getLogger("autoware_system_designer.deployment_process")

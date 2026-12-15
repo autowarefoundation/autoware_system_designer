@@ -46,7 +46,8 @@ from autoware_system_designer.common.exceptions import SystemDesignerError  # no
 from autoware_system_designer.common.export_layout import ExportLayout  # noqa: E402
 from autoware_system_designer.common.path_utils import owning_package  # noqa: E402
 from autoware_system_designer.generator.subsystem_launcher import check_replaceable_launch_file  # noqa: E402
-from autoware_system_designer.parser.subsystem_parser import parse_subsystem, subsystem_launch_file  # noqa: E402
+from autoware_system_designer.subsystem.reader import parse_subsystem  # noqa: E402
+from autoware_system_designer.subsystem.system import subsystem_launch_file  # noqa: E402
 
 
 def _workspace_root(package_dir: Path) -> Optional[Path]:
