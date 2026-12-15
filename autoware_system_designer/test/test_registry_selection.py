@@ -17,11 +17,11 @@ from pathlib import Path
 import pytest
 from conftest import write_system
 
-from autoware_system_designer.builder.config.config_registry import ConfigRegistry, _package_distance
 from autoware_system_designer.common.exceptions import NodeConfigurationError
 from autoware_system_designer.common.path_utils import canonical_path
 from autoware_system_designer.deploy import DeploymentBuilder
 from autoware_system_designer.parser.deployment_parser import normalize_system_name
+from autoware_system_designer.registry.config_registry import ConfigRegistry, _package_distance
 
 
 def _registry(workspace, anchor_dir=None):

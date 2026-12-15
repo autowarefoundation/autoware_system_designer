@@ -23,7 +23,7 @@ from autoware_system_designer.common.parameter_types import coerce_numeric_value
 from autoware_system_designer.common.source_location import SourceLocation, format_source
 
 if TYPE_CHECKING:
-    from autoware_system_designer.builder.config.config_registry import ConfigRegistry
+    from autoware_system_designer.registry.config_registry import ConfigRegistry
 
 
 logger = logging.getLogger(__name__)

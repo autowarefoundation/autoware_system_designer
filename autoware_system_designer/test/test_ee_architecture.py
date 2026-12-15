@@ -24,7 +24,6 @@ import pytest
 from pipeline_harness import FIXTURES_DIR, run_pipeline, stage_case
 
 from autoware_system_designer.artifacts import load_build_artifacts
-from autoware_system_designer.builder.config.config_registry import ConfigRegistry
 from autoware_system_designer.builder.ee_architecture import (
     cross_unit_pairs,
     parse_bitrate,
@@ -35,6 +34,7 @@ from autoware_system_designer.builder.ee_architecture import (
 )
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.parser.data_parser import ConfigParser
+from autoware_system_designer.registry.config_registry import ConfigRegistry
 
 SYSTEM = FIXTURES_DIR / "compute_units" / "units_pkg" / "Multi.system.yaml"
 
@@ -319,7 +319,7 @@ def _warnings():
     handler = logging.Handler(logging.WARNING)
     handler.emit = records.append
     # Module loggers do not propagate under ROS launch logging; each one gets the handler.
-    names = ("deploy", "builder.config.config_registry", "builder.ee_architecture", "builder.instances.instance_tree")
+    names = ("deploy", "registry.config_registry", "builder.ee_architecture", "builder.instances.instance_tree")
     loggers = [logging.getLogger(f"autoware_system_designer.{name}") for name in names]
     for logger in loggers:
         logger.addHandler(handler)

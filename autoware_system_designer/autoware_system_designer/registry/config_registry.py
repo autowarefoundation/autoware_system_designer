@@ -20,13 +20,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Type
 
-from autoware_system_designer.builder.resolution.variant_resolver import (
-    EeArchitectureVariantResolver,
-    ModuleVariantResolver,
-    NodeVariantResolver,
-    SystemVariantResolver,
-    VariantResolver,
-)
 from autoware_system_designer.common.exceptions import (
     FormatVersionError,
     ModuleConfigurationError,
@@ -51,6 +44,13 @@ from autoware_system_designer.model.config import (
 )
 from autoware_system_designer.parser.data_parser import ConfigParser
 from autoware_system_designer.parser.data_validator import entity_name_decode, split_package_qualifier
+from autoware_system_designer.registry.variant_resolver import (
+    EeArchitectureVariantResolver,
+    ModuleVariantResolver,
+    NodeVariantResolver,
+    SystemVariantResolver,
+    VariantResolver,
+)
 from autoware_system_designer.schema.format_version import check_format_version
 
 logger = logging.getLogger(__name__)

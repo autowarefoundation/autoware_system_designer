@@ -141,7 +141,7 @@ def _registry_hints(artifacts, exc) -> list:
     registry = _find_registry(artifacts, exc)
     if registry is None:
         return []
-    from autoware_system_designer.builder.config.config_registry import (
+    from autoware_system_designer.registry.config_registry import (
         format_duplicate_report,
         format_mismatch_hint,
     )

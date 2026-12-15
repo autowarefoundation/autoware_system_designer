@@ -12,8 +12,4 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Configuration management module."""
-
-from autoware_system_designer.builder.config.config_registry import ConfigRegistry
-
-__all__ = ["ConfigRegistry"]
+"""Launch configuration of node instances."""

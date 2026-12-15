@@ -25,6 +25,7 @@ from autoware_system_designer.parser.deployment_parser import (
     parse_deployments_list,
     resolve_deployments_path,
 )
+from autoware_system_designer.registry.config_registry import ConfigRegistry
 from autoware_system_designer.subsystem.reader import SubsystemConfig, is_subsystem_file, parse_subsystem
 from autoware_system_designer.subsystem.system import subsystem_system_config
 
@@ -59,7 +60,7 @@ def parse_build_target(input_path: str) -> BuildTarget:
     return BuildTarget(system_name=normalize_system_name(input_path))
 
 
-def target_system_config(target: BuildTarget, config_registry: Any) -> SystemConfig:
+def target_system_config(target: BuildTarget, config_registry: ConfigRegistry) -> SystemConfig:
     """System a target builds: the named system, or the system of the one instance of a subsystem."""
     if target.subsystem is not None:
         return subsystem_system_config(target.subsystem, config_registry)

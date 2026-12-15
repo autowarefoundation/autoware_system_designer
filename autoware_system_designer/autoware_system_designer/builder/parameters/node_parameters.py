@@ -30,7 +30,7 @@ from autoware_system_designer.model.parameters import ParameterType
 from autoware_system_designer.parser.yaml_parser import yaml_parser
 
 if TYPE_CHECKING:
-    from autoware_system_designer.builder.config.config_registry import ConfigRegistry
+    from autoware_system_designer.registry.config_registry import ConfigRegistry
 
 from autoware_system_designer.builder.parameters.launch_parameters import _has_substitution
 

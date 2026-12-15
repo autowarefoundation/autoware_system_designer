@@ -21,6 +21,7 @@ from typing import Any, Dict, List
 
 from autoware_system_designer.model.config import SystemConfig
 from autoware_system_designer.model.domain import PortDefinition
+from autoware_system_designer.registry.config_registry import ConfigRegistry
 from autoware_system_designer.subsystem.reader import INPUT_SECTIONS, OUTPUT_SECTIONS, SubsystemConfig, SubsystemPort
 
 
@@ -66,7 +67,7 @@ def _interface_ports(ports: List[SubsystemPort]) -> List[PortDefinition]:
     return [PortDefinition(name=port.name, port_role=port.role, topic=port.topic) for port in ports]
 
 
-def subsystem_system_config(subsystem: SubsystemConfig, config_registry: Any) -> SystemConfig:
+def subsystem_system_config(subsystem: SubsystemConfig, config_registry: ConfigRegistry) -> SystemConfig:
     """System the deployment build runs for the subsystem, on one compute unit.
 
     The interface ports are the boundary ports of the system, each bound to its topic and

@@ -18,9 +18,9 @@ import copy
 import logging
 from typing import List, Tuple
 
-from autoware_system_designer.builder.resolution.variant_resolver import SystemVariantResolver
 from autoware_system_designer.common.source_location import format_source, source_from_config
 from autoware_system_designer.model.config import SystemConfig
+from autoware_system_designer.registry.variant_resolver import SystemVariantResolver
 
 logger = logging.getLogger(__name__)
 

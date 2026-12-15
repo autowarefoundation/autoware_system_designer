@@ -29,8 +29,8 @@ from autoware_system_designer.model.namespace import (
 from autoware_system_designer.model.parameters import ParameterType
 
 if TYPE_CHECKING:
-    from autoware_system_designer.builder.config.config_registry import ConfigRegistry
     from autoware_system_designer.builder.instances.instances import Instance
+    from autoware_system_designer.registry.config_registry import ConfigRegistry
 
 
 logger = logging.getLogger(__name__)

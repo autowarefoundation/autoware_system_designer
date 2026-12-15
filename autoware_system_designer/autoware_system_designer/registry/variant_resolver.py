@@ -15,7 +15,6 @@
 import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from autoware_system_designer.builder.resolution.connection_resolver import filter_connections_by_removed_entities
 from autoware_system_designer.model.config import (
     CommunicationDomain,
     ComputeUnit,
@@ -28,6 +27,7 @@ from autoware_system_designer.model.config import (
     debug_level_value,
 )
 from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
+from autoware_system_designer.registry.connection_resolver import filter_connections_by_removed_entities
 
 logger = logging.getLogger(__name__)
 

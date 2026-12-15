@@ -33,7 +33,6 @@ from autoware_system_designer.builder.compute_units import (
     deployment_compute_unit_records,
     warn_default_communication_domains,
 )
-from autoware_system_designer.builder.config.config_registry import ConfigRegistry, format_duplicate_report
 from autoware_system_designer.builder.deployment_instance import DeploymentInstance
 from autoware_system_designer.builder.ee_architecture import peripheral_arguments, resolve_ee_architecture
 from autoware_system_designer.builder.export.instance_to_json import (
@@ -49,6 +48,7 @@ from autoware_system_designer.common.path_utils import canonical_path, export_pa
 from autoware_system_designer.common.source_location import SourceLocation
 from autoware_system_designer.model.config import EXPERIMENTAL_FILE_SUFFIXES, NodeConfig, SystemConfig
 from autoware_system_designer.parser.data_validator import split_package_qualifier
+from autoware_system_designer.registry.config_registry import ConfigRegistry, format_duplicate_report
 from autoware_system_designer.structure.component_interface import component_subsystem_records
 from autoware_system_designer.structure.json_io import (
     extract_system_structure_data,
