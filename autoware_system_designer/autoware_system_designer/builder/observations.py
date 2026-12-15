@@ -67,7 +67,6 @@ class ObservationRecord:
     parameter_set: str
     config: ParameterSetConfig
     yaml_path: str
-    description: str = ""
 
     @property
     def source(self) -> SourceLocation:
@@ -145,7 +144,7 @@ def record_observations(
         if observer is None:
             raise ValidationError(
                 f"[E_OBSERVER_NODE] Parameter set '{param_set_name}' gives node '{node.path}' a selection; "
-                f"its design '{node.configuration.name}' declares no 'observer'{format_source(source)}",
+                f"its design '{node.configuration.name}' holds no ${{observed ...}} parameter{format_source(source)}",
                 source=source,
             )
         try:
@@ -162,7 +161,6 @@ def record_observations(
             parameter_set=f"{param_set_name}.parameter_set",
             config=cfg_param_set,
             yaml_path=yaml_path,
-            description=entry.get("description", ""),
         )
         current = node.observation
         if current is None or priority.value >= current.priority.value:
@@ -392,7 +390,7 @@ def _observe(
     record = node.observation
     result = ObservationResult(node=node.path, mode=observer.mode)
     if record is None:
-        source = source_from_config(node.configuration, "/observer")
+        source = _delivery_source(node, observer)
         if _given_by_values(node, observer):
             # A subsystem of a built system takes the values its selection resolved to.
             logger.info(f"Observer node '{node.path}' has no selection; parameter sets give its delivery parameters")
@@ -498,6 +496,13 @@ def _given_by_values(node: "Instance", observer) -> bool:
         p.name for p in node.parameter_manager.parameters.list if p.parameter_type.value > ParameterType.DEFAULT.value
     }
     return all(definition.name in given for definition in observer.param_values)
+
+
+def _delivery_source(node: "Instance", observer) -> SourceLocation:
+    """Location of the first delivery parameter in the node design."""
+    definitions = node.configuration.param_values or []
+    idx = next((i for i, d in enumerate(definitions) if d.name == observer.param_values[0].name), None)
+    return source_from_config(node.configuration, f"/param_values/{idx}" if idx is not None else None)
 
 
 def _location(source: SourceLocation) -> Optional[str]:

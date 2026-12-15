@@ -2731,8 +2731,9 @@
 
     // ── Observations ──────────────────────────────────────────────────────────────
 
-    // An observer input shares no link with the outputs it observes: a line
-    // goes straight from each of them, as drawn, to the input.
+    // An observer input shares no link with the outputs it observes: one line
+    // runs from each of them, as drawn, to the input; drawing gathers the lines
+    // per source component (`_observationGroups`).
     // With `sourceFilter`, only the lines from the outputs it accepts, given
     // each output and the observer input. `tone` is the side of the selection:
     // green when it is the observer, orange when it is what is observed.
@@ -2762,16 +2763,12 @@
                 (source.chain || []).forEach((id) =>
                   this._applyPortHighlight(id, tone, direction),
                 );
-                const global = this._isGlobalPort(
-                  this.structurePorts.get(sourceId),
-                );
                 lines.push({
                   from: source.point,
                   fromBox: source.portId
                     ? this.portToNode.get(source.portId)
                     : source.key,
                   to: target,
-                  global,
                   topic,
                   tone,
                 });
@@ -2783,7 +2780,6 @@
                   from: this.portAbsPos.get(via.out),
                   fromBox: this.portToNode.get(via.out),
                   to: portId,
-                  global,
                   topic,
                   tone,
                 });
@@ -2971,15 +2967,8 @@
       const metrics = this._globalStarMetrics();
       const { components, inlets, direct } = this._observationGroups(lines);
 
-      direct.forEach(({ from, target, global, tone }) => {
-        const line = global
-          ? this._globalTopicLine(
-              this._pointAlong(from, target, from.r * 1.5),
-              this._pointAlong(target, from, target.r * 1.5),
-              metrics,
-              tone,
-            )
-          : this._observationCurve(from, target, tone);
+      direct.forEach(({ from, target, tone }) => {
+        const line = this._observationCurve(from, target, tone);
         line.classList.add("observation-line");
         overlay.appendChild(line);
       });
