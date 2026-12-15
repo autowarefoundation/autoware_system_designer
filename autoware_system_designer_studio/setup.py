@@ -31,7 +31,7 @@ def _package_files(*subdirs):
 
 setup(
     name=package_name,
-    version="0.6.2",
+    version="0.7.0",
     packages=find_packages(exclude=["test"]),
     # Web bundle and page templates read from the package directory.
     package_data={package_name: _package_files("web", os.path.join("pages", "templates"))},
