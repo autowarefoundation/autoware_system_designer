@@ -64,7 +64,7 @@
             },
             "topic": {
               "type": "string",
-              "description": "Glob of the topic name: '*' one level, '**' any depth"
+              "description": "Glob of the topic name: '*' any text within one level, '?' one character within one level, '**' any depth"
             },
             "message_type": {
               "type": "string",
