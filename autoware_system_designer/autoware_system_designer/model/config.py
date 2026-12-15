@@ -14,7 +14,7 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, TypedDict, Union
+from typing import Any, Dict, List, Optional, Tuple, TypedDict
 
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.selectors import OBSERVED_KEYS, OBSERVED_PATTERN, observed_mode
@@ -37,6 +37,32 @@ class RemapEntry:
     @classmethod
     def from_dict(cls, d: dict) -> "RemapEntry":
         return cls(source=d["source"], topic=d["topic"])
+
+
+@dataclass
+class Component:
+    """A component of a system: an instance of a module or a node, bound to a compute unit."""
+
+    name: str
+    entity: str
+    # Instance path; None places the component at its name under the root.
+    path: Optional[str] = None
+    compute_unit: Optional[str] = None
+    # Parameter set references, applied in order.
+    parameter_sets: List[str] = field(default_factory=list)
+    # Debug component: every node under it is a debug node.
+    debug: bool = False
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Component":
+        return cls(
+            name=d.get("name"),
+            entity=d.get("entity"),
+            path=d.get("path"),
+            compute_unit=d.get("compute_unit"),
+            parameter_sets=component_parameter_sets(d),
+            debug=d.get("debug") is True,
+        )
 
 
 COMPUTE_UNIT_KINDS = ("onboard", "offboard")
@@ -197,14 +223,6 @@ class ProcessDict(TypedDict, total=False):
 class InstanceRefDict(TypedDict, total=False):
     name: str
     entity: str
-
-
-class ComponentDict(TypedDict, total=False):
-    name: str
-    entity: str
-    path: str
-    compute_unit: str
-    parameter_set: Union[str, List[str]]
 
 
 class ArgumentDict(TypedDict, total=False):
@@ -382,7 +400,7 @@ class SystemConfig(Config):
     compute_units: Optional[List[ComputeUnit]] = None  # Declared units; None when the system declares none
     domain_bridges: Optional[List[DomainBridge]] = None  # Bridges between declared domains; None without any
     peripherals: Optional[List[Dict[str, Any]]] = None  # Hardware a component talks to, by logical name
-    components: Optional[List[ComponentDict]] = None
+    components: Optional[List[Component]] = None
     connections: Optional[List[Any]] = None
     variables: Optional[List[VariableDict]] = None
     variable_files: Optional[List[VariableFileDict]] = None

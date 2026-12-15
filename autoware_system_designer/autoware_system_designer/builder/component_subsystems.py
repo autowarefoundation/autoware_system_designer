@@ -204,7 +204,7 @@ def component_subsystem_files(
     files: Dict[str, ComponentSubsystemFiles] = {}
 
     for cfg_component in system_config.components or []:
-        name = cfg_component.get("name")
+        name = cfg_component.name
         record = records.get(name)
         component = system_instance.children.get(name)
         if record is None or component is None:
@@ -215,7 +215,7 @@ def component_subsystem_files(
 
         result = ComponentSubsystemFiles(subsystem={})
         references: List[str] = []
-        applied = [(reference, True) for reference in component_parameter_sets(cfg_component)]
+        applied = [(reference, True) for reference in cfg_component.parameter_sets]
         applied += [
             (reference, False)
             for reference in component_parameter_sets({"parameter_sets": system_config.parameter_sets})
@@ -232,10 +232,10 @@ def component_subsystem_files(
             if data is not None:
                 result.parameter_sets[narrowed_name] = data
 
-        instance: Dict[str, Any] = {"name": name, "entity": cfg_component.get("entity")}
-        if cfg_component.get("path"):
-            instance["path"] = cfg_component["path"]
-        if cfg_component.get("debug") is True:
+        instance: Dict[str, Any] = {"name": name, "entity": cfg_component.entity}
+        if cfg_component.path:
+            instance["path"] = cfg_component.path
+        if cfg_component.debug:
             instance["debug"] = True
         if references:
             instance["parameter_sets"] = references

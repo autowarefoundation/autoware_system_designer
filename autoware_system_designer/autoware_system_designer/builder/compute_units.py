@@ -135,5 +135,7 @@ def check_component_compute_units(system_config: SystemConfig) -> None:
 
     raise_first_issue(
         system_config,
-        compute_unit_issues(declared_records(system_config.compute_units), [("/components", system_config.components)]),
+        compute_unit_issues(
+            declared_records(system_config.compute_units), [("/components", declared_records(system_config.components))]
+        ),
     )

@@ -169,7 +169,7 @@ def test_applying_a_set_leaves_its_definition_and_the_owner_scope_untouched():
     owner = SimpleNamespace(parameter_resolver=resolver, configuration=SimpleNamespace(file_path=None))
     target = SimpleNamespace(name="first", path="/first", resolved_path="/first", parameter_manager=manager)
 
-    apply_parameter_set(owner, target, {"parameter_set": "Any.parameter_set"}, registry)
+    apply_parameter_set(owner, target, ["Any.parameter_set"], registry)
 
     assert applied == [[{"name": "shared", "value": 5}]]
     assert cfg.local_variables == [{"name": "local_gain", "value": "$(var prefix)_1"}]
@@ -199,7 +199,7 @@ def test_local_variable_text_reads_back_as_its_value():
     owner = SimpleNamespace(parameter_resolver=ParameterResolver([], {}), configuration=SimpleNamespace(file_path=None))
     target = SimpleNamespace(name="first", path="/first", resolved_path="/first", parameter_manager=manager)
 
-    apply_parameter_set(owner, target, {"parameter_set": "Any.parameter_set"}, registry)
+    apply_parameter_set(owner, target, ["Any.parameter_set"], registry)
 
     assert applied == [[{"name": "enabled", "value": "true"}, {"name": "scale", "value": "0.00001"}]]
 

@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from autoware_system_designer.builder.ee_architecture.base import KIND_ONBOARD
 from autoware_system_designer.builder.modes import mode_configurations
-from autoware_system_designer.model.config import SystemConfig
+from autoware_system_designer.model.config import Component, SystemConfig
 
 
 def system_units(system_config: SystemConfig, mode_configs: Optional[List[SystemConfig]] = None) -> Dict[str, str]:
@@ -45,10 +45,8 @@ def component_units(
     units: Dict[str, List[str]] = {}
     for mode_config in mode_configs if mode_configs is not None else mode_configurations(system_config):
         for component in mode_config.components or []:
-            if not isinstance(component, dict) or not component.get("name"):
-                continue
-            found = units.setdefault(component["name"], [])
-            unit = component.get("compute_unit")
+            found = units.setdefault(component.name, [])
+            unit = component.compute_unit
             if unit and unit not in found:
                 found.append(unit)
     return units
@@ -60,11 +58,7 @@ def cross_unit_pairs(
     """Pairs of compute units a connection crosses, in any mode of the system."""
     pairs: Set[Tuple[str, str]] = set()
     for mode_config in mode_configs if mode_configs is not None else mode_configurations(system_config):
-        unit_of = {
-            component.get("name"): component.get("compute_unit")
-            for component in mode_config.components or []
-            if isinstance(component, dict)
-        }
+        unit_of = {component.name: component.compute_unit for component in mode_config.components or []}
         for connection in mode_config.connections or []:
             if not isinstance(connection, (list, tuple)):
                 continue
@@ -75,10 +69,10 @@ def cross_unit_pairs(
     return pairs
 
 
-def _component_path(component: Dict[str, Any]) -> str:
+def _component_path(component: Component) -> str:
     """Instance path of a top-level component: its `path`, else its name under the root."""
-    path = (component.get("path") or "").strip()
-    return "/" + (path.strip("/") if path else component.get("name", ""))
+    path = (component.path or "").strip()
+    return "/" + (path.strip("/") if path else component.name)
 
 
 def is_under(path: str, prefix: str) -> bool:
@@ -90,8 +84,7 @@ def node_component(mode_configs: List[SystemConfig], node: str) -> Optional[str]
     found: Dict[str, str] = {}
     for mode_config in mode_configs:
         for component in mode_config.components or []:
-            if isinstance(component, dict) and component.get("name"):
-                path = _component_path(component)
-                if is_under(node, path):
-                    found.setdefault(component["name"], path)
+            path = _component_path(component)
+            if is_under(node, path):
+                found.setdefault(component.name, path)
     return max(found, key=lambda name: len(found[name])) if found else None

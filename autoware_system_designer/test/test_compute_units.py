@@ -20,7 +20,7 @@ from pipeline_harness import run_pipeline, stage_case
 from autoware_system_designer.artifacts import load_build_artifacts
 from autoware_system_designer.builder.compute_units import check_communication_domains, check_component_compute_units
 from autoware_system_designer.common.exceptions import ValidationError
-from autoware_system_designer.model.config import CommunicationDomain, ComputeUnit
+from autoware_system_designer.model.config import CommunicationDomain, Component, ComputeUnit
 from autoware_system_designer.parser.data_parser import ConfigParser
 from autoware_system_designer.schema.yaml_schema import get_semantic_checks
 
@@ -254,7 +254,7 @@ components:
 connections: []
 """)
     config = ConfigParser().parse_entity_file(str(path))
-    config.components.append({"name": "late", "entity": "L.node", "compute_unit": "ghost_ecu"})
+    config.components.append(Component(name="late", entity="L.node", compute_unit="ghost_ecu"))
     with pytest.raises(ValidationError) as excinfo:
         check_component_compute_units(config)
     assert "late" in str(excinfo.value)

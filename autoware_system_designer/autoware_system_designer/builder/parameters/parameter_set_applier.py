@@ -1,11 +1,10 @@
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 from autoware_system_designer.builder.observations import record_observations
 from autoware_system_designer.common.exceptions import ValidationError, error_context
 from autoware_system_designer.common.parameter_types import scalar_text
 from autoware_system_designer.common.source_location import format_source, source_from_config
-from autoware_system_designer.model.config import component_parameter_sets
 from autoware_system_designer.model.namespace import node_target_in_scope
 from autoware_system_designer.model.parameters import ParameterType
 from autoware_system_designer.parser.data_validator import entity_name_decode
@@ -20,7 +19,7 @@ logger = logging.getLogger(__name__)
 def apply_parameter_set(
     owner_instance: "Instance",
     target_instance: "Instance",
-    cfg_component: dict,
+    parameter_sets: List[str],
     config_registry: "ConfigRegistry",
     check_namespace: bool = True,
     file_parameter_type: ParameterType = ParameterType.OVERRIDE_FILE,
@@ -32,10 +31,7 @@ def apply_parameter_set(
 
     Only applies parameters to nodes that are descendants of the given instance.
     """
-    parameter_set_list = component_parameter_sets(cfg_component)
-
-    # Apply each parameter set sequentially
-    for param_set_id in parameter_set_list:
+    for param_set_id in parameter_sets:
         with error_context(f"applying parameter set '{param_set_id}' to instance '{target_instance.name}'"):
             param_set_name, entity_type = entity_name_decode(param_set_id)
             if entity_type != "parameter_set":

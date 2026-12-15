@@ -21,6 +21,7 @@ from autoware_system_designer.common.parameter_types import coerce_numeric_value
 from autoware_system_designer.common.source_location import SourceLocation, format_source, lookup_source
 from autoware_system_designer.model.config import (
     CommunicationDomain,
+    Component,
     ComputeUnit,
     Config,
     ConfigSubType,
@@ -339,7 +340,11 @@ class ConfigParser:
                 ),
                 domain_bridges=([DomainBridge.from_dict(b) for b in raw_bridges] if raw_bridges is not None else None),
                 peripherals=config.get("peripherals"),
-                components=config.get("components"),
+                components=(
+                    [Component.from_dict(c) for c in config["components"]]
+                    if config.get("components") is not None
+                    else None
+                ),
                 connections=config.get("connections"),
                 variables=config.get("variables"),
                 variable_files=config.get("variable_files"),

@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
-from autoware_system_designer.model.config import SystemConfig
+from autoware_system_designer.model.config import Component, SystemConfig
 from autoware_system_designer.model.domain import PortDefinition
 from autoware_system_designer.registry.config_registry import ConfigRegistry
 from autoware_system_designer.subsystem.reader import INPUT_SECTIONS, OUTPUT_SECTIONS, SubsystemConfig, SubsystemPort
@@ -87,7 +87,7 @@ def subsystem_system_config(subsystem: SubsystemConfig, config_registry: ConfigR
         source_map=subsystem.source_map,
         package=config_registry.deployment_package_name,
         arguments=[{"name": argument.name} for argument in subsystem.arguments],
-        components=[{**subsystem.instance, "compute_unit": subsystem.name}],
+        components=[Component.from_dict({**subsystem.instance, "compute_unit": subsystem.name})],
         connections=connections,
         variables=subsystem.variables or None,
         node_groups=subsystem.node_groups or None,

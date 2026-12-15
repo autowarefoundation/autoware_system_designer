@@ -9,6 +9,7 @@ from autoware_system_designer.builder.parameters.global_parameters import apply_
 from autoware_system_designer.builder.parameters.parameter_set_applier import apply_parameter_set
 from autoware_system_designer.common.exceptions import ValidationError, error_context
 from autoware_system_designer.common.source_location import SourceLocation, format_source, source_from_config
+from autoware_system_designer.model.config import component_parameter_sets
 from autoware_system_designer.model.namespace import Namespace
 from autoware_system_designer.model.parameters import ParameterType
 from autoware_system_designer.parser.data_validator import entity_name_decode
@@ -76,15 +77,15 @@ def set_system_instances(instance: "Instance", config_registry: "ConfigRegistry"
 
     # First pass: create all component instances
     for cfg_component in components_to_instantiate:
-        compute_unit_name = cfg_component.get("compute_unit")
-        instance_name = cfg_component.get("name")
-        entity_id = cfg_component.get("entity")
-        namespace, resolved_path = _resolve_component_path(instance_name, cfg_component.get("path"))
+        compute_unit_name = cfg_component.compute_unit
+        instance_name = cfg_component.name
+        entity_id = cfg_component.entity
+        namespace, resolved_path = _resolve_component_path(instance_name, cfg_component.path)
 
         # create instance
         child_instance = _create_child_instance(instance_name, compute_unit_name, namespace, instance)
         child_instance.set_resolved_path(resolved_path)
-        child_instance.debug = cfg_component.get("debug") is True
+        child_instance.debug = cfg_component.debug
 
         with error_context(f"setting component instance '{instance_name}'", source=_config_source(instance)):
             try:
@@ -105,14 +106,11 @@ def set_system_instances(instance: "Instance", config_registry: "ConfigRegistry"
         count = 1 if isinstance(parameter_sets_to_apply, str) else len(parameter_sets_to_apply)
         logger.info(f"Applying {count} system-level parameter set(s)")
 
-        # Component-shaped config carrying the system-level sets.
-        dummy_component_config = {"parameter_sets": parameter_sets_to_apply}
-
         # Apply to self (root), disabling namespace check to allow global parameters
         apply_parameter_set(
             instance,
             instance,
-            dummy_component_config,
+            component_parameter_sets({"parameter_sets": parameter_sets_to_apply}),
             config_registry,
             check_namespace=False,
             file_parameter_type=ParameterType.MODE_FILE,
@@ -122,9 +120,8 @@ def set_system_instances(instance: "Instance", config_registry: "ConfigRegistry"
     # Second pass: apply parameter sets after all instances are created
     # This ensures that parameter_sets can target nodes across different components
     for cfg_component in components_to_instantiate:
-        instance_name = cfg_component.get("name")
-        child_instance = instance.children[instance_name]
-        apply_parameter_set(instance, child_instance, cfg_component, config_registry)
+        child_instance = instance.children[cfg_component.name]
+        apply_parameter_set(instance, child_instance, cfg_component.parameter_sets, config_registry)
 
     # Third pass: node parameters an E/E architecture gives, bound at launch by their system arguments.
     apply_peripheral_parameters(instance, config_registry)

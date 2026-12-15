@@ -163,7 +163,8 @@ def test_component_outside_the_launch_units_has_no_launch_file(tmp_path):
     from autoware_system_designer.structure.component_interface import component_subsystem_records
 
     run = run_pipeline(_stage(tmp_path), SYSTEM, tmp_path)
-    config = SimpleNamespace(components=[{"name": "feeder"}, {"name": "duo"}], file_path=SYSTEM)
+    components = [SimpleNamespace(name="feeder"), SimpleNamespace(name="duo")]
+    config = SimpleNamespace(components=components, file_path=SYSTEM)
     records = component_subsystem_records(run.structure("default")["data"], config, [], "launcher/default", [])
     assert list(records) == ["feeder", "duo"]
     assert all("launch_file" not in record for record in records.values())

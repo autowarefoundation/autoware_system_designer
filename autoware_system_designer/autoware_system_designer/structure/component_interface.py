@@ -114,7 +114,7 @@ def component_subsystem_records(
     Children the build adds to the system, such as node group containers, are no components, and
     a component that is one node no connection reaches is a node of the system, no subsystem.
     """
-    names = {component.get("name") for component in system_config.components or []}
+    names = {component.name for component in system_config.components or []}
     records: Dict[str, Dict[str, Any]] = {}
     for component in system_data.get("children", []):
         if component.get("name") not in names or not _launcher_nodes(component):
