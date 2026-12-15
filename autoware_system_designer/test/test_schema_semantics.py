@@ -90,6 +90,40 @@ def test_launch_rejects_other_keys_and_states(extra):
     assert [path.split("/")[1] for path, _ in _issues("node", _node(**extra))] == ["launch"]
 
 
+@pytest.mark.parametrize(
+    "ports, path",
+    [
+        ({"subscribers": [{"name": "x", "message_type": "a/msg/A"}] * 2}, "/subscribers/1/name"),
+        (
+            {
+                "subscribers": [{"name": "x", "message_type": "a/msg/A"}],
+                "clients": [{"name": "x", "message_type": "a/srv/A"}],
+            },
+            "/clients/0/name",
+        ),
+        (
+            {
+                "publishers": [{"name": "x", "message_type": "a/msg/A"}],
+                "servers": [{"name": "x", "message_type": "a/srv/A"}],
+            },
+            "/servers/0/name",
+        ),
+    ],
+)
+def test_port_name_is_unique_on_its_side(ports, path):
+    assert [issue_path for issue_path, _ in _issues("node", {**_node(), **ports})] == [path]
+
+
+def test_port_name_is_shared_across_the_sides():
+    ports = {
+        "subscribers": [{"name": "x", "message_type": "a/msg/A"}],
+        "publishers": [{"name": "x", "message_type": "a/msg/A"}],
+        "servers": [{"name": "y", "message_type": "a/srv/A"}],
+        "clients": [{"name": "y", "message_type": "a/srv/A"}],
+    }
+    assert _issues("node", {**_node(), **ports}) == []
+
+
 def _process(*conditions):
     node = _node()
     node["processes"] = [{"name": "run", "trigger_conditions": list(conditions), "outcomes": [{"terminal": None}]}]

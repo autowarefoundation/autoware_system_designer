@@ -16,8 +16,8 @@
     <node pkg="services_pkg" exec="provider_node" name="provider" output="screen">
       <!-- Remap input and output topics -->
       <remap from="~/output/status" to="$(var output/status)"/>
-      <remap from="~/output/set_mode" to="$(var output/set_mode)"/>
-      <remap from="~/output/reset" to="$(var output/reset)"/>
+      <remap from="~/service/set_mode" to="$(var output/set_mode)"/>
+      <remap from="~/service/reset" to="$(var output/reset)"/>
 
       <!-- Parameters - Non-Override Parameters -->
 
@@ -31,8 +31,8 @@
     <node pkg="services_pkg" exec="consumer_node" name="consumer" output="screen">
       <!-- Remap input and output topics -->
       <remap from="~/input/status" to="$(var output/status)"/>
-      <remap from="~/input/set_mode" to="$(var output/set_mode)"/>
-      <remap from="~/input/reset" to="$(var output/reset)"/>
+      <remap from="~/service/set_mode" to="$(var output/set_mode)"/>
+      <remap from="~/service/reset" to="$(var output/reset)"/>
 
       <!-- Parameters - Non-Override Parameters -->
 

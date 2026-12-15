@@ -22,7 +22,7 @@ def test_launch_xml_attributes_are_escaped():
     xml = TemplateRenderer().render_template(
         "node_launcher.xml.jinja2",
         node_name="n",
-        inputs=[{"name": "in<"}],
+        inputs=[{"name": "in<", "remap_from": "~/input/in<"}],
         outputs=[],
         param_files=[],
         param_values=[{"name": "p", "default_value": value}],

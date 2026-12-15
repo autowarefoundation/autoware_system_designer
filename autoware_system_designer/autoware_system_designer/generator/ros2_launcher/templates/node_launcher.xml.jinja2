@@ -41,10 +41,10 @@
   <node pkg="{{ package_name }}" exec="{{ executable_name }}" name="$(var node_name)" output="{{ node_output }}">
     <!-- Remap input and output topics -->
 {% for input in inputs %}
-    <remap from="~/input/{{ input.name }}" to="$(var input/{{ input.name }})"/>
+    <remap from="{{ input.remap_from }}" to="$(var input/{{ input.name }})"/>
 {% endfor %}
 {% for output in outputs %}
-    <remap from="~/output/{{ output.name }}" to="$(var output/{{ output.name }})"/>
+    <remap from="{{ output.remap_from }}" to="$(var output/{{ output.name }})"/>
 {% endfor %}
 
     <!-- Parameter files -->

@@ -19,6 +19,7 @@ from typing import ClassVar, List, Optional
 from autoware_system_designer.common.exceptions import DeploymentError, ValidationError
 from autoware_system_designer.common.naming import generate_unique_id
 from autoware_system_designer.common.source_location import SourceLocation, format_source
+from autoware_system_designer.model.domain import PORT_ROLES, SOURCE_ROLES
 from autoware_system_designer.model.ports import InPort, OutPort, Port
 
 
@@ -122,7 +123,8 @@ class Link:
             # set the trigger event of the node to-ports
             for to_port_ref in to_port_ref_list:
                 for server_port in to_port_ref.servers:
-                    to_port_ref.event.add_trigger_event(server_port.event)
+                    if to_port_ref.event is not None and server_port.event is not None:
+                        to_port_ref.event.add_trigger_event(server_port.event)
 
         # case 2: from internal output to external output
         elif is_from_port_internal and not is_to_port_internal:
@@ -212,7 +214,7 @@ class Connection:
             for char in self.WILDCARDS
         )
 
-    PORT_TYPES: ClassVar[tuple] = ("publisher", "subscriber", "server", "client")
+    PORT_TYPES: ClassVar[tuple] = PORT_ROLES
     WILDCARDS: ClassVar[str] = "*^+"
 
     @staticmethod
@@ -234,7 +236,7 @@ class Connection:
     @staticmethod
     def _is_output_port_type(port_type: str) -> bool:
         """Check if port type is an output type (publisher or server)."""
-        return port_type in ["publisher", "server"]
+        return port_type in SOURCE_ROLES
 
     @staticmethod
     def _determine_connection_type(

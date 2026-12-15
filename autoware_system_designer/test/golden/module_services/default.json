@@ -40,12 +40,12 @@
                 },
                 {
                   "name": "set_mode",
-                  "remap_target": "~/output/set_mode",
+                  "remap_target": "~/service/set_mode",
                   "topic": "/api/set_mode"
                 },
                 {
                   "name": "reset",
-                  "remap_target": "~/output/reset",
+                  "remap_target": "~/service/reset",
                   "topic": "/api/reset"
                 }
               ]
@@ -89,25 +89,12 @@
                   "id_cba889a22f44c1d7",
                   "id_ff3c5abe0a5ff8b4"
                 ],
-                "event": {
-                  "action_ids": [
-                    "id_cba889a22f44c1d7",
-                    "id_ff3c5abe0a5ff8b4"
-                  ],
-                  "latch_ids": [],
-                  "name": "output_set_mode",
-                  "process_event": false,
-                  "read_ids": [],
-                  "trigger_ids": [],
-                  "type": "to_output",
-                  "unique_id": "id_3c5169a9ffdd939d"
-                },
                 "is_global": false,
                 "is_remapped": false,
                 "message_type": "std_srvs/srv/SetBool",
                 "name": "set_mode",
                 "port_path": "/api/provider/output/set_mode",
-                "remap_target": "~/output/set_mode",
+                "remap_target": "~/service/set_mode",
                 "role": "server",
                 "topic": "/api/set_mode",
                 "unique_id": "id_3c5169a9ffdd939d"
@@ -117,25 +104,12 @@
                   "id_cd63ec35f995fecc",
                   "id_43a940fd98d50ec8"
                 ],
-                "event": {
-                  "action_ids": [
-                    "id_cd63ec35f995fecc",
-                    "id_43a940fd98d50ec8"
-                  ],
-                  "latch_ids": [],
-                  "name": "output_reset",
-                  "process_event": false,
-                  "read_ids": [],
-                  "trigger_ids": [],
-                  "type": "to_output",
-                  "unique_id": "id_0af2f1410d28129f"
-                },
                 "is_global": false,
                 "is_remapped": false,
                 "message_type": "std_srvs/srv/Trigger",
                 "name": "reset",
                 "port_path": "/api/provider/output/reset",
-                "remap_target": "~/output/reset",
+                "remap_target": "~/service/reset",
                 "role": "server",
                 "topic": "/api/reset",
                 "unique_id": "id_0af2f1410d28129f"
@@ -199,24 +173,12 @@
                 "connected_ids": [
                   "id_3c5169a9ffdd939d"
                 ],
-                "event": {
-                  "action_ids": [],
-                  "latch_ids": [],
-                  "name": "input_set_mode",
-                  "process_event": false,
-                  "read_ids": [],
-                  "trigger_ids": [
-                    "id_3c5169a9ffdd939d"
-                  ],
-                  "type": "on_input",
-                  "unique_id": "id_cba889a22f44c1d7"
-                },
                 "is_global": false,
                 "is_remapped": false,
                 "message_type": "std_srvs/srv/SetBool",
                 "name": "set_mode",
                 "port_path": "/api/consumer/input/set_mode",
-                "remap_target": "~/input/set_mode",
+                "remap_target": "~/service/set_mode",
                 "role": "client",
                 "topic": "/api/set_mode",
                 "unique_id": "id_cba889a22f44c1d7"
@@ -225,24 +187,12 @@
                 "connected_ids": [
                   "id_0af2f1410d28129f"
                 ],
-                "event": {
-                  "action_ids": [],
-                  "latch_ids": [],
-                  "name": "input_reset",
-                  "process_event": false,
-                  "read_ids": [],
-                  "trigger_ids": [
-                    "id_0af2f1410d28129f"
-                  ],
-                  "type": "on_input",
-                  "unique_id": "id_cd63ec35f995fecc"
-                },
                 "is_global": false,
                 "is_remapped": false,
                 "message_type": "std_srvs/srv/Trigger",
                 "name": "reset",
                 "port_path": "/api/consumer/input/reset",
-                "remap_target": "~/input/reset",
+                "remap_target": "~/service/reset",
                 "role": "client",
                 "topic": "/api/reset",
                 "unique_id": "id_cd63ec35f995fecc"
@@ -266,12 +216,12 @@
                 },
                 {
                   "name": "set_mode",
-                  "remap_target": "~/input/set_mode",
+                  "remap_target": "~/service/set_mode",
                   "topic": "/api/set_mode"
                 },
                 {
                   "name": "reset",
-                  "remap_target": "~/input/reset",
+                  "remap_target": "~/service/reset",
                   "topic": "/api/reset"
                 }
               ]
@@ -367,22 +317,12 @@
             "connected_ids": [
               "id_ff3c5abe0a5ff8b4"
             ],
-            "event": {
-              "action_ids": [],
-              "latch_ids": [],
-              "name": "output_set_mode",
-              "process_event": false,
-              "read_ids": [],
-              "trigger_ids": [],
-              "type": "to_output",
-              "unique_id": "id_55394dbc3ca101a2"
-            },
             "is_global": false,
             "is_remapped": false,
             "message_type": "std_srvs/srv/SetBool",
             "name": "set_mode",
             "port_path": "/api/output/set_mode",
-            "remap_target": "~/output/set_mode",
+            "remap_target": "~/service/set_mode",
             "role": "server",
             "topic": "/api/set_mode",
             "unique_id": "id_55394dbc3ca101a2"
@@ -391,22 +331,12 @@
             "connected_ids": [
               "id_43a940fd98d50ec8"
             ],
-            "event": {
-              "action_ids": [],
-              "latch_ids": [],
-              "name": "output_reset",
-              "process_event": false,
-              "read_ids": [],
-              "trigger_ids": [],
-              "type": "to_output",
-              "unique_id": "id_450ed52fc655cc48"
-            },
             "is_global": false,
             "is_remapped": false,
             "message_type": "std_srvs/srv/Trigger",
             "name": "reset",
             "port_path": "/api/output/reset",
-            "remap_target": "~/output/reset",
+            "remap_target": "~/service/reset",
             "role": "server",
             "topic": "/api/reset",
             "unique_id": "id_450ed52fc655cc48"
@@ -468,24 +398,12 @@
             "connected_ids": [
               "id_3c5169a9ffdd939d"
             ],
-            "event": {
-              "action_ids": [],
-              "latch_ids": [],
-              "name": "input_set_mode",
-              "process_event": false,
-              "read_ids": [],
-              "trigger_ids": [
-                "id_3c5169a9ffdd939d"
-              ],
-              "type": "on_input",
-              "unique_id": "id_ff3c5abe0a5ff8b4"
-            },
             "is_global": false,
             "is_remapped": false,
             "message_type": "std_srvs/srv/SetBool",
             "name": "set_mode",
             "port_path": "/watcher/input/set_mode",
-            "remap_target": "~/input/set_mode",
+            "remap_target": "~/service/set_mode",
             "role": "client",
             "topic": "/api/set_mode",
             "unique_id": "id_ff3c5abe0a5ff8b4"
@@ -494,24 +412,12 @@
             "connected_ids": [
               "id_0af2f1410d28129f"
             ],
-            "event": {
-              "action_ids": [],
-              "latch_ids": [],
-              "name": "input_reset",
-              "process_event": false,
-              "read_ids": [],
-              "trigger_ids": [
-                "id_0af2f1410d28129f"
-              ],
-              "type": "on_input",
-              "unique_id": "id_43a940fd98d50ec8"
-            },
             "is_global": false,
             "is_remapped": false,
             "message_type": "std_srvs/srv/Trigger",
             "name": "reset",
             "port_path": "/watcher/input/reset",
-            "remap_target": "~/input/reset",
+            "remap_target": "~/service/reset",
             "role": "client",
             "topic": "/api/reset",
             "unique_id": "id_43a940fd98d50ec8"
@@ -535,12 +441,12 @@
             },
             {
               "name": "set_mode",
-              "remap_target": "~/input/set_mode",
+              "remap_target": "~/service/set_mode",
               "topic": "/api/set_mode"
             },
             {
               "name": "reset",
-              "remap_target": "~/input/reset",
+              "remap_target": "~/service/reset",
               "topic": "/api/reset"
             }
           ]

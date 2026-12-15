@@ -54,9 +54,6 @@ logger = logging.getLogger(__name__)
 # `${debug [output ...]}` substitution of a debug switch parameter.
 _DEBUG_SWITCH = re.compile(r"\$\{debug(?:\s+([^}]*))?\}")
 
-# Port roles a selector sees: topic publishers.
-_PUBLISHER_ROLES = (None, "publisher")
-
 
 @dataclass
 class ObservationRecord:
@@ -235,7 +232,7 @@ def build_topic_table(root: "Instance") -> Tuple[List[TopicRecord], Dict[int, An
         domain = unit_domains.get(node.compute_unit, "")
         configuration = node.configuration
         for port in node.link_manager.out_ports.values():
-            if port.role not in _PUBLISHER_ROLES:
+            if port.role != "publisher":
                 continue
             topic = port.get_topic()
             readers = sorted({in_owners[id(user)].path for user in port.users if id(user) in in_owners})

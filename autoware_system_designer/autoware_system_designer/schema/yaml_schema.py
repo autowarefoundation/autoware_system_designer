@@ -349,6 +349,37 @@ def _format_version_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
     # warning is handled at the config_registry and linter layers.
 
 
+# Port sections of a node or module by side; the ports of a side share one name space.
+_PORT_SIDES = (("subscribers", "clients"), ("publishers", "servers"))
+
+
+def _port_name_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
+    """A port name is unique among the subscribers and clients, and among the publishers and servers."""
+    issues: List[SchemaIssue] = []
+    for base_path, section in (("", config), ("/override", config.get("override"))):
+        if not isinstance(section, dict):
+            continue
+        for side in _PORT_SIDES:
+            seen: Dict[str, str] = {}
+            for key in side:
+                ports = section.get(key)
+                for idx, port in enumerate(ports if isinstance(ports, list) else []):
+                    name = port.get("name") if isinstance(port, dict) else None
+                    if not isinstance(name, str):
+                        continue
+                    if name in seen:
+                        issues.append(
+                            SchemaIssue(
+                                message=f"Duplicate port name '{name}' in '{key}': '{seen[name]}' holds it already; "
+                                f"{' and '.join(side)} share one name space",
+                                yaml_path=f"{base_path}/{key}/{idx}/name",
+                            )
+                        )
+                    else:
+                        seen[name] = key
+    return issues
+
+
 def _system_root_key_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
     """A root key of a system is a field of the format or the section of a declared mode.
 
@@ -453,6 +484,7 @@ def get_semantic_checks(
         return (
             _format_version_semantics,
             _node_semantics,
+            _port_name_semantics,
             _variant_forbidden_root_fields_semantics(
                 forbidden_fields=(
                     "package",
@@ -472,6 +504,7 @@ def get_semantic_checks(
     elif entity_type == "module":
         return (
             _format_version_semantics,
+            _port_name_semantics,
             _variant_forbidden_root_fields_semantics(
                 forbidden_fields=("instances", "subscribers", "publishers", "servers", "clients", "connections"),
                 message_prefix="Variant rule",

@@ -18,6 +18,13 @@ from typing import ClassVar, Iterable, List, Optional, Set
 
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.naming import generate_unique_id
+from autoware_system_designer.model.domain import (
+    PORT_ROLES,
+    SOURCE_ROLES,
+    TARGET_ROLES,
+    TOPIC_ROLES,
+    default_remap_target,
+)
 from autoware_system_designer.model.events import Event
 
 logger = logging.getLogger(__name__)
@@ -74,14 +81,17 @@ class Port:
     # True when topic is set by a system remap entry
     is_remapped: bool = False
     remap_target: Optional[str] = field(default=None, metadata={"omit_none": True})
-    # ROS interface kind: publisher/subscriber/server/client
-    role: Optional[str] = field(default=None, metadata={"omit_none": True})
+    # One of PORT_ROLES; the port class holds the roles of its side.
+    role: str = ""
     # Debug flag of a node port; None on an interface port, which takes it from its node ports.
     debug: Optional[bool] = field(default=None, metadata={"exclude": True})
     # Node port of a debug node its debug level turns off; no connection links it.
     idle: bool = field(default=False, metadata={"exclude": True})
     # Input of an observer node subscribing a topic its selection matches; no connection links it.
     observed: bool = field(default=False, metadata={"omit_default": True})
+
+    # Roles a port of the class takes; the first is the role of a port created without one.
+    ROLES: ClassVar[tuple] = PORT_ROLES
 
     __serde_computed__: ClassVar[tuple] = (
         ("get_topic", "topic"),
@@ -97,6 +107,9 @@ class Port:
         remap_target: Optional[str] = None,
         role: Optional[str] = None,
     ):
+        role = role or self.ROLES[0]
+        if role not in self.ROLES:
+            raise ValidationError(f"Port '{name}' of role '{role}' is no {type(self).__name__}: {self.ROLES}")
         self.name = name
         self.msg_type = msg_type
         self.namespace = [] if namespace is None else namespace
@@ -106,7 +119,7 @@ class Port:
         self.event = None
         self.is_global = False
         self.is_remapped = False
-        self.remap_target = remap_target
+        self.remap_target = remap_target or default_remap_target(role, name)
         self.role = role
         self.debug = None
         self.idle = False
@@ -115,6 +128,11 @@ class Port:
     @property
     def unique_id(self):
         return generate_unique_id(self.namespace, "port", self.name)
+
+    @property
+    def is_topic(self) -> bool:
+        """A publisher or a subscriber; a server or a client is a service port and carries no event."""
+        return self.role in TOPIC_ROLES
 
     @property
     def is_debug(self) -> bool:
@@ -176,6 +194,8 @@ class Port:
 
 @dataclass(init=False, eq=False, repr=False)
 class InPort(Port):
+    ROLES: ClassVar[tuple] = TARGET_ROLES
+
     # Servers list: ports that this port is subscribed to (for hierarchical port connections).
     # InPort (subscriber) can have multiple servers (one topic subscribed by multiple nodes).
     servers: List[Port] = field(default_factory=list, metadata={"ref": True, "alias": "connected_ids"})
@@ -193,11 +213,9 @@ class InPort(Port):
         self._server_ids: Set[int] = set()
         # Name of the topic in this port's communication domain when a domain bridge renames it.
         self.bridged_topic: List[str] = []
-        self.event = PortEvent("input_" + name, self.namespace, "input", name)
-        self.event.set_type("on_input")
-
-        if self.remap_target is None:
-            self.remap_target = "~/input/" + name
+        if self.is_topic:
+            self.event = PortEvent("input_" + name, self.namespace, "input", name)
+            self.event.set_type("on_input")
 
     @property
     def unique_id(self):
@@ -227,6 +245,8 @@ class InPort(Port):
 
 @dataclass(init=False, eq=False, repr=False)
 class OutPort(Port):
+    ROLES: ClassVar[tuple] = SOURCE_ROLES
+
     # Users list: ports subscribed to this port (for hierarchical port connections).
     # OutPort (publisher) can have multiple users (one topic subscribed by multiple nodes).
     users: List[Port] = field(default_factory=list, metadata={"ref": True, "alias": "connected_ids"})
@@ -242,14 +262,12 @@ class OutPort(Port):
         super().__init__(name, msg_type, namespace, remap_target, role)
         self.users = []
         self._user_ids: Set[int] = set()
-        self.event = PortEvent("output_" + name, self.namespace, "output", name)
-        self.event.set_type("to_output")
+        if self.is_topic:
+            self.event = PortEvent("output_" + name, self.namespace, "output", name)
+            self.event.set_type("to_output")
 
         # node-local default; a module output exposing the port renames it
         self.own_topic = self.namespace + [self.name]
-
-        if self.remap_target is None:
-            self.remap_target = "~/output/" + name
 
     @property
     def unique_id(self):

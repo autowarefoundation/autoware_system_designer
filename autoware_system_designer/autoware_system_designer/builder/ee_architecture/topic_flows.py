@@ -127,7 +127,7 @@ def topic_flows(structure: Dict[str, Any]) -> Dict[Tuple[str, str], List[Dict[st
     pairs += _observations(structure, ports, [])
     for source, target in pairs:
         topic, message_type = source.get("topic") or "", source.get("message_type")
-        if (source.get("role") or "publisher") != "publisher":
+        if source.get("role") != "publisher":
             continue
         pair = (unit_of(source.get("port_path", "")), unit_of(target.get("port_path", "")))
         if None in pair or pair[0] == pair[1]:

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.source_location import format_source, source_from_config
+from autoware_system_designer.model.domain import SOURCE_ROLES
 from autoware_system_designer.model.export_schema import LauncherPortData
 from autoware_system_designer.model.links import Connection, ConnectionType, Link
 from autoware_system_designer.model.ports import InPort, OutPort, Port
@@ -275,14 +276,14 @@ class LinkManager:
         for key, info in ports.items():
             if (info.instance is None) != external:
                 continue
-            if info.role is not None and info.role != declared_kind:
+            if info.role != declared_kind:
                 continue
             filtered[key] = info
         return filtered
 
     def _check_port_kind(self, connection: Connection, info: _PortInfo, declared_kind: str, key: str):
         """Validate that a connection endpoint's declared kind matches the port's actual kind."""
-        if info.role is not None and info.role != declared_kind:
+        if info.role != declared_kind:
             raise ValidationError(
                 f"[E_PORT_KIND] Connection declares '{declared_kind}' but port '{key}' is a {info.role}"
                 f"{format_source(connection.source)}",
@@ -480,7 +481,7 @@ class LinkManager:
                     f"Available: {list(self.instance.children.keys())}"
                 )
 
-            if port_type not in ("publisher", "server"):
+            if port_type not in SOURCE_ROLES:
                 raise ValidationError(
                     f"[E_REMAP_PORT_TYPE] Invalid port type '{port_type}' in remap source "
                     f"'{entry.source}'. Only out-port types are allowed: publisher, server"
@@ -494,7 +495,7 @@ class LinkManager:
                     f"'{instance_name}'. Available: {available}"
                 )
 
-            if port.role is not None and port.role != port_type:
+            if port.role != port_type:
                 raise ValidationError(
                     f"[E_REMAP_PORT_TYPE] Remap source '{entry.source}' declares {port_type} "
                     f"but port '{port_name}' is a {port.role}"
@@ -592,6 +593,14 @@ class LinkManager:
             (OutPort, configuration.outputs, self.out_ports),
         ):
             for definition in definitions:
+                if definition.name in ports:
+                    held = ports[definition.name].role
+                    source = source_from_config(configuration, f"/{definition.port_role}s")
+                    raise ValidationError(
+                        f"[E_PORT_DUPLICATE] node '{self.instance.path}' has the {definition.port_role} "
+                        f"'{definition.name}' and a {held} of the same name{format_source(source)}",
+                        source=source,
+                    )
                 port = port_cls(
                     definition.name,
                     definition.message_type,
@@ -617,11 +626,11 @@ class LinkManager:
 
     def get_input_events(self):
         """Get input events from all input ports."""
-        return [in_port.event for in_port in self.in_ports.values()]
+        return [in_port.event for in_port in self.in_ports.values() if in_port.event is not None]
 
     def get_output_events(self):
         """Get output events from all output ports."""
-        return [out_port.event for out_port in self.out_ports.values()]
+        return [out_port.event for out_port in self.out_ports.values() if out_port.event is not None]
 
     def check_ports(self):
         """A node subscriber or client takes one topic; every port connected to it resolves to that topic."""
@@ -634,7 +643,7 @@ class LinkManager:
                 sources.setdefault(server_port.get_topic(), server_port)
             if logger.isEnabledFor(logging.DEBUG):
                 logger.debug(f"In port '{in_port.port_path}' topic '{in_port.get_topic()}' sources {sorted(sources)}")
-            kind = in_port.role or "input"
+            kind = in_port.role
             if in_port.own_topic:
                 # The port holds a topic of its own: a global one, or one bound by a subsystem interface.
                 fixed = "/" + "/".join(in_port.own_topic)

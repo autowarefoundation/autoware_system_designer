@@ -50,7 +50,7 @@ Represents a single ROS 2 node.
   - `args`: (Optional) Command line arguments of the executable.
   - `launch_state`: (Optional, 0.5.0) `design_only`, its one value, for a node that is in the graph for its ports only, served by a process started outside the design (e.g. a tool plugin running inside a visualizer). It takes no other `launch` key; the node is neither built nor launched, no per-node launch file is generated, node groups leave it out, and its package is no build target. Without `processes`, its outputs fire once and its inputs end their event chains.
 - `subscribers`: List of input ports (subscribers).
-  - `name`: Port name. Can include slashes (e.g., `perception/objects`).
+  - `name`: Port name. Can include slashes (e.g., `perception/objects`). Unique among the subscribers and clients of the node.
   - `description`: (Optional) Brief explanation of the port.
   - `message_type`: Full ROS message type (e.g., `sensor_msgs/msg/PointCloud2`).
   - `remap_target`: (Optional) The internal ROS 2 topic name used by the node.
@@ -60,7 +60,7 @@ Represents a single ROS 2 node.
   - `qos`: (Optional) QoS settings (`reliability`, `durability`, etc.).
   - `debug`: (Optional, 0.5.0) `true` for a debug input, one reading data for debugging. Servers and clients take it too.
 - `publishers`: List of output ports (publishers).
-  - `name`: Port name. Can include slashes.
+  - `name`: Port name. Can include slashes. Unique among the publishers and servers of the node.
   - `description`: (Optional) Brief explanation of the port.
   - `message_type`: Full ROS message type.
   - `qos`: (Optional) QoS settings (`reliability`, `durability`, etc.).
@@ -69,20 +69,22 @@ Represents a single ROS 2 node.
     - **Required when**: The node implementation uses a specific topic name that does not follow the `~/output/` convention.
   - `global`: (Optional) If set, the output topic is published to a global topic name (e.g., `/tf`).
   - `debug`: (Optional, 0.5.0) `true` for a debug output, one publishing data for debugging. A debug output reaches debug inputs only; a connection to any other input is rejected. An unconnected debug output is expected, an unconnected functional output is not.
-- `servers`: (Optional) List of service/action servers.
+- `servers`: (Optional) List of service/action servers. A server owns the name of its service and connects to clients. It is no output of a process: `to_output` does not name it, and it carries no event or rate.
   - `name`: Server name.
   - `description`: (Optional) Brief explanation of the server.
   - `message_type`: Full ROS service or action type (e.g., `std_srvs/srv/SetBool` or `example_interfaces/action/Fibonacci`).
   - `global`: (Optional) If set, the server uses a global topic name.
   - `qos`: (Optional) QoS settings.
   - `remap_target`: (Optional) The internal ROS 2 service/action name used by the node.
-- `clients`: (Optional) List of service/action clients.
+    - **Default**: If not provided, it defaults to `~/service/<name>`.
+- `clients`: (Optional) List of service/action clients. A client takes the name of the service of the server it connects to. It triggers no process: `on_input` does not name it.
   - `name`: Client name.
   - `description`: (Optional) Brief explanation of the client.
   - `message_type`: Full ROS service or action type (e.g., `std_srvs/srv/SetBool` or `example_interfaces/action/Fibonacci`).
   - `global`: (Optional) If set, the client uses a global topic name.
   - `qos`: (Optional) QoS settings.
   - `remap_target`: (Optional) The internal ROS 2 service/action name used by the node.
+    - **Default**: If not provided, it defaults to `~/service/<name>`.
 - `param_files`: List of parameter file references. Can be an empty list `[]`.
   - `name`: Identifier for the file reference.
   - `description`: (Optional) Brief explanation of the file reference.
@@ -100,7 +102,7 @@ Represents a single ROS 2 node.
   - `name`: Name of the process/callback.
   - `description`: (Optional) Brief explanation of the process.
   - `trigger_conditions`: Logic to start process. Can be nested with `or`/`and`. The process runs at the rate of the conditions that pace it, and that rate follows its outcomes to the ports it publishes: an `and` runs at its slowest condition, any other at its quickest.
-    - `on_input`: Triggered by input port (`on_input: port_name`).
+    - `on_input`: Triggered by input port (`on_input: port_name`), a subscriber.
     - `on_trigger`: Triggered by another process (`on_trigger: process_name`).
     - `periodic`: Triggered periodically (`periodic: 10.0` [Hz]). The rate may reference the node's effective parameter (`periodic: ${parameter rate}`), so a parameter set that retunes the parameter retunes the design rate.
     - Any other key (e.g. `on_timer`) as the only condition is ignored with a build warning: the process and the ports it publishes get no rate. Among several conditions it is an error.
@@ -108,7 +110,7 @@ Represents a single ROS 2 node.
     - **Monitoring**: Optional fields `warn_rate`, `error_rate`, `timeout` can be added to trigger definitions. Like `periodic`, each is a number or a `${parameter ...}` reference that resolves to one.
   - `expected_latency_ms`: (Optional) Run the process is expected to take, in milliseconds (`expected_latency_ms: 30.0`); a number or a `${parameter ...}` reference. The latency view times the process by it; without it a tenth of the process's interval is assumed.
   - `outcomes`: Result of process.
-    - `to_output`: Sends result to output port (`to_output: port_name`).
+    - `to_output`: Sends result to output port (`to_output: port_name`), a publisher.
     - `to_trigger`: Triggers another process (`to_trigger: process_name`).
     - `to_queue`: Parks the result in a node-owned queue (`to_queue: queue_name`). The queue exists once any process of the node names it; its fill rate is the filling process's rate.
     - `terminal`: Ends the chain (`terminal: null`).
