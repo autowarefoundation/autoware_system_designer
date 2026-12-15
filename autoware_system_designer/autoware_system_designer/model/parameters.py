@@ -208,14 +208,6 @@ class ParameterFileList:
     def __init__(self):
         self.list: List[ParameterFile] = []
 
-    def get_parameter_file(self, parameter_name):
-        """Get the last (most recent/override) parameter file path by name."""
-        for param_file in reversed(self.list):
-            if param_file.name == parameter_name:
-                return param_file.path
-        # not found, return None
-        return None
-
     def allows_substs(self, parameter_name) -> bool:
         """Substitution setting of the default parameter file of a name; True for an unknown name."""
         for param_file in self.list:

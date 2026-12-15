@@ -223,7 +223,7 @@ class DeploymentBuilder:
 
     def build(self) -> BuildArtifacts:
         try:
-            system_config, deploy_variants, _table_path = self._resolve_target(self.deploy_config)
+            system_config, deploy_variants, _ = self._resolve_target(self.deploy_config)
             system_config = self._with_peripheral_arguments(system_config)
             artifacts = self._init_artifacts(system_config, deploy_variants)
             self._check_deploy_arguments(artifacts)

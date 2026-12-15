@@ -225,7 +225,7 @@ class VariableDict(TypedDict, total=False):
 
 class VariableFileDict(TypedDict, total=False):
     name: str
-    path: str
+    value: str
 
 
 class NodeGroupDict(TypedDict, total=False):
@@ -275,10 +275,6 @@ class ConfigSubType:
     # For SYSTEM
     BASE = "base"
     VARIANT = "variant"
-
-    @classmethod
-    def get_all_sub_types(cls) -> List[str]:
-        return [cls.BASE, cls.VARIANT]
 
 
 @dataclass

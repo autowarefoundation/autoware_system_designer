@@ -30,20 +30,12 @@ from autoware_system_designer.model.export_schema import (
 logger = logging.getLogger(__name__)
 
 
-def build_system_structure(instance, system_name: str, mode: str) -> SystemStructurePayload:
-    """Build a schema-versioned system structure payload from an Instance.
-
-    Delegates to the authoritative serializer in instance_serializer module.
-    """
-    return collect_system_structure(instance, system_name, mode)
-
-
 def build_system_structure_snapshot(
     instance, system_name: str, mode: str, step: str, error: Exception | None = None
 ) -> SystemStructurePayload:
     """Build a system structure payload with step/error metadata for snapshots."""
 
-    payload = build_system_structure(instance, system_name, mode)
+    payload = collect_system_structure(instance, system_name, mode)
     metadata: SystemStructureMetadata = payload.setdefault("metadata", {})
     metadata["step"] = step
     if error:

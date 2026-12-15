@@ -31,7 +31,6 @@ class DeploymentConfig:
     log_level: str = "INFO"
     print_level: str = "ERROR"
     cache_enabled: bool = True
-    max_cache_size: int = 128
     # Tolerated-in-general-workspace conditions are fatal when set.
     strict: bool = False
     # Export the structure after each build stage; the stage a build fails at is always exported.
@@ -56,7 +55,6 @@ class DeploymentConfig:
             log_level=os.getenv("AUTOWARE_SYSTEM_DESIGNER_LOG_LEVEL", "INFO"),
             print_level=os.getenv("AUTOWARE_SYSTEM_DESIGNER_PRINT_LEVEL", "ERROR"),
             cache_enabled=env_flag("AUTOWARE_SYSTEM_DESIGNER_CACHE_ENABLED", True),
-            max_cache_size=int(os.getenv("AUTOWARE_SYSTEM_DESIGNER_MAX_CACHE_SIZE", "128")),
             strict=env_flag("AUTOWARE_SYSTEM_DESIGNER_STRICT", False),
             stage_snapshots=env_flag("AUTOWARE_SYSTEM_DESIGNER_STAGE_SNAPSHOTS", False),
         )

@@ -36,7 +36,7 @@ from autoware_system_designer.model.config import (
     debug_level_value,
 )
 from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
-from autoware_system_designer.parser.data_validator import ValidatorFactory, entity_name_decode
+from autoware_system_designer.parser.data_validator import entity_name_decode, validate_entity
 from autoware_system_designer.parser.yaml_parser import yaml_parser
 
 logger = logging.getLogger(__name__)
@@ -105,7 +105,6 @@ class ConfigParser:
     """Parser for entity configuration files."""
 
     def __init__(self, strict_mode: bool = True):
-        self.validator_factory = ValidatorFactory()
         self.strict_mode = strict_mode
 
     def parse_entity_file(self, config_yaml_path: str) -> Config:
@@ -140,8 +139,7 @@ class ConfigParser:
                 logger.warning(msg)
 
         # Validate configuration
-        validator = self.validator_factory.get_validator(entity_type)
-        validator.validate_all(config, entity_type, file_entity_type, str(file_path))
+        validate_entity(config, entity_type, file_entity_type, str(file_path))
 
         # Create appropriate data structure
         return self._create_entity_data(entity_name, full_name, entity_type, config, file_path, source_map)
@@ -186,9 +184,7 @@ class ConfigParser:
 
         # Validate configuration
         if full_name:
-            validator = self.validator_factory.get_validator(entity_type)
-            # Use the file path for reference even if content is from memory
-            validator.validate_all(config, entity_type, file_entity_type, str(file_path))
+            validate_entity(config, entity_type, file_entity_type, str(file_path))
 
         # Create appropriate data structure
         return self._create_entity_data(
@@ -256,7 +252,7 @@ class ConfigParser:
                 param_values,
                 file_path=file_path,
                 source_map=source_map,
-                base_path="/param_values" if config.get("param_values") else "/parameters",
+                base_path="/param_values",
             )
 
             # Extract top-level package info (name and provider)
@@ -302,11 +298,7 @@ class ConfigParser:
                         node_entry.get("param_values"),
                         file_path=file_path,
                         source_map=source_map,
-                        base_path=(
-                            f"/parameters/{idx}/param_values"
-                            if node_entry.get("param_values")
-                            else f"/parameters/{idx}/parameters"
-                        ),
+                        base_path=f"/parameters/{idx}/param_values",
                     )
             return ParameterSetConfig(
                 **base_data,

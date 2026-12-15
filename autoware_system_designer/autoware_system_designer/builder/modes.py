@@ -35,19 +35,6 @@ def apply_mode_configuration(base_system_config: SystemConfig, mode_name: str) -
 
     modified_config = copy.deepcopy(base_system_config)
 
-    # Filter out components with explicit 'mode' fields from base (deprecated old format)
-    if modified_config.components:
-        filtered_components = []
-        for comp in modified_config.components:
-            if "mode" in comp:
-                logger.debug(
-                    "Filtering out component '%s' with deprecated 'mode' field from base",
-                    comp.get("name"),
-                )
-            else:
-                filtered_components.append(comp)
-        modified_config.components = filtered_components
-
     if mode_name == "default" or not base_system_config.mode_configs:
         return modified_config
 

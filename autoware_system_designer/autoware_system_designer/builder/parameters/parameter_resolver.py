@@ -255,17 +255,6 @@ class ParameterResolver:
         """Declare system argument names, left for ros2 launch to resolve."""
         self.argument_names.update(name for name in names if name)
 
-    def update_variables(self, new_variables: Dict[str, str]):
-        """Update the variable map with new variables.
-        Prioritizes non-empty values.
-
-        Args:
-            new_variables: Dictionary of new variables to add/update
-        """
-        for k, v in new_variables.items():
-            if v or k not in self.variable_map:
-                self.variable_map[k] = v
-
     def _build_variable_map(self, variables_list: List[Dict[str, Any]]) -> Dict[str, str]:
         """Build variable mapping from deployment parameters."""
         variables = {}
@@ -482,54 +471,6 @@ class ParameterResolver:
         else:
             # Non-string values (int, float, bool) don't need resolution
             return param_value
-
-    def resolve_parameters(self, parameters: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Resolve substitutions in a list of parameter configurations.
-
-        Args:
-            parameters: List of parameter dicts with 'name', 'value', etc.
-
-        Returns:
-            Parameters with resolved values
-        """
-        resolved_params = []
-        for param in parameters:
-            resolved_param = param.copy()
-            if "value" in resolved_param:
-                resolved_param["value"] = self.resolve_parameter_value(resolved_param["value"])
-                if "name" in resolved_param:
-                    self.variable_map[resolved_param["name"]] = str(resolved_param["value"])
-            resolved_params.append(resolved_param)
-        return resolved_params
-
-    def resolve_parameter_files(self, parameter_files: List[Dict[str, str]]) -> List[Dict[str, str]]:
-        """Resolve substitutions in parameter file mappings.
-
-        Args:
-            parameter_files: List of dicts mapping parameter names to file paths
-
-        Returns:
-            Parameter files with resolved paths
-        """
-        resolved_files = []
-        for file_mapping in parameter_files:
-            resolved_mapping = {}
-            for param_name, file_path in file_mapping.items():
-                resolved_mapping[param_name] = self.resolve_parameter_file_path(file_path)
-            resolved_files.append(resolved_mapping)
-        return resolved_files
-
-    def get_resolved_package_path(self, package_name: str) -> Optional[str]:
-        """Get the resolved absolute path for a package.
-
-        Args:
-            package_name: Package name (may contain variables)
-
-        Returns:
-            Absolute package path or None if not found
-        """
-        resolved_name = self.resolve_string(package_name)
-        return self.package_paths.get(resolved_name)
 
     def load_system_variables(self, variables: List[Dict[str, Any]]):
         """Load system variables into the resolver, respecting existing overrides.

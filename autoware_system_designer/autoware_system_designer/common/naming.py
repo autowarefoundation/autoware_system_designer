@@ -39,22 +39,6 @@ def pascal_to_snake(name: str) -> str:
     return re.sub("([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
 
 
-def snake_to_pascal(name: str) -> str:
-    """Convert snake_case to PascalCase.
-
-    Args:
-        name: String in snake_case format
-
-    Returns:
-        String in PascalCase format
-    """
-    if not name:
-        return ""
-
-    components = name.split("_")
-    return "".join(word.capitalize() for word in components)
-
-
 def generate_unique_id(namespace: list[str], *components: str) -> str:
     """Generate a unique identifier string from a namespace and optional suffix components.
 
