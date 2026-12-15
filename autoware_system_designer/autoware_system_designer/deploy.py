@@ -41,31 +41,17 @@ from autoware_system_designer.builder.modes import apply_mode_configuration, sel
 from autoware_system_designer.common.deployment_config import DeploymentConfig
 from autoware_system_designer.common.exceptions import DeploymentError, ValidationError, annotate_error
 from autoware_system_designer.common.export_layout import ExportLayout
-from autoware_system_designer.common.path_utils import (
-    PACKAGE_MAP_FILENAME,
-    WORKSPACE_ROOT_KEY,
-    canonical_path,
-    export_path,
-    is_within,
-    resolve_manifest_path,
-)
-from autoware_system_designer.common.source_location import SourceLocation, format_source
+from autoware_system_designer.common.path_utils import canonical_path, export_path, is_within
+from autoware_system_designer.common.source_location import SourceLocation
 from autoware_system_designer.model.config import EXPERIMENTAL_FILE_SUFFIXES, NodeConfig, SystemConfig
 from autoware_system_designer.parser.data_validator import split_package_qualifier
-from autoware_system_designer.parser.deployment_parser import (
-    deployment_ee_architectures,
-    peek_target_system_name,
-    resolve_input_target,
-)
+from autoware_system_designer.parser.deployment_parser import BuildTarget, parse_build_target, target_system_config
 from autoware_system_designer.parser.subsystem_parser import (
     KIND_SUBSYSTEM,
     KIND_SYSTEM,
     SUBSYSTEM_SUFFIX,
-    is_subsystem_file,
-    parse_subsystem,
     subsystem_record,
 )
-from autoware_system_designer.parser.yaml_parser import yaml_parser
 from autoware_system_designer.structure.component_interface import component_subsystem_records
 from autoware_system_designer.structure.json_io import (
     extract_system_structure_data,
@@ -73,6 +59,7 @@ from autoware_system_designer.structure.json_io import (
     save_system_structure,
 )
 from autoware_system_designer.structure.launcher_args import launcher_var_names
+from autoware_system_designer.workspace.manifest import load_workspace_manifest
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +74,7 @@ class DeploymentBuilder:
         self.config_registry: Optional[ConfigRegistry] = None
         self._package_paths: Dict[str, str] = {}
         self._workspace_root: Optional[str] = None
-        self._package_source_paths: Dict[str, str] = {}
+        self._target: Optional[BuildTarget] = None
         # Undefined $(var ...) references per mode: name -> source locations.
         self._undefined_variables: Dict[str, Dict[str, List[str]]] = {}
         self._domain_bridge_issues: Dict[str, List[str]] = {}
@@ -100,7 +87,7 @@ class DeploymentBuilder:
 
     def build(self) -> BuildArtifacts:
         try:
-            system_config, deploy_variants, _ = self._resolve_target(self.deploy_config)
+            system_config, deploy_variants = self._resolve_target(self.deploy_config)
             system_config = self._with_peripheral_arguments(system_config)
             artifacts = self._init_artifacts(system_config, deploy_variants)
             self._check_deploy_arguments(artifacts)
@@ -121,13 +108,15 @@ class DeploymentBuilder:
 
     def _resolve_target(self, deploy_config: DeploymentConfig):
         """Load YAML manifests and resolve the target system config."""
-        system_yaml_list, package_paths, file_package_map = self._get_system_list(deploy_config)
-        self._package_paths = package_paths
+        manifest = load_workspace_manifest(deploy_config.manifest_dir)
+        file_package_map = manifest.file_package_map
+        self._package_paths = manifest.package_paths
+        self._workspace_root = manifest.workspace_root
         config_registry = ConfigRegistry(
-            system_yaml_list,
-            package_paths,
+            manifest.design_files,
+            manifest.package_paths,
             file_package_map,
-            package_source_paths=self._package_source_paths,
+            package_source_paths=manifest.package_source_paths,
             workspace_config=deploy_config.workspace_config,
             strict=deploy_config.strict,
             anchor_dir=deploy_config.anchor_dir or self._anchor_from_input(deploy_config.deployment_file),
@@ -142,39 +131,37 @@ class DeploymentBuilder:
         # Resolve input target (could be deployment file or system-only file)
         input_path = deploy_config.deployment_file
 
-        # Ranking inputs must be final before the first memoizing lookup.
-        self._finalize_selection_policy(input_path, config_registry, file_package_map)
+        target = parse_build_target(input_path)
+        self._target = target
 
-        system_config, deploy_variants, deployment_table_path = resolve_input_target(input_path, config_registry)
+        # Ranking inputs must be final before the first memoizing lookup.
+        self._finalize_selection_policy(target.system_name, config_registry, file_package_map)
+
+        system_config = target_system_config(target, config_registry)
         if not system_config:
             raise ValidationError(f"System not found from input: {input_path}")
 
         logger.info(f"Resolved system file path from registry: {system_config.file_path}")
-        return system_config, deploy_variants, deployment_table_path
+        return system_config, target.deploy_list
 
     @staticmethod
     def _finalize_selection_policy(
-        input_path: str,
+        system_name: str,
         config_registry: ConfigRegistry,
         file_package_map: Dict[str, str],
     ) -> None:
         """Pin the anchor and preferred package to the target system before the first memoizing lookup."""
         if config_registry.anchor_dir is not None and config_registry.deployment_package_name is not None:
             return
-        try:
-            system_name = peek_target_system_name(input_path)
-        except ValidationError:
-            # resolve_input_target raises the canonical error for a broken target.
-            return
         group = config_registry.system_group(system_name)
         if group is None:
-            # resolve_input_target raises the canonical not-found error.
+            # The lookup of the target raises the canonical not-found error.
             return
         package, _ = split_package_qualifier(system_name)
         try:
             picked = group.choose(config_registry.selection_policy, package)
         except ValidationError:
-            # resolve_input_target raises the canonical error for a package lacking the system.
+            # The lookup of the target raises the canonical error for a package lacking the system.
             return
         picked_path = canonical_path(str(picked.file_path))
         if config_registry.deployment_package_name is None:
@@ -189,8 +176,7 @@ class DeploymentBuilder:
 
     def _init_artifacts(self, system_config: SystemConfig, deploy_variants: List[Dict[str, Any]]) -> BuildArtifacts:
         layout = ExportLayout(self.deploy_config.output_root_dir, system_config.name)
-        deployment_file = self.deploy_config.deployment_file
-        subsystem = parse_subsystem(deployment_file) if is_subsystem_file(deployment_file) else None
+        subsystem = self._target.subsystem
         return BuildArtifacts(
             kind=KIND_SUBSYSTEM if subsystem else KIND_SYSTEM,
             subsystem=subsystem_record(subsystem) if subsystem else None,
@@ -236,7 +222,7 @@ class DeploymentBuilder:
 
     def _resolve_ee_architectures(self, system_config: SystemConfig, artifacts: BuildArtifacts) -> None:
         """Resolve the E/E architectures the deployments table lists; one that fails warns and is left out."""
-        names = deployment_ee_architectures(self.deploy_config.deployment_file)
+        names = list(self._target.ee_architectures)
         duplicates = sorted({name for name in names if names.count(name) > 1})
         if duplicates:
             logger.warning(f"E/E architecture(s) {duplicates} are listed more than once in the deployments table")
@@ -371,91 +357,6 @@ class DeploymentBuilder:
             return None
         path = Path(input_path)
         return str(Path(canonical_path(input_path)).parent) if path.is_file() else None
-
-    @staticmethod
-    def _read_workspace_root(manifest_dir: str) -> Optional[str]:
-        """Workspace root recorded alongside the package map; None when unrecorded or gone."""
-        package_map_file = os.path.join(manifest_dir, PACKAGE_MAP_FILENAME)
-        if not os.path.isfile(package_map_file):
-            return None
-        try:
-            recorded = yaml_parser.load_config(package_map_file).get(WORKSPACE_ROOT_KEY)
-        except Exception as e:
-            logger.warning(f"Failed to read manifest anchor from {package_map_file}: {e}")
-            return None
-        if not recorded:
-            return None
-        if not os.path.isdir(recorded):
-            logger.warning(
-                f"Recorded workspace root '{recorded}' does not exist; "
-                f"resolving relative manifest paths against {manifest_dir}"
-            )
-            return None
-        # Canonical form so the export base matches the root re-derived on load.
-        return canonical_path(recorded)
-
-    def _get_system_list(self, deploy_config: DeploymentConfig) -> Tuple[List[str], Dict[str, str], Dict[str, str]]:
-        system_list: list[str] = []
-        package_paths: Dict[str, str] = {}
-        file_package_map: Dict[str, str] = {}
-        manifest_dir = deploy_config.manifest_dir
-        if not os.path.isdir(manifest_dir):
-            raise ValidationError(f"System design manifest directory not found or not a directory: {manifest_dir}")
-
-        self._workspace_root = self._read_workspace_root(manifest_dir)
-        self._package_source_paths = {}
-        anchor = self._workspace_root or manifest_dir
-
-        for entry in sorted(os.listdir(manifest_dir)):
-            if not entry.endswith(".yaml"):
-                continue
-            manifest_file = os.path.join(manifest_dir, entry)
-            try:
-                manifest_yaml = yaml_parser.load_config(manifest_file)
-
-                # Load package map if available
-                if "package_map" in manifest_yaml:
-                    package_paths.update(
-                        {
-                            name: resolve_manifest_path(path, anchor)
-                            for name, path in manifest_yaml["package_map"].items()
-                        }
-                    )
-                if manifest_yaml.get("source_map"):
-                    self._package_source_paths.update(
-                        {
-                            name: resolve_manifest_path(path, anchor)
-                            for name, path in manifest_yaml["source_map"].items()
-                        }
-                    )
-
-                files = manifest_yaml.get("deploy_config_files")
-                # Allow the field to be empty or null without raising an error
-                if files in (None, []):
-                    logger.debug(f"Manifest '{entry}' has empty deploy_config_files; skipping.")
-                    continue
-                if not isinstance(files, list):
-                    manifest_src = SourceLocation(file_path=Path(manifest_file))
-                    logger.warning(
-                        f"Manifest '{entry}' has unexpected type for deploy_config_files: {type(files)}; skipping.{format_source(manifest_src)}"
-                    )
-                    continue
-                for f in files:
-                    file_path = f.get("path") if isinstance(f, dict) else None
-                    if file_path:
-                        file_path = resolve_manifest_path(file_path, anchor)
-                    if file_path and file_path not in system_list:
-                        system_list.append(file_path)
-
-                    if file_path and "package_name" in manifest_yaml:
-                        file_package_map[file_path] = manifest_yaml["package_name"]
-
-            except Exception as e:
-                manifest_src = SourceLocation(file_path=Path(manifest_file))
-                logger.warning(f"Failed to load manifest {manifest_file}: {e}{format_source(manifest_src)}")
-        if not system_list:
-            raise ValidationError("No system design configuration files collected.")
-        return system_list, package_paths, file_package_map
 
     def _create_snapshot_callback(
         self,

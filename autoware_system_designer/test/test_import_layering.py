@@ -31,6 +31,7 @@ ALLOWED_IMPORTS = {
     "model": {"common", "schema"},
     "parser": {"common", "schema", "model"},
     "structure": {"common", "schema", "model", "parser"},
+    "workspace": {"common", "schema", "model", "parser"},
     "builder": {"common", "schema", "model", "parser", "structure"},
     "generator": {"common", "schema", "model", "parser", "structure"},
     "linter": {"common", "schema", "model", "parser"},
