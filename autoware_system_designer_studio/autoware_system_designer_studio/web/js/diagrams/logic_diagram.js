@@ -140,8 +140,10 @@
       this.grouping = "node";
       this.colorBy = "owner";
       this.showUnlinked = false;
-      // Compact node placement of the drawing's top level.
+      // Compact node placement of the drawing's top level, and whether the
+      // top level laid out last went without it.
       this.compact = false;
+      this.compactRefused = false;
       this.traceMode = "both";
       this.legendOpen = false;
       this.selectedId = null;
@@ -642,7 +644,7 @@
 
     // ── Layout + render ─────────────────────────────────────────────────────────
 
-    layoutOptions() {
+    layoutOptions(compact) {
       return {
         algorithm: "layered",
         "org.eclipse.elk.direction": "RIGHT",
@@ -650,11 +652,10 @@
         // Every edge still runs left to right, so the horizontal axis reads as
         // causal order; the strategy picks the layer that keeps it shortest.
         "org.eclipse.elk.layered.layering.strategy": "NETWORK_SIMPLEX",
-        // Compact placement minimizes the vertical run of the links, so a
-        // long chain stays level; it takes several times longer on a large
-        // graph. The other one steps a chain down by the port offset of each
-        // box.
-        "org.eclipse.elk.layered.nodePlacement.strategy": this.compact
+        // Compact placement minimizes the vertical run of the links, which
+        // keeps a long chain level, and takes several times longer on a large
+        // graph.
+        "org.eclipse.elk.layered.nodePlacement.strategy": compact
           ? "NETWORK_SIMPLEX"
           : "LINEAR_SEGMENTS",
         "org.eclipse.elk.spacing.nodeNode": String(VIEW.nodeSpacing),
@@ -683,43 +684,60 @@
       };
     }
 
-    // The same drawing rules without the compact placement.
-    draftLayoutOptions() {
-      return {
-        ...this.layoutOptions(),
-        "org.eclipse.elk.layered.nodePlacement.strategy": "LINEAR_SEGMENTS",
-      };
+    // The layout turn of a call, as the signal that aborts once a newer call
+    // takes the drawing over.
+    _takeTurn() {
+      this.layoutTurn?.abort();
+      this.layoutTurn = new AbortController();
+      return this.layoutTurn.signal;
+    }
+
+    destroy() {
+      this.layoutTurn?.abort();
+      super.destroy();
+    }
+
+    _fitView() {
+      this.fitToScreen();
+      this.fitTransform = { ...this.transform };
     }
 
     // A compact layout that takes long is preceded by a draft of it. A layout
     // that replaces a standing drawing, the draft or with `replace` the one
-    // drawn before, keeps the selection and the place the view was at. A newer
-    // call takes the drawing over from one still laying out.
+    // drawn before, keeps the selection and the place the view was at.
+    // Resolves to whether the call still held the turn and drew its layout.
     async layoutAndRender(replace = false) {
-      const turn = (this.layoutTurn = (this.layoutTurn || 0) + 1);
+      const turn = this._takeTurn();
       this.maxStep = 0;
       this.buildView();
       const show = (graph) => {
         this.linkLength = this.measureLinks(graph);
         this.currentGraph = graph;
         this.render(graph);
-        this.fitToScreen();
-        this.fitTransform = { ...this.transform };
+        this._fitView();
       };
       let standing = replace && !!this.currentGraph;
-      if (this.compact) this._setStatus("compacting…");
-      const graph = await this.layoutView(
-        this.compact && !standing
-          ? (draft) => {
-              if (turn !== this.layoutTurn) return;
-              standing = true;
-              show(draft);
-              this._setStatus("draft layout · compacting…");
-            }
-          : null,
-      );
-      if (turn !== this.layoutTurn) return;
-      if (!standing) return show(graph);
+      let graph;
+      try {
+        graph = await this.layoutView({
+          signal: turn,
+          onDraft: standing
+            ? null
+            : (draft) => {
+                standing = true;
+                show(draft);
+                this._setStatus("draft layout · compacting…");
+              },
+        });
+      } catch (error) {
+        if (turn.aborted) return false;
+        throw error;
+      }
+      if (turn.aborted) return false;
+      if (!standing) {
+        show(graph);
+        return true;
+      }
 
       const moved = ["x", "y", "k"].some(
         (key) => this.transform[key] !== this.fitTransform?.[key],
@@ -729,10 +747,8 @@
       this.currentGraph = graph;
       this.redraw();
       if (anchor) this._restoreViewAnchor(graph, anchor);
-      else {
-        this.fitToScreen();
-        this.fitTransform = { ...this.transform };
-      }
+      else this._fitView();
+      return true;
     }
 
     // Drawing position of every row of a laid-out graph.
@@ -787,7 +803,7 @@
     // Moves the view so the anchor row of `graph` is shown where it was.
     _restoreViewAnchor(graph, anchor) {
       const at = this._rowPositions(graph).get(anchor.id);
-      if (!at) return this.fitToScreen();
+      if (!at) return this._fitView();
       this.graphBBox = this.zoomLayer.getBBox();
       this.transform.x = anchor.x - at.x * this.transform.k;
       this.transform.y = anchor.y - at.y * this.transform.k;
@@ -799,9 +815,10 @@
     // is read box to box, and inside a box by the triggers its own events share.
     // The boxes carry the crossing links on ports pinned to the row each one
     // belongs to. With no box at all this collapses to one pass over the rows.
-    async layoutView(onDraft = null) {
+    // `outer` holds what `_layoutOuter` takes for the top level.
+    async layoutView(outer = {}) {
       if (!this.groups.size)
-        return this._layoutOuter(this.buildFlatGraph(), onDraft);
+        return this._layoutOuter(this.buildFlatGraph(), outer);
 
       const groupIdOf = (vertexId) => {
         const key = this.vertices.get(vertexId).groupKey;
@@ -845,7 +862,7 @@
       const contentOf = new Map(
         groups.map((group) => [group.box.id, group.content]),
       );
-      const outer = {
+      const top = {
         id: "logic-view",
         children: [...groups.map((group) => group.box), ...free],
         edges: crossing.map((edge) =>
@@ -866,23 +883,39 @@
         return laid;
       };
       return withContent(
-        await this._layoutOuter(
-          outer,
-          onDraft && ((draft) => onDraft(withContent(draft))),
-        ),
+        await this._layoutOuter(top, {
+          ...outer,
+          onDraft:
+            outer.onDraft && ((draft) => outer.onDraft(withContent(draft))),
+        }),
       );
     }
 
-    // Lays out the drawing's top level; `onDraft` may get a draft of it first.
-    _layoutOuter(graph, onDraft) {
-      const options = { layoutOptions: this.layoutOptions() };
-      if (!onDraft) return this.elk.layout(graph, options);
-      return this.elk.layoutWithDraft(
-        graph,
-        options,
-        { layoutOptions: this.draftLayoutOptions() },
-        onDraft,
-      );
+    // Lays out the drawing's top level. A compact layout ends unfinished when
+    // `signal` aborts, and `onDraft` may get a draft of it first. A top level
+    // too large for the compact placement, or one it fails on, is laid out
+    // without it.
+    async _layoutOuter(
+      graph,
+      { compact = this.compact, onDraft = null, signal } = {},
+    ) {
+      const plain = { layoutOptions: this.layoutOptions(false) };
+      this.compactRefused = compact && !ElkCanvas.fitsCompactPlacement(graph);
+      if (!compact || this.compactRefused) return this.elk.layout(graph, plain);
+
+      this._setStatus("compacting…");
+      try {
+        return await this.elk.layoutLong(
+          graph,
+          { layoutOptions: this.layoutOptions(true) },
+          { signal, draftOptions: plain, onDraft },
+        );
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        console.warn("Compact layout failed, laying out without it:", error);
+        this.compactRefused = true;
+        return this.elk.layout(graph, plain);
+      }
     }
 
     // Mean straight-line distance between the rows a link joins: what a cut into
@@ -1783,36 +1816,36 @@
       await this.layoutAndRender();
     }
 
-    // Keeps the cut with the shortest mean link: every grouping is laid out and
-    // measured, and the drawing keeps the best of them.
+    // Keeps the cut with the shortest mean link: every grouping is laid out
+    // without the compact placement and measured, and the drawing keeps the
+    // best of them.
     async optimizeGrouping() {
+      const turn = this._takeTurn();
       const results = [];
-      let best = null;
 
       for (const grouping of Object.keys(GROUPINGS)) {
         this._setStatus(`measuring ${GROUPINGS[grouping].title}…`);
         this.grouping = grouping;
         this.buildView();
-        const graph = await this.layoutView();
-        const length = this.measureLinks(graph);
-        results.push({ grouping, length, boxes: this.groups.size });
-        if (!best || length < best.length) best = { grouping, graph, length };
+        const graph = await this.layoutView({ compact: false });
+        if (turn.aborted) return;
+        results.push({
+          grouping,
+          length: this.measureLinks(graph),
+          boxes: this.groups.size,
+        });
       }
 
       results.sort((a, b) => a.length - b.length);
-      this.grouping = best.grouping;
-      this.buildView();
-      this.linkLength = best.length;
+      this.grouping = results[0].grouping;
       this.groupingReport = results
         .map((entry) => `${entry.grouping} ${entry.length}px`)
         .join(" · ");
-      this.currentGraph = best.graph;
-      this.render(best.graph);
-      this.fitToScreen();
+      if (!(await this.layoutAndRender())) return;
       this.updateInfoPanel(
         {
-          name: `grouping: ${best.grouping}`,
-          mean_link: `${best.length}px`,
+          name: `grouping: ${this.grouping}`,
+          mean_link: `${this.linkLength}px`,
           boxes: this.groups.size,
           measured: this.groupingReport,
         },
@@ -1913,7 +1946,7 @@
           button("rate mismatch", () => this.highlightMismatches()),
           button("chain ends", () => this.highlightChainEnds()),
           button("clear", () => this.clearHighlights()),
-          button("fit", () => this.fitToScreen()),
+          button("fit", () => this._fitView()),
         ),
       );
 
@@ -1951,10 +1984,16 @@
       );
 
       bar.appendChild(
-        toggle("compact layout", this.compact, async (checked) => {
-          this.compact = checked;
-          await this.layoutAndRender(true);
-        }),
+        toggle(
+          this.compact && this.compactRefused
+            ? "compact layout · not applied, the drawing is too large"
+            : "compact layout",
+          this.compact,
+          async (checked) => {
+            this.compact = checked;
+            await this.layoutAndRender(true);
+          },
+        ),
       );
 
       bar.appendChild(this.buildRootPicker());

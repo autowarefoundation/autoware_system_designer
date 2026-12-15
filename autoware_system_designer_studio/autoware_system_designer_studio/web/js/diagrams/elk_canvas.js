@@ -139,10 +139,19 @@
     (node.edges?.length || 0) +
     (node.children || []).reduce((sum, child) => sum + graphElements(child), 0);
 
+  // Boxes one level of a graph may hold for NETWORK_SIMPLEX node placement,
+  // whose run time and call depth climb steeply with the size of the level.
+  const LEVEL_PLACEMENT_LIMIT = 500;
+
+  const busiestLevel = (node) =>
+    Math.max(
+      node.children?.length || 0,
+      ...(node.children || []).map(busiestLevel),
+    );
+
   // Layout engine answering a repeated input from the cache, with a copy the
-  // caller owns. `draftEngine` opens a second engine for draft layouts, or
-  // resolves to null.
-  function cachedEngine(engine, build, draftEngine) {
+  // caller owns. `spare` is the engine long layouts run on, or null.
+  function cachedEngine(engine, build, spare) {
     const keyOf = (graph, options) =>
       graphElements(graph) < LAYOUT_CACHE_MIN_ELEMENTS
         ? null
@@ -156,46 +165,54 @@
         pageLayouts.delete(pageLayouts.keys().next().value);
       return structuredClone(laid);
     };
-    const run = async (key, graph, options) => {
-      const laid = await engine.layout(structuredClone(graph), options);
-      await storeLayout(key, laid);
+    const store = (key, laid) => {
+      storeLayout(key, laid);
       return keep(key, laid);
+    };
+    const layout = async (graph, options) => {
+      const key = await keyOf(graph, options);
+      if (!key) return engine.layout(graph, options);
+      const laid = await held(key);
+      return laid
+        ? keep(key, laid)
+        : store(key, await engine.layout(structuredClone(graph), options));
     };
 
     return {
-      async layout(graph, options) {
-        const key = await keyOf(graph, options);
-        if (!key) return engine.layout(graph, options);
-        const laid = await held(key);
-        return laid ? keep(key, laid) : run(key, graph, options);
-      },
+      layout,
 
-      // Lays out as `layout` does. A layout that is not held may take long:
-      // `draftOptions` then lay the same graph out on the draft engine at the
-      // same time, and `onDraft` gets that layout if it is the first done.
-      async layoutWithDraft(graph, options, draftOptions, onDraft) {
+      // Lays out as `layout` does, for a layout that may take long. One that
+      // is not held runs on the spare engine and ends unfinished when `signal`
+      // aborts, rejecting with the signal's reason. `draftOptions` lay the
+      // same graph out meanwhile, and `onDraft` gets that layout if it is the
+      // first done.
+      async layoutLong(graph, options, { signal, draftOptions, onDraft } = {}) {
+        if (!spare) return layout(graph, options);
         const key = await keyOf(graph, options);
-        if (!key) return engine.layout(graph, options);
-        const laid = await held(key);
+        const laid = key && (await held(key));
         if (laid) return keep(key, laid);
+        signal?.throwIfAborted();
 
         let settled = false;
-        const final = run(key, graph, options).finally(() => {
-          settled = true;
-        });
-        draftEngine()
-          .then((draft) => draft?.layout(structuredClone(graph), draftOptions))
-          .then((drafted) => {
-            if (drafted && !settled) onDraft(drafted);
-          })
-          .catch(() => {});
-        return final;
+        const final = spare
+          .layout(structuredClone(graph), options, signal)
+          .finally(() => {
+            settled = true;
+          });
+        if (onDraft)
+          layout(graph, draftOptions)
+            .then((drafted) => {
+              if (!settled && !signal?.aborted) onDraft(drafted);
+            })
+            .catch(() => {});
+        const result = await final;
+        return key ? store(key, result) : result;
       },
     };
   }
 
-  // Time a layout worker has to answer its first layout before the layout
-  // falls back to the page thread.
+  // Time a layout worker has for its script to load and for its first layout
+  // to be answered before the layout falls back to the page thread.
   const WORKER_PROBE_MS = 10000;
   let sharedEngine = null;
   let workerScript = null;
@@ -204,6 +221,7 @@
   function workerScriptUrl() {
     workerScript ||= fetch(DiagramBase.CDN.elkWorker, {
       integrity: DiagramBase.CDN.elkWorkerIntegrity,
+      signal: AbortSignal.timeout(WORKER_PROBE_MS),
     })
       .then(async (response) =>
         response.ok
@@ -221,46 +239,105 @@
   // unavailable.
   async function workerEngine(Elk) {
     let engine = null;
+    let timer;
     try {
       const url = await workerScriptUrl();
       if (!url) return null;
-      engine = new Elk({ workerFactory: () => new Worker(url) });
-      let timer;
+      let unanswer;
+      const unanswered = new Promise((resolve) => {
+        unanswer = () => resolve(false);
+      });
+      timer = setTimeout(unanswer, WORKER_PROBE_MS);
+      engine = new Elk({
+        workerFactory: () => {
+          const worker = new Worker(url);
+          worker.addEventListener("error", unanswer);
+          return worker;
+        },
+      });
       const answered = await Promise.race([
         engine.layout({ id: "probe", children: [] }).then(() => true),
-        new Promise((resolve) => {
-          timer = setTimeout(() => resolve(false), WORKER_PROBE_MS);
-        }),
+        unanswered,
       ]);
-      clearTimeout(timer);
       if (answered) return engine;
     } catch {
       // Falls through to the page-thread engine.
+    } finally {
+      clearTimeout(timer);
     }
     engine?.terminateWorker?.();
     return null;
   }
 
-  // One engine for every diagram of the page. Drafts run on a second worker,
-  // started with the first draft, and only next to a worker engine: on the
-  // page thread a draft would hold the layout it stands in for.
+  // Engine on a worker of its own for layouts that may be dropped. A layout
+  // whose `signal` aborts rejects with the signal's reason and its worker ends
+  // with it; a new worker takes the layouts still wanted. Without a worker the
+  // layouts run on `fallback` to their end.
+  function droppableEngine(Elk, fallback) {
+    let worker = null;
+    const jobs = new Set();
+
+    const start = (job) => {
+      const on = (worker ||= workerEngine(Elk));
+      on.then((engine) =>
+        on === worker && jobs.has(job)
+          ? (engine || fallback).layout(job.graph, job.options)
+          : new Promise(() => {}),
+      ).then(job.resolve, job.reject);
+    };
+    const drop = (job) => {
+      if (!jobs.delete(job)) return;
+      job.reject(job.signal.reason);
+      const ended = worker;
+      worker = null;
+      ended?.then((engine) => engine?.terminateWorker());
+      jobs.forEach(start);
+    };
+
+    return {
+      layout(graph, options, signal) {
+        let job;
+        const onAbort = () => drop(job);
+        return new Promise((resolve, reject) => {
+          job = { graph, options, signal, resolve, reject };
+          jobs.add(job);
+          signal?.addEventListener("abort", onAbort, { once: true });
+          start(job);
+        }).finally(() => {
+          jobs.delete(job);
+          signal?.removeEventListener("abort", onAbort);
+        });
+      },
+    };
+  }
+
+  // One engine for every diagram of the page. Long layouts get a worker of
+  // their own, and only next to a worker engine.
   function layoutEngine(Elk) {
-    sharedEngine ||= workerEngine(Elk).then((engine) => {
-      let draft = null;
-      const draftEngine = () =>
-        (draft ||= engine ? workerEngine(Elk) : Promise.resolve(null));
-      return cachedEngine(
-        engine || new Elk(),
-        DiagramBase.CDN.elk,
-        draftEngine,
-      );
-    });
+    sharedEngine ||= workerEngine(Elk)
+      .then((engine) =>
+        cachedEngine(
+          engine || new Elk(),
+          DiagramBase.CDN.elk,
+          engine && droppableEngine(Elk, engine),
+        ),
+      )
+      .catch((error) => {
+        sharedEngine = null;
+        throw error;
+      });
     return sharedEngine;
   }
 
   class ElkCanvas extends DiagramBase {
     static SVG_NS = SVG_NS;
     static TYPE_SHAPES = TYPE_SHAPES;
+
+    // Whether every level of `graph` is within what NETWORK_SIMPLEX node
+    // placement takes.
+    static fitsCompactPlacement(graph) {
+      return busiestLevel(graph) <= LEVEL_PLACEMENT_LIMIT;
+    }
 
     constructor(container, options = {}) {
       super(container, options);
