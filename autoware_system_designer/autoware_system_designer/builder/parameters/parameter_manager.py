@@ -18,6 +18,11 @@ import re
 from typing import TYPE_CHECKING, Any, Collection, Dict, List, Optional
 
 from autoware_system_designer.builder.parameters.debug_switch import debug_switch
+from autoware_system_designer.builder.parameters.param_file import (
+    existing_parameter_file,
+    flatten_parameters,
+    wildcard_parameters,
+)
 from autoware_system_designer.builder.parameters.parameter_resolver import VAR_PATTERN
 from autoware_system_designer.common.exceptions import ParameterConfigurationError, ValidationError
 from autoware_system_designer.common.parameter_types import (
@@ -924,27 +929,6 @@ class ParameterManager:
 
         return resolved
 
-    def _flatten_parameters(self, params: Dict[str, Any], parent_key: str = "", separator: str = ".") -> Dict[str, Any]:
-        """Flatten nested dictionary into dot-separated keys.
-
-        Args:
-            params: The dictionary to flatten
-            parent_key: Key prefix for recursion
-            separator: Separator for keys
-
-        Returns:
-            Dict with flattened keys
-        """
-        items = {}
-        for k, v in params.items():
-            new_key = f"{parent_key}{separator}{k}" if parent_key else k
-
-            if isinstance(v, dict):
-                items.update(self._flatten_parameters(v, new_key, separator))
-            else:
-                items[new_key] = v
-        return items
-
     def _resolve_existing_parameter_file_path(
         self,
         file_path: str,
@@ -971,14 +955,9 @@ class ParameterManager:
             )
             return None
 
-        if os.path.exists(resolved_path):
-            return resolved_path
-
-        # Install share not populated yet: the same file in the package source.
-        candidate = config_registry.source_counterpart(resolved_path)
-        if candidate and os.path.exists(candidate):
-            logger.debug(f"Resolved parameter file in the package source: {candidate}")
-            return candidate
+        existing = existing_parameter_file(resolved_path, config_registry)
+        if existing:
+            return existing
 
         logger.warning(f"Parameter file not found: {resolved_path}{format_source(source)}")
         return None
@@ -1019,13 +998,11 @@ class ParameterManager:
             if not data:
                 return
 
-            # Simplified contract: parameter files target only '/**'.
-            global_section = data.get("/**") if isinstance(data, dict) else None
-            ros_params = global_section.get("ros__parameters") if isinstance(global_section, dict) else None
+            ros_params = wildcard_parameters(data)
             if not ros_params:
                 return
 
-            flattened_params = self._flatten_parameters(ros_params)
+            flattened_params = flatten_parameters(ros_params)
             effective_type = parameter_type or (
                 ParameterType.OVERRIDE_FILE if is_override else ParameterType.DEFAULT_FILE
             )

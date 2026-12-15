@@ -20,6 +20,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Set
 
+from autoware_system_designer.builder.parameters.param_file import flatten_parameters, node_parameter_sections
 from autoware_system_designer.common.source_location import SourceLocation, format_source
 from autoware_system_designer.parser.yaml_parser import yaml_parser
 
@@ -538,12 +539,9 @@ class ParameterResolver:
                 if not data:
                     continue
 
-                # Iterate through nodes in the yaml (standard ROS 2 param file structure)
-                for node_name, node_data in data.items():
-                    if isinstance(node_data, dict) and "ros__parameters" in node_data:
-                        params = node_data["ros__parameters"]
-                        flattened = self._flatten_parameters(params, parent_key=prefix)
-                        variables_to_add.update(flattened)
+                for params in node_parameter_sections(data):
+                    flattened = flatten_parameters(params, parent_key=prefix)
+                    variables_to_add.update({name: str(value) for name, value in flattened.items()})
 
             except Exception as e:
                 logger.warning(
@@ -555,24 +553,3 @@ class ParameterResolver:
             if k not in self.variable_map or not self.variable_map[k]:
                 self.variable_map[k] = v
                 logger.debug(f"Added/Updated system variable file parameter default: {k}={v}")
-
-    def _flatten_parameters(self, params: Dict[str, Any], parent_key: str = "", separator: str = ".") -> Dict[str, str]:
-        """Flatten nested dictionary into dot-separated keys.
-
-        Args:
-            params: Dictionary to flatten
-            parent_key: Key prefix from parent levels
-            separator: Separator for keys
-
-        Returns:
-            Flattened dictionary with string values
-        """
-        items = {}
-        for k, v in params.items():
-            new_key = f"{parent_key}{separator}{k}" if parent_key else k
-
-            if isinstance(v, dict):
-                items.update(self._flatten_parameters(v, new_key, separator))
-            else:
-                items[new_key] = str(v)
-        return items
