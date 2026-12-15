@@ -152,6 +152,7 @@ def node(path: str, *, in_ports=(), out_ports=(), events=(), state="single_node"
         "namespace": namespace or "/",
         "path": path,
         "entity_type": "node",
+        "launched": True,
         "in_ports": list(in_ports),
         "out_ports": list(out_ports),
         "events": list(events),
@@ -161,7 +162,7 @@ def node(path: str, *, in_ports=(), out_ports=(), events=(), state="single_node"
 
 def system(children: list[dict], *, mode="Test", source_file=None) -> dict:
     return {
-        "schema_version": "1.1",
+        "schema_version": "2.0",
         "metadata": {"system_name": "Test", "mode": mode},
         "data": {
             "name": "root",

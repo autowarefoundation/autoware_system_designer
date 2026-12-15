@@ -38,7 +38,7 @@ from typing import Any, Dict
 #      bridge topic or service carrying debug connections only carries `debug: true`.
 # 1.7: metadata lists the `observations` of the observer nodes: the topics each subscribes and the
 #      parameters delivering them; an observation input carries `observed: true`.
-SCHEMA_VERSION = "1.7"
+SCHEMA_VERSION = "2.0"
 
 # Serialized record shapes (JSON objects), keyed as written by model.serde.
 EventData = Dict[str, Any]

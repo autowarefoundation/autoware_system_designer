@@ -25,6 +25,7 @@
           }
         ],
         "in_ports": [],
+        "launched": true,
         "launcher": {
           "args": "",
           "executable": "imu_source_node",
@@ -120,6 +121,7 @@
           }
         ],
         "in_ports": [],
+        "launched": true,
         "launcher": {
           "args": "",
           "executable": "lidar_source_node",
@@ -343,6 +345,7 @@
             "unique_id": "id_7827c31ff2433865"
           }
         ],
+        "launched": true,
         "launcher": {
           "args": "",
           "executable": "corrector_node",
@@ -621,5 +624,5 @@
     "mode": "default",
     "system_name": "Queued"
   },
-  "schema_version": "1.7"
+  "schema_version": "2.0"
 }

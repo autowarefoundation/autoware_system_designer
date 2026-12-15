@@ -271,7 +271,12 @@ def test_interface_argument_left_set_by_an_unscoped_component_is_rejected(tmp_pa
     def component(name, packages):
         port = {"name": "status", "role": "publisher", "topic": f"/{name}/status"}
         nodes = [
-            {"entity_type": "node", "name": f"n{i}", "launcher": {"package": package, "ports": [port]}}
+            {
+                "entity_type": "node",
+                "name": f"n{i}",
+                "launched": True,
+                "launcher": {"package": package, "ports": [port]},
+            }
             for i, package in enumerate(packages)
         ]
         return {"entity_type": "module", "name": name, "children": nodes, "out_ports": [port]}

@@ -103,7 +103,7 @@
     ports.forEach((port) => {
       const entry = element("div", "port-entry");
       entry.appendChild(element("div", "port-name", port.name || "Unnamed"));
-      const type = port.msg_type || port.type || "";
+      const type = port.msg_type || "";
       if (type) entry.appendChild(element("div", "port-type", type));
       group.appendChild(entry);
     });

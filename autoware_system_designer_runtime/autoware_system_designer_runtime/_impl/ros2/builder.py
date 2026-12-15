@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from ...run_log import member_dir_name
+from ...structure import is_launched
 from ..core.config import ActorConfig
 from ..core.coordinator import Coordinator, CoordinatorBuilder, _MemberEntry
 from ..core.regular_actor import NodeSpec
@@ -49,7 +50,7 @@ def collect_nodes(entity: Mapping[str, Any], *, ecu: Optional[str] = None) -> li
 
 
 def _collect(entity: Mapping[str, Any], out: list[dict[str, Any]], ecu: Optional[str]) -> None:
-    if entity.get("entity_type") == "node" and entity.get("launcher"):
+    if is_launched(entity):
         if ecu is None or entity.get("compute_unit") == ecu:
             out.append(
                 {

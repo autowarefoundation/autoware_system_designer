@@ -7,6 +7,7 @@
         "entity_type": "node",
         "events": [],
         "in_ports": [],
+        "launched": true,
         "launcher": {
           "args": "",
           "launch_state": "ros2_launch_file",
@@ -75,6 +76,7 @@
               }
             ],
             "in_ports": [],
+            "launched": true,
             "launcher": {
               "args": "",
               "launch_state": "ros2_launch_file",
@@ -237,6 +239,7 @@
                 "unique_id": "id_94e6462675662c6a"
               }
             ],
+            "launched": true,
             "launcher": {
               "args": "",
               "executable": "can_user_node",
@@ -394,5 +397,5 @@
     "mode": "default",
     "system_name": "Nested"
   },
-  "schema_version": "1.7"
+  "schema_version": "2.0"
 }

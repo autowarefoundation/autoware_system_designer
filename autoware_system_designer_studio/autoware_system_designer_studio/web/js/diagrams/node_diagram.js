@@ -1028,13 +1028,7 @@
 
     getContainerTarget(data) {
       if (!data) return "";
-      return (
-        data.container_target ||
-        data.launch?.container_target ||
-        data.launch_config?.container_target ||
-        data.launcher?.container_target ||
-        ""
-      );
+      return data.launcher?.container_target || "";
     }
 
     _injectRemapHub(rootNode) {

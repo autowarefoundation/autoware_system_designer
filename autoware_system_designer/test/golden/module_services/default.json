@@ -27,6 +27,7 @@
               }
             ],
             "in_ports": [],
+            "launched": true,
             "launcher": {
               "args": "",
               "executable": "provider_node",
@@ -335,6 +336,7 @@
                 "unique_id": "id_cd63ec35f995fecc"
               }
             ],
+            "launched": true,
             "launcher": {
               "args": "",
               "executable": "consumer_node",
@@ -1151,6 +1153,7 @@
             "unique_id": "id_43a940fd98d50ec8"
           }
         ],
+        "launched": true,
         "launcher": {
           "args": "",
           "executable": "consumer_node",
@@ -1452,5 +1455,5 @@
     "mode": "default",
     "system_name": "Hub"
   },
-  "schema_version": "1.7"
+  "schema_version": "2.0"
 }

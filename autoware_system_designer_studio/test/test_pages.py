@@ -237,7 +237,7 @@ def _subsystem(install):
     """A subsystem export beside the system of the install tree."""
     export = install / PKG / "share" / PKG / "exports" / SUBSYSTEM
     (export / "system_structure").mkdir(parents=True)
-    structure = {"schema_version": "1.2", "metadata": {"compute_units": []}, "data": {"path": "/", "in_ports": []}}
+    structure = {"schema_version": "2.0", "metadata": {"compute_units": []}, "data": {"path": "/", "in_ports": []}}
     (export / "system_structure" / "default.json").write_text(json.dumps(structure))
     manifest = {
         "kind": "subsystem",

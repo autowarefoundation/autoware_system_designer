@@ -102,7 +102,7 @@ from ._impl.replay.scope import (
 )
 from ._impl.replay.verdict import Verdict, compare_outputs, digest, group_by_topic, ros_deserialize
 from ._impl.ros2.common.substitutions import bind_variables
-from .export_tree import read_manifest, resolve_structure_paths
+from .export_tree import read_manifest
 from .replay_record import (
     BOUNDARY_FILE,
     EXIT_DIFFERS,
@@ -121,6 +121,7 @@ from .replay_record import (
 )
 from .run_log import LOG_BASE, REPLAY_LOGS, member_dir_name, tail_lines, write_run_manifest
 from .special_topics import special_topics
+from .structure import load_structure
 from .system_runner import (
     bind_deploy_arguments,
     deploy_arguments,
@@ -403,9 +404,7 @@ def _prepare(json_path: str, options: ReplayOptions) -> _Plan:
     try:
         config = ReplayConfig.load(options.config)
         config.driver.update(options.driver)
-        with open(json_path) as handle:
-            payload = json.load(handle)
-        payload = resolve_structure_paths(payload, json_path)
+        payload = load_structure(json_path)
         payload = bind_deploy_arguments(payload, json_path, deploy=options.deploy, overrides=options.arguments)
         add_external_containers(payload["data"], _external_containers(json_path, options))
         patterns = list(options.scope) + [p for p in config.scope if p not in options.scope]

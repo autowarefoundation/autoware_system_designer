@@ -97,7 +97,8 @@ def collect_instance_data(instance: "Instance") -> InstanceData:
         data["package"] = instance.launch_manager.package_name
         data["parameter_files_all"] = _collect_parameter_files(instance)
         # A design-only node is launched outside the design; it and a debug node the debug level
-        # turns off carry no launcher.
+        # turns off are not launched and carry no launcher.
+        data["launched"] = bool(instance.launched)
         if instance.design_only:
             data["design_only"] = True
         elif instance.launched:

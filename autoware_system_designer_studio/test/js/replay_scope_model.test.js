@@ -44,6 +44,7 @@ function node(nodePath, inPorts, outPorts, launcher = {}) {
   const segments = nodePath.split("/").filter(Boolean);
   return {
     entity_type: "node",
+    launched: true,
     name: segments[segments.length - 1],
     namespace: `/${segments.slice(0, -1).join("/")}`,
     path: nodePath,

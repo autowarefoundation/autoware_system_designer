@@ -25,6 +25,7 @@
           }
         ],
         "in_ports": [],
+        "launched": true,
         "launcher": {
           "args": "",
           "executable": "talker_node",
@@ -180,5 +181,5 @@
     "mode": "default",
     "system_name": "Fleet"
   },
-  "schema_version": "1.7"
+  "schema_version": "2.0"
 }

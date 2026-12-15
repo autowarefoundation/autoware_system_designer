@@ -27,7 +27,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from ...special_topics import special_topics
-from ..measure.node_graph import NodeGraph, NodeInfo, is_topic_port, resolve_topic, walk_entities
+from ...structure import is_launched, launched_nodes
+from ..measure.node_graph import NodeGraph, NodeInfo, is_topic_port, resolve_topic
 from ..ros2.common.namespace import node_fqn
 from .middleware import replay_middleware
 
@@ -107,17 +108,8 @@ class Boundary:
         }
 
 
-def _launched_nodes(data: Mapping[str, Any], ecu: Optional[str]) -> Iterable[Mapping[str, Any]]:
-    for entity in walk_entities(data):
-        if entity.get("entity_type") != "node" or not entity.get("launcher"):
-            continue
-        if ecu is not None and entity.get("compute_unit") != ecu:
-            continue
-        yield entity
-
-
 def _entity_path(entity: Mapping[str, Any]) -> str:
-    return entity.get("path") or node_fqn(entity.get("name", ""), entity.get("namespace"))
+    return entity["path"]
 
 
 def _entity_key(entity: Mapping[str, Any]) -> str:
@@ -142,7 +134,7 @@ def add_external_containers(data: dict[str, Any], containers: Iterable[Mapping[s
     A container is added when a composable node loads into it; those nodes then target its FQN.
     """
     composables = [
-        entity for entity in _launched_nodes(data, None) if entity["launcher"].get("launch_state") == "composable_node"
+        entity for entity in launched_nodes(data, None) if entity["launcher"].get("launch_state") == "composable_node"
     ]
     for container in containers:
         target = str(container.get("name") or "")
@@ -160,6 +152,7 @@ def add_external_containers(data: dict[str, Any], containers: Iterable[Mapping[s
                 "name": name,
                 "unique_id": f"external_container:{fqn}",
                 "entity_type": "node",
+                "launched": True,
                 "namespace": namespace or "/",
                 "path": fqn,
                 "compute_unit": members[0].get("compute_unit", ""),
@@ -184,7 +177,7 @@ def select_scope(data: Mapping[str, Any], patterns: Sequence[str], *, ecu: Optio
     """The nodes at or under each of *patterns*, or named by one; every pattern must select at least one."""
     if not patterns:
         raise ScopeError("no scope given")
-    entities = list(_launched_nodes(data, ecu))
+    entities = list(launched_nodes(data, ecu))
     nodes: list[str] = []
     targets: set[str] = set()
     for pattern in patterns:
@@ -221,7 +214,7 @@ def replay_structure(data: Mapping[str, Any], scope: Scope) -> dict[str, Any]:
 
     def reduce(entity: Mapping[str, Any]) -> Optional[dict[str, Any]]:
         children = [child for child in (reduce(c) for c in entity.get("children", [])) if child is not None]
-        is_node = entity.get("entity_type") == "node" and bool(entity.get("launcher"))
+        is_node = is_launched(entity)
         if is_node and _entity_path(entity) not in keep:
             return None
         if not is_node and not children and entity.get("entity_type") != "system":
@@ -262,7 +255,7 @@ def _service_ports(entity: Mapping[str, Any]) -> Iterable[tuple[str, str, str]]:
 def compute_boundary(data: Mapping[str, Any], scope: Scope, *, ecu: Optional[str] = None) -> Boundary:
     """Where the scope meets the rest of the system. *ecu* limits the scope only: a publisher on
     another compute unit is still a publisher outside the scope."""
-    graph = NodeGraph.from_system_structure({"data": data} if "data" not in data else data)
+    graph = NodeGraph.from_system_structure(data)
     inside = set(scope.nodes)
     scoped: list[NodeInfo] = [graph.nodes[path] for path in scope.nodes if path in graph.nodes]
 
@@ -315,9 +308,9 @@ def compute_boundary(data: Mapping[str, Any], scope: Scope, *, ecu: Optional[str
     boundary.inputs = sorted(inputs.values(), key=lambda e: e.topic)
     boundary.outputs = sorted(outputs.values(), key=lambda e: e.topic)
 
-    structure = data.get("data", data)
+    structure = data["data"]
     ports: dict[str, list[tuple[str, str, str]]] = {}
-    for entity in _launched_nodes(structure, None):
+    for entity in launched_nodes(structure, None):
         ports[_entity_path(entity)] = list(_service_ports(entity))
     for path in scope.nodes:
         for name, srv_type, role in ports.get(path, []):
@@ -334,7 +327,7 @@ def scope_node_fqns(data: Mapping[str, Any], scope: Scope) -> dict[str, str]:
     """ROS name of each scope member that is one ROS node, by design path; launch files have none."""
     members = set(scope.members)
     names: dict[str, str] = {}
-    for entity in _launched_nodes(data.get("data", data), None):
+    for entity in launched_nodes(data["data"], None):
         path = _entity_path(entity)
         if path in members and entity["launcher"].get("launch_state") != "ros2_launch_file":
             names[path] = node_fqn(entity.get("name", ""), entity.get("namespace"))
@@ -346,7 +339,7 @@ def scope_launch_files(data: Mapping[str, Any], scope: Scope) -> set[str]:
     members = set(scope.members)
     return {
         _entity_path(entity)
-        for entity in _launched_nodes(data.get("data", data), None)
+        for entity in launched_nodes(data["data"], None)
         if _entity_path(entity) in members and entity["launcher"].get("launch_state") == "ros2_launch_file"
     }
 
@@ -355,7 +348,7 @@ def unconnected_ports(data: Mapping[str, Any], scope: Scope) -> dict[str, set[st
     """Topic names the scope's nodes use for ports the design leaves unconnected, by ROS node name."""
     members = set(scope.members)
     found: dict[str, set[str]] = {}
-    for entity in _launched_nodes(data.get("data", data), None):
+    for entity in launched_nodes(data["data"], None):
         if _entity_path(entity) not in members:
             continue
         fqn = node_fqn(entity.get("name", ""), entity.get("namespace"))

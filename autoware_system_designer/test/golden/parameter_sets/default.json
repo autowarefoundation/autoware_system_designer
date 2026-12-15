@@ -25,6 +25,7 @@
           }
         ],
         "in_ports": [],
+        "launched": true,
         "launcher": {
           "args": "",
           "executable": "feeder_node",
@@ -186,6 +187,7 @@
                 "unique_id": "id_63ab045c521e3470"
               }
             ],
+            "launched": true,
             "launcher": {
               "args": "",
               "executable": "worker_node",
@@ -335,6 +337,7 @@
                 "unique_id": "id_a31b807e35cc996c"
               }
             ],
+            "launched": true,
             "launcher": {
               "args": "",
               "executable": "worker_node",
@@ -747,5 +750,5 @@
     "mode": "default",
     "system_name": "Tuned"
   },
-  "schema_version": "1.7"
+  "schema_version": "2.0"
 }

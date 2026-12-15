@@ -61,6 +61,7 @@ def test_populated_list_param_is_rendered(tmp_path):
 def _single_node(path, value):
     return {
         "entity_type": "node",
+        "launched": True,
         "name": "gate",
         "path": path,
         "launcher": {"launch_state": "single_node", "package": "pkg", "executable": "gate"},
@@ -77,6 +78,7 @@ def test_members_sharing_a_directory_are_rejected(tmp_path):
 def _container(**launcher):
     return {
         "entity_type": "node",
+        "launched": True,
         "name": "solo_container",
         "namespace": "/",
         "path": "/solo_container",

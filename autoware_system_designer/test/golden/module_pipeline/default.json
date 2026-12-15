@@ -25,6 +25,7 @@
           }
         ],
         "in_ports": [],
+        "launched": true,
         "launcher": {
           "args": "",
           "executable": "source_node",
@@ -171,6 +172,7 @@
                 "unique_id": "id_c4b21ed742016d26"
               }
             ],
+            "launched": true,
             "launcher": {
               "args": "",
               "container_target": "/perception/pipeline/perception_container",
@@ -355,6 +357,7 @@
                 "unique_id": "id_322c582a8701f017"
               }
             ],
+            "launched": true,
             "launcher": {
               "args": "",
               "container_target": "/perception/pipeline/perception_container",
@@ -585,6 +588,7 @@
                 "unique_id": "id_5ca16973dbf6225f"
               }
             ],
+            "launched": true,
             "launcher": {
               "args": "",
               "container_target": "/perception/pipeline/perception_container",
@@ -1277,6 +1281,7 @@
             "unique_id": "id_479e63bffcf97b31"
           }
         ],
+        "launched": true,
         "launcher": {
           "args": "",
           "executable": "sink_node",
@@ -1311,6 +1316,7 @@
         "entity_type": "node",
         "events": [],
         "in_ports": [],
+        "launched": true,
         "launcher": {
           "args": "",
           "container_components": [
@@ -1535,5 +1541,5 @@
     "mode": "default",
     "system_name": "Chain"
   },
-  "schema_version": "1.7"
+  "schema_version": "2.0"
 }

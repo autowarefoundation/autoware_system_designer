@@ -25,6 +25,7 @@
           }
         ],
         "in_ports": [],
+        "launched": true,
         "launcher": {
           "args": "",
           "executable": "sensor_real_node",
@@ -179,6 +180,7 @@
             "unique_id": "id_b6a70d0602b75ceb"
           }
         ],
+        "launched": true,
         "launcher": {
           "args": "",
           "executable": "consumer_node",
@@ -328,5 +330,5 @@
     "mode": "default",
     "system_name": "VehicleY"
   },
-  "schema_version": "1.7"
+  "schema_version": "2.0"
 }

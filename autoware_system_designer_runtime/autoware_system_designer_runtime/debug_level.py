@@ -90,6 +90,7 @@ def _drop_debug_nodes(nodes: List[Dict[str, Any]]) -> None:
             launcher.get("launch_state") == "node_container" and held and all(m.get("debug") for m in held)
         ):
             del node["launcher"]
+            node["launched"] = False
 
 
 def _drop_debug_bridging(data: Dict[str, Any], nodes: List[Dict[str, Any]], json_path: Path, out_dir: Path) -> None:

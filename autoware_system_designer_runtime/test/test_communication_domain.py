@@ -27,7 +27,13 @@ VARIABLE = "DOMAIN_VARIABLE"
 
 
 def _node(name, unit):
-    return {"entity_type": "node", "name": name, "compute_unit": unit, "launcher": {"launch_state": "single_node"}}
+    return {
+        "entity_type": "node",
+        "launched": True,
+        "name": name,
+        "compute_unit": unit,
+        "launcher": {"launch_state": "single_node"},
+    }
 
 
 def _structure(units, nodes):

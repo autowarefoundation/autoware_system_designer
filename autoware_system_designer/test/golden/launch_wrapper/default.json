@@ -25,6 +25,7 @@
           }
         ],
         "in_ports": [],
+        "launched": true,
         "launcher": {
           "args": "",
           "launch_state": "ros2_launch_file",
@@ -179,6 +180,7 @@
             "unique_id": "id_0f747866032a06a9"
           }
         ],
+        "launched": true,
         "launcher": {
           "args": "",
           "executable": "map_user_node",
@@ -314,5 +316,5 @@
     "mode": "default",
     "system_name": "Wrapped"
   },
-  "schema_version": "1.7"
+  "schema_version": "2.0"
 }

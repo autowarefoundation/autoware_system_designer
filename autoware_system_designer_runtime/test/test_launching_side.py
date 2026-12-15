@@ -53,6 +53,7 @@ def _node(path, state="single_node", **launcher):
     return {
         "name": name,
         "entity_type": "node",
+        "launched": True,
         "namespace": namespace or "/",
         "path": path,
         "compute_unit": UNIT,

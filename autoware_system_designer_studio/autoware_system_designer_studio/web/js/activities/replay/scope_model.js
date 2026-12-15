@@ -57,7 +57,7 @@
   function nodes(root) {
     const list = [];
     const walk = (entity) => {
-      if (entity.entity_type === "node" && entity.launcher) {
+      if (entity.entity_type === "node" && entity.launched) {
         const path = entity.path || fqn(entity);
         const node = {
           path,

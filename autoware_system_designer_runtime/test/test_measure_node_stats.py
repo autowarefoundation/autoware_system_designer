@@ -191,6 +191,7 @@ def test_a_node_owning_only_lifecycle_endpoints_is_not_initialized(tmp_path):
         "namespace": "/",
         "path": "/g",
         "entity_type": "node",
+        "launched": True,
         "in_ports": [],
         "out_ports": [
             {

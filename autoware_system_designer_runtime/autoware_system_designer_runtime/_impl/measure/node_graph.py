@@ -22,9 +22,10 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Mapping, Optional
 
 from ...special_topics import special_topics
+from ...structure import launched_nodes
 from ..ros2.common.namespace import node_fqn
 
 logger = logging.getLogger(__name__)
@@ -150,16 +151,12 @@ class NodeGraph:
     @classmethod
     def from_system_structure(cls, payload: Mapping[str, Any], *, ecu: Optional[str] = None) -> "NodeGraph":
         graph = cls()
-        data = payload.get("data", payload)
-        meta = payload.get("metadata", {}) if "data" in payload else {}
+        data = payload["data"]
+        meta = payload.get("metadata", {})
         graph.mode = meta.get("mode")
         graph.system_name = meta.get("system_name")
         graph.source_file = data.get("source_file")
-        for entity in walk_entities(data):
-            if entity.get("entity_type") != "node" or not entity.get("launcher"):
-                continue
-            if ecu is not None and entity.get("compute_unit") != ecu:
-                continue
+        for entity in launched_nodes(data, ecu):
             graph._add_node(entity)
         graph._build_links()
         return graph
@@ -168,7 +165,7 @@ class NodeGraph:
         launcher = entity["launcher"]
         name = entity.get("name", "")
         fqn = node_fqn(name, entity.get("namespace"))
-        path = entity.get("path") or fqn
+        path = entity["path"]
         state = launcher.get("launch_state", "")
         if state == "composable_node":
             process_key = launcher.get("container_target") or fqn
@@ -362,9 +359,3 @@ class NodeGraph:
         if port is None:
             return []
         return [node.events[i].name for i in port.process_ids if i in node.events]
-
-
-def walk_entities(entity: Mapping[str, Any]) -> Iterable[Mapping[str, Any]]:
-    yield entity
-    for child in entity.get("children", []):
-        yield from walk_entities(child)

@@ -19,6 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, MutableMapping, Optional
 
+from ...structure import launched_nodes
+
 
 @dataclass(frozen=True)
 class LaunchDomain:
@@ -45,14 +47,6 @@ def unit_domains(structure: Mapping[str, Any]) -> dict[str, LaunchDomain]:
     return domains
 
 
-def _launched_units(entity: Mapping[str, Any], units: set[str]) -> set[str]:
-    if entity.get("entity_type") == "node" and entity.get("launcher"):
-        units.add(entity.get("compute_unit") or "")
-    for child in entity.get("children", []):
-        _launched_units(child, units)
-    return units
-
-
 def launch_domain(structure: Mapping[str, Any], ecu: Optional[str]) -> LaunchDomain:
     """Communication domain the launched nodes run in; empty when their compute units are in none.
 
@@ -62,7 +56,11 @@ def launch_domain(structure: Mapping[str, Any], ecu: Optional[str]) -> LaunchDom
     declared = unit_domains(structure)
     if not declared:
         return LaunchDomain()
-    units = {ecu} if ecu is not None else _launched_units(structure.get("data") or {}, set())
+    units = (
+        {ecu}
+        if ecu is not None
+        else {node.get("compute_unit") or "" for node in launched_nodes(structure.get("data") or {})}
+    )
     domains = {unit: declared.get(unit, LaunchDomain()) for unit in sorted(units)}
     if len(set(domains.values())) > 1:
         listing = ", ".join(f"{unit or '(no unit)'}={domain.name or 'none'}" for unit, domain in domains.items())

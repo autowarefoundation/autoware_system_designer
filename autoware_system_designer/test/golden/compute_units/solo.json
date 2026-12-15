@@ -25,6 +25,7 @@
           }
         ],
         "in_ports": [],
+        "launched": true,
         "launcher": {
           "args": "",
           "executable": "talker_node",
@@ -180,6 +181,7 @@
             "unique_id": "id_12b449e1df45f8cc"
           }
         ],
+        "launched": true,
         "launcher": {
           "args": "",
           "executable": "listener_node",
@@ -335,5 +337,5 @@
     "mode": "solo",
     "system_name": "Multi"
   },
-  "schema_version": "1.7"
+  "schema_version": "2.0"
 }
