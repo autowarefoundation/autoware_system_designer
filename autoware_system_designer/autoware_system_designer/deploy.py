@@ -23,8 +23,9 @@ import copy
 import logging
 import os
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from autoware_system_designer.artifacts import BuildArtifacts, deploy_argument_names, save_artifacts_manifest
 from autoware_system_designer.builder.component_subsystems import component_subsystem_files
@@ -66,6 +67,26 @@ logger = logging.getLogger(__name__)
 EE_ARCHITECTURE_SUFFIX = ".ee_architecture"
 
 
+@dataclass
+class ModeBuildResult:
+    """Outcome of building one mode of a system."""
+
+    mode_key: str
+    # System configuration with the mode applied, as the build resolved it.
+    system_config: Optional[SystemConfig] = None
+    instance: Optional[DeploymentInstance] = None
+    # Exported system structure payload.
+    structure: Dict[str, Any] = field(default_factory=dict)
+    # Compute units the mode gets launchers for.
+    launch_units: List[str] = field(default_factory=list)
+    # Stage snapshots saved while the instance was populated, by step.
+    snapshots: Dict[str, Any] = field(default_factory=dict)
+    # $(var ...) references reaching a launcher that name no variable or argument, with their locations.
+    undefined_variables: Dict[str, List[str]] = field(default_factory=dict)
+    # Values holding $(command ...), by source location.
+    command_uses: Dict[str, str] = field(default_factory=dict)
+
+
 class DeploymentBuilder:
     """Parse the workspace, build every mode, and export the system structure."""
 
@@ -84,6 +105,8 @@ class DeploymentBuilder:
         self._command_uses: Dict[str, str] = {}
         # Built system structure of each mode.
         self._structures: Dict[str, Dict[str, Any]] = {}
+        # System configuration each mode was built from.
+        self._mode_configs: Dict[str, SystemConfig] = {}
 
     def build(self) -> BuildArtifacts:
         try:
@@ -388,31 +411,32 @@ class DeploymentBuilder:
 
         return snapshot_callback
 
-    def _build_mode_instance(
-        self,
-        mode_name: str,
-        mode_system_config: SystemConfig,
-        artifacts: BuildArtifacts,
-    ) -> Tuple[str, DeploymentInstance, Dict[str, Any]]:
-        """Populate one mode's DeploymentInstance from its SystemConfig."""
+    def _build_mode(self, mode_name: str, system_config: SystemConfig, artifacts: BuildArtifacts) -> "ModeBuildResult":
+        """Build one mode of the system and export its system structure."""
+        result = ModeBuildResult(mode_key=mode_name if mode_name else artifacts.default_mode)
+        result.system_config = apply_mode_configuration(system_config, mode_name)
         mode_suffix = f"_{mode_name}" if mode_name else ""
-        instance_name = f"{artifacts.name}{mode_suffix}"
-        deploy_instance = DeploymentInstance(instance_name)
-
-        snapshot_store: Dict[str, Any] = {}
-        mode_key = mode_name if mode_name else artifacts.default_mode
-
-        snapshot_callback = self._create_snapshot_callback(mode_key, deploy_instance, artifacts, snapshot_store)
-
-        deploy_instance.set_system(
-            mode_system_config,
+        instance = DeploymentInstance(f"{artifacts.name}{mode_suffix}")
+        result.instance = instance
+        instance.set_system(
+            result.system_config,
             self.config_registry,
             package_paths=self._package_paths,
-            snapshot_callback=snapshot_callback,
-            domain_bridge_config_dir=self._domain_bridge_config_dir(artifacts, mode_key),
+            snapshot_callback=self._create_snapshot_callback(result.mode_key, instance, artifacts, result.snapshots),
+            domain_bridge_config_dir=self._domain_bridge_config_dir(artifacts, result.mode_key),
         )
-
-        return mode_key, deploy_instance, snapshot_store
+        result.structure = self._export_mode_structure(result.mode_key, instance, artifacts)
+        # A subsystem is launched through its entry launch file; it has no unit launchers.
+        if artifacts.kind != KIND_SUBSYSTEM:
+            result.launch_units = launcher_compute_units(*extract_system_structure_data(result.structure))
+        resolver = instance.parameter_resolver
+        result.command_uses = dict(resolver.command_uses) if resolver else {}
+        undefined = resolver.undefined_variables if resolver else {}
+        if undefined:
+            # A reference overridden before it reaches a launcher binds nothing at launch time.
+            launched = launcher_var_names(result.structure)
+            result.undefined_variables = {name: locations for name, locations in undefined.items() if name in launched}
+        return result
 
     @staticmethod
     def _domain_bridge_config_dir(artifacts: BuildArtifacts, mode_key: str) -> str:
@@ -441,49 +465,12 @@ class DeploymentBuilder:
 
         for mode_name in mode_names:
             mode_key = mode_name if mode_name else default_mode
-            snapshot_store: Dict[str, Any] = {}
+            result = ModeBuildResult(mode_key=mode_key)
             try:
-                mode_system_config = apply_mode_configuration(system_config, mode_name)
-                mode_key, deploy_instance, snapshot_store = self._build_mode_instance(
-                    mode_name, mode_system_config, artifacts
-                )
-                structure_payload = self._export_mode_structure(mode_key, deploy_instance, artifacts)
-                self._structures[mode_key] = structure_payload["data"]
-                if deploy_instance.domain_bridges.issues:
-                    self._domain_bridge_issues[mode_key] = deploy_instance.domain_bridges.issues
-                for unit, domain in deploy_instance.defaulted_compute_units.items():
-                    self._defaulted_compute_units.setdefault(unit, domain)
-                resolver = deploy_instance.parameter_resolver
-                for location, value in (resolver.command_uses if resolver else {}).items():
-                    self._command_uses.setdefault(location, value)
-                undefined = resolver.undefined_variables if resolver else {}
-                if undefined:
-                    # A reference overridden before it reaches a launcher binds nothing at launch time.
-                    launched = launcher_var_names(structure_payload)
-                    reached = {name: locations for name, locations in undefined.items() if name in launched}
-                    if reached:
-                        self._undefined_variables[mode_key] = reached
-
-                # A subsystem is launched through its entry launch file; it has no unit launchers.
-                launch_units = (
-                    []
-                    if artifacts.kind == KIND_SUBSYSTEM
-                    else launcher_compute_units(*extract_system_structure_data(structure_payload))
-                )
-                if artifacts.subsystem is not None:
-                    artifacts.subsystem.setdefault("external_containers", external_containers(deploy_instance))
-                else:
-                    self._derive_component_subsystems(
-                        mode_key, mode_system_config, deploy_instance, artifacts, launch_units
-                    )
-                artifacts.mode_keys.append(mode_key)
-                artifacts.launch_units[mode_key] = launch_units
-                artifacts.debug_levels[mode_key] = deploy_instance.debug_level
+                result = self._build_mode(mode_name, system_config, artifacts)
+                self._collect_mode_result(result, artifacts)
                 logger.info(f"Successfully built deployment instance for mode: {mode_key}")
-                artifacts.system_structure_snapshots[mode_key] = snapshot_store
-
             except Exception as e:
-                artifacts.system_structure_snapshots[mode_key] = snapshot_store
                 default_note = " (default)" if mode_key == default_mode else ""
                 system_path = getattr(system_config, "file_path", None)
                 source = SourceLocation(file_path=Path(system_path)) if system_path else None
@@ -493,6 +480,29 @@ class DeploymentBuilder:
                 if error is e:
                     raise
                 raise error from e
+            finally:
+                artifacts.system_structure_snapshots[mode_key] = result.snapshots
+
+    def _collect_mode_result(self, result: "ModeBuildResult", artifacts: BuildArtifacts) -> None:
+        """Add the outcome of one built mode to the artifacts and to the diagnostics reported over every mode."""
+        mode_key, instance = result.mode_key, result.instance
+        self._mode_configs[mode_key] = result.system_config
+        self._structures[mode_key] = result.structure["data"]
+        if instance.domain_bridges.issues:
+            self._domain_bridge_issues[mode_key] = instance.domain_bridges.issues
+        for unit, domain in instance.defaulted_compute_units.items():
+            self._defaulted_compute_units.setdefault(unit, domain)
+        for location, value in result.command_uses.items():
+            self._command_uses.setdefault(location, value)
+        if result.undefined_variables:
+            self._undefined_variables[mode_key] = result.undefined_variables
+        if artifacts.subsystem is not None:
+            artifacts.subsystem.setdefault("external_containers", external_containers(instance))
+        else:
+            self._derive_component_subsystems(mode_key, result.system_config, instance, artifacts, result.launch_units)
+        artifacts.mode_keys.append(mode_key)
+        artifacts.launch_units[mode_key] = result.launch_units
+        artifacts.debug_levels[mode_key] = instance.debug_level
 
     def _derive_component_subsystems(
         self,
