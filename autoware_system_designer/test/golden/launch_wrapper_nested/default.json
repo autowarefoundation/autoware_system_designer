@@ -127,7 +127,6 @@
                   "warn_rate": null
                 },
                 "is_global": false,
-                "is_outward": true,
                 "is_remapped": false,
                 "message_type": "can_msgs/msg/Frame",
                 "name": "frames",
@@ -204,7 +203,6 @@
                   "warn_rate": null
                 },
                 "is_global": false,
-                "is_outward": true,
                 "is_remapped": false,
                 "message_type": "can_msgs/msg/Frame",
                 "name": "frames",
@@ -251,76 +249,10 @@
         "in_ports": [],
         "links": [
           {
-            "from_port": {
-              "connected_ids": [
-                "id_94e6462675662c6a"
-              ],
-              "event": {
-                "action_ids": [
-                  "id_94e6462675662c6a"
-                ],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": 100.0,
-                "latch_ids": [],
-                "name": "output_frames",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [
-                  "id_c886d2e492742e02"
-                ],
-                "type": "to_output",
-                "unique_id": "id_1ab9ba4cff572ddb",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": false,
-              "is_remapped": false,
-              "message_type": "can_msgs/msg/Frame",
-              "name": "frames",
-              "port_path": "/vehicle/can/receiver/output/frames",
-              "remap_target": "~/output/frames",
-              "role": "publisher",
-              "topic": "/vehicle/can/receiver/frames",
-              "unique_id": "id_1ab9ba4cff572ddb"
-            },
-            "message_type": "can_msgs/msg/Frame",
-            "to_port": {
-              "connected_ids": [
-                "id_1ab9ba4cff572ddb"
-              ],
-              "event": {
-                "action_ids": [
-                  "id_c8ef66d8546740ba"
-                ],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": 100.0,
-                "latch_ids": [],
-                "name": "input_frames",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [
-                  "id_1ab9ba4cff572ddb"
-                ],
-                "type": "on_input",
-                "unique_id": "id_94e6462675662c6a",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": false,
-              "is_remapped": false,
-              "message_type": "can_msgs/msg/Frame",
-              "name": "frames",
-              "port_path": "/vehicle/can/user/input/frames",
-              "remap_target": "~/input/frames",
-              "role": "subscriber",
-              "topic": "/vehicle/can/receiver/frames",
-              "unique_id": "id_94e6462675662c6a"
-            },
-            "topic": "/vehicle/can/receiver/frames",
+            "from_outward": false,
+            "from_port_id": "id_1ab9ba4cff572ddb",
+            "to_outward": false,
+            "to_port_id": "id_94e6462675662c6a",
             "unique_id": "id_f38de25daf179042"
           }
         ],

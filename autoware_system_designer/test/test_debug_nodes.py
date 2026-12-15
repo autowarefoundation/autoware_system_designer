@@ -46,6 +46,16 @@ def _ports(entity):
     return {port["name"]: port.get("debug", False) for port in entity["in_ports"] + entity["out_ports"]}
 
 
+def _link_paths(structure, link):
+    """Port paths of the two ends of a link."""
+    paths = {
+        port["unique_id"]: port["port_path"]
+        for entity in _entities(structure["data"]).values()
+        for port in entity["in_ports"] + entity["out_ports"]
+    }
+    return paths[link["from_port_id"]], paths[link["to_port_id"]]
+
+
 def _bridge_topics(run, mode):
     (record,) = run.structure(mode)["metadata"]["domain_bridges"]
     return sorted(topic["topic"] for topic in record["topics"])
@@ -78,9 +88,7 @@ def test_debug_flags_are_exported(run):
     assert "debug" not in entities["/tools"]
     assert _ports(entities["/tools"]) == {"trajectory": True, "score": True}
 
-    links = {
-        (link["from_port"]["port_path"], link["to_port"]["port_path"]): link for link in structure["data"]["links"]
-    }
+    links = {_link_paths(structure, link): link for link in structure["data"]["links"]}
     assert "debug" not in links[("/planner/output/trajectory", "/follower/input/trajectory")]
     assert links[("/planner/output/trajectory", "/viz/input/trajectory")]["debug"] is True
     assert links[("/planner/output/markers", "/viz/input/markers")]["debug"] is True
@@ -116,7 +124,7 @@ def test_debug_level_off_launches_no_debug_node(run):
     assert _ports(entities["/viz"]) == {"trajectory": True, "markers": True, "image": True}
     assert entities["/planner"]["launcher"] and entities["/follower"]["launcher"]
     # No connection links a debug node that is not launched, through a module port neither.
-    links = {(link["from_port"]["port_path"], link["to_port"]["port_path"]) for link in structure["data"]["links"]}
+    links = {_link_paths(structure, link) for link in structure["data"]["links"]}
     assert ("/planner/output/trajectory", "/follower/input/trajectory") in links
     assert not [pair for pair in links if pair[1].startswith(("/viz/", "/tools/"))]
 
@@ -287,10 +295,8 @@ def test_design_only_debug_node_is_linked_and_read(tmp_path):
     run = _run(workspace, tmp_path)
 
     # A design-only debug node runs outside the design; its links and reads follow the debug level.
-    links = {
-        (link["from_port"]["port_path"], link["to_port"]["port_path"])
-        for link in run.structure("default")["data"]["links"]
-    }
+    structure = run.structure("default")
+    links = {_link_paths(structure, link) for link in structure["data"]["links"]}
     assert ("/planner/output/markers", "/viz/input/markers") in links
     assert _parameter(run, "default", "/planner", "publish_markers") == (True, "default")
     path = run.exports_dir / "subsystem" / "default" / "planner.subsystem.yaml"

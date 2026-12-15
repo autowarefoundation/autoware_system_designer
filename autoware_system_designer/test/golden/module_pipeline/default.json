@@ -74,7 +74,6 @@
               "warn_rate": null
             },
             "is_global": false,
-            "is_outward": true,
             "is_remapped": false,
             "message_type": "sensor_msgs/msg/PointCloud2",
             "name": "pointcloud",
@@ -144,7 +143,6 @@
                   "warn_rate": null
                 },
                 "is_global": false,
-                "is_outward": true,
                 "is_remapped": false,
                 "message_type": "sensor_msgs/msg/PointCloud2",
                 "name": "pointcloud",
@@ -215,7 +213,6 @@
                   "warn_rate": null
                 },
                 "is_global": false,
-                "is_outward": true,
                 "is_remapped": false,
                 "message_type": "autoware_perception_msgs/msg/DetectedObjects",
                 "name": "objects",
@@ -305,7 +302,6 @@
                   "warn_rate": null
                 },
                 "is_global": false,
-                "is_outward": true,
                 "is_remapped": false,
                 "message_type": "sensor_msgs/msg/PointCloud2",
                 "name": "pointcloud",
@@ -376,7 +372,6 @@
                   "warn_rate": null
                 },
                 "is_global": false,
-                "is_outward": true,
                 "is_remapped": false,
                 "message_type": "autoware_perception_msgs/msg/DetectedObjects",
                 "name": "objects",
@@ -467,7 +462,6 @@
                   "warn_rate": null
                 },
                 "is_global": false,
-                "is_outward": true,
                 "is_remapped": false,
                 "message_type": "autoware_perception_msgs/msg/DetectedObjects",
                 "name": "objects1",
@@ -501,7 +495,6 @@
                   "warn_rate": null
                 },
                 "is_global": false,
-                "is_outward": true,
                 "is_remapped": false,
                 "message_type": "autoware_perception_msgs/msg/DetectedObjects",
                 "name": "objects2",
@@ -570,7 +563,6 @@
                   "warn_rate": null
                 },
                 "is_global": false,
-                "is_outward": true,
                 "is_remapped": false,
                 "message_type": "autoware_perception_msgs/msg/DetectedObjects",
                 "name": "objects",
@@ -613,7 +605,6 @@
               "warn_rate": null
             },
             "is_global": false,
-            "is_outward": true,
             "is_remapped": false,
             "message_type": "sensor_msgs/msg/PointCloud2",
             "name": "pointcloud",
@@ -626,356 +617,38 @@
         ],
         "links": [
           {
-            "from_port": {
-              "connected_ids": [
-                "id_18f50af36c8979a4"
-              ],
-              "event": {
-                "action_ids": [],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
-                "latch_ids": [],
-                "name": "input_pointcloud",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [],
-                "type": "on_input",
-                "unique_id": "id_f5ffc893ab0543ea",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": true,
-              "is_remapped": false,
-              "message_type": "sensor_msgs/msg/PointCloud2",
-              "name": "pointcloud",
-              "port_path": "/perception/pipeline/input/pointcloud",
-              "remap_target": "~/input/pointcloud",
-              "role": "subscriber",
-              "topic": "/sensing/lidar/pointcloud",
-              "unique_id": "id_f5ffc893ab0543ea"
-            },
-            "message_type": "sensor_msgs/msg/PointCloud2",
-            "to_port": {
-              "connected_ids": [
-                "id_18f50af36c8979a4"
-              ],
-              "event": {
-                "action_ids": [
-                  "id_748817e93f2d4436"
-                ],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
-                "latch_ids": [],
-                "name": "input_pointcloud",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [
-                  "id_18f50af36c8979a4"
-                ],
-                "type": "on_input",
-                "unique_id": "id_c4b21ed742016d26",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": false,
-              "is_remapped": false,
-              "message_type": "sensor_msgs/msg/PointCloud2",
-              "name": "pointcloud",
-              "port_path": "/perception/pipeline/filter_primary/input/pointcloud",
-              "remap_target": "~/input/pointcloud",
-              "role": "subscriber",
-              "topic": "/sensing/lidar/pointcloud",
-              "unique_id": "id_c4b21ed742016d26"
-            },
-            "topic": "/sensing/lidar/pointcloud",
+            "from_outward": true,
+            "from_port_id": "id_f5ffc893ab0543ea",
+            "to_outward": false,
+            "to_port_id": "id_c4b21ed742016d26",
             "unique_id": "id_296bc0c8139d0e93"
           },
           {
-            "from_port": {
-              "connected_ids": [
-                "id_18f50af36c8979a4"
-              ],
-              "event": {
-                "action_ids": [],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
-                "latch_ids": [],
-                "name": "input_pointcloud",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [],
-                "type": "on_input",
-                "unique_id": "id_f5ffc893ab0543ea",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": true,
-              "is_remapped": false,
-              "message_type": "sensor_msgs/msg/PointCloud2",
-              "name": "pointcloud",
-              "port_path": "/perception/pipeline/input/pointcloud",
-              "remap_target": "~/input/pointcloud",
-              "role": "subscriber",
-              "topic": "/sensing/lidar/pointcloud",
-              "unique_id": "id_f5ffc893ab0543ea"
-            },
-            "message_type": "sensor_msgs/msg/PointCloud2",
-            "to_port": {
-              "connected_ids": [
-                "id_18f50af36c8979a4"
-              ],
-              "event": {
-                "action_ids": [
-                  "id_7839d3dadf463b85"
-                ],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
-                "latch_ids": [],
-                "name": "input_pointcloud",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [
-                  "id_18f50af36c8979a4"
-                ],
-                "type": "on_input",
-                "unique_id": "id_322c582a8701f017",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": false,
-              "is_remapped": false,
-              "message_type": "sensor_msgs/msg/PointCloud2",
-              "name": "pointcloud",
-              "port_path": "/perception/pipeline/filter_secondary/input/pointcloud",
-              "remap_target": "~/input/pointcloud",
-              "role": "subscriber",
-              "topic": "/sensing/lidar/pointcloud",
-              "unique_id": "id_322c582a8701f017"
-            },
-            "topic": "/sensing/lidar/pointcloud",
+            "from_outward": true,
+            "from_port_id": "id_f5ffc893ab0543ea",
+            "to_outward": false,
+            "to_port_id": "id_322c582a8701f017",
             "unique_id": "id_44ddfe077e1ee237"
           },
           {
-            "from_port": {
-              "connected_ids": [
-                "id_ff267d71fa342146"
-              ],
-              "event": {
-                "action_ids": [
-                  "id_ff267d71fa342146"
-                ],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
-                "latch_ids": [],
-                "name": "output_objects",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [
-                  "id_748817e93f2d4436"
-                ],
-                "type": "to_output",
-                "unique_id": "id_2663caa227eef79c",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": false,
-              "is_remapped": false,
-              "message_type": "autoware_perception_msgs/msg/DetectedObjects",
-              "name": "objects",
-              "port_path": "/perception/pipeline/filter_primary/output/objects",
-              "remap_target": "~/output/objects",
-              "role": "publisher",
-              "topic": "/perception/pipeline/filter_primary/objects",
-              "unique_id": "id_2663caa227eef79c"
-            },
-            "message_type": "autoware_perception_msgs/msg/DetectedObjects",
-            "to_port": {
-              "connected_ids": [
-                "id_2663caa227eef79c"
-              ],
-              "event": {
-                "action_ids": [
-                  "id_0f995ca16525da61"
-                ],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
-                "latch_ids": [],
-                "name": "input_objects1",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [
-                  "id_2663caa227eef79c"
-                ],
-                "type": "on_input",
-                "unique_id": "id_ff267d71fa342146",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": false,
-              "is_remapped": false,
-              "message_type": "autoware_perception_msgs/msg/DetectedObjects",
-              "name": "objects1",
-              "port_path": "/perception/pipeline/node_merger/input/objects1",
-              "remap_target": "~/input/objects1",
-              "role": "subscriber",
-              "topic": "/perception/pipeline/filter_primary/objects",
-              "unique_id": "id_ff267d71fa342146"
-            },
-            "topic": "/perception/pipeline/filter_primary/objects",
+            "from_outward": false,
+            "from_port_id": "id_2663caa227eef79c",
+            "to_outward": false,
+            "to_port_id": "id_ff267d71fa342146",
             "unique_id": "id_de1026d3f9010c8a"
           },
           {
-            "from_port": {
-              "connected_ids": [
-                "id_5ca16973dbf6225f"
-              ],
-              "event": {
-                "action_ids": [
-                  "id_5ca16973dbf6225f"
-                ],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
-                "latch_ids": [],
-                "name": "output_objects",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [
-                  "id_7839d3dadf463b85"
-                ],
-                "type": "to_output",
-                "unique_id": "id_7897856f8263f415",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": false,
-              "is_remapped": false,
-              "message_type": "autoware_perception_msgs/msg/DetectedObjects",
-              "name": "objects",
-              "port_path": "/perception/pipeline/filter_secondary/output/objects",
-              "remap_target": "~/output/objects",
-              "role": "publisher",
-              "topic": "/perception/pipeline/filter_secondary/objects",
-              "unique_id": "id_7897856f8263f415"
-            },
-            "message_type": "autoware_perception_msgs/msg/DetectedObjects",
-            "to_port": {
-              "connected_ids": [
-                "id_7897856f8263f415"
-              ],
-              "event": {
-                "action_ids": [
-                  "id_0f995ca16525da61"
-                ],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
-                "latch_ids": [],
-                "name": "input_objects2",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [
-                  "id_7897856f8263f415"
-                ],
-                "type": "on_input",
-                "unique_id": "id_5ca16973dbf6225f",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": false,
-              "is_remapped": false,
-              "message_type": "autoware_perception_msgs/msg/DetectedObjects",
-              "name": "objects2",
-              "port_path": "/perception/pipeline/node_merger/input/objects2",
-              "remap_target": "~/input/objects2",
-              "role": "subscriber",
-              "topic": "/perception/pipeline/filter_secondary/objects",
-              "unique_id": "id_5ca16973dbf6225f"
-            },
-            "topic": "/perception/pipeline/filter_secondary/objects",
+            "from_outward": false,
+            "from_port_id": "id_7897856f8263f415",
+            "to_outward": false,
+            "to_port_id": "id_5ca16973dbf6225f",
             "unique_id": "id_9d8bf01ca7cfab20"
           },
           {
-            "from_port": {
-              "connected_ids": [
-                "id_479e63bffcf97b31"
-              ],
-              "event": {
-                "action_ids": [
-                  "id_479e63bffcf97b31"
-                ],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
-                "latch_ids": [],
-                "name": "output_objects",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [
-                  "id_0f995ca16525da61"
-                ],
-                "type": "to_output",
-                "unique_id": "id_740e3caab1cbd9ba",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": false,
-              "is_remapped": false,
-              "message_type": "autoware_perception_msgs/msg/DetectedObjects",
-              "name": "objects",
-              "port_path": "/perception/pipeline/node_merger/output/objects",
-              "remap_target": "~/output/objects",
-              "role": "publisher",
-              "topic": "/perception/pipeline/objects",
-              "unique_id": "id_740e3caab1cbd9ba"
-            },
-            "message_type": "autoware_perception_msgs/msg/DetectedObjects",
-            "to_port": {
-              "connected_ids": [
-                "id_479e63bffcf97b31"
-              ],
-              "event": {
-                "action_ids": [],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
-                "latch_ids": [],
-                "name": "output_objects",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [],
-                "type": "to_output",
-                "unique_id": "id_d6e16c6292f9d49c",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": true,
-              "is_remapped": false,
-              "message_type": "autoware_perception_msgs/msg/DetectedObjects",
-              "name": "objects",
-              "port_path": "/perception/pipeline/output/objects",
-              "remap_target": "~/output/objects",
-              "role": "publisher",
-              "topic": "/perception/pipeline/objects",
-              "unique_id": "id_d6e16c6292f9d49c"
-            },
-            "topic": "/perception/pipeline/objects",
+            "from_outward": false,
+            "from_port_id": "id_740e3caab1cbd9ba",
+            "to_outward": true,
+            "to_port_id": "id_d6e16c6292f9d49c",
             "unique_id": "id_d95e64bd2c47ba95"
           }
         ],
@@ -1002,7 +675,6 @@
               "warn_rate": null
             },
             "is_global": false,
-            "is_outward": true,
             "is_remapped": false,
             "message_type": "autoware_perception_msgs/msg/DetectedObjects",
             "name": "objects",
@@ -1066,7 +738,6 @@
               "warn_rate": null
             },
             "is_global": false,
-            "is_outward": true,
             "is_remapped": false,
             "message_type": "autoware_perception_msgs/msg/DetectedObjects",
             "name": "objects",
@@ -1149,144 +820,17 @@
     "in_ports": [],
     "links": [
       {
-        "from_port": {
-          "connected_ids": [
-            "id_c4b21ed742016d26",
-            "id_322c582a8701f017",
-            "id_f5ffc893ab0543ea"
-          ],
-          "event": {
-            "action_ids": [
-              "id_c4b21ed742016d26",
-              "id_322c582a8701f017"
-            ],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": null,
-            "latch_ids": [],
-            "name": "output_pointcloud",
-            "process_event": false,
-            "read_ids": [],
-            "timeout": null,
-            "trigger_ids": [
-              "id_38242bb2b53cdf1e"
-            ],
-            "type": "to_output",
-            "unique_id": "id_18f50af36c8979a4",
-            "warn_rate": null
-          },
-          "is_global": false,
-          "is_outward": false,
-          "is_remapped": false,
-          "message_type": "sensor_msgs/msg/PointCloud2",
-          "name": "pointcloud",
-          "port_path": "/sensing/lidar/output/pointcloud",
-          "remap_target": "~/output/pointcloud",
-          "role": "publisher",
-          "topic": "/sensing/lidar/pointcloud",
-          "unique_id": "id_18f50af36c8979a4"
-        },
-        "message_type": "sensor_msgs/msg/PointCloud2",
-        "to_port": {
-          "connected_ids": [
-            "id_18f50af36c8979a4"
-          ],
-          "event": {
-            "action_ids": [],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": null,
-            "latch_ids": [],
-            "name": "input_pointcloud",
-            "process_event": false,
-            "read_ids": [],
-            "timeout": null,
-            "trigger_ids": [],
-            "type": "on_input",
-            "unique_id": "id_f5ffc893ab0543ea",
-            "warn_rate": null
-          },
-          "is_global": false,
-          "is_outward": false,
-          "is_remapped": false,
-          "message_type": "sensor_msgs/msg/PointCloud2",
-          "name": "pointcloud",
-          "port_path": "/perception/pipeline/input/pointcloud",
-          "remap_target": "~/input/pointcloud",
-          "role": "subscriber",
-          "topic": "/sensing/lidar/pointcloud",
-          "unique_id": "id_f5ffc893ab0543ea"
-        },
-        "topic": "/sensing/lidar/pointcloud",
+        "from_outward": false,
+        "from_port_id": "id_18f50af36c8979a4",
+        "to_outward": false,
+        "to_port_id": "id_f5ffc893ab0543ea",
         "unique_id": "id_d11470e3c3c8e70a"
       },
       {
-        "from_port": {
-          "connected_ids": [
-            "id_479e63bffcf97b31"
-          ],
-          "event": {
-            "action_ids": [],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": null,
-            "latch_ids": [],
-            "name": "output_objects",
-            "process_event": false,
-            "read_ids": [],
-            "timeout": null,
-            "trigger_ids": [],
-            "type": "to_output",
-            "unique_id": "id_d6e16c6292f9d49c",
-            "warn_rate": null
-          },
-          "is_global": false,
-          "is_outward": false,
-          "is_remapped": false,
-          "message_type": "autoware_perception_msgs/msg/DetectedObjects",
-          "name": "objects",
-          "port_path": "/perception/pipeline/output/objects",
-          "remap_target": "~/output/objects",
-          "role": "publisher",
-          "topic": "/perception/pipeline/objects",
-          "unique_id": "id_d6e16c6292f9d49c"
-        },
-        "message_type": "autoware_perception_msgs/msg/DetectedObjects",
-        "to_port": {
-          "connected_ids": [
-            "id_740e3caab1cbd9ba"
-          ],
-          "event": {
-            "action_ids": [
-              "id_98bfa6ee123bc340"
-            ],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": null,
-            "latch_ids": [],
-            "name": "input_objects",
-            "process_event": false,
-            "read_ids": [],
-            "timeout": null,
-            "trigger_ids": [
-              "id_740e3caab1cbd9ba"
-            ],
-            "type": "on_input",
-            "unique_id": "id_479e63bffcf97b31",
-            "warn_rate": null
-          },
-          "is_global": false,
-          "is_outward": false,
-          "is_remapped": false,
-          "message_type": "autoware_perception_msgs/msg/DetectedObjects",
-          "name": "objects",
-          "port_path": "/sink/input/objects",
-          "remap_target": "~/input/objects",
-          "role": "subscriber",
-          "topic": "/perception/pipeline/objects",
-          "unique_id": "id_479e63bffcf97b31"
-        },
-        "topic": "/perception/pipeline/objects",
+        "from_outward": false,
+        "from_port_id": "id_d6e16c6292f9d49c",
+        "to_outward": false,
+        "to_port_id": "id_479e63bffcf97b31",
         "unique_id": "id_2f4a9b63705faa39"
       }
     ],

@@ -81,7 +81,6 @@
               "warn_rate": null
             },
             "is_global": false,
-            "is_outward": true,
             "is_remapped": false,
             "message_type": "std_msgs/msg/String",
             "name": "output",
@@ -160,7 +159,6 @@
                   "warn_rate": null
                 },
                 "is_global": false,
-                "is_outward": true,
                 "is_remapped": false,
                 "message_type": "std_msgs/msg/String",
                 "name": "input",
@@ -294,7 +292,6 @@
                   "warn_rate": null
                 },
                 "is_global": false,
-                "is_outward": true,
                 "is_remapped": false,
                 "message_type": "std_msgs/msg/String",
                 "name": "input",
@@ -405,7 +402,6 @@
               "warn_rate": null
             },
             "is_global": false,
-            "is_outward": true,
             "is_remapped": false,
             "message_type": "std_msgs/msg/String",
             "name": "input",
@@ -418,141 +414,17 @@
         ],
         "links": [
           {
-            "from_port": {
-              "connected_ids": [
-                "id_84305ff8ee3fd5b8"
-              ],
-              "event": {
-                "action_ids": [],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
-                "latch_ids": [],
-                "name": "input_input",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [],
-                "type": "on_input",
-                "unique_id": "id_564b69da424ea0a7",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": true,
-              "is_remapped": false,
-              "message_type": "std_msgs/msg/String",
-              "name": "input",
-              "port_path": "/app/duo/input/input",
-              "remap_target": "~/input/input",
-              "role": "subscriber",
-              "topic": "/feeder/output",
-              "unique_id": "id_564b69da424ea0a7"
-            },
-            "message_type": "std_msgs/msg/String",
-            "to_port": {
-              "connected_ids": [
-                "id_84305ff8ee3fd5b8"
-              ],
-              "event": {
-                "action_ids": [
-                  "id_d67b6cefe795ad75"
-                ],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": 20.0,
-                "latch_ids": [],
-                "name": "input_input",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [
-                  "id_84305ff8ee3fd5b8"
-                ],
-                "type": "on_input",
-                "unique_id": "id_63ab045c521e3470",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": false,
-              "is_remapped": false,
-              "message_type": "std_msgs/msg/String",
-              "name": "input",
-              "port_path": "/app/duo/worker_a/input/input",
-              "remap_target": "~/input/input",
-              "role": "subscriber",
-              "topic": "/feeder/output",
-              "unique_id": "id_63ab045c521e3470"
-            },
-            "topic": "/feeder/output",
+            "from_outward": true,
+            "from_port_id": "id_564b69da424ea0a7",
+            "to_outward": false,
+            "to_port_id": "id_63ab045c521e3470",
             "unique_id": "id_0902f5e9a676e440"
           },
           {
-            "from_port": {
-              "connected_ids": [
-                "id_84305ff8ee3fd5b8"
-              ],
-              "event": {
-                "action_ids": [],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": null,
-                "latch_ids": [],
-                "name": "input_input",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [],
-                "type": "on_input",
-                "unique_id": "id_564b69da424ea0a7",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": true,
-              "is_remapped": false,
-              "message_type": "std_msgs/msg/String",
-              "name": "input",
-              "port_path": "/app/duo/input/input",
-              "remap_target": "~/input/input",
-              "role": "subscriber",
-              "topic": "/feeder/output",
-              "unique_id": "id_564b69da424ea0a7"
-            },
-            "message_type": "std_msgs/msg/String",
-            "to_port": {
-              "connected_ids": [
-                "id_84305ff8ee3fd5b8"
-              ],
-              "event": {
-                "action_ids": [
-                  "id_7efe089f867903b2"
-                ],
-                "error_rate": null,
-                "expected_latency_ms": null,
-                "frequency": 20.0,
-                "latch_ids": [],
-                "name": "input_input",
-                "process_event": false,
-                "read_ids": [],
-                "timeout": null,
-                "trigger_ids": [
-                  "id_84305ff8ee3fd5b8"
-                ],
-                "type": "on_input",
-                "unique_id": "id_a31b807e35cc996c",
-                "warn_rate": null
-              },
-              "is_global": false,
-              "is_outward": false,
-              "is_remapped": false,
-              "message_type": "std_msgs/msg/String",
-              "name": "input",
-              "port_path": "/app/duo/worker_b/input/input",
-              "remap_target": "~/input/input",
-              "role": "subscriber",
-              "topic": "/feeder/output",
-              "unique_id": "id_a31b807e35cc996c"
-            },
-            "topic": "/feeder/output",
+            "from_outward": true,
+            "from_port_id": "id_564b69da424ea0a7",
+            "to_outward": false,
+            "to_port_id": "id_a31b807e35cc996c",
             "unique_id": "id_fcb4a1289fb15f75"
           }
         ],
@@ -571,75 +443,10 @@
     "in_ports": [],
     "links": [
       {
-        "from_port": {
-          "connected_ids": [
-            "id_63ab045c521e3470",
-            "id_a31b807e35cc996c",
-            "id_564b69da424ea0a7"
-          ],
-          "event": {
-            "action_ids": [
-              "id_63ab045c521e3470",
-              "id_a31b807e35cc996c"
-            ],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": 20.0,
-            "latch_ids": [],
-            "name": "output_output",
-            "process_event": false,
-            "read_ids": [],
-            "timeout": null,
-            "trigger_ids": [
-              "id_32139dc6fb3298db"
-            ],
-            "type": "to_output",
-            "unique_id": "id_84305ff8ee3fd5b8",
-            "warn_rate": null
-          },
-          "is_global": false,
-          "is_outward": false,
-          "is_remapped": false,
-          "message_type": "std_msgs/msg/String",
-          "name": "output",
-          "port_path": "/feeder/output/output",
-          "remap_target": "~/output/output",
-          "role": "publisher",
-          "topic": "/feeder/output",
-          "unique_id": "id_84305ff8ee3fd5b8"
-        },
-        "message_type": "std_msgs/msg/String",
-        "to_port": {
-          "connected_ids": [
-            "id_84305ff8ee3fd5b8"
-          ],
-          "event": {
-            "action_ids": [],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": null,
-            "latch_ids": [],
-            "name": "input_input",
-            "process_event": false,
-            "read_ids": [],
-            "timeout": null,
-            "trigger_ids": [],
-            "type": "on_input",
-            "unique_id": "id_564b69da424ea0a7",
-            "warn_rate": null
-          },
-          "is_global": false,
-          "is_outward": false,
-          "is_remapped": false,
-          "message_type": "std_msgs/msg/String",
-          "name": "input",
-          "port_path": "/app/duo/input/input",
-          "remap_target": "~/input/input",
-          "role": "subscriber",
-          "topic": "/feeder/output",
-          "unique_id": "id_564b69da424ea0a7"
-        },
-        "topic": "/feeder/output",
+        "from_outward": false,
+        "from_port_id": "id_84305ff8ee3fd5b8",
+        "to_outward": false,
+        "to_port_id": "id_564b69da424ea0a7",
         "unique_id": "id_e3d48344b15b723d"
       }
     ],

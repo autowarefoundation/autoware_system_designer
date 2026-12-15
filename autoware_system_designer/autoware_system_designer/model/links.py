@@ -32,14 +32,14 @@ class ConnectionType(int, Enum):
 @dataclass(init=False, eq=False, repr=False)
 class Link:
     # Link is a connection between two ports
-    msg_type: Optional[str] = field(default=None, metadata={"alias": "message_type"})
+    msg_type: Optional[str] = field(default=None, metadata={"exclude": True})
     # from-port and to-port connection; exported boundary-relative by the serializer
     from_port: Optional[Port] = field(default=None, metadata={"exclude": True})
     to_port: Optional[Port] = field(default=None, metadata={"exclude": True})
     namespace: List[str] = field(default_factory=list, metadata={"exclude": True})
     connection_type: ConnectionType = field(default=ConnectionType.UNDEFINED, metadata={"exclude": True})
 
-    __serde_computed__: ClassVar[tuple] = (("unique_id", "unique_id"), ("topic", "topic"))
+    __serde_computed__: ClassVar[tuple] = (("unique_id", "unique_id"),)
 
     def __init__(
         self,

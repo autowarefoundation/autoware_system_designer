@@ -16,7 +16,7 @@
 
 Field-level serialization is generic (model.serde reads the record schema off
 the model dataclasses); this module owns only what a record cannot know about
-itself: boundary-relative direction (is_outward) and tree assembly across the
+itself: the boundary-relative direction of link ends and tree assembly across the
 instance's managers.
 """
 
@@ -48,11 +48,10 @@ def serialize_event(event) -> EventData | None:
     return dump(event)
 
 
-def serialize_port(port, is_outward: bool = True) -> PortData:
+def serialize_port(port) -> PortData:
     data = dump(port)
     # Base ports carry no server/user references.
     data.setdefault("connected_ids", [])
-    data["is_outward"] = is_outward
     if port.is_debug:
         data["debug"] = True
     return data
@@ -108,12 +107,12 @@ def collect_instance_data(instance: "Instance") -> InstanceData:
 
 def _collect_in_ports(instance: "Instance") -> list[PortData]:
     """Collect and serialize all input ports."""
-    return [serialize_port(p, is_outward=True) for p in instance.link_manager.get_all_in_ports()]
+    return [serialize_port(p) for p in instance.link_manager.get_all_in_ports()]
 
 
 def _collect_out_ports(instance: "Instance") -> list[PortData]:
     """Collect and serialize all output ports."""
-    return [serialize_port(p, is_outward=True) for p in instance.link_manager.get_all_out_ports()]
+    return [serialize_port(p) for p in instance.link_manager.get_all_out_ports()]
 
 
 def _collect_children(instance: "Instance") -> list[InstanceData]:
@@ -124,7 +123,7 @@ def _collect_children(instance: "Instance") -> list[InstanceData]:
 
 
 def _collect_links(instance: "Instance") -> list[Dict[str, Any]]:
-    """Collect and serialize all links; port direction is boundary-relative."""
+    """Collect and serialize all links by the ids of their ports; an outward end is a port of the instance itself."""
     if not hasattr(instance.link_manager, "links"):
         return []
 
@@ -132,8 +131,10 @@ def _collect_links(instance: "Instance") -> list[Dict[str, Any]]:
     result = []
     for link in instance.link_manager.get_all_links():
         data = dump(link)
-        data["from_port"] = serialize_port(link.from_port, is_outward=(link.from_port.namespace == boundary_path))
-        data["to_port"] = serialize_port(link.to_port, is_outward=(link.to_port.namespace == boundary_path))
+        data["from_port_id"] = link.from_port.unique_id
+        data["to_port_id"] = link.to_port.unique_id
+        data["from_outward"] = link.from_port.namespace == boundary_path
+        data["to_outward"] = link.to_port.namespace == boundary_path
         if link.is_debug:
             data["debug"] = True
         result.append(data)

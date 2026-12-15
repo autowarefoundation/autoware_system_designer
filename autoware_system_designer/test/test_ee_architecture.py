@@ -767,24 +767,21 @@ def test_peripheral_parameter_rules(tmp_path, peripherals, expected):
 def _structure(nodes=("/talker", "/listener")) -> dict:
     """System structure of one mode: the talker on main_ecu publishing to the listener on sub_ecu."""
     units = {"/talker": "main_ecu", "/listener": "sub_ecu"}
-    outputs = {"/talker": [{"port_path": "/talker/output/chatter", "topic": "/chatter"}]}
+    output = {
+        "unique_id": "out_chatter",
+        "role": "publisher",
+        "port_path": "/talker/output/chatter",
+        "topic": "/chatter",
+        "message_type": "std_msgs/msg/String",
+        "event": {"frequency": 10.0},
+    }
+    input_ = {"unique_id": "in_chatter", "role": "subscriber", "port_path": "/listener/input/chatter"}
+    ports = {"/talker": {"out_ports": [output]}, "/listener": {"in_ports": [input_]}}
     return {
         "children": [
-            {"path": path, "entity_type": "node", "compute_unit": units[path], "out_ports": outputs.get(path, [])}
-            for path in nodes
+            {"path": path, "entity_type": "node", "compute_unit": units[path], **ports.get(path, {})} for path in nodes
         ],
-        "links": [
-            {
-                "topic": "/chatter",
-                "message_type": "std_msgs/msg/String",
-                "from_port": {
-                    "role": "publisher",
-                    "port_path": "/talker/output/chatter",
-                    "event": {"frequency": 10.0},
-                },
-                "to_port": {"role": "subscriber", "port_path": "/listener/input/chatter"},
-            }
-        ],
+        "links": [{"from_port_id": "out_chatter", "to_port_id": "in_chatter"}],
     }
 
 
@@ -796,7 +793,14 @@ def test_topic_flows_take_the_unit_of_the_component_holding_the_port_among_compo
             "path": "/sensing/camera",
             "entity_type": "module",
             "compute_unit": unit,
-            "out_ports": [{"port_path": f"/sensing/camera/output/{camera}/image"}],
+            "out_ports": [
+                {
+                    "unique_id": f"out_{camera}",
+                    "role": "publisher",
+                    "port_path": f"/sensing/camera/output/{camera}/image",
+                    "topic": f"/sensing/camera/{camera}/image",
+                }
+            ],
             "children": [{"path": f"/sensing/camera/{camera}_driver", "entity_type": "node", "compute_unit": unit}],
         }
 
@@ -804,16 +808,14 @@ def test_topic_flows_take_the_unit_of_the_component_holding_the_port_among_compo
         "children": [
             module("camera", "perception_ecu_1", "camera0"),
             module("camera_2", "perception_ecu_2", "camera4"),
-            {"path": "/detection", "entity_type": "node", "compute_unit": "main_ecu"},
-        ],
-        "links": [
             {
-                "topic": f"/sensing/camera/{camera}/image",
-                "from_port": {"role": "publisher", "port_path": f"/sensing/camera/output/{camera}/image"},
-                "to_port": {"role": "subscriber", "port_path": "/detection/input/image"},
-            }
-            for camera in ("camera0", "camera4")
+                "path": "/detection",
+                "entity_type": "node",
+                "compute_unit": "main_ecu",
+                "in_ports": [{"unique_id": "in_image", "role": "subscriber", "port_path": "/detection/input/image"}],
+            },
         ],
+        "links": [{"from_port_id": f"out_{camera}", "to_port_id": "in_image"} for camera in ("camera0", "camera4")],
     }
     flows = topic_flows(structure)
     assert [t["topic"] for t in flows[("perception_ecu_1", "main_ecu")]] == ["/sensing/camera/camera0/image"]
@@ -832,6 +834,7 @@ def test_topic_flows_name_the_publishing_nodes_behind_a_module_port():
         "path": "/relay",
         "entity_type": "node",
         "compute_unit": "main_ecu",
+        "in_ports": [{"unique_id": "in_points", "role": "subscriber", "port_path": "/relay/input/points"}],
         "out_ports": [{"port_path": "/relay/output/points", "topic": "/sensing/lidar/points"}],
     }
     structure = {
@@ -840,18 +843,19 @@ def test_topic_flows_name_the_publishing_nodes_behind_a_module_port():
                 "path": "/sensing/lidar",
                 "entity_type": "module",
                 "compute_unit": "sub_ecu",
-                "out_ports": [{"port_path": "/sensing/lidar/output/points"}],
+                "out_ports": [
+                    {
+                        "unique_id": "out_points",
+                        "role": "publisher",
+                        "port_path": "/sensing/lidar/output/points",
+                        "topic": "/sensing/lidar/points",
+                    }
+                ],
                 "children": [driver],
             },
             relay,
         ],
-        "links": [
-            {
-                "topic": "/sensing/lidar/points",
-                "from_port": {"role": "publisher", "port_path": "/sensing/lidar/output/points"},
-                "to_port": {"role": "subscriber", "port_path": "/relay/input/points"},
-            }
-        ],
+        "links": [{"from_port_id": "out_points", "to_port_id": "in_points"}],
     }
     [topic] = topic_flows(structure)[("sub_ecu", "main_ecu")]
     # A publisher of the topic on the receiving unit sends nothing over the wiring.

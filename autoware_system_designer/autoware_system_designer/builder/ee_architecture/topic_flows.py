@@ -119,15 +119,14 @@ def topic_flows(structure: Dict[str, Any]) -> Dict[Tuple[str, str], List[Dict[st
     rates = _publish_rates(structure, {})
     publishing = _publishers(structure, {})
     flows: Dict[Tuple[str, str], Dict[str, Dict[str, Any]]] = {}
-    connections = [
-        (link.get("from_port") or {}, link.get("to_port") or {}, link.get("topic") or "", link.get("message_type"))
+    ports = _ports_by_id(structure, {})
+    pairs = [
+        (ports.get(link.get("from_port_id")) or {}, ports.get(link.get("to_port_id")) or {})
         for link in structure.get("links") or []
     ]
-    connections += [
-        (source, target, source.get("topic") or "", source.get("message_type"))
-        for source, target in _observations(structure, _ports_by_id(structure, {}), [])
-    ]
-    for source, target, topic, message_type in connections:
+    pairs += _observations(structure, ports, [])
+    for source, target in pairs:
+        topic, message_type = source.get("topic") or "", source.get("message_type")
         if (source.get("role") or "publisher") != "publisher":
             continue
         pair = (unit_of(source.get("port_path", "")), unit_of(target.get("port_path", "")))

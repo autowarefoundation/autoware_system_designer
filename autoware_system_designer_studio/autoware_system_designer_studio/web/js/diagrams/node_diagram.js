@@ -131,6 +131,8 @@
       // Port id -> the port and id of the entity owning it, and inner port id
       // -> the boundary output of the entity it feeds, over the whole structure.
       this.structurePorts = new Map();
+      // Port id -> the port, over the tree being drawn.
+      this.linkPorts = new Map();
       this.portOwner = new Map();
       this.outerPortOf = new Map();
       this.globalOverlay = null;
@@ -200,6 +202,7 @@
     transformDataToElk(root) {
       this._indexDomainIds(root);
       root = this._routeDomainBridges(root);
+      this.linkPorts = SD.structure.portsById(root);
       this._indexGateways(root);
       this.elementData.clear();
       this.portToEdges.clear();
@@ -340,12 +343,15 @@
           const linkedPairs = new Set();
           node.edges = instance.links
             .map((link) => {
-              if (!link.from_port || !link.to_port) return null;
+              if (!link.from_port_id || !link.to_port_id) return null;
               const edgeId = link.unique_id;
-              this.elementData.set(edgeId, link);
+              this.elementData.set(
+                edgeId,
+                SD.structure.linkView(link, this.linkPorts),
+              );
 
-              const fromId = String(link.from_port.unique_id);
-              const toId = String(link.to_port.unique_id);
+              const fromId = String(link.from_port_id);
+              const toId = String(link.to_port_id);
 
               if (!this.portToEdges.has(fromId))
                 this.portToEdges.set(fromId, []);
@@ -518,7 +524,10 @@
       );
 
       const children = [...root.children];
-      let links = [...(root.links || [])];
+      const sourcePorts = SD.structure.portsById(root);
+      let links = (root.links || []).map((link) =>
+        SD.structure.linkView(link, sourcePorts),
+      );
       bridges.forEach((bridge) => {
         const index = children.findIndex((c) => c.path === bridge.node);
         if (index < 0) return;
@@ -586,8 +595,8 @@
         const fed = new Set();
         const routed = [];
         links.forEach((link) => {
-          const from = portDomain.get(String(link.from_port?.unique_id));
-          const to = portDomain.get(String(link.to_port?.unique_id));
+          const from = portDomain.get(String(link.from_port_id));
+          const to = portDomain.get(String(link.to_port_id));
           const entry = carried.get(`${from}\u0000${to}\u0000${link.topic}`);
           if (!entry) {
             routed.push(link);
@@ -600,14 +609,14 @@
             ...(entry.debug ? { debug_bridged: true } : {}),
           };
           // Several subscribers of one publisher share the link into the bridge.
-          const feed = `${link.from_port.unique_id}>${entry.topic}`;
+          const feed = `${link.from_port_id}>${entry.topic}`;
           if (!fed.has(feed)) {
             fed.add(feed);
             routed.push({
               ...link,
               ...mark,
               unique_id: `${link.unique_id}__into_bridge`,
-              to_port: pair.in,
+              to_port_id: pair.in.unique_id,
             });
           }
           routed.push({
@@ -615,7 +624,7 @@
             ...mark,
             unique_id: `${link.unique_id}__out_of_bridge`,
             topic: entry.far_name || entry.topic,
-            from_port: pair.out,
+            from_port_id: pair.out.unique_id,
           });
         });
         links = routed;
@@ -739,8 +748,8 @@
           (instance?.out_ports || []).map((port) => String(port.unique_id)),
         );
         (instance?.links || []).forEach((link) => {
-          const from = String(link.from_port?.unique_id ?? "");
-          const to = String(link.to_port?.unique_id ?? "");
+          const from = String(link.from_port_id ?? "");
+          const to = String(link.to_port_id ?? "");
           if (from && ownOutputs.has(to) && !this.outerPortOf.has(from))
             this.outerPortOf.set(from, to);
         });
@@ -754,8 +763,8 @@
           });
         (instance?.children || []).forEach((child) => walk(child, domain));
         (instance?.links || []).forEach((link) => {
-          const from = this.portDomain.get(String(link.from_port?.unique_id));
-          const to = this.portDomain.get(String(link.to_port?.unique_id));
+          const from = this.portDomain.get(String(link.from_port_id));
+          const to = this.portDomain.get(String(link.to_port_id));
           if (from && from === to) place(link, from);
         });
       };
@@ -1041,8 +1050,8 @@
         (this.portToEdges.get(id) || []).some((edgeId) => {
           const edge = this.elementData.get(edgeId);
           return (
-            boundaryIds.has(String(edge?.from_port?.unique_id)) ||
-            boundaryIds.has(String(edge?.to_port?.unique_id))
+            boundaryIds.has(String(edge?.from_port_id)) ||
+            boundaryIds.has(String(edge?.to_port_id))
           );
         });
       const remappedPortEntries = [];
@@ -1161,8 +1170,8 @@
 
         this.elementData.set(edgeId, {
           unique_id: edgeId,
-          from_port: { unique_id: sources[0] },
-          to_port: { unique_id: targets[0] },
+          from_port_id: sources[0],
+          to_port_id: targets[0],
           is_remap_edge: true,
         });
         [sources[0], targets[0]].forEach((portId) => {
@@ -1795,13 +1804,10 @@
     _linkRate(edgeData) {
       const none = { load: null, peak: null };
       if (!this.linkLoads) return none;
-      const topic =
-        typeof edgeData.topic === "string"
-          ? edgeData.topic
-          : topicName(edgeData.from_port || {});
+      const topic = edgeData.topic;
       if (!topic) return none;
       const source = this.elementData.get(
-        this.portToNode.get(String(edgeData.from_port?.unique_id)),
+        this.portToNode.get(String(edgeData.from_port_id)),
       );
       if (source?.entity_type !== "node")
         return { load: this.topicLoads.get(topic) ?? null, peak: null };
@@ -2016,8 +2022,8 @@
               const edgeData = this.elementData.get(edgeId);
               if (!edgeData?.is_remap_edge) continue;
               this._applyEdgeHighlight(edgeId, "orange");
-              const fromId = String(edgeData.from_port?.unique_id ?? "");
-              const toId = String(edgeData.to_port?.unique_id ?? "");
+              const fromId = String(edgeData.from_port_id ?? "");
+              const toId = String(edgeData.to_port_id ?? "");
               const originalPortId = fromId === portId ? toId : fromId;
               if (originalPortId)
                 this._applyPortHighlight(originalPortId, "orange");
@@ -2033,10 +2039,10 @@
         }
 
         const outwardInPortIds = (userData.in_ports || [])
-          .filter((p) => p.unique_id && p.is_outward !== false)
+          .filter((p) => p.unique_id)
           .map((p) => String(p.unique_id));
         const outwardOutPortIds = (userData.out_ports || [])
-          .filter((p) => p.unique_id && p.is_outward !== false)
+          .filter((p) => p.unique_id)
           .map((p) => String(p.unique_id));
 
         if (outwardInPortIds.length > 0)
@@ -2586,12 +2592,8 @@
           });
         } else if (this._isEdge(data)) {
           this._applyEdgeHighlight(currentId, colorPreset);
-          const fromId =
-            data.from_port?.unique_id ??
-            (typeof data.from_port === "string" ? data.from_port : null);
-          const toId =
-            data.to_port?.unique_id ??
-            (typeof data.to_port === "string" ? data.to_port : null);
+          const fromId = data.from_port_id;
+          const toId = data.to_port_id;
           if (fromId) queue.push(String(fromId));
           if (toId) queue.push(String(toId));
         }
@@ -2626,12 +2628,8 @@
             if (visited.has(edgeId)) return;
             const edgeData = this.elementData.get(edgeId);
             if (!edgeData) return;
-            const fromId = String(
-              edgeData.from_port?.unique_id ?? edgeData.from_port ?? "",
-            );
-            const toId = String(
-              edgeData.to_port?.unique_id ?? edgeData.to_port ?? "",
-            );
+            const fromId = String(edgeData.from_port_id ?? "");
+            const toId = String(edgeData.to_port_id ?? "");
             if (direction === "upstream" && toId === currentId)
               queue.push(edgeId);
             if (direction === "downstream" && fromId === currentId)
@@ -2641,12 +2639,10 @@
           this._applyEdgeHighlight(currentId, colorPreset);
 
           if (direction === "upstream") {
-            const fromId = String(
-              data.from_port?.unique_id ?? data.from_port ?? "",
-            );
+            const fromId = String(data.from_port_id ?? "");
             if (fromId && !visited.has(fromId)) queue.push(fromId);
           } else {
-            const toId = String(data.to_port?.unique_id ?? data.to_port ?? "");
+            const toId = String(data.to_port_id ?? "");
             if (toId && !visited.has(toId)) queue.push(toId);
           }
         }
@@ -3388,11 +3384,11 @@
     }
 
     _isPort(data) {
-      return !!(data.message_type && !data.from_port);
+      return !!(data.message_type && !data.from_port_id);
     }
 
     _isEdge(data) {
-      return !!(data.from_port && data.to_port);
+      return !!(data.from_port_id && data.to_port_id);
     }
 
     _getPortDirection(portId) {

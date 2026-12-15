@@ -169,7 +169,7 @@ def test_subsystem_interface_is_the_system_boundary(tmp_path):
         "reset": ("server", "/perception/pipeline/reset"),
     }
     boundary = {port["unique_id"] for port in root["in_ports"] + root["out_ports"]}
-    linked = {link[end]["unique_id"] for link in root["links"] for end in ("from_port", "to_port")}
+    linked = {link[end] for link in root["links"] for end in ("from_port_id", "to_port_id")}
     assert boundary <= linked
 
 

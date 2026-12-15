@@ -90,7 +90,6 @@
               "warn_rate": null
             },
             "is_global": false,
-            "is_outward": true,
             "is_remapped": false,
             "message_type": "autoware_map_msgs/msg/LaneletMapBin",
             "name": "vector_map",
@@ -167,7 +166,6 @@
               "warn_rate": null
             },
             "is_global": false,
-            "is_outward": true,
             "is_remapped": false,
             "message_type": "autoware_map_msgs/msg/LaneletMapBin",
             "name": "vector_map",
@@ -264,76 +262,10 @@
     "in_ports": [],
     "links": [
       {
-        "from_port": {
-          "connected_ids": [
-            "id_0f747866032a06a9"
-          ],
-          "event": {
-            "action_ids": [
-              "id_0f747866032a06a9"
-            ],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": null,
-            "latch_ids": [],
-            "name": "output_vector_map",
-            "process_event": false,
-            "read_ids": [],
-            "timeout": null,
-            "trigger_ids": [
-              "id_ed0dbbef50615526"
-            ],
-            "type": "to_output",
-            "unique_id": "id_bfabddf7b3e114eb",
-            "warn_rate": null
-          },
-          "is_global": false,
-          "is_outward": false,
-          "is_remapped": false,
-          "message_type": "autoware_map_msgs/msg/LaneletMapBin",
-          "name": "vector_map",
-          "port_path": "/map/vector_map_loader/output/vector_map",
-          "remap_target": "~/output/vector_map",
-          "role": "publisher",
-          "topic": "/map/vector_map_loader/vector_map",
-          "unique_id": "id_bfabddf7b3e114eb"
-        },
-        "message_type": "autoware_map_msgs/msg/LaneletMapBin",
-        "to_port": {
-          "connected_ids": [
-            "id_bfabddf7b3e114eb"
-          ],
-          "event": {
-            "action_ids": [
-              "id_ea6043f919d5a417"
-            ],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": null,
-            "latch_ids": [],
-            "name": "input_vector_map",
-            "process_event": false,
-            "read_ids": [],
-            "timeout": null,
-            "trigger_ids": [
-              "id_bfabddf7b3e114eb"
-            ],
-            "type": "on_input",
-            "unique_id": "id_0f747866032a06a9",
-            "warn_rate": null
-          },
-          "is_global": false,
-          "is_outward": false,
-          "is_remapped": false,
-          "message_type": "autoware_map_msgs/msg/LaneletMapBin",
-          "name": "vector_map",
-          "port_path": "/user/input/vector_map",
-          "remap_target": "~/input/vector_map",
-          "role": "subscriber",
-          "topic": "/map/vector_map_loader/vector_map",
-          "unique_id": "id_0f747866032a06a9"
-        },
-        "topic": "/map/vector_map_loader/vector_map",
+        "from_outward": false,
+        "from_port_id": "id_bfabddf7b3e114eb",
+        "to_outward": false,
+        "to_port_id": "id_0f747866032a06a9",
         "unique_id": "id_f59c26191629e4c2"
       }
     ],

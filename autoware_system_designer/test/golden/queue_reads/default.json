@@ -71,7 +71,6 @@
               "warn_rate": null
             },
             "is_global": false,
-            "is_outward": true,
             "is_remapped": false,
             "message_type": "sensor_msgs/msg/Imu",
             "name": "imu",
@@ -159,7 +158,6 @@
               "warn_rate": null
             },
             "is_global": false,
-            "is_outward": true,
             "is_remapped": false,
             "message_type": "sensor_msgs/msg/PointCloud2",
             "name": "pointcloud",
@@ -268,7 +266,6 @@
               "warn_rate": null
             },
             "is_global": false,
-            "is_outward": true,
             "is_remapped": false,
             "message_type": "sensor_msgs/msg/PointCloud2",
             "name": "pointcloud",
@@ -302,7 +299,6 @@
               "warn_rate": null
             },
             "is_global": false,
-            "is_outward": true,
             "is_remapped": false,
             "message_type": "sensor_msgs/msg/Imu",
             "name": "imu",
@@ -365,7 +361,6 @@
               "warn_rate": null
             },
             "is_global": false,
-            "is_outward": true,
             "is_remapped": false,
             "message_type": "sensor_msgs/msg/PointCloud2",
             "name": "pointcloud",
@@ -390,149 +385,17 @@
     "in_ports": [],
     "links": [
       {
-        "from_port": {
-          "connected_ids": [
-            "id_7827c31ff2433865"
-          ],
-          "event": {
-            "action_ids": [
-              "id_7827c31ff2433865"
-            ],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": 100.0,
-            "latch_ids": [],
-            "name": "output_imu",
-            "process_event": false,
-            "read_ids": [],
-            "timeout": null,
-            "trigger_ids": [
-              "id_527c0cc88a464c9d"
-            ],
-            "type": "to_output",
-            "unique_id": "id_efd4ea225b784ccd",
-            "warn_rate": null
-          },
-          "is_global": false,
-          "is_outward": false,
-          "is_remapped": false,
-          "message_type": "sensor_msgs/msg/Imu",
-          "name": "imu",
-          "port_path": "/sensing/imu/output/imu",
-          "remap_target": "~/output/imu",
-          "role": "publisher",
-          "topic": "/sensing/imu/imu",
-          "unique_id": "id_efd4ea225b784ccd"
-        },
-        "message_type": "sensor_msgs/msg/Imu",
-        "to_port": {
-          "connected_ids": [
-            "id_efd4ea225b784ccd"
-          ],
-          "event": {
-            "action_ids": [
-              "id_da143bd22db9be0c"
-            ],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": 100.0,
-            "latch_ids": [],
-            "name": "input_imu",
-            "process_event": false,
-            "read_ids": [],
-            "timeout": null,
-            "trigger_ids": [
-              "id_efd4ea225b784ccd"
-            ],
-            "type": "on_input",
-            "unique_id": "id_7827c31ff2433865",
-            "warn_rate": null
-          },
-          "is_global": false,
-          "is_outward": false,
-          "is_remapped": false,
-          "message_type": "sensor_msgs/msg/Imu",
-          "name": "imu",
-          "port_path": "/sensing/corrector/input/imu",
-          "remap_target": "~/input/imu",
-          "role": "subscriber",
-          "topic": "/sensing/imu/imu",
-          "unique_id": "id_7827c31ff2433865"
-        },
-        "topic": "/sensing/imu/imu",
+        "from_outward": false,
+        "from_port_id": "id_efd4ea225b784ccd",
+        "to_outward": false,
+        "to_port_id": "id_7827c31ff2433865",
         "unique_id": "id_8182f2f47ef5568f"
       },
       {
-        "from_port": {
-          "connected_ids": [
-            "id_71dd89ed7dc00618"
-          ],
-          "event": {
-            "action_ids": [
-              "id_71dd89ed7dc00618"
-            ],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": 10.0,
-            "latch_ids": [],
-            "name": "output_pointcloud",
-            "process_event": false,
-            "read_ids": [],
-            "timeout": null,
-            "trigger_ids": [
-              "id_38242bb2b53cdf1e"
-            ],
-            "type": "to_output",
-            "unique_id": "id_18f50af36c8979a4",
-            "warn_rate": null
-          },
-          "is_global": false,
-          "is_outward": false,
-          "is_remapped": false,
-          "message_type": "sensor_msgs/msg/PointCloud2",
-          "name": "pointcloud",
-          "port_path": "/sensing/lidar/output/pointcloud",
-          "remap_target": "~/output/pointcloud",
-          "role": "publisher",
-          "topic": "/sensing/lidar/pointcloud",
-          "unique_id": "id_18f50af36c8979a4"
-        },
-        "message_type": "sensor_msgs/msg/PointCloud2",
-        "to_port": {
-          "connected_ids": [
-            "id_18f50af36c8979a4"
-          ],
-          "event": {
-            "action_ids": [
-              "id_fc835dc07bd520a5"
-            ],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": 10.0,
-            "latch_ids": [],
-            "name": "input_pointcloud",
-            "process_event": false,
-            "read_ids": [],
-            "timeout": null,
-            "trigger_ids": [
-              "id_18f50af36c8979a4"
-            ],
-            "type": "on_input",
-            "unique_id": "id_71dd89ed7dc00618",
-            "warn_rate": null
-          },
-          "is_global": false,
-          "is_outward": false,
-          "is_remapped": false,
-          "message_type": "sensor_msgs/msg/PointCloud2",
-          "name": "pointcloud",
-          "port_path": "/sensing/corrector/input/pointcloud",
-          "remap_target": "~/input/pointcloud",
-          "role": "subscriber",
-          "topic": "/sensing/lidar/pointcloud",
-          "unique_id": "id_71dd89ed7dc00618"
-        },
-        "topic": "/sensing/lidar/pointcloud",
+        "from_outward": false,
+        "from_port_id": "id_18f50af36c8979a4",
+        "to_outward": false,
+        "to_port_id": "id_71dd89ed7dc00618",
         "unique_id": "id_df7a255d069038ab"
       }
     ],

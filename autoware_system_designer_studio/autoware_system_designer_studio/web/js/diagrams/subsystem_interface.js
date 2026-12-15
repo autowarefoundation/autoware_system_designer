@@ -76,18 +76,20 @@
   // Declared interface ports of one direction (`input` or `output`), each
   // with the structure's boundary port of its name and the paths of the
   // instance ports linked to it.
-  function portRows(prefix, declared, boundary, links) {
+  function portRows(prefix, declared, boundary, root) {
     const byName = new Map(boundary.map((port) => [port.name, port]));
+    const ports = SD.structure.portsById(root);
     const peers = new Map();
-    links.forEach((link) => {
+    (root.links || []).forEach((link) => {
       const [own, other] =
         prefix === "input"
-          ? [link.from_port, link.to_port]
-          : [link.to_port, link.from_port];
-      if (!own?.unique_id || !other?.port_path) return;
-      const id = String(own.unique_id);
+          ? [link.from_port_id, link.to_port_id]
+          : [link.to_port_id, link.from_port_id];
+      const peer = ports.get(String(other))?.port_path;
+      if (!own || !peer) return;
+      const id = String(own);
       if (!peers.has(id)) peers.set(id, []);
-      peers.get(id).push(other.port_path);
+      peers.get(id).push(peer);
     });
     return declared.map((port) => {
       const data = byName.get(port.name) || null;
@@ -328,7 +330,7 @@
     // Interface ports of one kind; `prefix` names the launch argument that
     // rebinds the topic or service name.
     portSection(title, prefix, declared, boundary, root, nameTitle = "Topic") {
-      const rows = portRows(prefix, declared, boundary, root.links || []);
+      const rows = portRows(prefix, declared, boundary, root);
       const content = rows.length
         ? table(
             [
