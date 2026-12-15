@@ -22,11 +22,12 @@ from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple
 
 import yaml
 
+from autoware_system_designer.builder.compute_units import declared_records, raise_first_issue
 from autoware_system_designer.builder.config.launch_manager import LaunchManager
 from autoware_system_designer.common.exceptions import ValidationError
-from autoware_system_designer.common.source_location import format_source, source_from_config
 from autoware_system_designer.model.config import DomainBridge, SystemConfig
 from autoware_system_designer.model.execution import LaunchConfig, LaunchState
+from autoware_system_designer.schema.system_checks import domain_bridge_issues
 
 if TYPE_CHECKING:
     from autoware_system_designer.builder.instances.instances import Instance
@@ -159,71 +160,17 @@ def check_domain_bridges(system_config: SystemConfig) -> None:
     Both domains carry an identifier: the bridge process enters them by it, whatever environment it runs in.
     Runs on the resolved config, like the communication domain check.
     """
-    bridges = system_config.domain_bridges or []
-    if not bridges:
+    if not system_config.domain_bridges:
         return
-    types = domain_bridge_types()
-    ids = _domain_ids(system_config)
-    prefixes = _domain_prefixes(system_config)
-    units = {unit.name: unit for unit in system_config.compute_units or []}
-    names = [bridge.name for bridge in bridges]
-    duplicates = sorted({name for name in names if names.count(name) > 1})
-    if duplicates:
-        src = source_from_config(system_config, "/domain_bridges")
-        raise ValidationError(f"Duplicate domain bridge declaration(s): {duplicates}{format_source(src)}")
-
-    joined: Dict[frozenset, str] = {}
-    for idx, bridge in enumerate(bridges):
-
-        def error(message: str, field: str) -> ValidationError:
-            src = source_from_config(system_config, f"/domain_bridges/{idx}/{field}")
-            return ValidationError(f"Domain bridge '{bridge.name}' {message}{format_source(src)}")
-
-        if bridge.type not in types:
-            raise error(f"uses unsupported type '{bridge.type}'. Supported types: {', '.join(sorted(types))}", "type")
-        unit = units.get(bridge.compute_unit)
-        if unit is None:
-            raise error(
-                f"references undeclared compute unit '{bridge.compute_unit}'; declared compute units: {list(units)}",
-                "compute_unit",
-            )
-        if unit.kind != "onboard":
-            raise error(f"runs on the {unit.kind} compute unit '{unit.name}', which gets no launcher", "compute_unit")
-        if len(bridge.domains) != 2 or bridge.domains[0] == bridge.domains[1]:
-            raise error(f"joins {bridge.domains}; a bridge joins two different communication domains", "domains")
-        undeclared = [domain for domain in bridge.domains if domain not in ids]
-        if undeclared:
-            raise error(
-                f"references undeclared communication domain(s) {undeclared}; "
-                f"declared communication domains: {list(ids)}",
-                "domains",
-            )
-        other = joined.setdefault(frozenset(bridge.domains), bridge.name)
-        if other != bridge.name:
-            raise error(f"joins {bridge.domains}, which domain bridge '{other}' joins already", "domains")
-        without_id = [domain for domain in bridge.domains if ids[domain] is None]
-        if without_id:
-            raise error(
-                f"joins {without_id}, declared without an identifier; a bridged communication domain needs an 'id'",
-                "domains",
-            )
-        without_prefix = [domain for domain in bridge.domains if not prefixes[domain]]
-        if without_prefix:
-            raise error(
-                f"joins {without_prefix}, declared without a prefix; "
-                "a bridged communication domain needs a 'prefix' for its names in the other domain",
-                "domains",
-            )
-        seen = set()
-        for rename_idx, rename in enumerate(bridge.renames):
-            field = f"renames/{rename_idx}"
-            if rename.origin not in bridge.domains:
-                raise error(f"renames '{rename.name}' from '{rename.origin}', which it does not join", field)
-            if (rename.origin, rename.name) in seen:
-                raise error(f"renames '{rename.name}' from '{rename.origin}' twice", field)
-            seen.add((rename.origin, rename.name))
-            if rename.name in bridge.shared_names:
-                raise error(f"renames '{rename.name}', which it also shares under one name", field)
+    raise_first_issue(
+        system_config,
+        domain_bridge_issues(
+            declared_records(system_config.domain_bridges),
+            declared_records(system_config.communication_domains),
+            declared_records(system_config.compute_units),
+            domain_bridge_types(),
+        ),
+    )
 
 
 def apply_domain_bridges(instance: "Instance", config_dir: str) -> None:

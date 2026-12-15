@@ -25,6 +25,8 @@ from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.source_location import format_source, source_from_config
 from autoware_system_designer.model import serde
 from autoware_system_designer.model.config import COMPUTE_UNIT_NAME_PATTERN, SystemConfig
+from autoware_system_designer.schema.issue import SchemaIssue
+from autoware_system_designer.schema.system_checks import communication_domain_issues, compute_unit_issues
 
 logger = logging.getLogger(__name__)
 
@@ -49,46 +51,26 @@ def compute_unit_records(system_config: SystemConfig) -> List[Dict[str, Any]]:
     return records
 
 
-def check_communication_domains(system_config: SystemConfig) -> None:
-    """Declared domains are unique in name, identifier and prefix, and each unit's domain is a declared one.
+def raise_first_issue(system_config: SystemConfig, issues: List[SchemaIssue]) -> None:
+    """Fail on the first issue of a resolved system, located in its design file."""
+    if issues:
+        src = source_from_config(system_config, issues[0].yaml_path)
+        raise ValidationError(f"{issues[0].message}{format_source(src)}")
 
-    Runs on the resolved config, like the component binding check.
-    """
-    domains = system_config.communication_domains or []
-    names = [domain.name for domain in domains]
-    duplicates = sorted({name for name in names if names.count(name) > 1})
-    if duplicates:
-        src = source_from_config(system_config, "/communication_domains")
-        raise ValidationError(f"Duplicate communication domain declaration(s): {duplicates}{format_source(src)}")
-    by_id: Dict[int, str] = {}
-    for idx, domain in enumerate(domains):
-        if domain.id is None:
-            continue
-        if domain.id in by_id:
-            src = source_from_config(system_config, f"/communication_domains/{idx}/id")
-            raise ValidationError(
-                f"Communication domains '{by_id[domain.id]}' and '{domain.name}' share the identifier "
-                f"{domain.id}{format_source(src)}"
-            )
-        by_id[domain.id] = domain.name
-    by_prefix: Dict[str, str] = {}
-    for idx, domain in enumerate(domains):
-        if not domain.prefix:
-            continue
-        other = by_prefix.setdefault(domain.prefix, domain.name)
-        if other != domain.name:
-            src = source_from_config(system_config, f"/communication_domains/{idx}/prefix")
-            raise ValidationError(
-                f"Communication domains '{other}' and '{domain.name}' share the prefix "
-                f"'{domain.prefix}'{format_source(src)}"
-            )
-    for idx, unit in enumerate(system_config.compute_units or []):
-        if unit.communication_domain is not None and unit.communication_domain not in names:
-            src = source_from_config(system_config, f"/compute_units/{idx}/communication_domain")
-            raise ValidationError(
-                f"Compute unit '{unit.name}' references undeclared communication domain "
-                f"'{unit.communication_domain}'; declared communication domains: {names}{format_source(src)}"
-            )
+
+def declared_records(entries: Optional[list]) -> List[Dict[str, Any]]:
+    """Typed declarations of a system as the YAML data the system rules read."""
+    return [serde.dump(entry) for entry in entries or []]
+
+
+def check_communication_domains(system_config: SystemConfig) -> None:
+    """Communication domain rules on the resolved config, like the component binding check."""
+    raise_first_issue(
+        system_config,
+        communication_domain_issues(
+            declared_records(system_config.communication_domains), declared_records(system_config.compute_units)
+        ),
+    )
 
 
 def default_communication_domain(system_config: SystemConfig) -> Optional[str]:
@@ -142,24 +124,7 @@ def check_component_compute_units(system_config: SystemConfig) -> None:
                 f"Invalid compute unit name '{name}'; expected {COMPUTE_UNIT_NAME_PATTERN}{format_source(src)}"
             )
 
-    duplicates = sorted({name for name in declared if declared.count(name) > 1})
-    if duplicates:
-        src = source_from_config(system_config, "/compute_units")
-        raise ValidationError(f"Duplicate compute unit declaration(s): {duplicates}{format_source(src)}")
-
-    for idx, component in enumerate(system_config.components or []):
-        if not isinstance(component, dict):
-            continue
-        unit = component.get("compute_unit")
-        if unit in declared:
-            continue
-        src = source_from_config(system_config, f"/components/{idx}/compute_unit")
-        component_name = component.get("name")
-        if unit is None:
-            raise ValidationError(
-                f"Component '{component_name}' has no compute_unit; declared compute units: {declared}{format_source(src)}"
-            )
-        raise ValidationError(
-            f"Component '{component_name}' references undeclared compute unit '{unit}'; "
-            f"declared compute units: {declared}{format_source(src)}"
-        )
+    raise_first_issue(
+        system_config,
+        compute_unit_issues(declared_records(system_config.compute_units), [("/components", system_config.components)]),
+    )

@@ -25,7 +25,7 @@ from autoware_system_designer.builder.domain_bridges import check_domain_bridges
 from autoware_system_designer.builder.instances.instances import Instance
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.naming import generate_unique_id
-from autoware_system_designer.model.config import DomainBridge
+from autoware_system_designer.model.config import BridgeRename, DomainBridge
 from autoware_system_designer.model.namespace import Namespace
 from autoware_system_designer.parser.data_parser import ConfigParser
 from autoware_system_designer.schema.yaml_schema import get_semantic_checks
@@ -245,7 +245,10 @@ def test_default_domain_is_the_one_of_the_lowest_identifier(tmp_path):
 
 
 def test_domains_of_one_prefix_are_rejected(tmp_path):
-    config = _parse(tmp_path, BRIDGE_SYSTEM.replace("    prefix: /mrm\n", "    prefix: /main\n"))
+    with pytest.raises(ValidationError, match=r"'main' and 'mrm' share the prefix '/main'"):
+        _parse(tmp_path, BRIDGE_SYSTEM.replace("    prefix: /mrm\n", "    prefix: /main\n"))
+    config = _parse(tmp_path)
+    config.communication_domains[1].prefix = "/main"
     with pytest.raises(ValidationError, match=r"'main' and 'mrm' share the prefix '/main'"):
         check_communication_domains(config)
 
@@ -416,9 +419,24 @@ def test_shared_name_crosses_a_bridge_unchanged(tmp_path):
 
 
 def test_bridged_domain_needs_a_prefix(tmp_path):
-    config = _parse(tmp_path, BRIDGE_SYSTEM.replace("    prefix: /mrm\n", ""))
+    with pytest.raises(ValidationError, match=r"joins \['mrm'\], declared without a prefix"):
+        _parse(tmp_path, BRIDGE_SYSTEM.replace("    prefix: /mrm\n", ""))
+    config = _parse(tmp_path)
+    config.communication_domains[1].prefix = None
     with pytest.raises(ValidationError, match=r"joins \['mrm'\], declared without a prefix"):
         check_domain_bridges(config)
+
+
+def test_design_file_and_resolved_system_report_one_rule_alike(tmp_path):
+    text = BRIDGE_SYSTEM.replace("    id: 3\n", "")
+    (issue,) = _system_issues(text)
+    assert issue.yaml_path == "/domain_bridges/0/domains"
+    assert "joins ['mrm'], declared without an identifier" in issue.message
+    config = _parse(tmp_path)
+    config.communication_domains[1].id = None
+    with pytest.raises(ValidationError) as excinfo:
+        check_domain_bridges(config)
+    assert issue.message in str(excinfo.value)
 
 
 def test_two_domains_hold_a_node_of_one_path(tmp_path):
@@ -498,7 +516,11 @@ def test_resolved_check_rejects_a_contradicting_rename(tmp_path, renames, messag
         "    domains: [main, mrm]\n    shared_names: [/shared]\n    renames: "
         + yaml.safe_dump(renames, default_flow_style=True),
     )
-    config = _parse(tmp_path, text)
+    with pytest.raises(ValidationError, match=message):
+        _parse(tmp_path, text)
+    config = _parse(tmp_path)
+    config.domain_bridges[0].shared_names = ["/shared"]
+    config.domain_bridges[0].renames = [BridgeRename.from_dict(rename) for rename in renames]
     with pytest.raises(ValidationError, match=message):
         check_domain_bridges(config)
 
