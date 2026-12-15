@@ -77,72 +77,25 @@ class DeploymentInstance(Instance):
 
         current_step = "parse"
         try:
-            self.parameter_resolver = ParameterResolver(variables=[], package_paths=package_paths)
-            logger.info(f"Setting system {system_config.full_name} for instance {self.name}")
-            self.configuration = system_config
-            self.entity_type = "system"
-            self.set_resolved_path([])
-
-            if system_config.variables:
-                self.parameter_resolver.load_system_variables(system_config.variables)
-            if system_config.variable_files:
-                self.parameter_resolver.load_system_variable_files(system_config.variable_files)
-
-            argument_names = [
-                argument.get("name")
-                for argument in system_config.arguments or []
-                if isinstance(argument, dict) and argument.get("name")
-            ]
-            # One $(var name) cannot be both build-time and launch-time.
-            conflicts = sorted(set(argument_names) & set(self.parameter_resolver.variable_map))
-            if conflicts:
-                raise ValidationError(
-                    f"System {system_config.full_name} declares {', '.join(conflicts)} as both an argument "
-                    "and a variable; $(var ...) resolves a variable at build time and an argument at "
-                    "launch time, so each name is one or the other",
-                    source=SourceLocation(file_path=system_config.file_path),
-                )
-            self.parameter_resolver.declare_arguments(argument_names)
-            if system_config.effective_debug_level not in DEBUG_LEVELS:
-                raise ValidationError(
-                    f"System {system_config.full_name} has debug_level '{system_config.debug_level}'; "
-                    f"one of {list(DEBUG_LEVELS)} is expected",
-                    source=SourceLocation(file_path=system_config.file_path),
-                )
-
-            # 1. set component instances
-            check_component_compute_units(system_config)
-            check_communication_domains(system_config)
-            self.defaulted_compute_units = apply_default_communication_domain(system_config)
-            check_domain_bridges(system_config)
-            logger.info(f"Instance '{self.name}': setting component instances")
-            set_instances(self, system_config.full_name, config_registry)
-            apply_domain_bridges(self, domain_bridge_config_dir)
-            scope_instances_by_domain(self)
-            self.check_duplicate_node_path()
+            self._declare_system(system_config, package_paths)
+            self._set_components(system_config, config_registry, domain_bridge_config_dir)
             _snapshot("1_parse")
 
-            # Propagate parameter resolver to all instances in the tree (now that they exist)
+            # Every instance of the tree resolves through the resolver of the system.
             self.set_parameter_resolver(self.parameter_resolver)
 
-            # 2. set connections
             current_step = "connections"
-            logger.info(f"Instance '{self.name}': setting connections")
-            self.link_manager.set_links()
-            apply_bridge_names(self)
-            self.check_duplicate_port_path()
-            self.check_ports()
+            self._set_connections()
             # Selections see the linked system; the bridges then carry what the observers read.
             current_step = "observations"
             self.observations = apply_observations(self)
             self.domain_bridges = carry_domain_bridges(self)
             _snapshot("2_connections")
 
-            # 3. finalize parameters (resolve substitutions); the topology reads the effective values
+            # The topology reads the effective parameter values.
             current_step = "finalize"
             self._finalize_parameters_recursive()
 
-            # 4. build logical topology
             current_step = "events"
             logger.info(f"Instance '{self.name}': building logical topology")
             self.set_event_tree()
@@ -150,6 +103,61 @@ class DeploymentInstance(Instance):
         except Exception as e:
             _snapshot(current_step, e)
             raise
+
+    def _declare_system(self, system_config: SystemConfig, package_paths: Dict[str, str]) -> None:
+        """Take the system as the configuration of the root and declare its variables and arguments."""
+        self.parameter_resolver = ParameterResolver(variables=[], package_paths=package_paths)
+        logger.info(f"Setting system {system_config.full_name} for instance {self.name}")
+        self.configuration = system_config
+        self.entity_type = "system"
+        self.set_resolved_path([])
+
+        if system_config.variables:
+            self.parameter_resolver.load_system_variables(system_config.variables)
+        if system_config.variable_files:
+            self.parameter_resolver.load_system_variable_files(system_config.variable_files)
+
+        argument_names = [
+            argument.get("name")
+            for argument in system_config.arguments or []
+            if isinstance(argument, dict) and argument.get("name")
+        ]
+        # One $(var name) cannot be both build-time and launch-time.
+        conflicts = sorted(set(argument_names) & set(self.parameter_resolver.variable_map))
+        if conflicts:
+            raise ValidationError(
+                f"System {system_config.full_name} declares {', '.join(conflicts)} as both an argument "
+                "and a variable; $(var ...) resolves a variable at build time and an argument at "
+                "launch time, so each name is one or the other",
+                source=SourceLocation(file_path=system_config.file_path),
+            )
+        self.parameter_resolver.declare_arguments(argument_names)
+        if system_config.effective_debug_level not in DEBUG_LEVELS:
+            raise ValidationError(
+                f"System {system_config.full_name} has debug_level '{system_config.debug_level}'; "
+                f"one of {list(DEBUG_LEVELS)} is expected",
+                source=SourceLocation(file_path=system_config.file_path),
+            )
+
+    def _set_components(self, system_config: SystemConfig, config_registry, domain_bridge_config_dir: str) -> None:
+        """Check the declarations of the system and build the instance tree of its components and bridges."""
+        check_component_compute_units(system_config)
+        check_communication_domains(system_config)
+        self.defaulted_compute_units = apply_default_communication_domain(system_config)
+        check_domain_bridges(system_config)
+        logger.info(f"Instance '{self.name}': setting component instances")
+        set_instances(self, system_config.full_name, config_registry)
+        apply_domain_bridges(self, domain_bridge_config_dir)
+        scope_instances_by_domain(self)
+        self.check_duplicate_node_path()
+
+    def _set_connections(self) -> None:
+        """Link the ports of the tree and give bridged inputs their names."""
+        logger.info(f"Instance '{self.name}': setting connections")
+        self.link_manager.set_links()
+        apply_bridge_names(self)
+        self.check_duplicate_port_path()
+        self.check_ports()
 
     def check_duplicate_node_path(self) -> None:
         """Check for duplicate normalized (namespace + name) node paths within a communication domain.
