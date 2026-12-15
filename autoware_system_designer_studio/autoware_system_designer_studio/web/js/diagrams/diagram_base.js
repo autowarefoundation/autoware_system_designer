@@ -64,6 +64,9 @@
         ...options,
         dataBase: DiagramBase.withSlash(options.dataBase || "data/"),
       };
+      // Side-panel element that holds the module's controls; without one
+      // they sit on the canvas.
+      this.controlsSlot = options.controlsSlot || null;
       // The container follows the panel layout; each size change re-measures the viewport.
       this.resizeObserver =
         typeof ResizeObserver === "undefined"
@@ -109,9 +112,24 @@
       }
     }
 
+    // Shows `controls` in the controls slot, else on the canvas. A module
+    // whose canvas has left the page shows nothing: the slot belongs to the
+    // module drawn now.
+    mountControls(controls) {
+      if (!this.controlsSlot) this.container.appendChild(controls);
+      else if (this.container.isConnected)
+        this.controlsSlot.replaceChildren(controls);
+    }
+
+    // Element the module's controls are found under.
+    controlsRoot() {
+      return this.controlsSlot || this.container;
+    }
+
     destroy() {
       this.resizeObserver?.disconnect();
       this.container.innerHTML = "";
+      this.controlsSlot?.replaceChildren();
     }
   }
 

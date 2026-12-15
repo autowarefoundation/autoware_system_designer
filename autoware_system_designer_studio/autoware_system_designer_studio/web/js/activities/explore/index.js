@@ -3,7 +3,8 @@
 // showing the selected element. Search is offered for diagrams that locate
 // entities, the component list with its depth meters for diagrams that draw
 // the hierarchy cut at a level; the two share the side panel's height by a
-// draggable divider. A diagram that draws link loads gets a switch for the
+// draggable divider. The controls of the diagram shown, when it has any, sit
+// above them. A diagram that draws link loads gets a switch for the
 // loads of the mode's system measurement. The subsystems view of a system
 // lists the components the mode declares as subsystems, per compute unit, and
 // shows the selected one. With a daemon, the mode's measurement follows the
@@ -190,6 +191,18 @@
     return pane;
   }
 
+  // Side-panel pane of the shown diagram's controls, hidden while the
+  // diagram puts none in its slot.
+  function diagramControls() {
+    const slot = element("div", "diagram-controls");
+    const pane = section("Diagram", slot);
+    pane.classList.add("diagram-controls-pane");
+    const update = () => (pane.hidden = !slot.firstChild);
+    new MutationObserver(update).observe(slot, { childList: true });
+    update();
+    return { pane, slot };
+  }
+
   SD.workbench.registerActivity({
     id: "explore",
     title: "Explore",
@@ -224,12 +237,14 @@
           ee: "flows",
         });
       }
+      const controls = diagramControls();
       const host = diagramHost(
         main,
         inspectorView(inspector, config, openPeripheral),
         config,
         store,
         openPeripheral,
+        controls.slot,
       );
       const layered = () =>
         config.diagrams.find((d) => d.type === store.get("diagram"))?.layered;
@@ -290,7 +305,7 @@
       const stack = element("div", "explore-side-stack");
       const foot = element("div", "explore-side-foot");
       const subsystems = subsystemSelector(config, store);
-      side.append(stack, subsystems, foot);
+      side.append(controls.pane, stack, subsystems, foot);
       const panes = SD.widgets.stackSplit(stack, "explore.componentShare");
       panes.upper.classList.add("component-pane");
       panes.lower.classList.add("search-pane");

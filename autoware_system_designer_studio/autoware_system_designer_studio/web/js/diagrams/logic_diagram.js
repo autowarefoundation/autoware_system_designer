@@ -1960,7 +1960,7 @@
       bar.appendChild(this.buildRootPicker());
       bar.appendChild(this.buildCounters());
       bar.appendChild(this.buildLegend());
-      this.container.appendChild(bar);
+      this.mountControls(bar);
     }
 
     // Every chain starts at a clock, so the roots are the entry points into the
@@ -2002,7 +2002,7 @@
 
     // What the toolbar reports while a measurement is running.
     _setStatus(text) {
-      const counters = this.container.querySelector(".logic-counters");
+      const counters = this.controlsRoot().querySelector(".logic-counters");
       if (counters) counters.textContent = text;
     }
 

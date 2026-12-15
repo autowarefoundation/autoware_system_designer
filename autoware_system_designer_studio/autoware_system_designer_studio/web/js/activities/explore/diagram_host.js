@@ -59,8 +59,16 @@
     return index;
   }
 
-  // `openPeripheral(name)` shows a peripheral in the E/E view.
-  function diagramHost(main, inspector, config, store, openPeripheral) {
+  // `openPeripheral(name)` shows a peripheral in the E/E view; `controls` is
+  // the side-panel element a module puts its controls in.
+  function diagramHost(
+    main,
+    inspector,
+    config,
+    store,
+    openPeripheral,
+    controls,
+  ) {
     const container = element("div", "diagram-container");
     const loading = loadingOverlay("Loading...");
     main.classList.add("canvas-view");
@@ -153,6 +161,7 @@
             if (peripherals.length) store.set("peripheral", peripherals[0]);
           },
           onOpenPeripheral: openPeripheral,
+          controlsSlot: controls,
         });
         const current = module;
         applyMeasuring(current);

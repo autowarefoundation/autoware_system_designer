@@ -40,9 +40,55 @@
   border-top: 1px solid var(--border-color);
 }
 
-.explore-side-stack[hidden] + .subsystem-pane[hidden] + .explore-side-foot {
+.diagram-controls-pane[hidden]
+  + .explore-side-stack[hidden]
+  + .subsystem-pane[hidden]
+  + .explore-side-foot {
   flex: 1;
   border-top: none;
+}
+
+/* Controls of the shown diagram: over the search pane, or in its place */
+.diagram-controls-pane {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 60%;
+  padding: 8px 16px 10px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.diagram-controls-pane:has(+ .explore-side-stack[hidden]) {
+  flex: 1 1 0;
+  max-height: none;
+}
+
+.diagram-controls-pane:not([hidden]) + .explore-side-stack {
+  border-top: 1px solid var(--border-color);
+}
+
+.diagram-controls-pane[hidden] {
+  display: none;
+}
+
+.diagram-controls .logic-toolbar {
+  position: static;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+
+.diagram-controls .logic-toolbar-row {
+  flex-wrap: wrap;
+}
+
+.diagram-controls .logic-select {
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Subsystems of a system: the components per compute unit, scrolling over the foot */
