@@ -37,7 +37,7 @@
           "param_values": [
             {
               "name": "rate_hz",
-              "parameter_type": "DEFAULT",
+              "parameter_type": "default",
               "type": "double",
               "value": 10.0
             }
@@ -96,12 +96,10 @@
         "parameters": [
           {
             "name": "rate_hz",
-            "parameter_type": "DEFAULT",
+            "parameter_type": "default",
             "source": {
-              "column": 5,
               "file_path": "${workspace_root}/ws/units_pkg/Talker.node.yaml",
-              "line": 25,
-              "yaml_path": "/param_values/0"
+              "line": 25
             },
             "type": "double",
             "value": 10.0
@@ -294,7 +292,6 @@
     "in_ports": [],
     "links": [
       {
-        "connection_type": "INTERNAL_TO_INTERNAL",
         "from_port": {
           "connected_ids": [
             "id_2ba48ca93bc5634d",
@@ -370,7 +367,6 @@
         "unique_id": "id_b45a30d6ae18685b"
       },
       {
-        "connection_type": "INTERNAL_TO_INTERNAL",
         "from_port": {
           "connected_ids": [
             "id_2ba48ca93bc5634d",

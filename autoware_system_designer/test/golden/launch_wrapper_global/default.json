@@ -48,7 +48,7 @@
           "param_values": [
             {
               "name": "map_file",
-              "parameter_type": "DEFAULT",
+              "parameter_type": "default",
               "type": "string",
               "value": "/opt/maps/lanelet2_map.osm"
             }
@@ -106,12 +106,10 @@
         "parameters": [
           {
             "name": "map_file",
-            "parameter_type": "DEFAULT",
+            "parameter_type": "default",
             "source": {
-              "column": 5,
               "file_path": "${workspace_root}/ws/global_wrapper_pkg/MapWrapper.node.yaml",
-              "line": 23,
-              "yaml_path": "/param_values/0"
+              "line": 23
             },
             "type": "string",
             "value": "/opt/maps/lanelet2_map.osm"
@@ -192,19 +190,19 @@
           "param_values": [
             {
               "name": "use_sim_time",
-              "parameter_type": "GLOBAL",
+              "parameter_type": "global",
               "type": "bool",
               "value": false
             },
             {
               "name": "vehicle_code",
-              "parameter_type": "GLOBAL",
+              "parameter_type": "global",
               "type": "string",
               "value": "001"
             },
             {
               "name": "wheel_base",
-              "parameter_type": "DEFAULT",
+              "parameter_type": "default",
               "type": "double",
               "value": 1.0
             }
@@ -226,36 +224,30 @@
         "parameters": [
           {
             "name": "wheel_base",
-            "parameter_type": "DEFAULT",
+            "parameter_type": "default",
             "source": {
-              "column": 5,
               "file_path": "${workspace_root}/ws/global_wrapper_pkg/MapUser.node.yaml",
-              "line": 24,
-              "yaml_path": "/param_values/0"
+              "line": 24
             },
             "type": "double",
             "value": 1.0
           },
           {
             "name": "use_sim_time",
-            "parameter_type": "GLOBAL",
+            "parameter_type": "global",
             "source": {
-              "column": 7,
               "file_path": "${workspace_root}/ws/global_wrapper_pkg/NestedGlobal.system.yaml",
-              "line": 14,
-              "yaml_path": "/global_parameters/param_values/0"
+              "line": 14
             },
             "type": "bool",
             "value": false
           },
           {
             "name": "vehicle_code",
-            "parameter_type": "GLOBAL",
+            "parameter_type": "global",
             "source": {
-              "column": 7,
               "file_path": "${workspace_root}/ws/global_wrapper_pkg/NestedGlobal.system.yaml",
-              "line": 17,
-              "yaml_path": "/global_parameters/param_values/1"
+              "line": 17
             },
             "type": "string",
             "value": "001"
@@ -272,7 +264,6 @@
     "in_ports": [],
     "links": [
       {
-        "connection_type": "INTERNAL_TO_INTERNAL",
         "from_port": {
           "connected_ids": [
             "id_0f747866032a06a9"

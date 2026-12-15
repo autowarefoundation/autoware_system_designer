@@ -97,7 +97,7 @@ def add_system_launches(data: dict[str, Any], launches: Iterable[Mapping[str, An
                 "compute_unit": unit,
                 "children": [],
                 "parameters": [
-                    {"name": key, "value": value, "type": "string", "parameter_type": "DEFAULT"}
+                    {"name": key, "value": value, "type": "string", "parameter_type": "default"}
                     for key, value in arguments.items()
                 ],
                 "launcher": {
@@ -133,7 +133,7 @@ def _set_sim_time(data: Mapping[str, Any], value: Any) -> None:
         parameters = entity.setdefault("parameters", [])
         if any(p.get("name") == SIM_TIME for p in parameters):
             continue
-        parameters.append({"name": SIM_TIME, "value": value, "type": "bool", "parameter_type": "GLOBAL"})
+        parameters.append({"name": SIM_TIME, "value": value, "type": "bool", "parameter_type": "global"})
 
 
 def _launch_name(file: str) -> str:

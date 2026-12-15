@@ -390,7 +390,6 @@
     "in_ports": [],
     "links": [
       {
-        "connection_type": "INTERNAL_TO_INTERNAL",
         "from_port": {
           "connected_ids": [
             "id_7827c31ff2433865"
@@ -464,7 +463,6 @@
         "unique_id": "id_8182f2f47ef5568f"
       },
       {
-        "connection_type": "INTERNAL_TO_INTERNAL",
         "from_port": {
           "connected_ids": [
             "id_71dd89ed7dc00618"

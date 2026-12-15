@@ -18,7 +18,7 @@
           "param_values": [
             {
               "name": "vehicle_model",
-              "parameter_type": "DEFAULT",
+              "parameter_type": "default",
               "type": "string",
               "value": "sample_vehicle"
             }
@@ -35,12 +35,10 @@
         "parameters": [
           {
             "name": "vehicle_model",
-            "parameter_type": "DEFAULT",
+            "parameter_type": "default",
             "source": {
-              "column": 5,
               "file_path": "${workspace_root}/ws/nested_wrapper_pkg/Loader.node.yaml",
-              "line": 20,
-              "yaml_path": "/param_values/0"
+              "line": 20
             },
             "type": "string",
             "value": "sample_vehicle"
@@ -87,7 +85,7 @@
               "param_values": [
                 {
                   "name": "frames_topic",
-                  "parameter_type": "DEFAULT",
+                  "parameter_type": "default",
                   "type": "string",
                   "value": "~/frames"
                 }
@@ -145,12 +143,10 @@
             "parameters": [
               {
                 "name": "frames_topic",
-                "parameter_type": "DEFAULT",
+                "parameter_type": "default",
                 "source": {
-                  "column": 5,
                   "file_path": "${workspace_root}/ws/nested_wrapper_pkg/CanReceiver.node.yaml",
-                  "line": 23,
-                  "yaml_path": "/param_values/0"
+                  "line": 23
                 },
                 "type": "string",
                 "value": "~/frames"
@@ -255,7 +251,6 @@
         "in_ports": [],
         "links": [
           {
-            "connection_type": "INTERNAL_TO_INTERNAL",
             "from_port": {
               "connected_ids": [
                 "id_94e6462675662c6a"

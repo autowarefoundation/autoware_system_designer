@@ -224,7 +224,7 @@ def run(tmp_path_factory):
 def test_multiple_observer_receives_the_selected_topics_and_their_types(run):
     recorder = _observations(run, "default")["/logging/recorder"]
     assert recorder["parameter_set"] == "Logging.parameter_set"
-    assert recorder["parameter_type"] == "OVERRIDE"
+    assert recorder["parameter_type"] == "override"
     # The objects stay inside perception, and the debug image is no output: no node outside reads it.
     assert recorder["topics"] == [
         {
@@ -269,7 +269,7 @@ def test_observer_across_a_bridge_takes_the_far_side_name(run):
 def test_mode_set_replaces_the_selection_of_a_component_set(run):
     recorder = _observations(run, "replay")["/logging/recorder"]
     assert recorder["parameter_set"] == "Replay.parameter_set"
-    assert recorder["parameter_type"] == "MODE"
+    assert recorder["parameter_type"] == "mode"
     assert [topic["topic"] for topic in recorder["topics"]] == ["/sub/lidar/points"]
     node = _nodes(run.structure("replay")["data"])["/logging/recorder"]
     assert _values(node)["record.topics"] == ["/sub/lidar/points"]
@@ -562,7 +562,7 @@ def test_selection_explain_reads_the_default_mode_of_the_deployment(tmp_path):
 def test_selection_explain(run, capsys):
     assert selection_main(["explain", str(run.exports_dir), "/logging/recorder", "--mode", "replay"]) == 0
     out = capsys.readouterr().out
-    assert "selection: Replay.parameter_set at priority MODE" in out
+    assert "selection: Replay.parameter_set at priority mode" in out
     assert "/sub/lidar/points [sensor_msgs/msg/PointCloud2]" in out
     assert "published by /lidar/output/points" in out
     assert selection_main(["explain", str(run.exports_dir)]) == 0

@@ -21,12 +21,22 @@ from autoware_system_designer.common.source_location import SourceLocation
 from autoware_system_designer.model.domain import ParameterType
 
 
+def source_record(source: Optional[SourceLocation]) -> Optional[Dict[str, Any]]:
+    """Exported form of a source location: its file and line; None without a file."""
+    if source is None or source.file_path is None:
+        return None
+    record: Dict[str, Any] = {"file_path": str(source.file_path)}
+    if source.line is not None:
+        record["line"] = source.line
+    return record
+
+
 def parameter_type_to_str(value) -> str:
     """Convert ParameterType enum (or any value with .name) to string for export."""
     if value is None:
         return ""
     if hasattr(value, "name"):
-        return value.name
+        return value.name.lower()
     return str(value)
 
 
@@ -94,7 +104,7 @@ class Parameter:
     allow_substs: bool = field(default=True, metadata={"omit_default": True})
     # Parameter type with priority
     parameter_type: ParameterType = ParameterType.DEFAULT
-    source: Optional[SourceLocation] = None
+    source: Optional[SourceLocation] = field(default=None, metadata={"dump": source_record})
     # Value per debug level, up to the one of the system, of a value resolved from ${debug ...}
     debug_switch: Optional[Dict[str, Any]] = field(default=None, metadata={"omit_default": True})
 
@@ -194,9 +204,9 @@ class ParameterFile:
     # whether to allow substitutions in ROS launch
     allow_substs: bool = True
     # True for override parameter files, False for default
-    is_override: bool = False
+    is_override: bool = field(default=False, metadata={"exclude": True})
     parameter_type: ParameterType = ParameterType.DEFAULT_FILE
-    source: Optional[SourceLocation] = None
+    source: Optional[SourceLocation] = field(default=None, metadata={"dump": source_record})
 
 
 class ParameterFileList:

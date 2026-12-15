@@ -39,10 +39,10 @@ def test_designed_node_holds_globals_below_its_own_values(run):
     user = _nodes(run.structure("default")["data"])["user"]
     params = {p["name"]: (p["value"], p["parameter_type"]) for p in user["parameters"]}
 
-    assert params["max_steer_angle"] == (0.7, "GLOBAL")
-    assert params["use_sim_time"] == (False, "GLOBAL")
-    assert params["wheel_base"] == (1.0, "DEFAULT")
-    assert params["vehicle_code"] == ("001", "GLOBAL")
+    assert params["max_steer_angle"] == (0.7, "global")
+    assert params["use_sim_time"] == (False, "global")
+    assert params["wheel_base"] == (1.0, "default")
+    assert params["vehicle_code"] == ("001", "global")
 
 
 def test_launch_file_node_holds_globals_apart_from_launch_arguments(run):
@@ -76,8 +76,8 @@ def test_mode_removes_global_files_and_values(run):
 
     assert "max_steer_angle" not in user
     assert "vehicle_code" not in user
-    assert user["wheel_base"] == (1.0, "DEFAULT")
-    assert user["use_sim_time"] == (False, "GLOBAL")
+    assert user["wheel_base"] == (1.0, "default")
+    assert user["use_sim_time"] == (False, "global")
 
 
 @pytest.mark.parametrize(

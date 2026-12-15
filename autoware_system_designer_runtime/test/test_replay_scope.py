@@ -157,7 +157,7 @@ def test_replay_structure_keeps_the_scope_on_simulated_time_without_intra_proces
     kept = {child["path"]: child for child in structure["children"]}
     assert set(kept) == {"/b", "/cc", "/d"}
     assert kept["/d"]["launcher"]["use_intra_process_comms"] is False
-    assert {"name": "use_sim_time", "value": True, "type": "bool", "parameter_type": "MODE"} in kept["/d"]["parameters"]
+    assert {"name": "use_sim_time", "value": True, "type": "bool", "parameter_type": "mode"} in kept["/d"]["parameters"]
     # The design itself is left as it was.
     assert next(c for c in design["data"]["children"] if c["path"] == "/d")["launcher"]["use_intra_process_comms"]
 

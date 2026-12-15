@@ -136,19 +136,19 @@ a.param-badge {
   cursor: pointer;
 }
 
-.param-badge[data-type="OVERRIDE"],
-.param-badge[data-type="OVERRIDE_FILE"] {
+.param-badge[data-type="override"],
+.param-badge[data-type="override_file"] {
   --badge-color: #d4890a;
   --badge-tint: 212, 137, 10;
 }
 
-.param-badge[data-type="MODE"],
-.param-badge[data-type="MODE_FILE"] {
+.param-badge[data-type="mode"],
+.param-badge[data-type="mode_file"] {
   --badge-color: #1e88e5;
   --badge-tint: 30, 136, 229;
 }
 
-.param-badge[data-type="GLOBAL"] {
+.param-badge[data-type="global"] {
   --badge-color: #8e24aa;
   --badge-tint: 142, 36, 170;
 }

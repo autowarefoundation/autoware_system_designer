@@ -36,13 +36,9 @@
 
   // Parameter source -> badge label; the matching colors live in css/inspector.css.
   const PARAM_TYPE_LABELS = {
-    DEFAULT: "default",
-    DEFAULT_FILE: "def-file",
-    OVERRIDE: "override",
-    OVERRIDE_FILE: "ovr-file",
-    MODE: "mode",
-    MODE_FILE: "mode-file",
-    GLOBAL: "global",
+    default_file: "def-file",
+    override_file: "ovr-file",
+    mode_file: "mode-file",
   };
 
   const isEmpty = (value) =>
@@ -502,10 +498,7 @@
   // Badge naming the parameter's source; links into the editor when the
   // source carries a file location.
   function sourceBadge(parameterType, source) {
-    const label =
-      PARAM_TYPE_LABELS[parameterType] ||
-      (parameterType || "").toLowerCase() ||
-      "—";
+    const label = PARAM_TYPE_LABELS[parameterType] || parameterType || "—";
 
     if (source && source.file_path) {
       const badge = SD.editor.sourceLink(source.file_path, source.line || 1);

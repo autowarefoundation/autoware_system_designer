@@ -37,7 +37,7 @@ class Link:
     from_port: Optional[Port] = field(default=None, metadata={"exclude": True})
     to_port: Optional[Port] = field(default=None, metadata={"exclude": True})
     namespace: List[str] = field(default_factory=list, metadata={"exclude": True})
-    connection_type: ConnectionType = ConnectionType.UNDEFINED
+    connection_type: ConnectionType = field(default=ConnectionType.UNDEFINED, metadata={"exclude": True})
 
     __serde_computed__: ClassVar[tuple] = (("unique_id", "unique_id"), ("topic", "topic"))
 

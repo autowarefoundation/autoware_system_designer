@@ -43,6 +43,7 @@ from autoware_system_designer.common.selectors import (
 from autoware_system_designer.common.source_location import SourceLocation, format_source, source_from_config
 from autoware_system_designer.model.config import ParameterSetConfig
 from autoware_system_designer.model.domain import ParameterType
+from autoware_system_designer.model.parameters import parameter_type_to_str, source_record
 from autoware_system_designer.model.ports import InPort
 
 if TYPE_CHECKING:
@@ -409,8 +410,8 @@ def _observe(
         return result
 
     result.parameter_set = record.parameter_set
-    result.priority = record.priority.name
-    result.source = _location(record.source)
+    result.priority = parameter_type_to_str(record.priority)
+    result.source = source_record(record.source)
     selection = evaluate(record.selector, records, domain or None)
     whole = evaluate(record.selector, records + hidden, domain or None)
     for atom in whole.unmatched:
@@ -503,15 +504,6 @@ def _delivery_source(node: "Instance", observer) -> SourceLocation:
     definitions = node.configuration.param_values or []
     idx = next((i for i, d in enumerate(definitions) if d.name == observer.param_values[0].name), None)
     return source_from_config(node.configuration, f"/param_values/{idx}" if idx is not None else None)
-
-
-def _location(source: SourceLocation) -> Optional[Dict[str, Any]]:
-    if source.file_path is None:
-        return None
-    location: Dict[str, Any] = {"file_path": str(source.file_path)}
-    if source.line is not None:
-        location["line"] = source.line
-    return location
 
 
 def _wire(node: "Instance", grouped: Dict[str, List[TopicRecord]], ports: Dict[int, Any]) -> None:

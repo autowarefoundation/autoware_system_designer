@@ -118,8 +118,8 @@ def test_launch_time_files_are_listed_in_the_launcher_data(tmp_path):
     probe = next(child for child in run.structure("default")["data"]["children"] if child["name"] == "probe")
     files = probe["launcher"]["launch_time_param_files"]
     assert [(f["path"], f["parameter_type"]) for f in files] == [
-        ("$(var params_dir)/vehicle.param.yaml", "DEFAULT_FILE"),
-        ("$(var params_dir)/override.param.yaml", "OVERRIDE_FILE"),
+        ("$(var params_dir)/vehicle.param.yaml", "default_file"),
+        ("$(var params_dir)/override.param.yaml", "override_file"),
     ]
 
 

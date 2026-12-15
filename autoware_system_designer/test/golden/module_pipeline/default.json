@@ -167,7 +167,7 @@
               "param_values": [
                 {
                   "name": "score_threshold",
-                  "parameter_type": "DEFAULT",
+                  "parameter_type": "default",
                   "type": "double",
                   "value": 0.5
                 }
@@ -230,27 +230,22 @@
             "parameter_files_all": [
               {
                 "allow_substs": true,
-                "is_override": false,
                 "name": "filter_param_path",
-                "parameter_type": "DEFAULT_FILE",
+                "parameter_type": "default_file",
                 "path": "config/filter.param.yaml",
                 "source": {
-                  "column": 5,
                   "file_path": "${workspace_root}/ws/pipeline_pkg/Filter.node.yaml",
-                  "line": 25,
-                  "yaml_path": "/param_files/0"
+                  "line": 25
                 }
               }
             ],
             "parameters": [
               {
                 "name": "score_threshold",
-                "parameter_type": "DEFAULT",
+                "parameter_type": "default",
                 "source": {
-                  "column": 5,
                   "file_path": "${workspace_root}/ws/pipeline_pkg/Filter.node.yaml",
-                  "line": 29,
-                  "yaml_path": "/param_values/0"
+                  "line": 29
                 },
                 "type": "double",
                 "value": 0.5
@@ -333,7 +328,7 @@
               "param_values": [
                 {
                   "name": "score_threshold",
-                  "parameter_type": "DEFAULT",
+                  "parameter_type": "default",
                   "type": "double",
                   "value": 0.5
                 }
@@ -396,27 +391,22 @@
             "parameter_files_all": [
               {
                 "allow_substs": true,
-                "is_override": false,
                 "name": "filter_param_path",
-                "parameter_type": "DEFAULT_FILE",
+                "parameter_type": "default_file",
                 "path": "config/filter.param.yaml",
                 "source": {
-                  "column": 5,
                   "file_path": "${workspace_root}/ws/pipeline_pkg/Filter.node.yaml",
-                  "line": 25,
-                  "yaml_path": "/param_files/0"
+                  "line": 25
                 }
               }
             ],
             "parameters": [
               {
                 "name": "score_threshold",
-                "parameter_type": "DEFAULT",
+                "parameter_type": "default",
                 "source": {
-                  "column": 5,
                   "file_path": "${workspace_root}/ws/pipeline_pkg/Filter.node.yaml",
-                  "line": 29,
-                  "yaml_path": "/param_values/0"
+                  "line": 29
                 },
                 "type": "double",
                 "value": 0.5
@@ -636,7 +626,6 @@
         ],
         "links": [
           {
-            "connection_type": "EXTERNAL_TO_INTERNAL",
             "from_port": {
               "connected_ids": [
                 "id_18f50af36c8979a4"
@@ -706,7 +695,6 @@
             "unique_id": "id_296bc0c8139d0e93"
           },
           {
-            "connection_type": "EXTERNAL_TO_INTERNAL",
             "from_port": {
               "connected_ids": [
                 "id_18f50af36c8979a4"
@@ -776,7 +764,6 @@
             "unique_id": "id_44ddfe077e1ee237"
           },
           {
-            "connection_type": "INTERNAL_TO_INTERNAL",
             "from_port": {
               "connected_ids": [
                 "id_ff267d71fa342146"
@@ -850,7 +837,6 @@
             "unique_id": "id_de1026d3f9010c8a"
           },
           {
-            "connection_type": "INTERNAL_TO_INTERNAL",
             "from_port": {
               "connected_ids": [
                 "id_5ca16973dbf6225f"
@@ -924,7 +910,6 @@
             "unique_id": "id_9d8bf01ca7cfab20"
           },
           {
-            "connection_type": "INTERNAL_TO_EXTERNAL",
             "from_port": {
               "connected_ids": [
                 "id_479e63bffcf97b31"
@@ -1164,7 +1149,6 @@
     "in_ports": [],
     "links": [
       {
-        "connection_type": "INTERNAL_TO_INTERNAL",
         "from_port": {
           "connected_ids": [
             "id_c4b21ed742016d26",
@@ -1237,7 +1221,6 @@
         "unique_id": "id_d11470e3c3c8e70a"
       },
       {
-        "connection_type": "INTERNAL_TO_INTERNAL",
         "from_port": {
           "connected_ids": [
             "id_479e63bffcf97b31"

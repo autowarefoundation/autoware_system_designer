@@ -142,13 +142,13 @@ def _parameter(run, mode, node, name):
 
 def test_debug_substitution_follows_the_debug_level(run):
     # full: the debug output is read across the bridge.
-    assert _parameter(run, "default", "/planner", "publish_markers") == (True, "DEFAULT")
+    assert _parameter(run, "default", "/planner", "publish_markers") == (True, "default")
     launch = (run.launcher_dir("default") / "main_ecu" / "planner" / "planner.launch.xml").read_text()
     assert '<param name="publish_markers" value="true"/>' in launch
     # local: the only reader runs in another domain.
-    assert _parameter(run, "local_debug", "/planner", "publish_markers") == (False, "DEFAULT")
+    assert _parameter(run, "local_debug", "/planner", "publish_markers") == (False, "default")
     # off: switched off.
-    assert _parameter(run, "no_debug", "/planner", "publish_markers") == (False, "DEFAULT")
+    assert _parameter(run, "no_debug", "/planner", "publish_markers") == (False, "default")
 
 
 def test_launch_data_of_the_lower_debug_levels_is_exported(run):
@@ -171,7 +171,7 @@ def test_debug_substitution_of_all_debug_outputs(tmp_path):
     workspace = stage_case("debug", tmp_path)
     _edit(workspace / "debug_pkg" / "Planner.node.yaml", "${debug markers}", "${debug}")
     run = _run(workspace, tmp_path)
-    assert _parameter(run, "default", "/planner", "publish_markers") == (True, "DEFAULT")
+    assert _parameter(run, "default", "/planner", "publish_markers") == (True, "default")
 
 
 def test_debug_substitution_yields_to_a_parameter_set(tmp_path):
@@ -187,7 +187,7 @@ def test_debug_substitution_yields_to_a_parameter_set(tmp_path):
         "    entity: Planner.node\n    parameter_set: Markers.parameter_set\n",
     )
     run = _run(workspace, tmp_path)
-    assert _parameter(run, "no_debug", "/planner", "publish_markers") == (True, "OVERRIDE")
+    assert _parameter(run, "no_debug", "/planner", "publish_markers") == (True, "override")
 
 
 @pytest.mark.parametrize(
@@ -292,7 +292,7 @@ def test_design_only_debug_node_is_linked_and_read(tmp_path):
         for link in run.structure("default")["data"]["links"]
     }
     assert ("/planner/output/markers", "/viz/input/markers") in links
-    assert _parameter(run, "default", "/planner", "publish_markers") == (True, "DEFAULT")
+    assert _parameter(run, "default", "/planner", "publish_markers") == (True, "default")
     path = run.exports_dir / "subsystem" / "default" / "planner.subsystem.yaml"
     publishers = {p["name"]: p.get("debug_read") for p in yaml.safe_load(path.read_text())["publishers"]}
     assert publishers == {"trajectory": None, "markers": "full"}

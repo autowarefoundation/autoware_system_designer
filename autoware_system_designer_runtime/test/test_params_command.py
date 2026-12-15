@@ -42,19 +42,19 @@ def test_command_substitution_is_text_without_allow_substs():
 def _layered_spec():
     return {
         "parameters": [
-            {"name": "global_value", "value": "1", "type": "int", "parameter_type": "GLOBAL"},
-            {"name": "default_value", "value": "2", "type": "int", "parameter_type": "DEFAULT"},
-            {"name": "override_value", "value": "3", "type": "int", "parameter_type": "OVERRIDE"},
+            {"name": "global_value", "value": "1", "type": "int", "parameter_type": "global"},
+            {"name": "default_value", "value": "2", "type": "int", "parameter_type": "default"},
+            {"name": "override_value", "value": "3", "type": "int", "parameter_type": "override"},
         ],
         "parameter_files_all": [
-            {"path": "/cfg/expanded.param.yaml", "parameter_type": "DEFAULT_FILE"},
-            {"path": "/cfg/car_a/description.param.yaml", "parameter_type": "DEFAULT_FILE"},
-            {"path": "/cfg/car_a/override.param.yaml", "parameter_type": "OVERRIDE_FILE"},
+            {"path": "/cfg/expanded.param.yaml", "parameter_type": "default_file"},
+            {"path": "/cfg/car_a/description.param.yaml", "parameter_type": "default_file"},
+            {"path": "/cfg/car_a/override.param.yaml", "parameter_type": "override_file"},
         ],
         "launcher": {
             "launch_time_param_files": [
-                {"path": "/cfg/car_a/description.param.yaml", "parameter_type": "DEFAULT_FILE"},
-                {"path": "/cfg/car_a/override.param.yaml", "parameter_type": "OVERRIDE_FILE"},
+                {"path": "/cfg/car_a/description.param.yaml", "parameter_type": "default_file"},
+                {"path": "/cfg/car_a/override.param.yaml", "parameter_type": "override_file"},
             ]
         },
     }

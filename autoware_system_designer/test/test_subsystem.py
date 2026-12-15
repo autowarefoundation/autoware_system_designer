@@ -267,7 +267,7 @@ def test_subsystem_global_parameters_reach_every_node(tmp_path):
     assert len(launched) == 3
     for node in launched:
         (parameter,) = [p for p in node["launcher"]["param_values"] if p["name"] == "use_sim_time"]
-        assert (parameter["value"], parameter["parameter_type"]) == (True, "GLOBAL")
+        assert (parameter["value"], parameter["parameter_type"]) == (True, "global")
 
 
 def test_subsystem_external_group_name_resolves_variables(tmp_path):
@@ -418,15 +418,15 @@ def test_subsystem_parameter_order():
 
     node = {
         "param_values": [
-            {"name": "a", "value": "1", "parameter_type": "DEFAULT_FILE"},
-            {"name": "s", "value": "$(var s)", "parameter_type": "GLOBAL"},
-            {"name": "b", "value": "x", "parameter_type": "DEFAULT_FILE"},
-            {"name": "s", "value": "false", "parameter_type": "DEFAULT"},
-            {"name": "s", "value": "true", "parameter_type": "OVERRIDE"},
-            {"name": "a", "value": "2", "parameter_type": "MODE"},
+            {"name": "a", "value": "1", "parameter_type": "default_file"},
+            {"name": "s", "value": "$(var s)", "parameter_type": "global"},
+            {"name": "b", "value": "x", "parameter_type": "default_file"},
+            {"name": "s", "value": "false", "parameter_type": "default"},
+            {"name": "s", "value": "true", "parameter_type": "override"},
+            {"name": "a", "value": "2", "parameter_type": "mode"},
         ],
         "launch_time_param_files": [
-            {"path": "$(var dir)/f.yaml", "allow_substs": True, "parameter_type": "OVERRIDE_FILE"}
+            {"path": "$(var dir)/f.yaml", "allow_substs": True, "parameter_type": "override_file"}
         ],
     }
     # A later value of an inline name opens a new file; a launch-time file closes the open one.
@@ -478,10 +478,10 @@ def test_subsystem_parameter_file_values_follow_their_type():
 
     node = {
         "param_values": [
-            {"name": "serial", "value": "012", "type": "string", "parameter_type": "DEFAULT"},
-            {"name": "count", "value": 12, "type": "int", "parameter_type": "DEFAULT"},
-            {"name": "scales", "value": [1, 2.5], "type": "double_array", "parameter_type": "DEFAULT"},
-            {"name": "listed", "value": "[a, b]", "type": None, "parameter_type": "DEFAULT"},
+            {"name": "serial", "value": "012", "type": "string", "parameter_type": "default"},
+            {"name": "count", "value": 12, "type": "int", "parameter_type": "default"},
+            {"name": "scales", "value": [1, 2.5], "type": "double_array", "parameter_type": "default"},
+            {"name": "listed", "value": "[a, b]", "type": None, "parameter_type": "default"},
         ],
     }
     assert plan_node_parameters(node) == [

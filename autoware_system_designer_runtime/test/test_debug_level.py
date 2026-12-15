@@ -55,7 +55,7 @@ STRUCTURE = {
                         "name": "publish_markers",
                         "value": True,
                         "type": "bool",
-                        "parameter_type": "DEFAULT",
+                        "parameter_type": "default",
                         "debug_switch": {"off": False, "local": False, "full": True},
                     }
                 ],

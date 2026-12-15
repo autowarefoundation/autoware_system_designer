@@ -37,19 +37,19 @@
           "param_values": [
             {
               "name": "rate_hz",
-              "parameter_type": "DEFAULT",
+              "parameter_type": "default",
               "type": "double",
               "value": 10.0
             },
             {
               "name": "verbose",
-              "parameter_type": "DEFAULT",
+              "parameter_type": "default",
               "type": "bool",
               "value": false
             },
             {
               "name": "tiny_gain",
-              "parameter_type": "DEFAULT",
+              "parameter_type": "default",
               "type": "double",
               "value": 1e-05
             }
@@ -101,51 +101,42 @@
         "parameter_files_all": [
           {
             "allow_substs": true,
-            "is_override": false,
             "name": "talker_param_path",
-            "parameter_type": "DEFAULT_FILE",
+            "parameter_type": "default_file",
             "path": "config/talker.param.yaml",
             "source": {
-              "column": 5,
               "file_path": "${workspace_root}/ws/demo_pkg/Talker.node.yaml",
-              "line": 26,
-              "yaml_path": "/param_files/0"
+              "line": 26
             }
           }
         ],
         "parameters": [
           {
             "name": "rate_hz",
-            "parameter_type": "DEFAULT",
+            "parameter_type": "default",
             "source": {
-              "column": 5,
               "file_path": "${workspace_root}/ws/demo_pkg/Talker.node.yaml",
-              "line": 31,
-              "yaml_path": "/param_values/0"
+              "line": 31
             },
             "type": "double",
             "value": 10.0
           },
           {
             "name": "verbose",
-            "parameter_type": "DEFAULT",
+            "parameter_type": "default",
             "source": {
-              "column": 5,
               "file_path": "${workspace_root}/ws/demo_pkg/Talker.node.yaml",
-              "line": 34,
-              "yaml_path": "/param_values/1"
+              "line": 34
             },
             "type": "bool",
             "value": false
           },
           {
             "name": "tiny_gain",
-            "parameter_type": "DEFAULT",
+            "parameter_type": "default",
             "source": {
-              "column": 5,
               "file_path": "${workspace_root}/ws/demo_pkg/Talker.node.yaml",
-              "line": 37,
-              "yaml_path": "/param_values/2"
+              "line": 37
             },
             "type": "double",
             "value": 1e-05

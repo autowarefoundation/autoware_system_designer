@@ -30,9 +30,9 @@ from autoware_system_designer.common.parameter_types import to_launch_param_attr
 
 # Tier order of the launcher: (types of values from files, type of launch-time files, types of direct values).
 _TIERS = (
-    (("GLOBAL", "DEFAULT_FILE"), "DEFAULT_FILE", ("DEFAULT",)),
-    (("OVERRIDE_FILE",), "OVERRIDE_FILE", ("OVERRIDE",)),
-    (("MODE_FILE",), "MODE_FILE", ("MODE",)),
+    (("global", "default_file"), "default_file", ("default",)),
+    (("override_file",), "override_file", ("override",)),
+    (("mode_file",), "mode_file", ("mode",)),
 )
 _PARAM_FILE_SUFFIX = ".param.yaml"
 

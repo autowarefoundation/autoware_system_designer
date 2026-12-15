@@ -20,7 +20,6 @@ itself: boundary-relative direction (is_outward) and tree assembly across the
 instance's managers.
 """
 
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Dict
 
 from autoware_system_designer.builder.compute_units import compute_unit_records
@@ -193,7 +192,6 @@ def collect_system_structure(instance: "Instance", system_name: str, mode: str) 
     metadata = {
         "system_name": system_name,
         "mode": mode,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
         "compute_units": _collect_compute_units(instance),
     }
     configuration = getattr(instance, "configuration", None)

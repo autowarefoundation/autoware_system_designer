@@ -37,7 +37,7 @@
           "param_values": [
             {
               "name": "rate_hz",
-              "parameter_type": "OVERRIDE",
+              "parameter_type": "override",
               "type": "double",
               "value": 20.0
             }
@@ -97,12 +97,10 @@
         "parameters": [
           {
             "name": "rate_hz",
-            "parameter_type": "OVERRIDE",
+            "parameter_type": "override",
             "source": {
-              "column": 9,
               "file_path": "${workspace_root}/ws/tuned_pkg/Feed.parameter_set.yaml",
-              "line": 11,
-              "yaml_path": "/parameters/0/param_values/0"
+              "line": 11
             },
             "type": "double",
             "value": 20.0
@@ -185,14 +183,14 @@
                 {
                   "allow_substs": true,
                   "name": "worker_param_path",
-                  "parameter_type": "OVERRIDE_FILE",
+                  "parameter_type": "override_file",
                   "path": "tuning/worker_a/worker_param_path.param.yaml"
                 }
               ],
               "param_values": [
                 {
                   "name": "enabled",
-                  "parameter_type": "OVERRIDE",
+                  "parameter_type": "override",
                   "type": "bool",
                   "value": false
                 }
@@ -213,40 +211,32 @@
             "parameter_files_all": [
               {
                 "allow_substs": true,
-                "is_override": false,
                 "name": "worker_param_path",
-                "parameter_type": "DEFAULT_FILE",
+                "parameter_type": "default_file",
                 "path": "config/worker.param.yaml",
                 "source": {
-                  "column": 5,
                   "file_path": "${workspace_root}/ws/tuned_pkg/Worker.node.yaml",
-                  "line": 23,
-                  "yaml_path": "/param_files/0"
+                  "line": 23
                 }
               },
               {
                 "allow_substs": true,
-                "is_override": true,
                 "name": "worker_param_path",
-                "parameter_type": "OVERRIDE_FILE",
+                "parameter_type": "override_file",
                 "path": "tuning/worker_a/worker_param_path.param.yaml",
                 "source": {
-                  "column": 9,
                   "file_path": "${workspace_root}/ws/tuned_pkg/Tuning.parameter_set.yaml",
-                  "line": 10,
-                  "yaml_path": "/parameters/0/param_files/0"
+                  "line": 10
                 }
               }
             ],
             "parameters": [
               {
                 "name": "enabled",
-                "parameter_type": "OVERRIDE",
+                "parameter_type": "override",
                 "source": {
-                  "column": 9,
                   "file_path": "${workspace_root}/ws/tuned_pkg/Tuning.parameter_set.yaml",
-                  "line": 12,
-                  "yaml_path": "/parameters/0/param_values/0"
+                  "line": 12
                 },
                 "type": "bool",
                 "value": false
@@ -327,14 +317,14 @@
                 {
                   "allow_substs": true,
                   "name": "worker_param_path",
-                  "parameter_type": "OVERRIDE_FILE",
+                  "parameter_type": "override_file",
                   "path": "tuning/worker_b/worker_param_path.param.yaml"
                 }
               ],
               "param_values": [
                 {
                   "name": "enabled",
-                  "parameter_type": "DEFAULT",
+                  "parameter_type": "default",
                   "type": "bool",
                   "value": true
                 }
@@ -355,40 +345,32 @@
             "parameter_files_all": [
               {
                 "allow_substs": true,
-                "is_override": false,
                 "name": "worker_param_path",
-                "parameter_type": "DEFAULT_FILE",
+                "parameter_type": "default_file",
                 "path": "config/worker.param.yaml",
                 "source": {
-                  "column": 5,
                   "file_path": "${workspace_root}/ws/tuned_pkg/Worker.node.yaml",
-                  "line": 23,
-                  "yaml_path": "/param_files/0"
+                  "line": 23
                 }
               },
               {
                 "allow_substs": true,
-                "is_override": true,
                 "name": "worker_param_path",
-                "parameter_type": "OVERRIDE_FILE",
+                "parameter_type": "override_file",
                 "path": "tuning/worker_b/worker_param_path.param.yaml",
                 "source": {
-                  "column": 9,
                   "file_path": "${workspace_root}/ws/tuned_pkg/Tuning.parameter_set.yaml",
-                  "line": 17,
-                  "yaml_path": "/parameters/1/param_files/0"
+                  "line": 17
                 }
               }
             ],
             "parameters": [
               {
                 "name": "enabled",
-                "parameter_type": "DEFAULT",
+                "parameter_type": "default",
                 "source": {
-                  "column": 5,
                   "file_path": "${workspace_root}/ws/tuned_pkg/Worker.node.yaml",
-                  "line": 28,
-                  "yaml_path": "/param_values/0"
+                  "line": 28
                 },
                 "type": "bool",
                 "value": true
@@ -436,7 +418,6 @@
         ],
         "links": [
           {
-            "connection_type": "EXTERNAL_TO_INTERNAL",
             "from_port": {
               "connected_ids": [
                 "id_84305ff8ee3fd5b8"
@@ -506,7 +487,6 @@
             "unique_id": "id_0902f5e9a676e440"
           },
           {
-            "connection_type": "EXTERNAL_TO_INTERNAL",
             "from_port": {
               "connected_ids": [
                 "id_84305ff8ee3fd5b8"
@@ -591,7 +571,6 @@
     "in_ports": [],
     "links": [
       {
-        "connection_type": "INTERNAL_TO_INTERNAL",
         "from_port": {
           "connected_ids": [
             "id_63ab045c521e3470",

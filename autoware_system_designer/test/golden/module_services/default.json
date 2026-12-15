@@ -340,7 +340,6 @@
         "in_ports": [],
         "links": [
           {
-            "connection_type": "INTERNAL_TO_INTERNAL",
             "from_port": {
               "connected_ids": [
                 "id_5f58bfa9a6854ab8",
@@ -416,7 +415,6 @@
             "unique_id": "id_16e78a0f42fd74be"
           },
           {
-            "connection_type": "INTERNAL_TO_INTERNAL",
             "from_port": {
               "connected_ids": [
                 "id_cba889a22f44c1d7",
@@ -488,7 +486,6 @@
             "unique_id": "id_0276d63d5116d7e4"
           },
           {
-            "connection_type": "INTERNAL_TO_INTERNAL",
             "from_port": {
               "connected_ids": [
                 "id_cd63ec35f995fecc",
@@ -560,7 +557,6 @@
             "unique_id": "id_95412cbf3a5be9ee"
           },
           {
-            "connection_type": "INTERNAL_TO_EXTERNAL",
             "from_port": {
               "connected_ids": [
                 "id_5f58bfa9a6854ab8",
@@ -632,7 +628,6 @@
             "unique_id": "id_891cbdd25702e77f"
           },
           {
-            "connection_type": "INTERNAL_TO_EXTERNAL",
             "from_port": {
               "connected_ids": [
                 "id_cba889a22f44c1d7",
@@ -702,7 +697,6 @@
             "unique_id": "id_b4e7eef4a2e393c1"
           },
           {
-            "connection_type": "INTERNAL_TO_EXTERNAL",
             "from_port": {
               "connected_ids": [
                 "id_cd63ec35f995fecc",
@@ -1040,7 +1034,6 @@
     "in_ports": [],
     "links": [
       {
-        "connection_type": "INTERNAL_TO_INTERNAL",
         "from_port": {
           "connected_ids": [
             "id_4a79de18e4f9eb20"
@@ -1110,7 +1103,6 @@
         "unique_id": "id_0563fc1e7c045fa1"
       },
       {
-        "connection_type": "INTERNAL_TO_INTERNAL",
         "from_port": {
           "connected_ids": [
             "id_ff3c5abe0a5ff8b4"
@@ -1178,7 +1170,6 @@
         "unique_id": "id_73dab5cccedc9ef3"
       },
       {
-        "connection_type": "INTERNAL_TO_INTERNAL",
         "from_port": {
           "connected_ids": [
             "id_43a940fd98d50ec8"
