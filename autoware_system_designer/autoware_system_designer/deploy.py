@@ -25,7 +25,6 @@ import copy
 import json
 import logging
 import os
-import re
 import shutil
 import sys
 from dataclasses import dataclass, field
@@ -38,25 +37,17 @@ from autoware_system_designer.builder.component_subsystems import (
     PARAMETER_SET_SUFFIX,
     ComponentSubsystemFiles,
     component_subsystem_files,
-    component_subsystem_records,
 )
 from autoware_system_designer.builder.compute_units import compute_unit_records, warn_default_communication_domains
 from autoware_system_designer.builder.config.config_registry import ConfigRegistry, format_duplicate_report
 from autoware_system_designer.builder.deployment_instance import DeploymentInstance
 from autoware_system_designer.builder.ee_architecture import peripheral_arguments, resolve_ee_architecture
-from autoware_system_designer.builder.export.instance_to_json import collect_system_structure
-from autoware_system_designer.builder.export.json_io import (
-    compute_unit_domain_ids,
-    extract_system_structure_data,
-    iter_mode_data,
-    iter_mode_payloads,
-    launcher_compute_units,
-    save_system_structure,
+from autoware_system_designer.builder.export.instance_to_json import (
+    collect_system_structure,
     save_system_structure_snapshot,
 )
 from autoware_system_designer.builder.instances.node_groups import external_containers
 from autoware_system_designer.builder.modes import apply_mode_configuration, select_modes
-from autoware_system_designer.builder.parameters.parameter_resolver import VAR_PATTERN
 from autoware_system_designer.common.deployment_config import DeploymentConfig
 from autoware_system_designer.common.exceptions import DeploymentError, ValidationError, annotate_error
 from autoware_system_designer.common.export_layout import ExportLayout
@@ -103,6 +94,16 @@ from autoware_system_designer.parser.subsystem_parser import (
     subsystem_record,
 )
 from autoware_system_designer.parser.yaml_parser import yaml_parser
+from autoware_system_designer.structure.component_interface import component_subsystem_records
+from autoware_system_designer.structure.json_io import (
+    compute_unit_domain_ids,
+    extract_system_structure_data,
+    iter_mode_data,
+    iter_mode_payloads,
+    launcher_compute_units,
+    save_system_structure,
+)
+from autoware_system_designer.structure.launcher_args import launcher_var_names
 
 logger = logging.getLogger(__name__)
 
@@ -681,7 +682,7 @@ class DeploymentBuilder:
                 undefined = resolver.undefined_variables if resolver else {}
                 if undefined:
                     # A reference overridden before it reaches a launcher binds nothing at launch time.
-                    launched = _launcher_var_names(structure_payload)
+                    launched = launcher_var_names(structure_payload)
                     reached = {name: locations for name, locations in undefined.items() if name in launched}
                     if reached:
                         self._undefined_variables[mode_key] = reached
@@ -849,20 +850,6 @@ def _iter_mode_data(artifacts: BuildArtifacts):
 # Reference measurements kept beside the system file, and the shapes accepted there.
 REFERENCE_LATENCY_DIR = "latency"
 REFERENCE_LATENCY_SUFFIXES = (".json", ".js")
-
-
-def _launcher_var_names(value: Any, in_launcher: bool = False) -> set:
-    """Names of the $(var ...) references left in the launcher data of a system structure."""
-    names: set = set()
-    if isinstance(value, dict):
-        for key, item in value.items():
-            names |= _launcher_var_names(item, in_launcher or key == "launcher")
-    elif isinstance(value, list):
-        for item in value:
-            names |= _launcher_var_names(item, in_launcher)
-    elif in_launcher and isinstance(value, str):
-        names.update(VAR_PATTERN.findall(value))
-    return names
 
 
 def _iter_mode_payloads(artifacts: BuildArtifacts):

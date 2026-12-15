@@ -14,7 +14,7 @@
 
 from typing import Any, Dict, List, Tuple
 
-from autoware_system_designer.builder.parameters.parameter_manager import ParameterManager
+from autoware_system_designer.structure.launcher_args import required_system_arguments
 
 
 def _extract_node_data(node_instance: Dict[str, Any], namespace: str) -> Dict[str, Any]:
@@ -70,8 +70,6 @@ def build_serialized_system_component_maps(
         compute_unit_map.setdefault(compute_unit, []).append(component)
         component_map[component_key] = [component]
 
-        component_required_args_map[component_key] = ParameterManager.collect_component_required_system_args(
-            nodes, forward_args
-        )
+        component_required_args_map[component_key] = required_system_arguments(nodes, forward_args)
 
     return compute_unit_map, component_required_args_map, component_map

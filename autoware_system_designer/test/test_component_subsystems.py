@@ -160,7 +160,7 @@ def test_subsystem_file_names_the_containers_and_valued_variables_of_the_system(
 def test_component_outside_the_launch_units_has_no_launch_file(tmp_path):
     from types import SimpleNamespace
 
-    from autoware_system_designer.builder.component_subsystems import component_subsystem_records
+    from autoware_system_designer.structure.component_interface import component_subsystem_records
 
     run = run_pipeline(_stage(tmp_path), SYSTEM, tmp_path)
     config = SimpleNamespace(components=[{"name": "feeder"}, {"name": "duo"}], file_path=SYSTEM)

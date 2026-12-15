@@ -17,7 +17,6 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List
 
-from autoware_system_designer.builder.component_subsystems import component_launch_file, component_subsystem_config
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.naming import GLOBAL_PARAMETER_LOADER_PACKAGE
 from autoware_system_designer.common.path_utils import export_path
@@ -27,6 +26,7 @@ from autoware_system_designer.generator.ros2_launcher.component_map import (
     build_serialized_system_component_maps,
     collect_component_nodes,
 )
+from autoware_system_designer.structure.component_interface import component_launch_file, component_subsystem_config
 
 logger = logging.getLogger(__name__)
 

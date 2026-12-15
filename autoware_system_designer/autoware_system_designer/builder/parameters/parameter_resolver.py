@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from autoware_system_designer.builder.parameters.param_file import flatten_parameters, node_parameter_sections
 from autoware_system_designer.common.source_location import SourceLocation, format_source
+from autoware_system_designer.common.substitutions import VAR_PATTERN
 from autoware_system_designer.parser.yaml_parser import yaml_parser
 
 logger = logging.getLogger(__name__)
@@ -192,7 +193,6 @@ def _evaluate_node(node: ast.AST) -> Any:
 
 
 # $(var <name>) with a plain name; a nested substitution in the name is resolved first.
-VAR_PATTERN = re.compile(r"\$\(var\s+([^()$\s]+)\s*\)")
 # $(env <name> [<default>]).
 ENV_PATTERN = re.compile(r"\$\(env\s+([^()$\s]+)(?:\s+([^()$]*?))?\s*\)")
 

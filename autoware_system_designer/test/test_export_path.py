@@ -16,10 +16,10 @@ import os
 
 import pytest
 
-from autoware_system_designer.builder.export.json_io import iter_mode_data
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.export_layout import ExportLayout
 from autoware_system_designer.common.path_utils import export_path, validate_path_segment
+from autoware_system_designer.structure.json_io import iter_mode_data
 
 
 def test_identifier_like_segments_are_joined():
