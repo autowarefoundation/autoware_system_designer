@@ -7,6 +7,10 @@
     // fallbacks that run when a tag is unavailable request the same builds.
     static CDN = {
       elk: "https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js",
+      elkWorker:
+        "https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk-worker.min.js",
+      elkWorkerIntegrity:
+        "sha384-krWW8kcE0D8WZKEQPuApawsSqLV3wFD/Nd/BROoNv/IZaQkCWbX2Td4YWASx2IDR",
     };
 
     // Page global the data scripts fill, keyed by mode; kept in sync with
@@ -60,6 +64,9 @@
         ...options,
         dataBase: DiagramBase.withSlash(options.dataBase || "data/"),
       };
+      // Side-panel element that holds the module's controls; without one
+      // they sit on the canvas.
+      this.controlsSlot = options.controlsSlot || null;
       // The container follows the panel layout; each size change re-measures the viewport.
       this.resizeObserver =
         typeof ResizeObserver === "undefined"
@@ -105,9 +112,24 @@
       }
     }
 
+    // Shows `controls` in the controls slot, else on the canvas. A module
+    // whose canvas has left the page shows nothing: the slot belongs to the
+    // module drawn now.
+    mountControls(controls) {
+      if (!this.controlsSlot) this.container.appendChild(controls);
+      else if (this.container.isConnected)
+        this.controlsSlot.replaceChildren(controls);
+    }
+
+    // Element the module's controls are found under.
+    controlsRoot() {
+      return this.controlsSlot || this.container;
+    }
+
     destroy() {
       this.resizeObserver?.disconnect();
       this.container.innerHTML = "";
+      this.controlsSlot?.replaceChildren();
     }
   }
 

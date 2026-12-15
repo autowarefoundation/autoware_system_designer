@@ -1708,17 +1708,15 @@
     async layoutAndRenderNodeDiagram(graphData) {
       if (!this.elk) throw new Error("ELK instance not initialized");
 
-      const layoutOptions = {
+      const placedBy = (strategy) => ({
         layoutOptions: {
           algorithm: "layered",
           "org.eclipse.elk.direction": "RIGHT",
           "org.eclipse.elk.edgeRouting": "ORTHOGONAL",
           // Layer assignment minimizes total edge length, so connected boxes stay
-          // adjacent. Placement treats a chain of boxes as one segment, which
-          // draws the stack together; the boxes carry ports, so what the chain
-          // gains in height the links between the levels pay for in corners.
+          // adjacent.
           "org.eclipse.elk.layered.layering.strategy": "NETWORK_SIMPLEX",
-          "org.eclipse.elk.layered.nodePlacement.strategy": "LINEAR_SEGMENTS",
+          "org.eclipse.elk.layered.nodePlacement.strategy": strategy,
           // Horizontal compaction pass over the placed graph. SCANLINE
           // constraints reject this graph's hitboxes.
           "org.eclipse.elk.layered.compaction.postCompaction.strategy": "LEFT",
@@ -1726,18 +1724,37 @@
             "QUADRATIC",
           "org.eclipse.elk.padding": "[top=50,left=50,bottom=50,right=50]",
         },
-      };
+      });
       // A box's width is known once laid out, and its title is sized from the
-      // widths; the second layout makes room for the titles.
+      // widths; the second layout makes room for the titles. The sizing layout
+      // takes the fastest node placement: the widths it gives are close to the
+      // placed ones, and a title is held by the minimum width set from it.
       const sized = await this.elk.layout(
         structuredClone(graphData),
-        layoutOptions,
+        placedBy("SIMPLE"),
       );
       this._sizeContainerTitles(sized, graphData);
-      const graph = await this.elk.layout(graphData, layoutOptions);
+      const graph = await this._layoutPlaced(graphData, placedBy);
 
       this.renderNodeDiagram(graph);
       this.fitToScreen();
+    }
+
+    // NETWORK_SIMPLEX placement minimizes the vertical run of the links between
+    // ports, which keeps a chain of boxes level. A graph with a level too large
+    // for it, or one it fails on, is placed by LINEAR_SEGMENTS.
+    async _layoutPlaced(graphData, placedBy) {
+      if (ElkCanvas.fitsCompactPlacement(graphData)) {
+        try {
+          return await this.elk.layout(
+            structuredClone(graphData),
+            placedBy("NETWORK_SIMPLEX"),
+          );
+        } catch (error) {
+          console.warn("Node placement failed, placing by segments:", error);
+        }
+      }
+      return this.elk.layout(graphData, placedBy("LINEAR_SEGMENTS"));
     }
 
     renderNodeDiagram(graph) {

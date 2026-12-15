@@ -1216,7 +1216,7 @@
     render({ keepView = false } = {}) {
       this.prepareScale();
       const toolbar = keepView
-        ? this.container.querySelector(".seq-toolbar")
+        ? this.controlsRoot().querySelector(".seq-toolbar")
         : null;
       const { layer } = this.createCanvas();
       this.container.classList.add("sequence-diagram-container");
@@ -1266,8 +1266,8 @@
       });
       this.activeGroup?.element?.classList.add("seq-group-active");
 
-      if (toolbar) this.container.appendChild(toolbar);
-      else this.renderToolbar();
+      if (!toolbar) this.renderToolbar();
+      else if (!this.controlsSlot) this.container.appendChild(toolbar);
       if (note) {
         const box = document.createElement("div");
         box.className = "seq-empty";
@@ -2293,9 +2293,9 @@
       });
     }
 
-    // The toolbar takes the top of the container and the canvas is laid out
-    // below it, so nothing is drawn or scrolled under the menu. Re-run
-    // whenever the toolbar changes height.
+    // A toolbar on the canvas takes the top of the container and the canvas
+    // is laid out below it, so nothing is drawn or scrolled under the menu.
+    // Re-run whenever the toolbar changes height.
     placeCanvas() {
       const bar = this.container.querySelector(".seq-toolbar");
       const svg = this.currentSvgRoot;
@@ -3159,7 +3159,7 @@
 
       bar.appendChild(this.buildCounters());
       bar.appendChild(this.buildLegend());
-      this.container.appendChild(bar);
+      this.mountControls(bar);
       this.installDropZone();
     }
 
@@ -3250,7 +3250,7 @@
     }
 
     _setStatus(text) {
-      const counters = this.container.querySelector(".logic-counters");
+      const counters = this.controlsRoot().querySelector(".logic-counters");
       if (counters) counters.textContent = text;
     }
 
