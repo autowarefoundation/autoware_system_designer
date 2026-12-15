@@ -288,6 +288,37 @@ def test_export_carries_declaration_and_launches_every_declared_unit(tmp_path):
     assert "<include" not in solo_sub
 
 
+def test_manifest_lists_the_units_of_every_mode(tmp_path):
+    workspace = stage_case("compute_units", tmp_path)
+    system = workspace / "units_pkg" / "Multi.system.yaml"
+    system.write_text(system.read_text() + """    compute_units:
+      - name: sub_ecu
+  override:
+    compute_units:
+      - name: main_ecu
+        description: Solo unit.
+      - name: spare_ecu
+        kind: offboard
+""")
+    run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
+
+    artifacts = load_build_artifacts(str(run.out_root), run.system_name)
+    # A unit is recorded as the default mode declares it; a unit of another mode alone follows.
+    assert [(unit["name"], unit["kind"]) for unit in artifacts.compute_units] == [
+        ("main_ecu", "onboard"),
+        ("sub_ecu", "onboard"),
+        ("remote_ecu", "offboard"),
+        ("spare_ecu", "offboard"),
+    ]
+    assert artifacts.compute_units[0]["description"] == "Primary unit hosting the talker."
+    assert artifacts.launch_units == {"default": ["main_ecu", "sub_ecu"], "solo": ["main_ecu"]}
+    assert [unit["name"] for unit in run.structure("solo")["metadata"]["compute_units"]] == [
+        "main_ecu",
+        "remote_ecu",
+        "spare_ecu",
+    ]
+
+
 def test_export_carries_the_reference_latency_and_no_visualization(tmp_path):
     workspace = stage_case("compute_units", tmp_path)
     latency_dir = workspace / "units_pkg" / "latency"

@@ -19,7 +19,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.source_location import format_source, source_from_config
@@ -49,6 +49,15 @@ def compute_unit_records(system_config: SystemConfig) -> List[Dict[str, Any]]:
             record["domain_id"] = ids[domain]
         records.append(record)
     return records
+
+
+def deployment_compute_unit_records(mode_configs: Iterable[SystemConfig]) -> List[Dict[str, Any]]:
+    """Export records of the units of a deployment: each unit a mode declares, as the first mode declaring it does."""
+    records: Dict[str, Dict[str, Any]] = {}
+    for mode_config in mode_configs:
+        for record in compute_unit_records(mode_config):
+            records.setdefault(record["name"], record)
+    return list(records.values())
 
 
 def raise_first_issue(system_config: SystemConfig, issues: List[SchemaIssue]) -> None:

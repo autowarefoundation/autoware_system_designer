@@ -16,6 +16,13 @@
 
 The manifest (``deployment.json``) makes a finished export self-describing, so the artifacts
 load without a build.
+
+The manifest holds what spans the modes of a deployment: its target, modes, deploy variants and
+E/E architectures, and per-mode indexes (launch units, debug levels, component subsystems). The
+system structure file of a mode holds what the mode resolves: its units with their communication
+domains, bridges, peripherals and instances. The unit list of the manifest is the index over
+every mode, for consumers that list or launch units without loading a mode; a consumer of one
+mode reads the units of its structure file.
 """
 
 import json
@@ -50,7 +57,8 @@ class BuildArtifacts:
     deploy_variants: List[Dict[str, Any]]
     default_mode: str = "default"
     mode_keys: List[str] = field(default_factory=list)
-    # Compute units declared by the system; empty for designs that only tag components.
+    # Compute units any mode declares, each as the default mode or else the first mode declaring it
+    # resolves it; empty for designs that only tag components.
     compute_units: List[Dict[str, Any]] = field(default_factory=list)
     # Units each mode gets launchers for; the launchable set export consumers list.
     launch_units: Dict[str, List[str]] = field(default_factory=dict)

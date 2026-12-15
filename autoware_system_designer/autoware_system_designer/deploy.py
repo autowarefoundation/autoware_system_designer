@@ -29,7 +29,10 @@ from typing import Any, Dict, List, Optional
 
 from autoware_system_designer.artifacts import BuildArtifacts, deploy_argument_names, save_artifacts_manifest
 from autoware_system_designer.builder.component_subsystems import component_subsystem_files
-from autoware_system_designer.builder.compute_units import compute_unit_records, warn_default_communication_domains
+from autoware_system_designer.builder.compute_units import (
+    deployment_compute_unit_records,
+    warn_default_communication_domains,
+)
 from autoware_system_designer.builder.config.config_registry import ConfigRegistry, format_duplicate_report
 from autoware_system_designer.builder.deployment_instance import DeploymentInstance
 from autoware_system_designer.builder.ee_architecture import peripheral_arguments, resolve_ee_architecture
@@ -207,7 +210,6 @@ class DeploymentBuilder:
             deployment_package_name=getattr(self.config_registry, "deployment_package_name", None),
             argument_names=self._collect_system_argument_names(system_config),
             deploy_variants=deploy_variants,
-            compute_units=compute_unit_records(system_config),
             file_package_map=self.config_registry.file_package_map,
             config_registry=self.config_registry,
         )
@@ -479,6 +481,8 @@ class DeploymentBuilder:
                 raise error from e
             finally:
                 artifacts.system_structure_snapshots[mode_key] = result.snapshots
+        default_first = sorted(self._mode_configs, key=lambda mode_key: mode_key != default_mode)
+        artifacts.compute_units = deployment_compute_unit_records(self._mode_configs[key] for key in default_first)
 
     def _collect_mode_result(self, result: "ModeBuildResult", artifacts: BuildArtifacts) -> None:
         """Add the outcome of one built mode to the artifacts and to the diagnostics reported over every mode."""
