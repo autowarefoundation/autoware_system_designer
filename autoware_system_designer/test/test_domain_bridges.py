@@ -21,7 +21,7 @@ import yaml
 from pipeline_harness import run_pipeline, stage_case
 
 from autoware_system_designer.builder.compute_units import check_communication_domains, default_communication_domain
-from autoware_system_designer.builder.domain_bridges import check_domain_bridges, far_side_name
+from autoware_system_designer.builder.domain_bridges import DomainTopology, check_domain_bridges, far_side_name
 from autoware_system_designer.builder.instances.instances import Instance
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.naming import generate_unique_id
@@ -567,3 +567,29 @@ def test_far_side_name_follows_the_rule_of_the_bridge_type():
     bridge = DomainBridge(name="b", type="ros2_domain_bridge", compute_unit="u", domains=["main", "sub"])
     assert far_side_name(bridge, "/vehicle/status", "/sub", is_service=False) == "/sub/vehicle/status"
     assert far_side_name(bridge, "/control/reset", "/sub", is_service=True) == "/to_sub/control/reset"
+
+
+def test_topology_finds_the_bridge_of_two_domains(tmp_path):
+    topology = DomainTopology.of(_parse(tmp_path))
+    (bridge,) = topology.bridges
+    assert topology.bridge_between("main", "mrm") is bridge and topology.bridge_between("mrm", "main") is bridge
+    assert topology.bridge_between("main", "main") is None
+    assert topology.bridge_between("main", "ghost") is None
+    assert topology.unit_domains["mrm_ecu"] == "mrm" and topology.prefixes["mrm"] == "/mrm"
+
+
+def test_module_inputs_are_named_once_the_node_inputs_are(tmp_path, monkeypatch):
+    from autoware_system_designer.builder import domain_bridges
+
+    order = []
+    for stage in ("_name_bridged_node_inputs", "_check_one_name_per_input", "_bridge_interface_inputs"):
+        original = getattr(domain_bridges, stage)
+
+        def recorded(*args, _stage=stage, _original=original):
+            order.append(_stage)
+            return _original(*args)
+
+        monkeypatch.setattr(domain_bridges, stage, recorded)
+    run_pipeline(_stage_multi_with_bridge(tmp_path), "units_pkg/Multi.system.yaml", tmp_path)
+    assert order[:3] == ["_name_bridged_node_inputs", "_check_one_name_per_input", "_bridge_interface_inputs"]
+    assert len(order) % 3 == 0

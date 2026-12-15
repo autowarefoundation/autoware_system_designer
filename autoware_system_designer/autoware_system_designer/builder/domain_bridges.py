@@ -69,16 +69,39 @@ def domain_bridge_config_file(bridge_name: str) -> str:
     return f"{bridge_name}.yaml"
 
 
-def _unit_domains(system_config: SystemConfig) -> Dict[str, Optional[str]]:
-    return {unit.name: unit.communication_domain for unit in system_config.compute_units or []}
+@dataclass
+class DomainTopology:
+    """Communication domains of a resolved system: where each compute unit runs and which bridge joins which domains."""
 
+    # Communication domain of each compute unit; None for a unit in no domain.
+    unit_domains: Dict[str, Optional[str]] = field(default_factory=dict)
+    ids: Dict[str, Optional[int]] = field(default_factory=dict)
+    prefixes: Dict[str, Optional[str]] = field(default_factory=dict)
+    bridges: List[DomainBridge] = field(default_factory=list)
 
-def _domain_ids(system_config: SystemConfig) -> Dict[str, Optional[int]]:
-    return {domain.name: domain.id for domain in system_config.communication_domains or []}
+    @classmethod
+    def of(cls, system_config: SystemConfig) -> "DomainTopology":
+        domains = system_config.communication_domains or []
+        return cls(
+            unit_domains={unit.name: unit.communication_domain for unit in system_config.compute_units or []},
+            ids={domain.name: domain.id for domain in domains},
+            prefixes={domain.name: domain.prefix for domain in domains},
+            bridges=list(system_config.domain_bridges or []),
+        )
 
+    def domain_of(self, instance: "Instance") -> Optional[str]:
+        """Communication domain an instance runs in, by its compute unit."""
+        return self.unit_domains.get(instance.compute_unit)
 
-def _domain_prefixes(system_config: SystemConfig) -> Dict[str, Optional[str]]:
-    return {domain.name: domain.prefix for domain in system_config.communication_domains or []}
+    def bridge_between(self, source: Optional[str], target: Optional[str]) -> Optional[DomainBridge]:
+        """Bridge joining two different domains; None for one domain or an unbridged pair."""
+        if source == target:
+            return None
+        return next((bridge for bridge in self.bridges if set(bridge.domains) == {source, target}), None)
+
+    def far_name(self, bridge: DomainBridge, origin: str, name: str) -> Optional[str]:
+        """Name a bridge declares for a topic or service of *origin* on its far side."""
+        return bridge.far_names().get((origin, name))
 
 
 def far_side_name(bridge: DomainBridge, name: str, origin_prefix: str, is_service: bool) -> str:
@@ -90,41 +113,55 @@ def far_side_name(bridge: DomainBridge, name: str, origin_prefix: str, is_servic
 
 def scope_instances_by_domain(instance: "Instance") -> None:
     """Place every instance in the communication domain of its compute unit."""
-    unit_domains = _unit_domains(instance.configuration)
+    topology = DomainTopology.of(instance.configuration)
     for inst in instance.iter_tree():
-        inst.set_communication_domain(unit_domains.get(inst.compute_unit) or "")
+        inst.set_communication_domain(topology.domain_of(inst) or "")
+
+
+# Names a bridged input is reached under: per name, one publishing port and its domain.
+_Arrivals = Dict[int, Tuple[Any, Dict[str, Tuple[Any, Optional[str]]]]]
 
 
 def apply_bridge_names(instance: "Instance") -> None:
     """Give each subscriber and client fed across a bridge the name its bridge exposes in its domain.
 
-    A name the bridge shares keeps the publisher's; a renamed one takes its declared name; a global port
-    keeps its own. A module input then names what its node inputs receive, in the module's domain.
-    Every publisher of a port reaches it under one name, whichever domain it runs in.
+    The stages run in order: the node inputs take their names, each is checked to be reached under one
+    name, and a module input then names what its node inputs receive, in the module's domain.
     """
-    system_config = instance.configuration
-    bridges = system_config.domain_bridges or []
-    if not bridges:
+    topology = DomainTopology.of(instance.configuration)
+    if not topology.bridges:
         return
-    unit_domains = _unit_domains(system_config)
-    prefixes = _domain_prefixes(system_config)
-    by_domains = {frozenset(bridge.domains): bridge for bridge in bridges}
-    far_names = {bridge.name: bridge.far_names() for bridge in bridges}
-    arrivals: Dict[int, Tuple[Any, Dict[str, Tuple[Any, Optional[str]]]]] = {}
+    arrivals = _name_bridged_node_inputs(instance, topology)
+    _check_one_name_per_input(arrivals)
+    _bridge_interface_inputs(instance)
+
+
+def _name_bridged_node_inputs(instance: "Instance", topology: DomainTopology) -> _Arrivals:
+    """Name each node input by the bridge its publisher crosses, and return the names every input is reached under.
+
+    A name the bridge shares keeps the publisher's; a renamed one takes its declared name; a global port
+    keeps its own.
+    """
+    arrivals: _Arrivals = {}
     for out_port, publisher, in_port, subscriber in _node_connections(instance):
-        source = unit_domains.get(publisher.compute_unit)
-        target = unit_domains.get(subscriber.compute_unit)
+        source = topology.domain_of(publisher)
+        target = topology.domain_of(subscriber)
         if in_port.is_global or not _bridged_at_debug_level(instance, out_port, in_port):
             continue
         name = out_port.get_topic()
-        bridge = by_domains.get(frozenset((source, target))) if source != target else None
+        bridge = topology.bridge_between(source, target)
         if bridge is not None and name not in bridge.shared_names:
             is_service = {out_port.role, in_port.role} == _SERVICE_ROLES
-            name = far_names[bridge.name].get((source, name)) or far_side_name(
-                bridge, name, prefixes[source], is_service
+            name = topology.far_name(bridge, source, name) or far_side_name(
+                bridge, name, topology.prefixes[source], is_service
             )
             in_port.bridged_topic = name.lstrip("/").split("/")
         arrivals.setdefault(id(in_port), (in_port, {}))[1].setdefault(name, (out_port, source))
+    return arrivals
+
+
+def _check_one_name_per_input(arrivals: _Arrivals) -> None:
+    """Every publisher of a port reaches it under one name, whichever domain it runs in."""
     for in_port, names in arrivals.values():
         if len(names) > 1 and len({domain for _, domain in names.values()}) > 1:
             listed = "".join(
@@ -135,7 +172,6 @@ def apply_bridge_names(instance: "Instance") -> None:
                 f"{len(names)} names across communication domains, and a port takes one topic:{listed}\n"
                 "Share the name on the bridge, or connect publishers of one domain."
             )
-    _bridge_interface_inputs(instance)
 
 
 def _bridge_interface_inputs(instance: "Instance") -> None:
@@ -222,13 +258,12 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
     """
     system_config = instance.configuration
     carriage = DomainBridgeCarriage()
-    bridges = system_config.domain_bridges or []
-    unit_domains = _unit_domains(system_config)
+    topology = DomainTopology.of(system_config)
+    bridges = topology.bridges
+    unit_domains = topology.unit_domains
     if not any(unit_domains.values()):
         return carriage
-    ids = _domain_ids(system_config)
-    by_domains = {frozenset(bridge.domains): bridge for bridge in bridges}
-    far_names = {bridge.name: bridge.far_names() for bridge in bridges}
+    ids = topology.ids
     topics: Dict[str, Dict[Tuple[str, str], Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
     services: Dict[str, Dict[str, Dict[str, Any]]] = {bridge.name: {} for bridge in bridges}
     issues = carriage.issues
@@ -236,8 +271,8 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
     left_local = []
     held: set = set()
     for out_port, publisher, in_port, subscriber in _node_connections(instance):
-        source = unit_domains.get(publisher.compute_unit)
-        target = unit_domains.get(subscriber.compute_unit)
+        source = topology.domain_of(publisher)
+        target = topology.domain_of(subscriber)
         if source is None or target is None or source == target:
             continue
         connection = f"'{out_port.port_path}' -> '{in_port.port_path}'"
@@ -246,7 +281,7 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
             held.add((frozenset((source, target)), out_port.get_topic(), source))
             continue
         crossing = f"crosses the communication domains '{source}' -> '{target}'"
-        bridge = by_domains.get(frozenset((source, target)))
+        bridge = topology.bridge_between(source, target)
         if bridge is None:
             issues.append(f"Connection {connection} {crossing}, which no domain bridge joins")
             continue
@@ -270,7 +305,7 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
             continue
         topic = out_port.get_topic()
         shared = topic in bridge.shared_names
-        declared = far_names[bridge.name].get((source, topic))
+        declared = topology.far_name(bridge, source, topic)
         if in_port.is_global and in_port.get_topic() != (topic if shared else declared):
             logger.warning(
                 f"Connection {connection} {crossing} on a topic of the subscriber's own; domain bridge "
