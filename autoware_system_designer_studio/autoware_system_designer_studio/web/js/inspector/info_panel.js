@@ -489,9 +489,15 @@
     const outPorts = data.out_ports || [];
     if (!inPorts.length && !outPorts.length) return null;
 
-    const groups = [];
-    if (inPorts.length) groups.push(portGroup("Input Ports", inPorts));
-    if (outPorts.length) groups.push(portGroup("Output Ports", outPorts));
+    const ofRole = (ports, role) => ports.filter((port) => port.role === role);
+    const groups = [
+      ["Subscribers", ofRole(inPorts, "subscriber")],
+      ["Publishers", ofRole(outPorts, "publisher")],
+      ["Clients", ofRole(inPorts, "client")],
+      ["Servers", ofRole(outPorts, "server")],
+    ]
+      .filter(([, ports]) => ports.length)
+      .map(([title, ports]) => portGroup(title, ports));
     return card("Interface", ...groups);
   }
 

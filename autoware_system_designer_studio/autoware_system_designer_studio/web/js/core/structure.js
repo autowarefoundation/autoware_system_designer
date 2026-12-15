@@ -24,12 +24,14 @@
   }
 
   // `link` with the topic and message type of its source port; a link that
-  // names its own keeps them.
+  // names its own keeps them. A link from a server is a service: its client
+  // calls the server.
   function linkView(link, ports) {
     const source = ports.get(String(link.from_port_id));
     return {
       topic: source?.topic || "",
       message_type: source?.message_type || "",
+      ...(source?.role === "server" ? { service: true } : {}),
       ...link,
     };
   }

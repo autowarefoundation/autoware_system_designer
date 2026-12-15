@@ -2396,7 +2396,9 @@
       path.setAttribute("data-step", String(step));
       path.setAttribute("stroke-width", style.edgeW);
 
-      path.setAttribute("marker-end", `url(#arrowhead-step-${step})`);
+      // A service link carries a call and its response: no arrow of a data flow.
+      if (edgeData.service) path.classList.add("service");
+      else path.setAttribute("marker-end", `url(#arrowhead-step-${step})`);
       if (edgeData.is_remap_edge) {
         const ew = parseFloat(style.edgeW);
         path.setAttribute("stroke-dasharray", `${ew} ${ew * 6}`);
@@ -2495,7 +2497,8 @@
         el.classList.remove("highlighted");
         if (el.tagName === "path") {
           const d = stepAttr(el);
-          el.setAttribute("marker-end", `url(#arrowhead-step-${d})`);
+          if (!el.classList.contains("service"))
+            el.setAttribute("marker-end", `url(#arrowhead-step-${d})`);
           el.style.stroke = "";
           el.style.strokeWidth = "";
         }
@@ -3464,10 +3467,11 @@
       if (!edgePath) return;
       edgePath.classList.add("highlighted");
       const step = stepAttr(edgePath);
-      edgePath.setAttribute(
-        "marker-end",
-        `url(#arrowhead-highlighted-${colorPreset}-step-${step})`,
-      );
+      if (!edgePath.classList.contains("service"))
+        edgePath.setAttribute(
+          "marker-end",
+          `url(#arrowhead-highlighted-${colorPreset}-step-${step})`,
+        );
       edgePath.style.stroke = this.colorPresets[colorPreset].edge;
       // A width that stands for the load is left to it.
       if (!this.linkLoads)
