@@ -95,25 +95,13 @@ class ParameterValueDefinition:
         )
 
 
-OBSERVER_MODES = ("multiple", "single")
-
-
 @dataclass
 class ObserverDefinition:
-    """Observer of a node design: it subscribes the topics a parameter set selects for it.
+    """Observer of a node design: its parameters holding `${observed ...}` substitutions.
 
     *mode* "multiple" takes zero or more topics, "single" exactly one. *param_values* are the delivery
-    parameters, each holding an `${observed ...}` substitution.
+    parameters, the node parameters whose default holds a substitution.
     """
 
     mode: str
     param_values: List[ParameterValueDefinition] = field(default_factory=list)
-    description: str = ""
-
-    @classmethod
-    def from_dict(cls, d: dict) -> ObserverDefinition:
-        return cls(
-            mode=d.get("mode", ""),
-            param_values=[ParameterValueDefinition.from_dict(p) for p in d.get("param_values") or []],
-            description=d.get("description", ""),
-        )

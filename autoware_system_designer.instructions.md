@@ -37,11 +37,6 @@ Represents a single ROS 2 node.
 - `name`: Must match filename (e.g., `MyNode.node`).
 - `description`: (Optional) Brief explanation of the node's role.
 - `debug`: (Optional, 0.5.0) `true` for a debug node: removing it leaves the behavior of the system unchanged (visualizers, evaluators, calibration tools whose result is not fed to the driving function). All its ports are debug ports, and it publishes no global topic, so a node feeding an aggregator such as `/diagnostics` is no debug node. A variant sets it under `override.debug`.
-- `observer`: (Optional, 0.5.0) The node subscribes the topics a parameter set selects for it (`observations`, Section 4.4), such as a recorder or a topic monitor. A variant sets it under `override.observer`.
-  - `mode`: `multiple` for zero or more topics, `single` for exactly one.
-  - `description`: (Optional) What the node observes.
-  - `param_values`: The delivery parameters: each `name` (and optional `type`) with a `value` holding the substitution its mode gives: `${observed topics}` and `${observed message_types}` (`multiple`), the lists of the observed topic names and of their message types in the same order, each as the whole value; `${observed topic}` and `${observed message_type}` (`single`), the name and message type of the observed topic, within any text. A delivery parameter is no entry of the node's `param_values`; its value is set at the priority of the selection, not as a default.
-  - The observed topics take no remap at launch: the node reads them from its delivery parameters. They are linked in the graph and carried by domain bridges, and they trigger no process, so they stay out of event chains.
 - `package`: Dictionary defining the ROS 2 package information.
   - `name`: ROS 2 package name.
   - `provider`: Provider of the package (e.g., `dummy`, `tier4`, `autoware`). Optional for a `design_only` node (0.5.0).
@@ -96,6 +91,7 @@ Represents a single ROS 2 node.
   - `name`: Parameter name.
   - `type`: Parameter type (`bool`, `int`, `double`, `string`, `array`, etc.).
   - `default`: Default value. `${input port}` and `${output port}` stand for the topic of a port, `${parameter name}` for the value of another parameter of the node. `${debug}` (0.5.0) stands for the debug switch of the node, `true` or `false`, for a `bool` parameter that turns the node's debug outputs on: `false` at debug level `off`; at `full`, `true` when a launched node reads a debug output of the node; at `local`, only a reader of the node's own communication domain counts. `${debug port ...}` takes the named debug outputs only. A value a parameter set or mode gives replaces it.
+    - `${observed ...}` (0.5.0) makes the node an observer: it subscribes the topics a parameter set selects for it (`observations`, Section 4.4), such as a recorder or a topic monitor. `${observed topic_list}` and `${observed message_type_list}` are the lists of the observed topic names and of their message types in the same order, each as the whole value, for zero or more topics (`multiple` observer). `${observed topic}` and `${observed message_type}` are the name and message type of exactly one observed topic, within any text (`single` observer). A node takes the substitutions of one kind. These parameters are the delivery parameters: a selection sets them at the priority of the set holding it. The observed topics take no remap at launch: the node reads them from its delivery parameters. They are linked in the graph and carried by domain bridges, and they trigger no process, so they stay out of event chains.
   - `description`: (Optional) Brief explanation of the parameter.
 - `processes`: Execution logic / Event chains.
   - `name`: Name of the process/callback.
@@ -321,8 +317,8 @@ Overrides parameters for specific nodes within the system hierarchy.
       - With `component`: `within` is a topic published by a node of the instance; `outputs_of` and `inputs_of` follow the declared ports of the instance.
     - `domain`, `compute_unit`: the communication domain or compute unit of the publisher, a name or a list of names.
   - `expect`: (Optional) `required` (default): a selection matching no topic is an error; `optional`: a warning.
-  - The selection sees every publisher of the built system but observer nodes and domain bridges, after the connections are linked: observer nodes publish their declared outputs and read nothing for a selector, so a topic only observers read is no output of its namespace. Across a domain bridge, a debug output, or any topic for a debug observer, is visible at debug level `full` only. A condition outside `not` matching no topic is reported as a warning. A topic of another communication domain needs a domain bridge joining the two. An observation naming a node of no instance the set applies to is skipped, as a `parameters` entry is. A `single` observer needs exactly one topic.
-  - A set of higher priority, or a later set of equal priority, replaces the selection of a node (a system or mode set over a component set). The delivery parameters take the priority of the set holding the selection. A `parameters` value for one of them at that priority or higher, from the same set included, overrides it. A value overriding the parameter whose whole value is `${observed topics}` or `${observed topic}` drops the selection with a warning: the node subscribes the topics the value names. An observer without selection observes no topic, with a warning; a `single` one is an error, unless parameter sets give all its delivery parameters. The selection faults of a debug observer the debug level turns off are warnings.
+  - The selection sees every publisher of the built system but observer nodes and domain bridges, after the connections are linked: observer nodes publish their declared outputs and read nothing for a selector, so a topic only observers read is no output of its namespace. Across a domain bridge, a debug output, or any topic for a debug observer, is visible at debug level `full` only. At debug level `off`, a debug output a `${debug}` parameter of its node switches is not visible. A selection the debug level empties is reported with the topics it hides; a `multiple` observer then runs with no topic, with a warning. A condition outside `not` matching no topic is reported as a warning. A topic of another communication domain needs a domain bridge joining the two. An observation naming a node of no instance the set applies to is skipped, as a `parameters` entry is. A `single` observer needs exactly one topic.
+  - A set of higher priority, or a later set of equal priority, replaces the selection of a node (a system or mode set over a component set). The delivery parameters take the priority of the set holding the selection, above the node default holding the substitution. A `parameters` value for one of them at that priority or higher, from the same set or an earlier set included, overrides it. A value overriding the parameter whose whole value is `${observed topic_list}` or `${observed topic}` drops the selection with a warning: the node subscribes the topics the value names, those the system publishes. An observer without selection observes no topic, with a warning; a `single` one is an error, unless parameter sets give all its delivery parameters (a component subsystem), when it subscribes the topics they name. The selection faults of a debug observer the debug level turns off are warnings.
   - The subsystem file of a system component sets the values a selection delivered, since a subsystem holds part of the system.
 
 ### 4.5. E/E Architecture Configuration (`.ee_architecture.yaml`)
@@ -652,12 +648,10 @@ parameters:
 
 ```yaml
 # Recorder.node.yaml
-observer:
-  mode: multiple
-  param_values:
-    - name: record.topics
-      type: string_array
-      value: ${observed topics}
+param_values:
+  - name: record.topics
+    type: string_array
+    default: ${observed topic_list}
 
 # Logging.parameter_set.yaml
 observations:

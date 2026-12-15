@@ -35,12 +35,7 @@ from autoware_system_designer.model.config import (
     SystemConfig,
     debug_level_value,
 )
-from autoware_system_designer.model.domain import (
-    ObserverDefinition,
-    ParameterFileDefinition,
-    ParameterValueDefinition,
-    PortDefinition,
-)
+from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
 from autoware_system_designer.parser.data_validator import ValidatorFactory, entity_name_decode
 from autoware_system_designer.parser.yaml_parser import yaml_parser
 
@@ -285,7 +280,6 @@ class ConfigParser:
                 param_values=[ParameterValueDefinition.from_dict(p) for p in param_values] if param_values else None,
                 processes=config.get("processes"),
                 debug=config.get("debug") is True,
-                observer=ObserverDefinition.from_dict(config["observer"]) if config.get("observer") else None,
             )
         elif entity_type == ConfigType.MODULE:
             sub_type = ConfigSubType.VARIANT if base_name else ConfigSubType.BASE

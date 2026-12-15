@@ -32,14 +32,22 @@ SCOPE_KINDS = ("namespace", "component")
 SIGNATURE_KEYS = ("entity", "package", "port")
 ATOMS = ("topic", "message_type", "signature", "publisher", *SCOPE_ATOMS, "domain", "compute_unit")
 
-# `${observed topics}` and `${observed message_types}` of a multiple observer, index-paired lists;
+# `${observed topic_list}` and `${observed message_type_list}` of a multiple observer, index-paired lists;
 # `${observed topic}` and `${observed message_type}` of a single one.
 OBSERVED_PATTERN = re.compile(r"\$\{observed\s+([^}]*)\}")
-OBSERVED_KEYS = {"multiple": ("topics", "message_types"), "single": ("topic", "message_type")}
+OBSERVED_KEYS = {"multiple": ("topic_list", "message_type_list"), "single": ("topic", "message_type")}
 # Substitutions giving a list, so each is the whole value.
-OBSERVED_LIST_KEYS = ("topics", "message_types")
+OBSERVED_LIST_KEYS = ("topic_list", "message_type_list")
 # Substitutions giving the observed topic names.
-OBSERVED_TOPIC_KEYS = ("topics", "topic")
+OBSERVED_TOPIC_KEYS = ("topic_list", "topic")
+
+
+def observed_mode(keys) -> Optional[str]:
+    """Observer mode the `${observed ...}` keys of a node imply; None for none, "mixed" for keys of both modes."""
+    modes = {mode for mode, mode_keys in OBSERVED_KEYS.items() for key in keys if key in mode_keys}
+    if not modes:
+        return None
+    return modes.pop() if len(modes) == 1 else "mixed"
 
 
 class SelectorError(ValueError):

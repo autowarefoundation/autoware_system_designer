@@ -29,7 +29,7 @@ design's processes become firing rules:
 - A run takes the process's ``expected_latency_ms``, else a processing time of the node.
 - A ``bool`` parameter defaulting to ``${debug [output ...]}`` switches the named debug outputs,
   every debug output without names: they publish while the parameter is true.
-- An observer subscribes the topics its delivery parameters name: the list of ``${observed topics}``,
+- An observer subscribes the topics its parameters name: the list of ``${observed topic_list}``,
   or the one of ``${observed topic}`` with the type of ``${observed message_type}``.
 """
 
@@ -41,7 +41,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, List, Tuple
+from typing import Any, List, Optional, Tuple
 
 import yaml
 
@@ -127,12 +127,14 @@ def debug_switches(design: dict) -> List[Tuple[str, List[str]]]:
     return switches
 
 
-def observed_parameters(design: dict) -> Tuple[str, str]:
-    """Delivery parameters of an observer naming its topics and, for a single topic, its type."""
+def observed_parameters(design: dict) -> Optional[Tuple[str, str]]:
+    """Parameters of an observer naming its topics and, for a single topic, its type; None for no observer."""
     names = {}
-    for parameter in (design.get("observer") or {}).get("param_values") or []:
-        names.setdefault(str(parameter.get("value", "")).strip(), parameter["name"])
-    topics = names.get("${observed topics}") or names.get("${observed topic}")
+    for parameter in design.get("param_values") or []:
+        names.setdefault(str(parameter.get("default", "")).strip(), parameter["name"])
+    if not any(key.startswith("${observed ") for key in names):
+        return None
+    topics = names.get("${observed topic_list}") or names.get("${observed topic}")
     if topics is None:
         raise ValueError(f"observer of {design['name']} has no parameter holding only the observed topic(s)")
     return topics, names.get("${observed message_type}", "")
@@ -167,8 +169,9 @@ def generate_class(design: dict, path: Path, headers: set) -> Tuple[str, str, st
         header, message = cpp_type(port["message_type"])
         headers.add(header)
         body.append(f"output<{message}>({quoted(port['name'])}, {qos_expression(port, False)});")
-    if design.get("observer"):
-        topics, message_type = observed_parameters(design)
+    observed = observed_parameters(design)
+    if observed:
+        topics, message_type = observed
         body.append(f"observe({quoted(topics)}, {quoted(message_type)});")
     for parameter, outputs in debug_switches(design):
         body.append(f"switch_outputs({quoted(parameter)}, {{{', '.join(quoted(o) for o in outputs)}}});")

@@ -12,16 +12,6 @@ launch:
   plugin: observation::TopicMonitor
   executable: topic_monitor_node
 
-observer:
-  mode: single
-  param_values:
-    - name: topic
-      value: ${observed topic}
-    - name: topic_type
-      value: ${observed message_type}
-    - name: diag_name
-      value: topic_rate${observed topic}
-
 subscribers: []
 
 publishers:
@@ -29,7 +19,13 @@ publishers:
     message_type: std_msgs/msg/String
 
 param_files: []
-param_values: []
+param_values:
+  - name: topic
+    default: ${observed topic}
+  - name: topic_type
+    default: ${observed message_type}
+  - name: diag_name
+    default: topic_rate${observed topic}
 
 processes:
   - name: watch

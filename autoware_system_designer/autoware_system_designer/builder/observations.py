@@ -24,6 +24,7 @@ Observation inputs take no remap at launch and trigger no process.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Set, Tuple
 
@@ -48,6 +49,9 @@ if TYPE_CHECKING:
     from autoware_system_designer.builder.instances.instances import Instance
 
 logger = logging.getLogger(__name__)
+
+# `${debug [output ...]}` substitution of a debug switch parameter.
+_DEBUG_SWITCH = re.compile(r"\$\{debug(?:\s+([^}]*))?\}")
 
 # Port roles a selector sees: topic publishers.
 _PUBLISHER_ROLES = (None, "publisher")
@@ -293,6 +297,7 @@ def apply_observations(root: "Instance") -> List[Dict[str, Any]]:
     if not observers:
         return []
     records, ports = build_topic_table(root)
+    silent = _silent_outputs(root) if root.debug_level == "off" else set()
     system_config = root.configuration
     bridged = {frozenset(bridge.domains) for bridge in system_config.domain_bridges or []}
     unit_domains = {unit.name: unit.communication_domain or "" for unit in system_config.compute_units or []}
@@ -300,20 +305,24 @@ def apply_observations(root: "Instance") -> List[Dict[str, Any]]:
     results = []
     for node in observers:
         domain = unit_domains.get(node.compute_unit, "")
+        visible: List[TopicRecord] = []
+        hidden: List[TopicRecord] = []
         # An observer never observes its own outputs.
-        visible = [
-            record
-            for record in records
-            if record.node != node.path and _visible(record, domain, bridged, root.debug_level, ports, node.debug)
-        ]
+        for record in records:
+            if record.node == node.path:
+                continue
+            seen = _visible(record, domain, bridged, root.debug_level, ports, silent, node.debug)
+            (visible if seen else hidden).append(record)
         try:
-            result = _observe(node, domain, visible, ports, bridged)
+            result = _observe(node, domain, visible, hidden, ports, bridged)
         except ValidationError as exc:
             if not node.debug_off:
                 raise
             # A debug observer the debug level turns off is never launched: its selection faults are warnings.
             logger.warning(str(exc))
-            result = ObservationResult(node=node.path, mode=node.configuration.observer.mode, warnings=[str(exc)])
+            observer = node.configuration.observer
+            result = ObservationResult(node=node.path, mode=observer.mode, warnings=[str(exc)])
+            _deliver(node, observer, [], None, ParameterType.DEFAULT, None, result)
         results.append(result.record())
 
     if system_config.domain_bridges:
@@ -321,23 +330,63 @@ def apply_observations(root: "Instance") -> List[Dict[str, Any]]:
     return results
 
 
+def _silent_outputs(root: "Instance") -> Set[int]:
+    """Debug outputs a `${debug [output ...]}` parameter of their node switches, which publish nothing at
+    debug level off."""
+    silent: Set[int] = set()
+    for node in root.iter_tree():
+        if node.entity_type != "node":
+            continue
+        outputs = node.link_manager.out_ports
+        for parameter in node.parameter_manager.parameters.list:
+            if not isinstance(parameter.value, str):
+                continue
+            for match in _DEBUG_SWITCH.finditer(parameter.value):
+                names = (match.group(1) or "").split() or [name for name, port in outputs.items() if port.is_debug]
+                silent.update(id(outputs[name]) for name in names if name in outputs)
+    return silent
+
+
 def _visible(
-    record: TopicRecord, domain: str, bridged: Set[frozenset], level: str, ports: Dict[int, Any], debug: bool
+    record: TopicRecord,
+    domain: str,
+    bridged: Set[frozenset],
+    level: str,
+    ports: Dict[int, Any],
+    silent: Set[int],
+    debug: bool,
 ) -> bool:
-    """A topic of another domain is visible across a bridge; a debug output, or any to a debug observer,
-    only at debug level full.
+    """A debug output a `${debug}` parameter switches is visible above debug level off. A topic of another
+    domain is visible across a bridge; a debug output, or any to a debug observer, only at debug level full.
 
     A topic of a domain no bridge joins stays visible, so selecting it is reported.
     """
+    port = ports[id(record)]
+    is_debug = port.is_debug
+    if id(port) in silent:
+        return False
     if not record.domain or not domain or record.domain == domain:
         return True
     if frozenset((record.domain, domain)) not in bridged:
         return True
-    return level == "full" or not (debug or ports[id(record)].is_debug)
+    return level == "full" or not (debug or is_debug)
+
+
+def _hidden_reason(node: "Instance", hidden: List[TopicRecord]) -> str:
+    """Why the debug level hides the topics *hidden* from *node*."""
+    names = sorted({record.topic for record in hidden})
+    if node.debug_level == "off":
+        return f"; at debug level 'off', ${{debug}} parameters turn off the debug outputs {names}"
+    return f"; {names} cross a domain bridge to it at debug level 'full' only"
 
 
 def _observe(
-    node: "Instance", domain: str, records: List[TopicRecord], ports: Dict[int, Any], bridged: Set[frozenset]
+    node: "Instance",
+    domain: str,
+    records: List[TopicRecord],
+    hidden: List[TopicRecord],
+    ports: Dict[int, Any],
+    bridged: Set[frozenset],
 ) -> "ObservationResult":
     observer = node.configuration.observer
     record = node.observation
@@ -347,6 +396,7 @@ def _observe(
         if _given_by_values(node, observer):
             # A subsystem of a built system takes the values its selection resolved to.
             logger.info(f"Observer node '{node.path}' has no selection; parameter sets give its delivery parameters")
+            _wire_values(node, observer, domain, records, ports, result)
             return result
         if observer.mode == "single":
             raise ValidationError(
@@ -364,11 +414,19 @@ def _observe(
     result.priority = record.priority.name
     result.source = _location(record.source)
     selection = evaluate(record.selector, records, domain or None)
-    for atom in selection.unmatched:
+    whole = evaluate(record.selector, records + hidden, domain or None)
+    for atom in whole.unmatched:
         message = (
             f"Selection of '{node.path}' in '{record.parameter_set}': '{atom.describe()}' matches no topic"
             f"{format_source(record.source_of(atom.path))}"
         )
+        logger.warning(message)
+        result.warnings.append(message)
+    shown = {id(matched) for matched in selection.records}
+    hidden_matches = [matched for matched in whole.records if id(matched) not in shown]
+    reason = _hidden_reason(node, hidden_matches) if hidden_matches else ""
+    if hidden_matches and selection.records:
+        message = f"Selection of '{node.path}' in '{record.parameter_set}' leaves out topics{reason}"
         logger.warning(message)
         result.warnings.append(message)
 
@@ -376,9 +434,10 @@ def _observe(
     if not grouped:
         message = (
             f"[E_OBSERVATION_EMPTY] Selection of '{node.path}' in '{record.parameter_set}' matches no topic"
-            f"{format_source(record.source)}"
+            f"{reason}{format_source(record.source)}"
         )
-        if record.expect != "optional":
+        # A multiple observer whose topics the debug level hides runs with none.
+        if record.expect != "optional" and not (hidden_matches and observer.mode == "multiple"):
             raise ValidationError(message, source=record.source)
         logger.warning(message)
         result.warnings.append(message)
@@ -428,6 +487,8 @@ def _observe(
     if _deliver(node, observer, topics, record, record.priority, record.source, result):
         if not node.debug_off:
             _wire(node, grouped, ports)
+    else:
+        _wire_values(node, observer, domain, records, ports, result)
     return result
 
 
@@ -453,12 +514,45 @@ def _wire(node: "Instance", grouped: Dict[str, List[TopicRecord]], ports: Dict[i
         in_port.observed = True
         out_ports = [ports[id(p)] for p in publishers]
         in_port.debug = node.debug or all(port.is_debug for port in out_ports)
-        in_port.idle = node.debug_off
         in_port.set_servers(out_ports)
         for out_port in out_ports:
             for chained in out_port.get_chain_list():
                 chained.set_users([in_port])
         node.link_manager.in_ports[port_name] = in_port
+
+
+def _wire_values(
+    node: "Instance",
+    observer,
+    domain: str,
+    records: List[TopicRecord],
+    ports: Dict[int, Any],
+    result: ObservationResult,
+) -> None:
+    """Wire the topics a parameter value names in place of a selection, those the build publishes."""
+    definition = next((d for d in observer.param_values if _delivers_topics(d)), None)
+    if definition is None or node.debug_off:
+        return
+    current = next((p for p in node.parameter_manager.parameters.list if p.name == definition.name), None)
+    value = current.value if current is not None else None
+    names = [value] if isinstance(value, str) else list(value) if isinstance(value, (list, tuple)) else []
+    published = topics_by_name(records, domain or None)
+    grouped = {}
+    for name in names:
+        publishers = published.get(name)
+        if not publishers:
+            continue
+        types = sorted({p.message_type for p in publishers})
+        if len(types) > 1:
+            message = f"Topic '{name}' of '{node.path}' is published with the message types {types}; it is not wired"
+            logger.warning(message)
+            result.warnings.append(message)
+            continue
+        grouped[name] = publishers
+        result.topics.append(
+            {"topic": name, "message_type": types[0], "publishers": sorted(ports[id(p)].port_path for p in publishers)}
+        )
+    _wire(node, grouped, ports)
 
 
 def _delivers_topics(definition) -> bool:
@@ -528,13 +622,13 @@ def _deliver(
 
 
 def _render(template: Any, topics: List[Dict[str, Any]]) -> Any:
-    """Value of a delivery parameter: `${observed topics|message_types}` the lists,
+    """Value of a delivery parameter: `${observed topic_list|message_type_list}` the lists,
     `${observed topic|message_type}` the one."""
     if not isinstance(template, str):
         return template
-    if template.strip() == "${observed topics}":
+    if template.strip() == "${observed topic_list}":
         return [topic["topic"] for topic in topics]
-    if template.strip() == "${observed message_types}":
+    if template.strip() == "${observed message_type_list}":
         return [topic["message_type"] for topic in topics]
 
     def substitute(match) -> str:

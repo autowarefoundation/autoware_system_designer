@@ -12,17 +12,6 @@ launch:
   plugin: autoware::system_designer_demo_nodes::TopicRateMonitorDummy
   executable: topic_rate_monitor_node
 
-observer:
-  mode: single
-  description: Topic to monitor.
-  param_values:
-    - name: topic
-      type: string
-      value: ${observed topic}
-    - name: topic_type
-      type: string
-      value: ${observed message_type}
-
 # interfaces
 subscribers: []
 
@@ -31,7 +20,13 @@ publishers:
     message_type: std_msgs/msg/String
 
 param_files: []
-param_values: []
+param_values:
+  - name: topic
+    type: string
+    default: ${observed topic}
+  - name: topic_type
+    type: string
+    default: ${observed message_type}
 
 # processes
 processes:

@@ -17,7 +17,7 @@ that does what its design declares, with generated messages:
 - a `bool` parameter defaulting to `${debug [output ...]}` switches the named debug outputs, every
   debug output of the node without names: they publish only while it is `true` (`debug switch
 <parameter>` in the log);
-- an observer subscribes the topics its delivery parameters name, the list of `${observed topics}`
+- an observer subscribes the topics its parameters name, the list of `${observed topic_list}`
   or the one of `${observed topic}`, with the type of `${observed message_type}` or, without one,
   the type the graph shows once the topic is published (`subscribed <topic>` in the log);
 - each port logs one message every five seconds (`said <port> #<count>`, `heard <port> #<count>`).

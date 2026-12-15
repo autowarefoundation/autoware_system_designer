@@ -12,21 +12,16 @@ launch:
   plugin: autoware::system_designer_demo_nodes::RecorderDummy
   executable: recorder_node
 
-observer:
-  mode: multiple
-  description: Topics to record.
-  param_values:
-    - name: record_topics
-      type: string_array
-      value: ${observed topics}
-
 # interfaces
 subscribers: []
 
 publishers: []
 
 param_files: []
-param_values: []
+param_values:
+  - name: record_topics
+    type: string_array
+    default: ${observed topic_list}
 
 # processes
 processes:

@@ -27,12 +27,7 @@ from autoware_system_designer.model.config import (
     SystemConfig,
     debug_level_value,
 )
-from autoware_system_designer.model.domain import (
-    ObserverDefinition,
-    ParameterFileDefinition,
-    ParameterValueDefinition,
-    PortDefinition,
-)
+from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
 
 logger = logging.getLogger(__name__)
 
@@ -405,9 +400,6 @@ class NodeVariantResolver(VariantResolver):
             node_config.launch.update(override_config["launch"])
         if "debug" in override_config:
             node_config.debug = override_config["debug"] is True
-        if "observer" in override_config:
-            observer = override_config["observer"]
-            node_config.observer = ObserverDefinition.from_dict(observer) if observer else None
 
         merge_specs = [
             {"field": "inputs", "key_field": "name", "converter": PortDefinition.from_dict},

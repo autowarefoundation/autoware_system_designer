@@ -278,9 +278,10 @@ def test_mode_set_replaces_the_selection_of_a_component_set(run):
 def test_value_of_a_higher_set_drops_the_selection(run):
     recorder = _observations(run, "fixed")["/logging/recorder"]
     assert recorder["dropped"] is True
-    assert recorder["topics"] == []
+    # The observer subscribes the topics the value names.
+    assert [topic["topic"] for topic in recorder["topics"]] == ["/planner/trajectory"]
     nodes = _nodes(run.structure("fixed")["data"])
-    assert nodes["/logging/recorder"]["in_ports"] == []
+    assert [port["observed"] for port in nodes["/logging/recorder"]["in_ports"]] == [True]
     assert _values(nodes["/logging/recorder"])["record.topics"] == ["/planner/trajectory"]
 
 
@@ -383,6 +384,10 @@ def test_selection_faults_of_an_observer_turned_off_are_warnings(tmp_path):
     monitor = _observations(run, "default")["/logging/monitor"]
     assert monitor["topics"] == []
     assert "E_OBSERVATION_EMPTY" in monitor["warnings"][0]
+    parameters = {
+        p["name"]: p["value"] for p in _nodes(run.structure("default")["data"])["/logging/monitor"]["parameters"]
+    }
+    assert parameters["topic"] == ""
 
 
 def test_debug_observer_sees_no_other_domain_below_debug_level_full(tmp_path):
@@ -394,8 +399,86 @@ def test_debug_observer_sees_no_other_domain_below_debug_level_full(tmp_path):
         "    compute_unit: sub_ecu\n    debug: true\n    parameter_set:",
     )
     _edit(system, "modes:\n", "debug_level: local\n\nmodes:\n")
-    with pytest.raises(SystemDesignerError, match="E_OBSERVATION_EMPTY"):
+    with pytest.raises(SystemDesignerError, match="E_OBSERVATION_EMPTY.*at debug level 'full' only"):
         _run(workspace, tmp_path)
+
+
+def test_debug_level_off_hides_switched_debug_outputs_from_a_selection(tmp_path):
+    workspace = stage_case("observation", tmp_path)
+    package = workspace / "observation_pkg"
+    _edit(
+        package / "Logging.parameter_set.yaml",
+        "            message_type: sensor_msgs/msg/Image",
+        "            topic: /none",
+    )
+    _edit(
+        package / "Detector.node.yaml",
+        "param_values: []",
+        "param_values:\n  - name: publish_image\n    type: bool\n    default: ${debug image}",
+    )
+    _edit(package / "Observation.system.yaml", "modes:\n", "debug_level: off\n\nmodes:\n")
+    recorder = _observations(_run(workspace, tmp_path), "default")["/logging/recorder"]
+    assert [topic["topic"] for topic in recorder["topics"]] == ["/perception/tracks"]
+
+    _edit(
+        package / "Logging.parameter_set.yaml",
+        "      all:\n        - outputs_of:\n            namespace: /perception\n        - not:\n            topic: /none\n",
+        "      message_type: sensor_msgs/msg/Image\n",
+    )
+    run = _run(workspace, tmp_path)
+    recorder = _observations(run, "default")["/logging/recorder"]
+    # A multiple observer whose topics the debug level hides runs with none.
+    assert recorder["topics"] == []
+    assert any("parameters turn off the debug outputs" in warning for warning in recorder["warnings"])
+    recorder_node = _nodes(run.structure("default")["data"])["/logging/recorder"]
+    assert {p["name"]: p["value"] for p in recorder_node["parameters"]}["record.topics"] == []
+
+
+def test_observer_inside_a_component_subsystem_keeps_its_debug_reads(tmp_path):
+    workspace = stage_case("observation", tmp_path)
+    package = workspace / "observation_pkg"
+    _edit(
+        package / "Perception.module.yaml",
+        "    entity: Tracker.node\n",
+        "    entity: Tracker.node\n  - name: recorder\n    entity: Recorder.node\n",
+    )
+    _edit(
+        package / "Detector.node.yaml",
+        "param_values: []",
+        "param_values:\n  - name: publish_image\n    type: bool\n    default: ${debug image}",
+    )
+    _edit(package / "Observation.system.yaml", "modes:\n", "debug_level: full\n\nmodes:\n")
+    _edit(
+        package / "Observation.system.yaml",
+        "    entity: Perception.module\n    compute_unit: main_ecu\n",
+        "    entity: Perception.module\n    compute_unit: main_ecu\n    parameter_set: PerceptionRecorder.parameter_set\n",
+    )
+    (package / "PerceptionRecorder.parameter_set.yaml").write_text(
+        "autoware_system_design_format: 0.5.0\n\nname: PerceptionRecorder.parameter_set\n\nparameters: []\n\n"
+        "observations:\n  - node: /perception/recorder\n    select:\n      message_type: sensor_msgs/msg/Image\n"
+    )
+    run = _run(workspace, tmp_path / "system")
+    detector = _values(_nodes(run.structure("default")["data"])["/perception/detector"])
+    assert detector["publish_image"] is True
+
+    subsystem_dir = run.exports_dir / "subsystem" / "default"
+    design_dir = package / "design"
+    design_dir.mkdir()
+    for path in [subsystem_dir / "perception.subsystem.yaml", *(subsystem_dir / "parameter_set").iterdir()]:
+        shutil.copy(path, design_dir / path.name)
+    (package / "package.xml").write_text("<package><name>observation_pkg</name></package>")
+    (tmp_path / "alone").mkdir()
+    alone = run_pipeline(
+        workspace,
+        "observation_pkg/design/perception.subsystem.yaml",
+        tmp_path / "alone",
+        workspace_yaml=str(workspace / "workspace.yaml"),
+        out_root=tmp_path / "alone" / "out",
+    )
+    nodes = _nodes(alone.structure("default")["data"])
+    # The recorder subscribes the topics its delivered value names, so the debug image stays read.
+    assert _values(nodes["/perception/detector"])["publish_image"] is True
+    assert [port["observed"] for port in nodes["/perception/recorder"]["in_ports"]] == [True]
 
 
 def test_value_in_the_set_of_the_selection_overrides_its_delivery_parameter(tmp_path):
@@ -502,24 +585,24 @@ def _lint(tmp_path, name, text):
     return [issue["message"] for issue in result.errors + result.warnings]
 
 
-def test_lint_checks_the_delivery_parameters(tmp_path):
+def test_lint_checks_the_observed_substitutions(tmp_path):
     source = (stage_case("observation", tmp_path) / "observation_pkg" / "Recorder.node.yaml").read_text()
-    messages = _lint(
-        tmp_path, "Recorder.node.yaml", source.replace("value: ${observed topics}", "value: ${observed topic}")
-    )
-    assert any("is not given to a 'multiple' observer" in m for m in messages)
-    messages = _lint(
-        tmp_path, "Recorder.node.yaml", source.replace("value: ${observed topics}", "value: x${observed topics}")
-    )
-    assert any("is the whole value" in m for m in messages)
     messages = _lint(
         tmp_path,
         "Recorder.node.yaml",
-        source.replace("value: ${observed message_types}", "value: x${observed message_types}"),
+        source.replace("default: ${observed message_type_list}", "default: ${observed message_type}"),
     )
-    assert any("'${observed message_types}' is a list" in m for m in messages)
-    messages = _lint(tmp_path, "Recorder.node.yaml", source.replace("value: ${observed topics}", "value: none"))
-    assert any("delivers nothing" in m for m in messages)
+    assert any("not both" in m for m in messages)
+    messages = _lint(
+        tmp_path,
+        "Recorder.node.yaml",
+        source.replace("default: ${observed topic_list}", "default: x${observed topic_list}"),
+    )
+    assert any("'${observed topic_list}' is a list" in m for m in messages)
+    messages = _lint(
+        tmp_path, "Recorder.node.yaml", source.replace("default: ${observed topic_list}", "default: ${observed topics}")
+    )
+    assert any("'${observed topics}' is unknown" in m for m in messages)
 
 
 def test_lint_checks_the_observations(tmp_path):

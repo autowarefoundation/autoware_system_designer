@@ -12,6 +12,7 @@ from autoware_system_designer.common.selectors import (
     OBSERVED_LIST_KEYS,
     OBSERVED_PATTERN,
     SelectorError,
+    observed_mode,
     parse_selector,
 )
 from autoware_system_designer.schema.format_version import (
@@ -159,63 +160,57 @@ def _node_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
 
     issues.extend(_debug_substitution_semantics(config))
     issues.extend(_parameter_type_semantics(config.get("param_values"), base_path="/param_values"))
-    issues.extend(_observer_semantics(config.get("observer"), "/observer"))
+    issues.extend(_observed_substitution_semantics(config.get("param_values"), "/param_values"))
     override = config.get("override")
     if isinstance(override, dict):
-        issues.extend(_observer_semantics(override.get("observer"), "/override/observer"))
+        issues.extend(_observed_substitution_semantics(override.get("param_values"), "/override/param_values"))
     return issues
 
 
-def _observer_semantics(observer: Any, base_path: str) -> Iterable[SchemaIssue]:
-    """Each delivery parameter of an observer holds `${observed ...}` substitutions of its mode.
-
-    `${observed topics}` and `${observed message_types}` are lists, so each is the whole value.
-    """
-    if not isinstance(observer, dict):
-        return []
-    keys = OBSERVED_KEYS.get(observer.get("mode"))
-    if keys is None:
+def _observed_substitution_semantics(param_values: Any, base_path: str) -> Iterable[SchemaIssue]:
+    """`${observed ...}` substitutions of a node are those of one observer mode; a list one is the whole value."""
+    if not isinstance(param_values, list):
         return []
     issues: List[SchemaIssue] = []
-    names = set()
-    for idx, param in enumerate(observer.get("param_values") or []):
+    keys: List[str] = []
+    known = [key for mode_keys in OBSERVED_KEYS.values() for key in mode_keys]
+    for idx, param in enumerate(param_values):
         if not isinstance(param, dict):
             continue
-        yaml_path = f"{base_path}/param_values/{idx}"
-        if param.get("name") in names:
-            issues.append(
-                SchemaIssue(message=f"Delivery parameter '{param.get('name')}' is given twice", yaml_path=yaml_path)
-            )
-        names.add(param.get("name"))
-        value = param.get("value")
-        if not isinstance(value, str):
-            continue
-        found = [match.group(1).strip() for match in OBSERVED_PATTERN.finditer(value)]
-        if not found:
-            issues.append(
-                SchemaIssue(
-                    message=f"'{value}' delivers nothing; a delivery parameter holds "
-                    + " or ".join(f"${{observed {key}}}" for key in keys),
-                    yaml_path=f"{yaml_path}/value",
-                )
-            )
-        for key in found:
-            if key not in keys:
-                issues.append(
-                    SchemaIssue(
-                        message=f"'${{observed {key}}}' is not given to a '{observer['mode']}' observer; it takes "
-                        + ", ".join(f"${{observed {k}}}" for k in keys),
-                        yaml_path=f"{yaml_path}/value",
+        for field_name in ("default", "value"):
+            value = param.get(field_name)
+            if not isinstance(value, str):
+                continue
+            yaml_path = f"{base_path}/{idx}/{field_name}"
+            for match in OBSERVED_PATTERN.finditer(value):
+                key = match.group(1).strip()
+                if key not in known:
+                    issues.append(
+                        SchemaIssue(
+                            message=f"'${{observed {key}}}' is unknown; one of "
+                            + ", ".join(f"${{observed {k}}}" for k in known),
+                            yaml_path=yaml_path,
+                        )
                     )
-                )
-        for key in OBSERVED_LIST_KEYS:
-            if key in found and value.strip() != f"${{observed {key}}}":
-                issues.append(
-                    SchemaIssue(
-                        message=f"'${{observed {key}}}' is a list, so it is the whole value",
-                        yaml_path=f"{yaml_path}/value",
+                    continue
+                keys.append(key)
+                if key in OBSERVED_LIST_KEYS and value.strip() != match.group(0):
+                    issues.append(
+                        SchemaIssue(
+                            message=f"'${{observed {key}}}' is a list, so it is the whole value", yaml_path=yaml_path
+                        )
                     )
-                )
+    if observed_mode(keys) == "mixed":
+        issues.append(
+            SchemaIssue(
+                message="A node takes the substitutions of a multiple observer ("
+                + ", ".join(f"${{observed {k}}}" for k in OBSERVED_KEYS["multiple"])
+                + ") or of a single one ("
+                + ", ".join(f"${{observed {k}}}" for k in OBSERVED_KEYS["single"])
+                + "), not both",
+                yaml_path=base_path,
+            )
+        )
     return issues
 
 
@@ -559,7 +554,6 @@ def get_semantic_checks(
                     "param_files",
                     "param_values",
                     "processes",
-                    "observer",
                 ),
                 message_prefix="Variant rule",
             ),

@@ -12,21 +12,16 @@ launch:
   plugin: observation::Recorder
   executable: recorder_node
 
-observer:
-  mode: multiple
-  description: Topics to record.
-  param_values:
-    - name: record.topics
-      type: string_array
-      value: ${observed topics}
-    - name: record.types
-      type: string_array
-      value: ${observed message_types}
-
 subscribers: []
 publishers: []
 
 param_files: []
-param_values: []
+param_values:
+  - name: record.topics
+    type: string_array
+    default: ${observed topic_list}
+  - name: record.types
+    type: string_array
+    default: ${observed message_type_list}
 
 processes: []
