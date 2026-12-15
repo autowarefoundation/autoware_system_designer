@@ -24,6 +24,17 @@
       "type": "boolean",
       "description": "Debug node: removing it leaves the behavior of the system unchanged. Its ports are debug ports, and it publishes no global topic"
     },
+    "processes": {
+      "items": {
+        "properties": {
+          "trigger_conditions": {
+            "items": {
+              "$ref": "#/definitions/trigger_condition"
+            }
+          }
+        }
+      }
+    },
     "subscribers": {
       "oneOf": null,
       "type": "array",
@@ -94,6 +105,59 @@
         }
       },
       "additionalProperties": false
+    },
+    "trigger_condition": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "One condition starting a process, or an and/or chain of conditions. Several conditions in a list are an or",
+      "properties": {
+        "on_input": {
+          "type": "string",
+          "description": "Name of the input whose message starts the process"
+        },
+        "on_trigger": {
+          "type": "string",
+          "description": "Name of the process whose to_trigger outcome starts the process"
+        },
+        "once": {
+          "type": ["string", "null"],
+          "description": "Name of an input that gates the process from its first message on; without a name the process runs once"
+        },
+        "periodic": {
+          "$ref": "#/definitions/rate",
+          "description": "Rate the process repeats at, in Hz"
+        },
+        "and": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/trigger_condition"
+          }
+        },
+        "or": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/trigger_condition"
+          }
+        },
+        "warn_rate": {
+          "$ref": "#/definitions/rate",
+          "description": "Rate in Hz below which the condition is reported as a warning"
+        },
+        "error_rate": {
+          "$ref": "#/definitions/rate",
+          "description": "Rate in Hz below which the condition is reported as an error"
+        },
+        "timeout": {
+          "$ref": "#/definitions/rate",
+          "description": "Seconds without the condition before it counts as timed out"
+        }
+      }
+    },
+    "rate": {
+      "type": ["number", "string"],
+      "description": "A number, or a substitution resolving to one"
     },
     "debug_port": {
       "type": "boolean",

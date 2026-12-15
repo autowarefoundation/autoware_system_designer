@@ -30,6 +30,19 @@ def _system(**extra):
     return {"name": "A.system", "modes": [{"name": "Sim"}], "components": [], "connections": [], **extra}
 
 
+def _node(**launch):
+    return {
+        "name": "A.node",
+        "package": {"name": "a_pkg", "provider": "dummy"},
+        "launch": {"executable": "a_node", **launch},
+        "subscribers": [],
+        "publishers": [],
+        "param_files": [],
+        "param_values": [],
+        "processes": [],
+    }
+
+
 def test_component_takes_parameter_sets():
     component = {"name": "a", "entity": "A.module", "parameter_sets": ["X.parameter_set", "Y.parameter_set"]}
     assert _issues("system", _system(components=[component])) == []
@@ -40,3 +53,43 @@ def test_component_takes_parameter_sets():
 def test_component_takes_one_of_the_parameter_set_keys():
     component = {"name": "a", "entity": "A.module", "parameter_sets": [], "parameter_set": []}
     assert [path for path, _ in _issues("system", _system(components=[component]))] == ["/components/0"]
+
+
+def _process(*conditions):
+    node = _node()
+    node["processes"] = [{"name": "run", "trigger_conditions": list(conditions), "outcomes": [{"terminal": None}]}]
+    return node
+
+
+@pytest.mark.parametrize(
+    "conditions",
+    [
+        [],
+        [{"on_input": "a"}, {"periodic": 10.0}],
+        [{"periodic": "${parameter rate}", "warn_rate": 5, "error_rate": 1.0, "timeout": 1.0}],
+        [{"once": None}],
+        [{"or": [{"and": [{"on_trigger": "p"}, {"once": "a"}]}, {"periodic": 10}]}],
+        [{"on_timer": True}],
+    ],
+)
+def test_trigger_conditions_take_the_declared_shapes(conditions):
+    assert _issues("node", _process(*conditions)) == []
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "on_input",
+        {},
+        {"on_input": ["a"]},
+        {"on_trigger": 1},
+        {"periodic": True},
+        {"periodic": 10.0, "timeout": [1.0]},
+        {"and": []},
+        {"or": {"on_input": "a"}},
+        {"and": [{"on_input": None}]},
+    ],
+)
+def test_trigger_condition_of_another_shape_is_reported(condition):
+    paths = [path for path, _ in _issues("node", _process(condition))]
+    assert paths and all(path.startswith("/processes/0/trigger_conditions/0") for path in paths)
