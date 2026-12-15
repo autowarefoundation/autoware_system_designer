@@ -36,12 +36,7 @@ from autoware_system_designer.builder.parameters.debug_switch import debug_read
 from autoware_system_designer.builder.parameters.parameter_manager import ParameterManager
 from autoware_system_designer.builder.parameters.parameter_resolver import ParameterResolver
 from autoware_system_designer.model.config import SystemConfig, component_parameter_sets
-from autoware_system_designer.model.namespace import (
-    is_root_namespace,
-    namespace_path_is_descendant,
-    node_group_pattern_matches,
-    resolve_common_namespace_from_paths,
-)
+from autoware_system_designer.model.namespace import node_group_pattern_matches, node_target_in_scope
 from autoware_system_designer.parser.data_validator import entity_name_decode, split_package_qualifier
 from autoware_system_designer.parser.subsystem_parser import (
     SUBSYSTEM_NAME_PATTERN,
@@ -192,25 +187,12 @@ def _iter_nodes(instance: "Instance") -> Iterator["Instance"]:
         yield from _iter_nodes(child)
 
 
-def _set_names(parameter_set: Any) -> List[str]:
-    if not parameter_set:
-        return []
-    return [parameter_set] if isinstance(parameter_set, str) else list(parameter_set)
-
-
 def _entry_reaches(component: "Instance", node_target: Any, check_namespace: bool) -> bool:
     """Whether a parameter set entry applies to a node of the component, as the build applies it."""
     if not isinstance(node_target, str):
         return False
-    if check_namespace:
-        scope = node_target
-        if any(ch in node_target for ch in "*?["):
-            prefix = resolve_common_namespace_from_paths([node_target])
-            scope = f"/{'/'.join(prefix)}" if prefix else ""
-        if not (
-            is_root_namespace(scope) or namespace_path_is_descendant(scope, component.resolved_path, include_self=True)
-        ):
-            return False
+    if check_namespace and not node_target_in_scope(node_target, component.resolved_path):
+        return False
     return bool(component.parameter_manager.find_matching_nodes(node_target))
 
 
@@ -361,7 +343,10 @@ def component_subsystem_files(
         result = ComponentSubsystemFiles(subsystem={})
         references: List[str] = []
         applied = [(reference, True) for reference in component_parameter_sets(cfg_component)]
-        applied += [(reference, False) for reference in _set_names(system_config.parameter_sets)]
+        applied += [
+            (reference, False)
+            for reference in component_parameter_sets({"parameter_sets": system_config.parameter_sets})
+        ]
         for reference, check_namespace in applied:
             set_name, _ = entity_name_decode(split_package_qualifier(reference)[1])
             narrowed_name = f"{set_name}_{name}_{mode_key}"

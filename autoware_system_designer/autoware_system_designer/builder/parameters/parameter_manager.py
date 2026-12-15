@@ -38,6 +38,7 @@ from autoware_system_designer.model.config import DEBUG_LEVELS
 from autoware_system_designer.model.execution import LaunchState
 from autoware_system_designer.model.export_schema import LauncherParamFileData, LauncherParamValueData
 from autoware_system_designer.model.namespace import (
+    has_path_wildcard,
     is_root_namespace,
     namespace_path_is_descendant,
     namespace_paths_equal,
@@ -781,7 +782,7 @@ class ParameterManager:
             List of matching Instance objects (nodes)
         """
         matches = []
-        has_wildcard = any(ch in target_path for ch in ["*", "?", "["])
+        has_wildcard = has_path_wildcard(target_path)
         target_namespace_prefix = resolve_common_namespace_from_paths([target_path]) if has_wildcard else None
         target_namespace_path = f"/{'/'.join(target_namespace_prefix)}" if target_namespace_prefix else ""
 
