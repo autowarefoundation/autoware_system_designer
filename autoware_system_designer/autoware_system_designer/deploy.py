@@ -15,29 +15,19 @@
 """Deployment pipeline orchestrator.
 
 ``DeploymentBuilder.build`` parses the workspace, builds every mode, exports
-the system-structure JSON, and returns :class:`BuildArtifacts` — the complete
-input of every generator. Generators are module functions over artifacts and
-the exported JSON; the artifacts manifest (``deployment.json``) makes a
-finished export self-describing, so artifacts can be reloaded without a build.
+the system-structure JSON, and returns :class:`BuildArtifacts`, the complete
+input of every generation step in ``generator.pipeline``.
 """
 
 import copy
-import json
 import logging
 import os
-import shutil
 import sys
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import yaml
-
-from autoware_system_designer.builder.component_subsystems import (
-    PARAMETER_SET_SUFFIX,
-    ComponentSubsystemFiles,
-    component_subsystem_files,
-)
+from autoware_system_designer.artifacts import BuildArtifacts, deploy_argument_names, save_artifacts_manifest
+from autoware_system_designer.builder.component_subsystems import component_subsystem_files
 from autoware_system_designer.builder.compute_units import compute_unit_records, warn_default_communication_domains
 from autoware_system_designer.builder.config.config_registry import ConfigRegistry, format_duplicate_report
 from autoware_system_designer.builder.deployment_instance import DeploymentInstance
@@ -53,30 +43,14 @@ from autoware_system_designer.common.exceptions import DeploymentError, Validati
 from autoware_system_designer.common.export_layout import ExportLayout
 from autoware_system_designer.common.path_utils import (
     PACKAGE_MAP_FILENAME,
-    WORKSPACE_ROOT_ENV,
     WORKSPACE_ROOT_KEY,
     canonical_path,
-    contract_workspace_paths,
-    derive_workspace_root,
-    expand_workspace_paths,
     export_path,
-    has_workspace_token,
     is_within,
-    owning_package,
     resolve_manifest_path,
 )
 from autoware_system_designer.common.source_location import SourceLocation, format_source
-from autoware_system_designer.common.template_renderer import TemplateRenderer
-from autoware_system_designer.generator import build_script_generator
-from autoware_system_designer.generator.deploy_launchers import generate_deploy_launchers
-from autoware_system_designer.generator.parameter_template_generator import ParameterTemplateGenerator
-from autoware_system_designer.generator.ros2_launcher.domain_bridge_config import write_domain_bridge_configs
-from autoware_system_designer.generator.ros2_launcher.generate_module_launcher import generate_module_launch_file
-from autoware_system_designer.generator.subsystem_launcher import generate_subsystem_launcher
-from autoware_system_designer.generator.subsystem_parameters import PackagePaths
-from autoware_system_designer.model import serde
 from autoware_system_designer.model.config import EXPERIMENTAL_FILE_SUFFIXES, NodeConfig, SystemConfig
-from autoware_system_designer.model.export_schema import SCHEMA_VERSION
 from autoware_system_designer.parser.data_validator import split_package_qualifier
 from autoware_system_designer.parser.deployment_parser import (
     deployment_ee_architectures,
@@ -87,19 +61,14 @@ from autoware_system_designer.parser.subsystem_parser import (
     KIND_SUBSYSTEM,
     KIND_SYSTEM,
     SUBSYSTEM_SUFFIX,
-    SubsystemConfig,
     is_subsystem_file,
     parse_subsystem,
-    subsystem_launch_file,
     subsystem_record,
 )
 from autoware_system_designer.parser.yaml_parser import yaml_parser
 from autoware_system_designer.structure.component_interface import component_subsystem_records
 from autoware_system_designer.structure.json_io import (
-    compute_unit_domain_ids,
     extract_system_structure_data,
-    iter_mode_data,
-    iter_mode_payloads,
     launcher_compute_units,
     save_system_structure,
 )
@@ -108,99 +77,6 @@ from autoware_system_designer.structure.launcher_args import launcher_var_names
 logger = logging.getLogger(__name__)
 
 EE_ARCHITECTURE_SUFFIX = ".ee_architecture"
-
-
-@dataclass
-class BuildArtifacts:
-    """Everything a generator needs about one built deployment."""
-
-    layout: ExportLayout
-    system_file: str
-    deployment_package_path: str
-    deployment_package_name: Optional[str]
-    argument_names: List[str]
-    deploy_variants: List[Dict[str, Any]]
-    default_mode: str = "default"
-    mode_keys: List[str] = field(default_factory=list)
-    # Compute units declared by the system; empty for designs that only tag components.
-    compute_units: List[Dict[str, Any]] = field(default_factory=list)
-    # Units each mode gets launchers for; the launchable set export consumers list.
-    launch_units: Dict[str, List[str]] = field(default_factory=dict)
-    # Debug level each mode is built at; a launch may lower it.
-    debug_levels: Dict[str, str] = field(default_factory=dict)
-    # E/E architectures the deployment declares the system for, resolved against its compute units.
-    ee_architectures: List[Dict[str, Any]] = field(default_factory=list)
-    file_package_map: Dict[str, str] = field(default_factory=dict)
-    package_resolution_by_name: Dict[str, Optional[str]] = field(default_factory=dict)
-    packages_without_provider: List[str] = field(default_factory=list)
-    # A system, or a subsystem; the subsystem record is its launch-file interface.
-    kind: str = KIND_SYSTEM
-    subsystem: Optional[Dict[str, Any]] = None
-    # Parsed subsystem file; absent for a system and when artifacts are loaded from a manifest.
-    subsystem_config: Optional[SubsystemConfig] = field(default=None, metadata={"exclude": True})
-    # Launch-file interface of each component of a system as a subsystem, by mode and component.
-    component_subsystems: Dict[str, Dict[str, Dict[str, Any]]] = field(default_factory=dict)
-    # Subsystem file of each component by mode; absent when artifacts are loaded from a manifest.
-    component_subsystem_files: Dict[str, Dict[str, ComponentSubsystemFiles]] = field(
-        default_factory=dict, metadata={"exclude": True}
-    )
-    # Base for tokenized paths in the export files; kept out of the manifest and
-    # re-derived on load so exports stay machine-independent.
-    workspace_root: Optional[str] = field(default=None, metadata={"exclude": True})
-    # Build-time diagnostics; absent when artifacts are loaded from a manifest.
-    config_registry: Any = field(default=None, metadata={"exclude": True})
-    system_structure_snapshots: Dict[str, Dict[str, Any]] = field(default_factory=dict, metadata={"exclude": True})
-
-    @property
-    def name(self) -> str:
-        return self.layout.system_name
-
-
-def save_artifacts_manifest(artifacts: BuildArtifacts) -> str:
-    """Write the artifacts manifest that makes the export self-describing."""
-    path = artifacts.layout.artifacts_manifest
-    payload = {"schema_version": SCHEMA_VERSION, **serde.dump(artifacts)}
-    payload = contract_workspace_paths(payload, artifacts.workspace_root)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        json.dump(payload, f, indent=2, ensure_ascii=True)
-    return path
-
-
-def load_build_artifacts(output_root_dir: str, system_name: str) -> BuildArtifacts:
-    """Reconstruct artifacts from an exported manifest (no registry, no snapshots)."""
-    layout = ExportLayout(output_root_dir, system_name)
-    path = layout.artifacts_manifest
-    with open(path) as f:
-        payload = json.load(f)
-    workspace_root = derive_workspace_root(output_root_dir, payload.get("deployment_package_path", ""))
-    if workspace_root is None and has_workspace_token(payload):
-        raise DeploymentError(
-            f"Cannot locate the workspace root for tokenized paths in {path}; "
-            f"set {WORKSPACE_ROOT_ENV} to the workspace root directory."
-        )
-    payload = expand_workspace_paths(payload, workspace_root)
-    return BuildArtifacts(
-        layout=layout,
-        workspace_root=workspace_root,
-        system_file=payload["system_file"],
-        deployment_package_path=payload["deployment_package_path"],
-        deployment_package_name=payload.get("deployment_package_name"),
-        argument_names=payload.get("argument_names", []),
-        deploy_variants=payload.get("deploy_variants", []),
-        default_mode=payload.get("default_mode", "default"),
-        mode_keys=payload.get("mode_keys", []),
-        compute_units=payload.get("compute_units", []),
-        launch_units=payload.get("launch_units", {}),
-        debug_levels=payload.get("debug_levels", {}),
-        ee_architectures=payload.get("ee_architectures", []),
-        file_package_map=payload.get("file_package_map", {}),
-        package_resolution_by_name=payload.get("package_resolution_by_name", {}),
-        packages_without_provider=payload.get("packages_without_provider", []),
-        kind=payload.get("kind", KIND_SYSTEM),
-        subsystem=payload.get("subsystem"),
-        component_subsystems=payload.get("component_subsystems", {}),
-    )
 
 
 class DeploymentBuilder:
@@ -730,7 +606,7 @@ class DeploymentBuilder:
         records = component_subsystem_records(
             self._structures[mode_key],
             mode_system_config,
-            _collect_deploy_variable_names(artifacts),
+            deploy_argument_names(artifacts),
             f"{layout.launcher_dir_in_package}/{mode_key}",
             launch_units,
         )
@@ -766,7 +642,7 @@ class DeploymentBuilder:
         if not self._undefined_variables or not self.config_registry.strict:
             return
         # Deployment arguments reach the launchers as launch arguments, as system arguments do.
-        launch_arguments = set(_collect_deploy_variable_names(artifacts))
+        launch_arguments = set(deploy_argument_names(artifacts))
         lines = []
         for mode_key, undefined in self._undefined_variables.items():
             for name, locations in undefined.items():
@@ -834,218 +710,3 @@ class DeploymentBuilder:
 def build_deployment(deploy_config: DeploymentConfig) -> BuildArtifacts:
     """Run the build stage and return the artifacts every generator consumes."""
     return DeploymentBuilder(deploy_config).build()
-
-
-# ---------------------------------------------------------------------------
-# Generators: consumers of BuildArtifacts and the exported JSON only.
-# ---------------------------------------------------------------------------
-
-
-def _iter_mode_data(artifacts: BuildArtifacts):
-    return iter_mode_data(
-        artifacts.mode_keys, artifacts.layout.system_structure_dir, workspace_root=artifacts.workspace_root
-    )
-
-
-# Reference measurements kept beside the system file, and the shapes accepted there.
-REFERENCE_LATENCY_DIR = "latency"
-REFERENCE_LATENCY_SUFFIXES = (".json", ".js")
-
-
-def _iter_mode_payloads(artifacts: BuildArtifacts):
-    return iter_mode_payloads(
-        artifacts.mode_keys, artifacts.layout.system_structure_dir, workspace_root=artifacts.workspace_root
-    )
-
-
-def _collect_deploy_variable_names(artifacts: BuildArtifacts) -> List[str]:
-    variable_names: List[str] = []
-    seen = set()
-
-    # 1) System arguments are treated as required launch arguments.
-    for name in artifacts.argument_names:
-        if name not in seen:
-            seen.add(name)
-            variable_names.append(name)
-
-    # 2) Deploy-list variables are also forwarded.
-    for deploy_item in artifacts.deploy_variants:
-        for argument in deploy_item.get("arguments", deploy_item.get("variables", [])):
-            if not isinstance(argument, dict):
-                continue
-            name = argument.get("name")
-            if not isinstance(name, str) or not name or name in seen:
-                continue
-            seen.add(name)
-            variable_names.append(name)
-    return variable_names
-
-
-def export_reference_latency(artifacts: BuildArtifacts) -> List[str]:
-    """Copy the reference latency files kept beside the system file into the export; returns the modes copied.
-
-    ``latency/<mode>_latency.json`` (or the ``.js`` script shape) beside the system file is a
-    checked-in measurement the design is compared against; it travels with the export unchanged.
-    """
-    if not artifacts.system_file:
-        return []
-    source_dir = Path(artifacts.system_file).parent / REFERENCE_LATENCY_DIR
-    if not source_dir.is_dir():
-        return []
-    copied: List[str] = []
-    for mode_key in artifacts.mode_keys:
-        for suffix in REFERENCE_LATENCY_SUFFIXES:
-            source = source_dir / f"{mode_key}_latency{suffix}"
-            if source.is_file():
-                target = Path(export_path(artifacts.layout.latency_dir, source.name))
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(source.read_bytes())
-                copied.append(mode_key)
-                logger.info(f"Exported reference latency: {source.name}")
-                break
-    return copied
-
-
-def generate_build_scripts(artifacts: BuildArtifacts) -> None:
-    """Generate shell build scripts from the exported JSON and package resolutions."""
-    deploy_data = {mode_key: data for mode_key, data in _iter_mode_data(artifacts)}
-
-    build_script_generator.generate_build_scripts(
-        deploy_data,
-        artifacts.layout.output_root_dir,
-        artifacts.name,
-        artifacts.system_file,
-        artifacts.file_package_map,
-        package_resolution_by_name=artifacts.package_resolution_by_name,
-        packages_without_provider=set(artifacts.packages_without_provider),
-    )
-
-
-def generate_launchers(artifacts: BuildArtifacts) -> None:
-    """Generate ROS 2 launch files from the exported JSON."""
-    deploy_variable_names = _collect_deploy_variable_names(artifacts)
-    # The launcher tree is wholly generated; launchers of units, modes or variants gone from the design go with it.
-    shutil.rmtree(artifacts.layout.launcher_dir, ignore_errors=True)
-    for mode_key, data, metadata in _iter_mode_payloads(artifacts):
-        mode_launcher_dir = export_path(artifacts.layout.launcher_dir, mode_key)
-        # A mode may declare units no component of it uses, and offboard units get no launcher.
-        compute_units = launcher_compute_units(data, metadata)
-
-        generate_module_launch_file(
-            data,
-            mode_launcher_dir,
-            forward_args=deploy_variable_names,
-            compute_units=compute_units,
-            domain_ids=compute_unit_domain_ids(metadata),
-            mode=mode_key,
-        )
-
-        logger.info(f"Generated launcher for mode: {mode_key}")
-
-    if artifacts.deploy_variants:
-        generate_deploy_launchers(
-            mode_keys=artifacts.mode_keys,
-            system_structure_dir=artifacts.layout.system_structure_dir,
-            launcher_dir=artifacts.layout.launcher_dir,
-            deployment_package_path=artifacts.deployment_package_path,
-            system_name=artifacts.name,
-            deploy_variants=artifacts.deploy_variants,
-            workspace_root=artifacts.workspace_root,
-        )
-
-
-def generate_domain_bridge_configs(artifacts: BuildArtifacts) -> List[str]:
-    """Generate the configuration file of each domain bridge from the exported JSON."""
-    # The tree is wholly generated; configurations of bridges or modes gone from the design go with it.
-    if os.path.isdir(artifacts.layout.domain_bridge_dir):
-        shutil.rmtree(artifacts.layout.domain_bridge_dir)
-    output_paths = []
-    for mode_key, _data, metadata in _iter_mode_payloads(artifacts):
-        mode_dir = export_path(artifacts.layout.domain_bridge_dir, mode_key)
-        output_paths.extend(write_domain_bridge_configs(metadata.get("domain_bridges", []), mode_dir))
-    return output_paths
-
-
-def export_component_subsystems(artifacts: BuildArtifacts) -> List[str]:
-    """Write the subsystem file of each system component per mode, with the parameter sets narrowed to it.
-
-    ``subsystem/<mode>/<component>.subsystem.yaml`` declares the component as the system builds it;
-    a parameter set of the system that also reaches other components is written beside it, holding
-    the entries of this component only.
-    """
-    # The tree is wholly generated; files of components or modes gone from the design go with it.
-    shutil.rmtree(artifacts.layout.subsystem_dir, ignore_errors=True)
-    system_file = os.path.basename(artifacts.system_file or "")
-    output_paths: List[str] = []
-
-    def write(path: str, header: str, data: Dict[str, Any]) -> None:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            f.write(f"# {header}\n")
-            yaml.safe_dump(data, f, sort_keys=False, default_flow_style=False, width=1000)
-        output_paths.append(path)
-
-    for mode_key, files in artifacts.component_subsystem_files.items():
-        mode_dir = export_path(artifacts.layout.subsystem_dir, mode_key)
-        for name, component_files in files.items():
-            origin = f"auto-generated by the autoware_system_designer from {system_file}, mode '{mode_key}'"
-            write(
-                export_path(mode_dir, f"{name}{SUBSYSTEM_SUFFIX}"),
-                f"Subsystem of component '{name}', {origin}",
-                component_files.subsystem,
-            )
-            for set_name, data in component_files.parameter_sets.items():
-                write(
-                    export_path(mode_dir, "parameter_set", f"{set_name}{PARAMETER_SET_SUFFIX}.yaml"),
-                    f"Parameter set narrowed to component '{name}', {origin}",
-                    data,
-                )
-    return output_paths
-
-
-def export_parameter_set_templates(artifacts: BuildArtifacts) -> Dict[str, List[str]]:
-    """Generate parameter set templates from the exported JSON."""
-    if not artifacts.mode_keys:
-        raise DeploymentError("Deployment instances are not initialized")
-
-    output_paths = {}
-    for mode_key, data in _iter_mode_data(artifacts):
-        mode_parameter_dir = export_path(artifacts.layout.parameter_set_dir, mode_key)
-        os.makedirs(mode_parameter_dir, exist_ok=True)
-
-        renderer = TemplateRenderer()
-
-        template_name = f"{artifacts.name}_{mode_key}" if mode_key != "default" else artifacts.name
-        output_path_list = ParameterTemplateGenerator.generate_parameter_set_template_from_data(
-            data, template_name, renderer, mode_parameter_dir
-        )
-
-        output_paths[mode_key] = output_path_list
-        logger.info(f"Generated {len(output_path_list)} parameter set templates for mode: {mode_key}")
-
-    return output_paths
-
-
-def generate_subsystem_launch_file(artifacts: BuildArtifacts) -> str:
-    """Generate the subsystem launch file at launch/<name>.launch.xml under the output root."""
-    subsystem = artifacts.subsystem_config
-    output_file = os.path.join(artifacts.layout.output_root_dir, subsystem_launch_file(subsystem.name))
-    _, data, _ = next(iter(_iter_mode_payloads(artifacts)))
-    package = artifacts.deployment_package_name or owning_package(str(subsystem.file_path))[0]
-    if not package:
-        raise ValidationError(
-            f"Subsystem {subsystem.file_path.name}: the package that installs its launch file is unknown"
-        )
-    return generate_subsystem_launcher(
-        subsystem, data, output_file, package, artifacts.layout, _package_paths(artifacts)
-    )
-
-
-def _package_paths(artifacts: BuildArtifacts) -> PackagePaths:
-    """Share and source directories of every mapped package."""
-    registry = artifacts.config_registry
-    dirs = []
-    for name, share_dir in registry.package_paths.items():
-        dirs.append((share_dir, name))
-        dirs.append((registry.get_package_source_path(name), name))
-    return PackagePaths(dirs)

@@ -28,15 +28,15 @@ from __future__ import annotations
 
 import copy
 import logging
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple
 
 from autoware_system_designer.builder.parameters.debug_switch import debug_read
 from autoware_system_designer.builder.parameters.parameter_resolver import ParameterResolver
+from autoware_system_designer.common.naming import PARAMETER_SET_SUFFIX
 from autoware_system_designer.model.config import SystemConfig, component_parameter_sets
 from autoware_system_designer.model.namespace import node_group_pattern_matches, node_target_in_scope
 from autoware_system_designer.parser.data_validator import entity_name_decode, split_package_qualifier
-from autoware_system_designer.parser.subsystem_parser import SUBSYSTEM_NAME_PATTERN
+from autoware_system_designer.parser.subsystem_parser import SUBSYSTEM_NAME_PATTERN, ComponentSubsystemFiles
 
 if TYPE_CHECKING:
     from autoware_system_designer.builder.config.config_registry import ConfigRegistry
@@ -44,22 +44,12 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-PARAMETER_SET_SUFFIX = ".parameter_set"
 _INTERFACE_SECTIONS = {
     "subscriber": "subscribers",
     "client": "clients",
     "publisher": "publishers",
     "server": "servers",
 }
-
-
-@dataclass
-class ComponentSubsystemFiles:
-    """Subsystem file of one component and the narrowed parameter sets it names, as YAML data."""
-
-    subsystem: Dict[str, Any]
-    # Narrowed parameter sets by name, without the entity suffix.
-    parameter_sets: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
 
 def _iter_nodes(instance: "Instance") -> Iterator["Instance"]:

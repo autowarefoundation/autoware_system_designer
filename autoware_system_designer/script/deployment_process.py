@@ -20,8 +20,8 @@ import yaml
 
 from autoware_system_designer.common.deployment_config import DeploymentConfig
 from autoware_system_designer.common.exceptions import SystemDesignerError, render_error
-from autoware_system_designer.deploy import (
-    build_deployment,
+from autoware_system_designer.deploy import build_deployment
+from autoware_system_designer.generator.pipeline import (
     export_component_subsystems,
     export_parameter_set_templates,
     export_reference_latency,

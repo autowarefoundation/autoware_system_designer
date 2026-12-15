@@ -21,6 +21,10 @@ import re
 GLOBAL_PARAMETER_LOADER_PACKAGE = "autoware_global_parameter_loader"
 
 
+# Suffix of a parameter set entity name and of its file stem.
+PARAMETER_SET_SUFFIX = ".parameter_set"
+
+
 def pascal_to_snake(name: str) -> str:
     """Convert PascalCase to snake_case.
 

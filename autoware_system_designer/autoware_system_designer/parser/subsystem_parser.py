@@ -374,6 +374,15 @@ def subsystem_launch_file(name: str) -> str:
     return f"launch/{name}.launch.xml"
 
 
+@dataclass
+class ComponentSubsystemFiles:
+    """Subsystem file of one component and the narrowed parameter sets it names, as YAML data."""
+
+    subsystem: Dict[str, Any]
+    # Narrowed parameter sets by name, without the entity suffix.
+    parameter_sets: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+
+
 def subsystem_record(subsystem: SubsystemConfig) -> Dict[str, Any]:
     """Launch-file interface of a subsystem as the artifacts manifest carries it."""
     return {

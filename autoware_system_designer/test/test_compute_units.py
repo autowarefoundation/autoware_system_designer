@@ -17,9 +17,9 @@
 import pytest
 from pipeline_harness import run_pipeline, stage_case
 
+from autoware_system_designer.artifacts import load_build_artifacts
 from autoware_system_designer.builder.compute_units import check_communication_domains, check_component_compute_units
 from autoware_system_designer.common.exceptions import ValidationError
-from autoware_system_designer.deploy import load_build_artifacts
 from autoware_system_designer.model.config import CommunicationDomain, ComputeUnit
 from autoware_system_designer.parser.data_parser import ConfigParser
 from autoware_system_designer.schema.yaml_schema import get_semantic_checks

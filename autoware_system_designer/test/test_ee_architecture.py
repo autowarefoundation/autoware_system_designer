@@ -23,6 +23,7 @@ from typing import List
 import pytest
 from pipeline_harness import FIXTURES_DIR, run_pipeline, stage_case
 
+from autoware_system_designer.artifacts import load_build_artifacts
 from autoware_system_designer.builder.config.config_registry import ConfigRegistry
 from autoware_system_designer.builder.ee_architecture import (
     cross_unit_pairs,
@@ -33,7 +34,6 @@ from autoware_system_designer.builder.ee_architecture import (
     topic_flows,
 )
 from autoware_system_designer.common.exceptions import ValidationError
-from autoware_system_designer.deploy import load_build_artifacts
 from autoware_system_designer.parser.data_parser import ConfigParser
 
 SYSTEM = FIXTURES_DIR / "compute_units" / "units_pkg" / "Multi.system.yaml"

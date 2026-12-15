@@ -22,13 +22,9 @@ import shutil
 
 from pipeline_harness import run_pipeline, stage_case
 
+from autoware_system_designer.artifacts import deploy_argument_names, load_build_artifacts
 from autoware_system_designer.common.path_utils import WORKSPACE_ROOT_TOKEN
-from autoware_system_designer.deploy import (
-    _collect_deploy_variable_names,
-    generate_build_scripts,
-    generate_launchers,
-    load_build_artifacts,
-)
+from autoware_system_designer.generator.pipeline import generate_build_scripts, generate_launchers
 
 
 def _tree(root):
@@ -43,7 +39,7 @@ def test_generators_rerun_from_manifest_alone(tmp_path):
     assert artifacts.config_registry is None
     assert artifacts.mode_keys == ["default"]
     assert artifacts.deploy_variants, "deploy-list metadata must survive the manifest round-trip"
-    assert "vehicle_id" in _collect_deploy_variable_names(artifacts)
+    assert "vehicle_id" in deploy_argument_names(artifacts)
 
     launcher_dir = run.exports_dir / "launcher"
     scripts_dir = run.exports_dir / "build_scripts"
