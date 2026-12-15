@@ -15,7 +15,7 @@
 import logging
 from collections import deque
 from dataclasses import dataclass, field
-from typing import ClassVar, Dict, Iterable, List, Optional, Tuple
+from typing import Any, ClassVar, Dict, Iterable, List, Optional, Tuple
 
 from autoware_system_designer.common.naming import generate_unique_id
 
@@ -323,6 +323,20 @@ class EventChain(Event):
         for child in self.children:
             children_list += child.get_children()
         return children_list + self.children
+
+
+TRIGGER_CONDITION_KEYS = ("on_input", "on_trigger", "once", "periodic", "and", "or")
+
+
+def unknown_trigger_condition(trigger_conditions: Any) -> Optional[str]:
+    """Key of a sole trigger condition the event model does not know; such a process runs at no rate."""
+    condition = trigger_conditions
+    if isinstance(condition, list) and len(condition) == 1:
+        condition = condition[0]
+    if not isinstance(condition, dict) or not condition:
+        return None
+    key = next(iter(condition))
+    return None if key in TRIGGER_CONDITION_KEYS else str(key)
 
 
 class Process:

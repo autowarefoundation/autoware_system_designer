@@ -17,7 +17,13 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List
 
 from autoware_system_designer.common.exceptions import NodeConfigurationError
 from autoware_system_designer.common.source_location import format_source, source_from_config
-from autoware_system_designer.model.events import Event, Process, QueueEvent, resolve_event_rates
+from autoware_system_designer.model.events import (
+    Event,
+    Process,
+    QueueEvent,
+    resolve_event_rates,
+    unknown_trigger_condition,
+)
 
 if TYPE_CHECKING:
     from autoware_system_designer.builder.instances.instances import Instance
@@ -119,6 +125,12 @@ class EventManager:
                 logger.warning(f"No process found in {self.instance.name}{format_source(src)}")
             return
         for process, src in zip(self.processes, sources):
+            unknown = unknown_trigger_condition(process.config_yaml.get("trigger_conditions"))
+            if unknown is not None:
+                logger.warning(
+                    f"Unknown trigger condition '{unknown}' of process '{process.name}' in {self.instance.name}: "
+                    f"the process gets no rate{format_source(src)}"
+                )
             try:
                 process.set_condition(process_event_list, on_input_events)
                 process.set_outcomes(process_event_list, to_output_events, self.queues)

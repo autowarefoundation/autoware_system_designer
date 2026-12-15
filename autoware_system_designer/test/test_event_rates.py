@@ -208,3 +208,20 @@ def test_expected_latency_must_be_a_non_negative_number():
         )
         with pytest.raises(ValueError, match="expected_latency_ms"):
             process.set_condition([process.event], list(inputs.values()))
+
+
+@pytest.mark.parametrize(
+    "trigger_conditions, unknown",
+    [
+        ([{"on_timer": True}], "on_timer"),
+        ({"on_inptu": "points"}, "on_inptu"),
+        ([{"periodic": 10.0}], None),
+        ([{"or": [{"on_input": "a"}, {"on_input": "b"}]}], None),
+        ([{"on_input": "a"}, {"on_timer": True}], None),
+        ([], None),
+    ],
+)
+def test_a_sole_unknown_condition_is_named(trigger_conditions, unknown):
+    from autoware_system_designer.model.events import unknown_trigger_condition
+
+    assert unknown_trigger_condition(trigger_conditions) == unknown
