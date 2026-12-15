@@ -162,7 +162,7 @@
               }
             ],
             "package": "services_pkg",
-            "parameter_files_all": [],
+            "parameter_files": [],
             "parameters": [],
             "path": "/api/provider",
             "source_file": "${workspace_root}/ws/services_pkg/Provider.node.yaml",
@@ -321,7 +321,7 @@
             "namespace": "/api",
             "out_ports": [],
             "package": "services_pkg",
-            "parameter_files_all": [],
+            "parameter_files": [],
             "parameters": [],
             "path": "/api/consumer",
             "source_file": "${workspace_root}/ws/services_pkg/Consumer.node.yaml",
@@ -625,7 +625,7 @@
         "namespace": "/",
         "out_ports": [],
         "package": "services_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [],
         "path": "/watcher",
         "source_file": "${workspace_root}/ws/services_pkg/Consumer.node.yaml",
@@ -668,6 +668,7 @@
     "unique_id": "id_2e29b14427c6c9a5"
   },
   "metadata": {
+    "communication_domains": [],
     "compute_units": [],
     "debug_level": "full",
     "mode": "default",

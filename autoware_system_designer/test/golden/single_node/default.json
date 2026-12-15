@@ -97,14 +97,13 @@
           }
         ],
         "package": "demo_pkg",
-        "parameter_files_all": [
+        "parameter_files": [
           {
             "allow_substs": true,
             "name": "talker_param_path",
             "parameter_type": "default_file",
             "path": "config/talker.param.yaml",
             "source": {
-              "file_path": "${workspace_root}/ws/demo_pkg/Talker.node.yaml",
               "line": 26
             }
           }
@@ -114,7 +113,6 @@
             "name": "rate_hz",
             "parameter_type": "default",
             "source": {
-              "file_path": "${workspace_root}/ws/demo_pkg/Talker.node.yaml",
               "line": 31
             },
             "type": "double",
@@ -124,7 +122,6 @@
             "name": "verbose",
             "parameter_type": "default",
             "source": {
-              "file_path": "${workspace_root}/ws/demo_pkg/Talker.node.yaml",
               "line": 34
             },
             "type": "bool",
@@ -134,7 +131,6 @@
             "name": "tiny_gain",
             "parameter_type": "default",
             "source": {
-              "file_path": "${workspace_root}/ws/demo_pkg/Talker.node.yaml",
               "line": 37
             },
             "type": "double",
@@ -160,6 +156,7 @@
     "unique_id": "id_f1cc35cb62494031"
   },
   "metadata": {
+    "communication_domains": [],
     "compute_units": [],
     "debug_level": "full",
     "mode": "default",

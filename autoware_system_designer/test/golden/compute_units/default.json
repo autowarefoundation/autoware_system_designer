@@ -91,13 +91,12 @@
           }
         ],
         "package": "units_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [
           {
             "name": "rate_hz",
             "parameter_type": "default",
             "source": {
-              "file_path": "${workspace_root}/ws/units_pkg/Talker.node.yaml",
               "line": 25
             },
             "type": "double",
@@ -189,7 +188,7 @@
         "namespace": "/",
         "out_ports": [],
         "package": "units_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [],
         "path": "/listener",
         "source_file": "${workspace_root}/ws/units_pkg/Listener.node.yaml",
@@ -276,7 +275,7 @@
         "namespace": "/sim",
         "out_ports": [],
         "package": "units_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [],
         "path": "/sim/monitor",
         "source_file": "${workspace_root}/ws/units_pkg/Listener.node.yaml",
@@ -312,6 +311,7 @@
     "unique_id": "id_ac3fddf80ff3fc20"
   },
   "metadata": {
+    "communication_domains": [],
     "compute_units": [
       {
         "description": "Primary unit hosting the talker.",

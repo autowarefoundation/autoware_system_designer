@@ -46,7 +46,7 @@ def _layered_spec():
             {"name": "default_value", "value": "2", "type": "int", "parameter_type": "default"},
             {"name": "override_value", "value": "3", "type": "int", "parameter_type": "override"},
         ],
-        "parameter_files_all": [
+        "parameter_files": [
             {"path": "/cfg/expanded.param.yaml", "parameter_type": "default_file"},
             {"path": "/cfg/car_a/description.param.yaml", "parameter_type": "default_file"},
             {"path": "/cfg/car_a/override.param.yaml", "parameter_type": "override_file"},

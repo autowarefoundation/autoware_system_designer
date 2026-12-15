@@ -143,11 +143,11 @@ def launch_target_compute_units(metadata: SystemStructureMetadata) -> List[str] 
 def compute_unit_domain_ids(metadata: SystemStructureMetadata) -> Dict[str, int]:
     """Identifier of the communication domain of each declared unit that has one, by unit name."""
 
-    units = metadata.get("compute_units") if isinstance(metadata, dict) else None
+    ids = {domain["name"]: domain.get("id") for domain in metadata.get("communication_domains", [])}
     return {
-        unit["name"]: unit["domain_id"]
-        for unit in (units if isinstance(units, list) else [])
-        if isinstance(unit, dict) and unit.get("name") and isinstance(unit.get("domain_id"), int)
+        unit["name"]: ids[unit["communication_domain"]]
+        for unit in metadata.get("compute_units", [])
+        if isinstance(ids.get(unit.get("communication_domain")), int)
     }
 
 

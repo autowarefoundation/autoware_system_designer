@@ -89,13 +89,12 @@
           }
         ],
         "package": "sensor_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [
           {
             "name": "noise_stddev",
             "parameter_type": "default",
             "source": {
-              "file_path": "${workspace_root}/ws/sensor_pkg/SensorSim.node.yaml",
               "line": 25
             },
             "type": "double",
@@ -187,14 +186,13 @@
         "namespace": "/",
         "out_ports": [],
         "package": "sensor_pkg",
-        "parameter_files_all": [
+        "parameter_files": [
           {
             "allow_substs": true,
             "name": "map_param_path",
             "parameter_type": "default_file",
             "path": "/opt/maps/vehicle_y/lanelet2_map.osm",
             "source": {
-              "file_path": "${workspace_root}/ws/sensor_pkg/Consumer.node.yaml",
               "line": 23
             }
           }
@@ -227,6 +225,7 @@
     "unique_id": "id_8f66010c474b64b8"
   },
   "metadata": {
+    "communication_domains": [],
     "compute_units": [],
     "debug_level": "full",
     "mode": "simulation",

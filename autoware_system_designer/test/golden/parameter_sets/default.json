@@ -92,7 +92,7 @@
           }
         ],
         "package": "tuned_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [
           {
             "name": "rate_hz",
@@ -206,14 +206,13 @@
             "namespace": "/app/duo",
             "out_ports": [],
             "package": "tuned_pkg",
-            "parameter_files_all": [
+            "parameter_files": [
               {
                 "allow_substs": true,
                 "name": "worker_param_path",
                 "parameter_type": "default_file",
                 "path": "config/worker.param.yaml",
                 "source": {
-                  "file_path": "${workspace_root}/ws/tuned_pkg/Worker.node.yaml",
                   "line": 23
                 }
               },
@@ -339,14 +338,13 @@
             "namespace": "/app/duo",
             "out_ports": [],
             "package": "tuned_pkg",
-            "parameter_files_all": [
+            "parameter_files": [
               {
                 "allow_substs": true,
                 "name": "worker_param_path",
                 "parameter_type": "default_file",
                 "path": "config/worker.param.yaml",
                 "source": {
-                  "file_path": "${workspace_root}/ws/tuned_pkg/Worker.node.yaml",
                   "line": 23
                 }
               },
@@ -366,7 +364,6 @@
                 "name": "enabled",
                 "parameter_type": "default",
                 "source": {
-                  "file_path": "${workspace_root}/ws/tuned_pkg/Worker.node.yaml",
                   "line": 28
                 },
                 "type": "bool",
@@ -459,6 +456,7 @@
     "unique_id": "id_efa5cecf69d60b61"
   },
   "metadata": {
+    "communication_domains": [],
     "compute_units": [],
     "debug_level": "full",
     "mode": "default",

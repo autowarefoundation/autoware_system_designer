@@ -45,6 +45,18 @@ def test_designed_node_holds_globals_below_its_own_values(run):
     assert params["vehicle_code"] == ("001", "global")
 
 
+def test_structure_lists_the_global_parameters_of_the_system_once(run):
+    listed = run.structure("default")["metadata"]["global_parameters"]
+
+    assert {p["name"]: (p["value"], p["parameter_type"]) for p in listed} == {
+        "wheel_base": (2.79, "global"),
+        "max_steer_angle": (0.7, "global"),
+        "use_sim_time": (False, "global"),
+        "vehicle_id": ("$(var vehicle_id)", "global"),
+        "vehicle_code": ("001", "global"),
+    }
+
+
 def test_launch_file_node_holds_globals_apart_from_launch_arguments(run):
     wrapper = _nodes(run.structure("default")["data"])["map"]
 

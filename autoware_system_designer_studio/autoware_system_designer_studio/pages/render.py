@@ -295,6 +295,7 @@ class Site:
         view = {
             **data,
             "compute_units": declared_units or [],
+            "communication_domains": metadata.get("communication_domains") or [],
             "domain_bridges": metadata.get("domain_bridges") or [],
             "peripherals": metadata.get("peripherals") or [],
             "mode": mode,

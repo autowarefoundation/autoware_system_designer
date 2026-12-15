@@ -101,13 +101,12 @@
           }
         ],
         "package": "global_wrapper_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [
           {
             "name": "map_file",
             "parameter_type": "default",
             "source": {
-              "file_path": "${workspace_root}/ws/global_wrapper_pkg/MapWrapper.node.yaml",
               "line": 23
             },
             "type": "string",
@@ -218,13 +217,12 @@
         "namespace": "/",
         "out_ports": [],
         "package": "global_wrapper_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [
           {
             "name": "wheel_base",
             "parameter_type": "default",
             "source": {
-              "file_path": "${workspace_root}/ws/global_wrapper_pkg/MapUser.node.yaml",
               "line": 24
             },
             "type": "double",
@@ -278,8 +276,29 @@
     "unique_id": "id_13374aeb7c76ade8"
   },
   "metadata": {
+    "communication_domains": [],
     "compute_units": [],
     "debug_level": "full",
+    "global_parameters": [
+      {
+        "name": "use_sim_time",
+        "parameter_type": "global",
+        "source": {
+          "line": 14
+        },
+        "type": "bool",
+        "value": false
+      },
+      {
+        "name": "vehicle_code",
+        "parameter_type": "global",
+        "source": {
+          "line": 17
+        },
+        "type": "string",
+        "value": "001"
+      }
+    ],
     "mode": "default",
     "system_name": "NestedGlobal"
   },

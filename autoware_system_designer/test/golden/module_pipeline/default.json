@@ -85,7 +85,7 @@
           }
         ],
         "package": "pipeline_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [],
         "path": "/sensing/lidar",
         "source_file": "${workspace_root}/ws/pipeline_pkg/Source.node.yaml",
@@ -224,14 +224,13 @@
               }
             ],
             "package": "pipeline_pkg",
-            "parameter_files_all": [
+            "parameter_files": [
               {
                 "allow_substs": true,
                 "name": "filter_param_path",
                 "parameter_type": "default_file",
                 "path": "config/filter.param.yaml",
                 "source": {
-                  "file_path": "${workspace_root}/ws/pipeline_pkg/Filter.node.yaml",
                   "line": 25
                 }
               }
@@ -241,7 +240,6 @@
                 "name": "score_threshold",
                 "parameter_type": "default",
                 "source": {
-                  "file_path": "${workspace_root}/ws/pipeline_pkg/Filter.node.yaml",
                   "line": 29
                 },
                 "type": "double",
@@ -383,14 +381,13 @@
               }
             ],
             "package": "pipeline_pkg",
-            "parameter_files_all": [
+            "parameter_files": [
               {
                 "allow_substs": true,
                 "name": "filter_param_path",
                 "parameter_type": "default_file",
                 "path": "config/filter.param.yaml",
                 "source": {
-                  "file_path": "${workspace_root}/ws/pipeline_pkg/Filter.node.yaml",
                   "line": 25
                 }
               }
@@ -400,7 +397,6 @@
                 "name": "score_threshold",
                 "parameter_type": "default",
                 "source": {
-                  "file_path": "${workspace_root}/ws/pipeline_pkg/Filter.node.yaml",
                   "line": 29
                 },
                 "type": "double",
@@ -574,7 +570,7 @@
               }
             ],
             "package": "pipeline_pkg",
-            "parameter_files_all": [],
+            "parameter_files": [],
             "parameters": [],
             "path": "/perception/pipeline/node_merger",
             "source_file": "${workspace_root}/ws/pipeline_pkg/Merger.node.yaml",
@@ -771,7 +767,7 @@
         "namespace": "/",
         "out_ports": [],
         "package": "pipeline_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [],
         "path": "/sink",
         "source_file": "${workspace_root}/ws/pipeline_pkg/Sink.node.yaml",
@@ -807,7 +803,7 @@
         "namespace": "/perception/pipeline",
         "out_ports": [],
         "package": "rclcpp_components",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [],
         "path": "/perception/pipeline/perception_container",
         "source_file": null,
@@ -843,6 +839,7 @@
     "unique_id": "id_1a78337ae441e5ea"
   },
   "metadata": {
+    "communication_domains": [],
     "compute_units": [],
     "debug_level": "full",
     "mode": "default",

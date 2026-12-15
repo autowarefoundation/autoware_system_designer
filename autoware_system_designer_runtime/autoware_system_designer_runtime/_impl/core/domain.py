@@ -34,6 +34,8 @@ def unit_domains(structure: Mapping[str, Any]) -> dict[str, LaunchDomain]:
     """Communication domain of each compute unit that is in one, by unit name."""
     metadata = structure.get("metadata")
     units = metadata.get("compute_units") if isinstance(metadata, Mapping) else None
+    declared = metadata.get("communication_domains") if isinstance(metadata, Mapping) else None
+    ids = {domain.get("name"): domain.get("id") for domain in declared or [] if isinstance(domain, Mapping)}
     domains: dict[str, LaunchDomain] = {}
     for unit in units if isinstance(units, list) else []:
         if not isinstance(unit, Mapping) or not isinstance(unit.get("name"), str):
@@ -41,7 +43,7 @@ def unit_domains(structure: Mapping[str, Any]) -> dict[str, LaunchDomain]:
         name = unit.get("communication_domain")
         if not isinstance(name, str):
             continue
-        domain_id = unit.get("domain_id")
+        domain_id = ids.get(name)
         valid = isinstance(domain_id, int) and not isinstance(domain_id, bool)
         domains[unit["name"]] = LaunchDomain(name, domain_id if valid else None)
     return domains

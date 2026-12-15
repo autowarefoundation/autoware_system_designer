@@ -50,7 +50,7 @@ STRUCTURE = {
             {"name": "calibration_file", "value": "/cal/$(var vehicle_id)/lidar.csv"},
             {"name": "adapi_config", "value": "$(find-pkg-share tier4_system_launch)/adapi.param.yaml"},
         ],
-        "parameter_files_all": [{"path": "$(var config_dir)/imu.param.yaml"}],
+        "parameter_files": [{"path": "$(var config_dir)/imu.param.yaml"}],
         "children": [{"parameters": [{"name": "map_path", "value": "$(var map_path)"}]}],
     }
 }
@@ -64,7 +64,7 @@ def test_variant_binds_every_argument(tmp_path, monkeypatch):
     bound = bind_deploy_arguments(STRUCTURE, str(structure_path), deploy="car_a", overrides={})
 
     assert bound["data"]["parameters"][0]["value"] == "/cal/car_a/lidar.csv"
-    assert bound["data"]["parameter_files_all"][0]["path"] == "/cfg/car_a/imu.param.yaml"
+    assert bound["data"]["parameter_files"][0]["path"] == "/cfg/car_a/imu.param.yaml"
     assert bound["data"]["children"][0]["parameters"][0]["value"] == "/maps/odaiba"
     # Tokens other than $(var) belong to the structure and reach the node untouched.
     assert bound["data"]["parameters"][1]["value"] == "$(find-pkg-share tier4_system_launch)/adapi.param.yaml"
@@ -109,7 +109,7 @@ def test_literal_parameter_value_is_not_bound(tmp_path):
                 {"name": "text", "value": "$(var unknown) $(var vehicle_id)", "allow_substs": False},
                 {"name": "calibration_file", "value": "/cal/$(var vehicle_id)/lidar.csv"},
             ],
-            "parameter_files_all": [{"path": "$(var config_dir)/imu.param.yaml", "allow_substs": False}],
+            "parameter_files": [{"path": "$(var config_dir)/imu.param.yaml", "allow_substs": False}],
         }
     }
 
@@ -117,7 +117,7 @@ def test_literal_parameter_value_is_not_bound(tmp_path):
     params = bound["data"]["parameters"]
     assert params[0]["value"] == "$(var unknown) $(var vehicle_id)"
     assert params[1]["value"] == "/cal/car_b/lidar.csv"
-    assert bound["data"]["parameter_files_all"][0]["path"] == "/c/imu.param.yaml"
+    assert bound["data"]["parameter_files"][0]["path"] == "/c/imu.param.yaml"
 
 
 def test_missing_manifest_is_named(tmp_path):

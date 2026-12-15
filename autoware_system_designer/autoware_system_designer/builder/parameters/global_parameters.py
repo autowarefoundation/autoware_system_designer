@@ -32,7 +32,7 @@ from autoware_system_designer.common.naming import GLOBAL_PARAMETER_LOADER_PACKA
 from autoware_system_designer.common.parameter_types import coerce_numeric_value, normalize_type_name
 from autoware_system_designer.common.source_location import format_source, source_from_config
 from autoware_system_designer.model.execution import LaunchState
-from autoware_system_designer.model.parameters import ParameterType, canonical_parameter_type
+from autoware_system_designer.model.parameters import Parameter, ParameterType, canonical_parameter_type
 from autoware_system_designer.parser.yaml_parser import yaml_parser
 
 if TYPE_CHECKING:
@@ -53,6 +53,11 @@ def apply_global_parameters(instance: "Instance", config_registry: "ConfigRegist
     if not parameters:
         return
 
+    # Exported once as the global parameters of the system.
+    instance.global_parameters = [
+        Parameter(p["name"], p["value"], p["type"], parameter_type=ParameterType.GLOBAL, source=p["source"])
+        for p in parameters
+    ]
     nodes = list(_iter_nodes(instance))
     _reject_global_parameter_loaders(instance, nodes)
     logger.info(f"Applying {len(parameters)} global parameter(s) to {len(nodes)} node(s)")

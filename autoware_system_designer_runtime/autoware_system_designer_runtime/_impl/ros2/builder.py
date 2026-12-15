@@ -59,7 +59,7 @@ def _collect(entity: Mapping[str, Any], out: list[dict[str, Any]], ecu: Optional
                     "path": entity.get("path", ""),
                     "launcher": entity["launcher"],
                     "parameters": entity.get("parameters", []),
-                    "parameter_files_all": entity.get("parameter_files_all", []),
+                    "parameter_files": entity.get("parameter_files", []),
                 }
             )
     for child in entity.get("children", []):

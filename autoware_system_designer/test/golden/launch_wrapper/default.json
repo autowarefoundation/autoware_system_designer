@@ -89,13 +89,12 @@
           }
         ],
         "package": "wrapper_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [
           {
             "name": "map_file",
             "parameter_type": "default",
             "source": {
-              "file_path": "${workspace_root}/ws/wrapper_pkg/MapWrapper.node.yaml",
               "line": 23
             },
             "type": "string",
@@ -187,7 +186,7 @@
         "namespace": "/",
         "out_ports": [],
         "package": "wrapper_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [],
         "path": "/user",
         "source_file": "${workspace_root}/ws/wrapper_pkg/MapUser.node.yaml",
@@ -216,6 +215,7 @@
     "unique_id": "id_1c1750855cfe35b7"
   },
   "metadata": {
+    "communication_domains": [],
     "compute_units": [],
     "debug_level": "full",
     "mode": "default",

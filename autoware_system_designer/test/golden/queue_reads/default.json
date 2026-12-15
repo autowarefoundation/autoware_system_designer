@@ -82,7 +82,7 @@
           }
         ],
         "package": "queue_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [],
         "path": "/sensing/imu",
         "source_file": "${workspace_root}/ws/queue_pkg/ImuSource.node.yaml",
@@ -169,7 +169,7 @@
           }
         ],
         "package": "queue_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [],
         "path": "/sensing/lidar",
         "source_file": "${workspace_root}/ws/queue_pkg/LidarSource.node.yaml",
@@ -372,7 +372,7 @@
           }
         ],
         "package": "queue_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [],
         "path": "/sensing/corrector",
         "source_file": "${workspace_root}/ws/queue_pkg/Corrector.node.yaml",
@@ -408,6 +408,7 @@
     "unique_id": "id_732f5f5fc9166a18"
   },
   "metadata": {
+    "communication_domains": [],
     "compute_units": [],
     "debug_level": "full",
     "mode": "default",

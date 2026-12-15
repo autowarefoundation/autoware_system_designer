@@ -89,13 +89,12 @@
           }
         ],
         "package": "sensor_pkg",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [
           {
             "name": "device_id",
             "parameter_type": "default",
             "source": {
-              "file_path": "${workspace_root}/ws/sensor_pkg/SensorReal.node.yaml",
               "line": 25
             },
             "type": "string",
@@ -187,14 +186,13 @@
         "namespace": "/",
         "out_ports": [],
         "package": "sensor_pkg",
-        "parameter_files_all": [
+        "parameter_files": [
           {
             "allow_substs": true,
             "name": "map_param_path",
             "parameter_type": "default_file",
             "path": "/opt/maps/vehicle_y/lanelet2_map.osm",
             "source": {
-              "file_path": "${workspace_root}/ws/sensor_pkg/Consumer.node.yaml",
               "line": 23
             }
           }
@@ -227,6 +225,7 @@
     "unique_id": "id_61ddb1b51e78f2f7"
   },
   "metadata": {
+    "communication_domains": [],
     "compute_units": [],
     "debug_level": "full",
     "mode": "default",

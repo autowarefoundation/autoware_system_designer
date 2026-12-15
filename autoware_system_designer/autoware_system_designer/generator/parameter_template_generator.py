@@ -112,7 +112,7 @@ class ParameterTemplateGenerator:
 
         base_path = node_path
         file_types = [parameter_type_to_str(t) for t in (ParameterType.DEFAULT_FILE, ParameterType.OVERRIDE_FILE)]
-        for param_file in instance_data.get("parameter_files_all", []):
+        for param_file in instance_data.get("parameter_files", []):
             param_name = param_file.get("name")
             if not param_name:
                 continue

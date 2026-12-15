@@ -428,8 +428,11 @@ def test_unit_launcher_sets_the_identifier_of_the_unit_domain(tmp_path):
     assert "domain_id" not in artifacts.compute_units[2]
 
     for mode in ("default", "solo"):
-        units = {unit["name"]: unit for unit in run.structure(mode)["metadata"]["compute_units"]}
-        assert units["sub_ecu"]["communication_domain"] == "sub" and units["sub_ecu"]["domain_id"] == 2
+        metadata = run.structure(mode)["metadata"]
+        units = {unit["name"]: unit for unit in metadata["compute_units"]}
+        domains = {domain["name"]: domain for domain in metadata["communication_domains"]}
+        assert units["sub_ecu"]["communication_domain"] == "sub" and domains["sub"]["id"] == 2
+        assert "domain_id" not in units["sub_ecu"]
         assert units["main_ecu"]["communication_domain"] == "sub"
         for unit in ("sub_ecu", "main_ecu"):
             launcher = (run.launcher_dir(mode) / unit / f"{unit}.launch.xml").read_text()

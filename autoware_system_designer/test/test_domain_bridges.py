@@ -233,8 +233,10 @@ def test_unit_without_a_domain_runs_in_the_default_domain(tmp_path, capfd):
     defaulted = [line for line in capfd.readouterr().err.splitlines() if "declares no communication domain" in line]
     # One warning for the build, whatever the count of modes.
     assert len(defaulted) == 1 and "'sub_ecu'" in defaulted[0] and "'main'" in defaulted[0]
-    units = {unit["name"]: unit for unit in run.structure("default")["metadata"]["compute_units"]}
-    assert (units["sub_ecu"]["communication_domain"], units["sub_ecu"]["domain_id"]) == ("main", 1)
+    metadata = run.structure("default")["metadata"]
+    units = {unit["name"]: unit for unit in metadata["compute_units"]}
+    domains = {domain["name"]: domain.get("id") for domain in metadata["communication_domains"]}
+    assert (units["sub_ecu"]["communication_domain"], domains["main"]) == ("main", 1)
     # Talker and listener share the default domain; the bridge carries nothing.
     assert run.structure("default")["metadata"]["domain_bridges"][0]["topics"] == []
 

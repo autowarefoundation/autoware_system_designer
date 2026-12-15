@@ -22,7 +22,7 @@ instance's managers.
 
 from typing import TYPE_CHECKING, Any, Dict
 
-from autoware_system_designer.builder.compute_units import compute_unit_records
+from autoware_system_designer.builder.compute_units import communication_domain_records, compute_unit_records
 from autoware_system_designer.builder.ee_architecture import peripheral_nodes
 from autoware_system_designer.model.config import SystemConfig
 from autoware_system_designer.model.export_schema import (
@@ -93,7 +93,7 @@ def collect_instance_data(instance: "Instance") -> InstanceData:
 
     if instance.entity_type == "node":
         data["package"] = instance.launch_manager.package_name
-        data["parameter_files_all"] = _collect_parameter_files(instance)
+        data["parameter_files"] = _collect_parameter_files(instance)
         # A design-only node is launched outside the design; it and a debug node the debug level
         # turns off are not launched and carry no launcher.
         data["launched"] = bool(instance.launched)
@@ -146,20 +146,36 @@ def _collect_events(instance: "Instance") -> list[EventData | None]:
     return [serialize_event(e) for e in instance.event_manager.get_all_events()]
 
 
+def _local_source(record: Dict[str, Any], instance: "Instance") -> Dict[str, Any]:
+    """*record* with a source in the design file of the instance left without ``file_path``."""
+    source = record.get("source")
+    if source and instance.source_file and source.get("file_path") == str(instance.source_file):
+        del source["file_path"]
+    return record
+
+
 def _collect_parameters(instance: "Instance") -> list[ParameterData]:
     """Collect and serialize all parameters."""
-    return [dump(p) for p in instance.parameter_manager.get_all_parameters()]
+    return [_local_source(dump(p), instance) for p in instance.parameter_manager.get_all_parameters()]
 
 
 def _collect_parameter_files(instance: "Instance") -> list[ParameterFileData]:
     """Collect and serialize all parameter files."""
-    return [dump(pf) for pf in instance.parameter_manager.get_all_parameter_files()]
+    return [_local_source(dump(pf), instance) for pf in instance.parameter_manager.get_all_parameter_files()]
 
 
 def _collect_compute_units(instance: "Instance") -> list[Dict[str, Any]]:
-    """Compute units declared by the system config in effect for this mode."""
+    """Compute units declared by the system config in effect for this mode; each names its communication domain."""
     configuration = getattr(instance, "configuration", None)
-    return compute_unit_records(configuration) if getattr(configuration, "compute_units", None) else []
+    if not getattr(configuration, "compute_units", None):
+        return []
+    return compute_unit_records(configuration, with_domain_id=False)
+
+
+def _collect_communication_domains(instance: "Instance") -> list[Dict[str, Any]]:
+    """Communication domains declared by the system config in effect for this mode."""
+    configuration = getattr(instance, "configuration", None)
+    return communication_domain_records(configuration) if isinstance(configuration, SystemConfig) else []
 
 
 def _node_paths(instance: "Instance", paths: set) -> set:
@@ -194,6 +210,7 @@ def collect_system_structure(instance: "Instance", system_name: str, mode: str) 
         "system_name": system_name,
         "mode": mode,
         "compute_units": _collect_compute_units(instance),
+        "communication_domains": _collect_communication_domains(instance),
     }
     configuration = getattr(instance, "configuration", None)
     if isinstance(configuration, SystemConfig):
@@ -205,6 +222,9 @@ def collect_system_structure(instance: "Instance", system_name: str, mode: str) 
     peripherals = _collect_peripherals(instance)
     if peripherals:
         metadata["peripherals"] = peripherals
+    global_parameters = getattr(instance, "global_parameters", None)
+    if global_parameters:
+        metadata["global_parameters"] = [_local_source(dump(p), instance) for p in global_parameters]
     observations = getattr(instance, "observations", None)
     if observations:
         metadata["observations"] = observations

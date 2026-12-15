@@ -688,9 +688,14 @@
       walk(root);
     }
 
-    // Identifier of each communication domain the units and bridges declare.
+    // Identifier of each communication domain the system, its units and
+    // bridges declare.
     _indexDomainIds(root) {
       this.domainIds.clear();
+      (root?.communication_domains || []).forEach((domain) => {
+        if (Number.isInteger(domain.id))
+          this.domainIds.set(domain.name, domain.id);
+      });
       (root?.compute_units || []).forEach((unit) => {
         if (Number.isInteger(unit.domain_id))
           this.domainIds.set(unit.communication_domain, unit.domain_id);

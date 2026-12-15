@@ -46,7 +46,7 @@ def _file_hash(path: Path) -> str:
 
 
 def _parameter_files(entity: Mapping[str, Any]) -> Iterable[str]:
-    for item in entity.get("parameter_files_all", []) or []:
+    for item in entity.get("parameter_files", []) or []:
         if isinstance(item, Mapping) and isinstance(item.get("path"), str):
             yield item["path"]
     for child in entity.get("children", []) or []:

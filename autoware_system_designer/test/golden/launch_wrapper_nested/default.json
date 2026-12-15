@@ -31,13 +31,12 @@
         "namespace": "/ros2_system",
         "out_ports": [],
         "package": "autoware_global_parameter_loader",
-        "parameter_files_all": [],
+        "parameter_files": [],
         "parameters": [
           {
             "name": "vehicle_model",
             "parameter_type": "default",
             "source": {
-              "file_path": "${workspace_root}/ws/nested_wrapper_pkg/Loader.node.yaml",
               "line": 20
             },
             "type": "string",
@@ -138,13 +137,12 @@
               }
             ],
             "package": "nested_wrapper_pkg",
-            "parameter_files_all": [],
+            "parameter_files": [],
             "parameters": [
               {
                 "name": "frames_topic",
                 "parameter_type": "default",
                 "source": {
-                  "file_path": "${workspace_root}/ws/nested_wrapper_pkg/CanReceiver.node.yaml",
                   "line": 23
                 },
                 "type": "string",
@@ -236,7 +234,7 @@
             "namespace": "/vehicle/can",
             "out_ports": [],
             "package": "nested_wrapper_pkg",
-            "parameter_files_all": [],
+            "parameter_files": [],
             "parameters": [],
             "path": "/vehicle/can/user",
             "source_file": "${workspace_root}/ws/nested_wrapper_pkg/CanUser.node.yaml",
@@ -279,6 +277,7 @@
     "unique_id": "id_6e266feadcd25a85"
   },
   "metadata": {
+    "communication_domains": [],
     "compute_units": [],
     "debug_level": "full",
     "mode": "default",

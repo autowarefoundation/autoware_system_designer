@@ -170,7 +170,7 @@ def parameter_layers(node_spec: Mapping[str, Any], base_files: Sequence[str] = (
             layers.extend(launch_time_defaults)
         else:
             layers.extend(
-                f["path"] for f in node_spec.get("parameter_files_all", []) if f.get("parameter_type") == file_type
+                f["path"] for f in node_spec.get("parameter_files", []) if f.get("parameter_type") == file_type
             )
         layers.append(values(value_types))
     return [layer for layer in layers if layer]
