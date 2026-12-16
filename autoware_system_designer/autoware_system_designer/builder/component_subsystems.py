@@ -28,161 +28,29 @@ from __future__ import annotations
 
 import copy
 import logging
-from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple
 
 from autoware_system_designer.builder.parameters.debug_switch import debug_read
-from autoware_system_designer.builder.parameters.parameter_manager import ParameterManager
 from autoware_system_designer.builder.parameters.parameter_resolver import ParameterResolver
-from autoware_system_designer.model.config import SystemConfig
-from autoware_system_designer.model.namespace import (
-    is_root_namespace,
-    namespace_path_is_descendant,
-    node_group_pattern_matches,
-    resolve_common_namespace_from_paths,
-)
+from autoware_system_designer.common.naming import PARAMETER_SET_SUFFIX
+from autoware_system_designer.model.config import SystemConfig, component_parameter_sets
+from autoware_system_designer.model.namespace import node_group_pattern_matches, node_target_in_scope
 from autoware_system_designer.parser.data_validator import entity_name_decode, split_package_qualifier
-from autoware_system_designer.parser.subsystem_parser import (
-    SUBSYSTEM_NAME_PATTERN,
-    SubsystemArgument,
-    SubsystemConfig,
-    SubsystemPort,
-    subsystem_record,
-)
+from autoware_system_designer.subsystem.reader import SUBSYSTEM_NAME_PATTERN
+from autoware_system_designer.subsystem.system import ComponentSubsystemFiles
 
 if TYPE_CHECKING:
-    from autoware_system_designer.builder.config.config_registry import ConfigRegistry
     from autoware_system_designer.builder.instances.instances import Instance
+    from autoware_system_designer.registry.config_registry import ConfigRegistry
 
 logger = logging.getLogger(__name__)
 
-PARAMETER_SET_SUFFIX = ".parameter_set"
 _INTERFACE_SECTIONS = {
     "subscriber": "subscribers",
     "client": "clients",
     "publisher": "publishers",
     "server": "servers",
 }
-
-
-@dataclass
-class ComponentSubsystemFiles:
-    """Subsystem file of one component and the narrowed parameter sets it names, as YAML data."""
-
-    subsystem: Dict[str, Any]
-    # Narrowed parameter sets by name, without the entity suffix.
-    parameter_sets: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-
-
-def _component_nodes(component: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
-    if component.get("entity_type") == "node":
-        yield component
-    for child in component.get("children", []):
-        yield from _component_nodes(child)
-
-
-def _launcher_nodes(component: Dict[str, Any]) -> List[Dict[str, Any]]:
-    return [node["launcher"] for node in _component_nodes(component) if node.get("launcher")]
-
-
-def _topic(port: Dict[str, Any]) -> str:
-    topic = port.get("topic")
-    return "/" + "/".join(topic) if isinstance(topic, list) else str(topic or "")
-
-
-def component_interface(component: Dict[str, Any]) -> Tuple[List[SubsystemPort], List[SubsystemPort]]:
-    """Interface of a component in a system structure: its boundary ports on a topic one of its nodes is bound to.
-
-    A topic is declared once: by the first port publishing or serving it, else by the first port
-    subscribing to it. A global port keeps its name and is left out.
-    """
-    bound = {port.get("topic") for launcher in _launcher_nodes(component) for port in launcher.get("ports", [])}
-    declared = set()
-
-    def ports(key: str) -> List[SubsystemPort]:
-        result = []
-        for port in component.get(key, []):
-            topic = _topic(port)
-            if port.get("is_global") or topic not in bound or topic in declared:
-                continue
-            declared.add(topic)
-            result.append(SubsystemPort(name=port["name"], topic=topic, role=port["role"]))
-        return result
-
-    outputs = ports("out_ports")
-    return ports("in_ports"), outputs
-
-
-def component_arguments(component: Dict[str, Any], system_arguments: List[str]) -> List[str]:
-    """System arguments the nodes of a component use at launch, in the order the system declares them."""
-    return ParameterManager.collect_component_required_system_args(_launcher_nodes(component), system_arguments)
-
-
-def component_subsystem_config(
-    component: Dict[str, Any],
-    system_arguments: List[str],
-    system_file: str,
-    descriptions: Optional[Dict[str, str]] = None,
-) -> SubsystemConfig:
-    """Subsystem of a component in a system structure; the system file stands for its source."""
-    inputs, outputs = component_interface(component)
-    return SubsystemConfig(
-        name=component.get("name", ""),
-        file_path=Path(system_file or ""),
-        arguments=[
-            SubsystemArgument(name=name, description=(descriptions or {}).get(name, ""))
-            for name in component_arguments(component, system_arguments)
-        ],
-        inputs=inputs,
-        outputs=outputs,
-    )
-
-
-def _connected(component: Dict[str, Any]) -> bool:
-    """Whether a connection of the system reaches a boundary port of the component."""
-    return any(port.get("connected_ids") for key in ("in_ports", "out_ports") for port in component.get(key, []))
-
-
-def component_launch_file(compute_unit: str, component_name: str) -> List[str]:
-    """Path segments of the launch file of a component, under the launcher directory of its mode."""
-    directory = [part for part in component_name.split("/") if part]
-    return [compute_unit, *directory, f"{component_name.replace('/', '__')}.launch.xml"]
-
-
-def component_subsystem_records(
-    system_data: Dict[str, Any],
-    system_config: SystemConfig,
-    system_arguments: List[str],
-    launcher_dir: str,
-    launch_units: Optional[List[str]] = None,
-) -> Dict[str, Dict[str, Any]]:
-    """Launch-file interface of each launched component of a mode, by component name.
-
-    *launcher_dir* is the launcher directory of the mode, which the launch file of a record is under.
-    A component on a compute unit outside *launch_units* has no launch file.
-    Children the build adds to the system, such as node group containers, are no components, and
-    a component that is one node no connection reaches is a node of the system, no subsystem.
-    """
-    names = {component.get("name") for component in system_config.components or []}
-    records: Dict[str, Dict[str, Any]] = {}
-    for component in system_data.get("children", []):
-        if component.get("name") not in names or not _launcher_nodes(component):
-            continue
-        subsystem = component_subsystem_config(component, system_arguments, str(system_config.file_path or ""))
-        if component.get("entity_type") == "node" and not _connected(component):
-            continue
-        record = subsystem_record(subsystem)
-        compute_unit = component.get("compute_unit", "")
-        if launch_units is None or compute_unit in launch_units:
-            record["launch_file"] = "/".join(
-                [launcher_dir.rstrip("/"), *component_launch_file(compute_unit, component["name"])]
-            )
-        else:
-            del record["launch_file"]
-        record.pop("system_launches", None)
-        records[component["name"]] = {"compute_unit": compute_unit, **record}
-    return records
 
 
 def _iter_nodes(instance: "Instance") -> Iterator["Instance"]:
@@ -192,25 +60,12 @@ def _iter_nodes(instance: "Instance") -> Iterator["Instance"]:
         yield from _iter_nodes(child)
 
 
-def _set_names(parameter_set: Any) -> List[str]:
-    if not parameter_set:
-        return []
-    return [parameter_set] if isinstance(parameter_set, str) else list(parameter_set)
-
-
 def _entry_reaches(component: "Instance", node_target: Any, check_namespace: bool) -> bool:
     """Whether a parameter set entry applies to a node of the component, as the build applies it."""
     if not isinstance(node_target, str):
         return False
-    if check_namespace:
-        scope = node_target
-        if any(ch in node_target for ch in "*?["):
-            prefix = resolve_common_namespace_from_paths([node_target])
-            scope = f"/{'/'.join(prefix)}" if prefix else ""
-        if not (
-            is_root_namespace(scope) or namespace_path_is_descendant(scope, component.resolved_path, include_self=True)
-        ):
-            return False
+    if check_namespace and not node_target_in_scope(node_target, component.resolved_path):
+        return False
     return bool(component.parameter_manager.find_matching_nodes(node_target))
 
 
@@ -349,7 +204,7 @@ def component_subsystem_files(
     files: Dict[str, ComponentSubsystemFiles] = {}
 
     for cfg_component in system_config.components or []:
-        name = cfg_component.get("name")
+        name = cfg_component.name
         record = records.get(name)
         component = system_instance.children.get(name)
         if record is None or component is None:
@@ -360,8 +215,11 @@ def component_subsystem_files(
 
         result = ComponentSubsystemFiles(subsystem={})
         references: List[str] = []
-        applied = [(reference, True) for reference in _set_names(cfg_component.get("parameter_set"))]
-        applied += [(reference, False) for reference in _set_names(system_config.parameter_sets)]
+        applied = [(reference, True) for reference in cfg_component.parameter_sets]
+        applied += [
+            (reference, False)
+            for reference in component_parameter_sets({"parameter_sets": system_config.parameter_sets})
+        ]
         for reference, check_namespace in applied:
             set_name, _ = entity_name_decode(split_package_qualifier(reference)[1])
             narrowed_name = f"{set_name}_{name}_{mode_key}"
@@ -374,13 +232,13 @@ def component_subsystem_files(
             if data is not None:
                 result.parameter_sets[narrowed_name] = data
 
-        instance: Dict[str, Any] = {"name": name, "entity": cfg_component.get("entity")}
-        if cfg_component.get("path"):
-            instance["path"] = cfg_component["path"]
-        if cfg_component.get("debug") is True:
+        instance: Dict[str, Any] = {"name": name, "entity": cfg_component.entity}
+        if cfg_component.path:
+            instance["path"] = cfg_component.path
+        if cfg_component.debug:
             instance["debug"] = True
         if references:
-            instance["parameter_set"] = references
+            instance["parameter_sets"] = references
 
         subsystem: Dict[str, Any] = {"name": name, "instance": instance}
         arguments = [

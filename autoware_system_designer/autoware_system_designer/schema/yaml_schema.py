@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Sequence, Tuple
 
 import jsonschema
 
@@ -20,15 +19,15 @@ from autoware_system_designer.schema.format_version import (
     check_format_version,
     parse_format_version,
 )
+from autoware_system_designer.schema.issue import SchemaIssue
 from autoware_system_designer.schema.json_schema_loader import load_schema
+from autoware_system_designer.schema.system_checks import (
+    communication_domain_issues,
+    compute_unit_issues,
+    domain_bridge_issues,
+)
 
 JsonPointer = str
-
-
-@dataclass(frozen=True)
-class SchemaIssue:
-    message: str
-    yaml_path: Optional[JsonPointer] = None
 
 
 def _jp_escape(token: str) -> str:
@@ -350,45 +349,14 @@ def _format_version_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
     # warning is handled at the config_registry and linter layers.
 
 
-def _component_compute_unit_issue(component: Any, declared: List[str], yaml_path: str) -> Optional[SchemaIssue]:
-    """Issue for a component whose compute_unit is not one of *declared*; None when it is."""
-    if not isinstance(component, dict):
-        return None
-    unit = component.get("compute_unit")
-    if unit in declared:
-        return None
-    component_name = component.get("name")
-    if unit is None:
-        message = f"Component '{component_name}' has no compute_unit; declared compute units: {declared}"
-    else:
-        message = f"Component '{component_name}' references undeclared compute unit '{unit}'; declared: {declared}"
-    return SchemaIssue(message=message, yaml_path=yaml_path)
-
-
 def _system_compute_unit_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
-    """Declared compute units are unique and every component, in every mode section, binds to one.
+    """Compute unit rules over the components of the system and of every mode section.
 
     A variant file inherits the declaration from its base, so its components are
     checked against the resolved system at build time instead.
     """
     if "base" in config:
         return []
-    declared = config.get("compute_units")
-    if not isinstance(declared, list):
-        return []
-
-    issues: List[SchemaIssue] = []
-    names: List[str] = []
-    for idx, unit in enumerate(declared):
-        if not isinstance(unit, dict):
-            continue
-        name = unit.get("name")
-        if name in names:
-            issues.append(
-                SchemaIssue(message=f"Duplicate compute unit '{name}'", yaml_path=f"/compute_units/{idx}/name")
-            )
-        names.append(name)
-
     sections = [("/components", config.get("components"))]
     for mode in config.get("modes") or []:
         mode_name = mode.get("name") if isinstance(mode, dict) else None
@@ -396,107 +364,23 @@ def _system_compute_unit_semantics(config: Dict[str, Any]) -> Iterable[SchemaIss
         override = section.get("override") if isinstance(section, dict) else None
         if isinstance(override, dict):
             sections.append((f"/{_jp_escape(mode_name)}/override/components", override.get("components")))
-
-    for base_path, components in sections:
-        if not isinstance(components, list):
-            continue
-        for idx, component in enumerate(components):
-            issue = _component_compute_unit_issue(component, names, f"{base_path}/{idx}/compute_unit")
-            if issue is not None:
-                issues.append(issue)
-    return issues
+    return compute_unit_issues(config.get("compute_units"), sections)
 
 
 def _system_communication_domain_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
-    """Declared communication domains are unique and every compute unit's domain is a declared one.
-
-    A variant file inherits the declarations from its base and is checked on the resolved system at build time.
-    """
+    """Communication domain rules; a variant file is checked on the resolved system at build time."""
     if "base" in config:
         return []
-    domains = config.get("communication_domains")
-    domains = domains if isinstance(domains, list) else []
-    issues: List[SchemaIssue] = []
-    names: List[str] = []
-    for idx, domain in enumerate(domains):
-        if not isinstance(domain, dict):
-            continue
-        name = domain.get("name")
-        if name in names:
-            issues.append(
-                SchemaIssue(
-                    message=f"Duplicate communication domain '{name}'", yaml_path=f"/communication_domains/{idx}/name"
-                )
-            )
-        names.append(name)
-    units = config.get("compute_units")
-    for idx, unit in enumerate(units if isinstance(units, list) else []):
-        domain = unit.get("communication_domain") if isinstance(unit, dict) else None
-        if domain is not None and domain not in names:
-            issues.append(
-                SchemaIssue(
-                    message=(
-                        f"Compute unit '{unit.get('name')}' references undeclared communication domain '{domain}'; "
-                        f"declared communication domains: {names}"
-                    ),
-                    yaml_path=f"/compute_units/{idx}/communication_domain",
-                )
-            )
-    return issues
+    return communication_domain_issues(config.get("communication_domains"), config.get("compute_units"))
 
 
 def _system_domain_bridge_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
-    """Declared domain bridges are unique, join declared domains and run on a declared compute unit.
-
-    A variant file inherits the declarations from its base and is checked on the resolved system at build time.
-    """
+    """Domain bridge rules; a variant file is checked on the resolved system at build time."""
     if "base" in config:
         return []
-    bridges = config.get("domain_bridges")
-    if not isinstance(bridges, list):
-        return []
-
-    def declared(field: str) -> List[Any]:
-        entries = config.get(field)
-        return [entry.get("name") for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
-
-    domains = declared("communication_domains")
-    units = declared("compute_units")
-    issues: List[SchemaIssue] = []
-    names: List[Any] = []
-    for idx, bridge in enumerate(bridges):
-        if not isinstance(bridge, dict):
-            continue
-        name = bridge.get("name")
-        if name in names:
-            issues.append(
-                SchemaIssue(message=f"Duplicate domain bridge '{name}'", yaml_path=f"/domain_bridges/{idx}/name")
-            )
-        names.append(name)
-        bridge_domains = bridge.get("domains")
-        for domain in bridge_domains if isinstance(bridge_domains, list) else []:
-            if domain not in domains:
-                issues.append(
-                    SchemaIssue(
-                        message=(
-                            f"Domain bridge '{name}' references undeclared communication domain '{domain}'; "
-                            f"declared communication domains: {domains}"
-                        ),
-                        yaml_path=f"/domain_bridges/{idx}/domains",
-                    )
-                )
-        unit = bridge.get("compute_unit")
-        if unit is not None and unit not in units:
-            issues.append(
-                SchemaIssue(
-                    message=(
-                        f"Domain bridge '{name}' references undeclared compute unit '{unit}'; "
-                        f"declared compute units: {units}"
-                    ),
-                    yaml_path=f"/domain_bridges/{idx}/compute_unit",
-                )
-            )
-    return issues
+    return domain_bridge_issues(
+        config.get("domain_bridges"), config.get("communication_domains"), config.get("compute_units")
+    )
 
 
 def _variant_forbidden_root_fields_semantics(

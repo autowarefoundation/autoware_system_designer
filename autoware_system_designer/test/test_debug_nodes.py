@@ -23,7 +23,7 @@ from pipeline_harness import run_pipeline, stage_case
 
 from autoware_system_designer.common.exceptions import SystemDesignerError
 from autoware_system_designer.linter import lint_files
-from autoware_system_designer.parser.subsystem_parser import parse_subsystem
+from autoware_system_designer.subsystem.reader import parse_subsystem
 
 SYSTEM = "debug_pkg/Debug.system.yaml"
 

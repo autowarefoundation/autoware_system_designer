@@ -97,7 +97,7 @@ instance: # the module or node the subsystem launches
   name: perception
   entity: Perception.module
   path: /perception
-  parameter_set: [sample_system_perception.parameter_set]
+  parameter_sets: [sample_system_perception.parameter_set]
 
 arguments: # launch arguments of the generated file
   - name: use_sim_time

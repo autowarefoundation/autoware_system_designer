@@ -98,10 +98,6 @@ class Instance:
         ports, links and events on the path are unique per domain."""
         self.resolved_path.domain = domain
 
-    @property
-    def path_list(self) -> List:
-        return list(self.resolved_path)
-
     def set_parameter_resolver(self, parameter_resolver):
         """Set the parameter resolver for this instance and propagate to parameter manager."""
         self.parameter_resolver = parameter_resolver
@@ -148,11 +144,6 @@ class Instance:
     @property
     def unique_id(self):
         return generate_unique_id(self.path, "instance", self.compute_unit, self.layer, self.name)
-
-    def get_child(self, name: str):
-        if name in self.children:
-            return self.children[name]
-        raise ValidationError(f"Child not found: child name '{name}', instance of '{self.name}'")
 
     def check_ports(self):
         for child in self.children.values():

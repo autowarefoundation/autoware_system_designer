@@ -21,6 +21,10 @@ import re
 GLOBAL_PARAMETER_LOADER_PACKAGE = "autoware_global_parameter_loader"
 
 
+# Suffix of a parameter set entity name and of its file stem.
+PARAMETER_SET_SUFFIX = ".parameter_set"
+
+
 def pascal_to_snake(name: str) -> str:
     """Convert PascalCase to snake_case.
 
@@ -37,22 +41,6 @@ def pascal_to_snake(name: str) -> str:
     s1 = re.sub("(.)([A-Z][a-z]+)", r"\1_\2", name)
     # Insert underscore before uppercase letters that follow lowercase letters or digits
     return re.sub("([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
-
-
-def snake_to_pascal(name: str) -> str:
-    """Convert snake_case to PascalCase.
-
-    Args:
-        name: String in snake_case format
-
-    Returns:
-        String in PascalCase format
-    """
-    if not name:
-        return ""
-
-    components = name.split("_")
-    return "".join(word.capitalize() for word in components)
 
 
 def generate_unique_id(namespace: list[str], *components: str) -> str:

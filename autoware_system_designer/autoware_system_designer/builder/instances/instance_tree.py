@@ -9,13 +9,14 @@ from autoware_system_designer.builder.parameters.global_parameters import apply_
 from autoware_system_designer.builder.parameters.parameter_set_applier import apply_parameter_set
 from autoware_system_designer.common.exceptions import ValidationError, error_context
 from autoware_system_designer.common.source_location import SourceLocation, format_source, source_from_config
+from autoware_system_designer.model.config import component_parameter_sets
 from autoware_system_designer.model.namespace import Namespace
 from autoware_system_designer.model.parameters import ParameterType
 from autoware_system_designer.parser.data_validator import entity_name_decode
 
 if TYPE_CHECKING:
-    from autoware_system_designer.builder.config.config_registry import ConfigRegistry
     from autoware_system_designer.builder.instances.instances import Instance
+    from autoware_system_designer.registry.config_registry import ConfigRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -76,15 +77,15 @@ def set_system_instances(instance: "Instance", config_registry: "ConfigRegistry"
 
     # First pass: create all component instances
     for cfg_component in components_to_instantiate:
-        compute_unit_name = cfg_component.get("compute_unit")
-        instance_name = cfg_component.get("name")
-        entity_id = cfg_component.get("entity")
-        namespace, resolved_path = _resolve_component_path(instance_name, cfg_component.get("path"))
+        compute_unit_name = cfg_component.compute_unit
+        instance_name = cfg_component.name
+        entity_id = cfg_component.entity
+        namespace, resolved_path = _resolve_component_path(instance_name, cfg_component.path)
 
         # create instance
         child_instance = _create_child_instance(instance_name, compute_unit_name, namespace, instance)
         child_instance.set_resolved_path(resolved_path)
-        child_instance.debug = cfg_component.get("debug") is True
+        child_instance.debug = cfg_component.debug
 
         with error_context(f"setting component instance '{instance_name}'", source=_config_source(instance)):
             try:
@@ -102,20 +103,14 @@ def set_system_instances(instance: "Instance", config_registry: "ConfigRegistry"
     # Apply system-level parameter sets
     if hasattr(instance.configuration, "parameter_sets") and instance.configuration.parameter_sets:
         parameter_sets_to_apply = instance.configuration.parameter_sets
-        # parameter_sets can be a string or a list of strings
-        # apply_parameter_set expects the value under "parameter_set" key, which can be either
         count = 1 if isinstance(parameter_sets_to_apply, str) else len(parameter_sets_to_apply)
         logger.info(f"Applying {count} system-level parameter set(s)")
-
-        # Create a dummy component config to reuse apply_parameter_set
-        # Note: apply_parameter_set looks for "parameter_set" key (singular), not "parameter_sets"
-        dummy_component_config = {"parameter_set": parameter_sets_to_apply}
 
         # Apply to self (root), disabling namespace check to allow global parameters
         apply_parameter_set(
             instance,
             instance,
-            dummy_component_config,
+            component_parameter_sets({"parameter_sets": parameter_sets_to_apply}),
             config_registry,
             check_namespace=False,
             file_parameter_type=ParameterType.MODE_FILE,
@@ -125,9 +120,8 @@ def set_system_instances(instance: "Instance", config_registry: "ConfigRegistry"
     # Second pass: apply parameter sets after all instances are created
     # This ensures that parameter_sets can target nodes across different components
     for cfg_component in components_to_instantiate:
-        instance_name = cfg_component.get("name")
-        child_instance = instance.children[instance_name]
-        apply_parameter_set(instance, child_instance, cfg_component, config_registry)
+        child_instance = instance.children[cfg_component.name]
+        apply_parameter_set(instance, child_instance, cfg_component.parameter_sets, config_registry)
 
     # Third pass: node parameters an E/E architecture gives, bound at launch by their system arguments.
     apply_peripheral_parameters(instance, config_registry)

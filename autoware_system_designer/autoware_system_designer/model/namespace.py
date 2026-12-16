@@ -142,6 +142,25 @@ def is_root_namespace(path: str | Sequence[str] | Namespace | None) -> bool:
     return len(resolve_namespace(path)) == 0
 
 
+def has_path_wildcard(path: str) -> bool:
+    """Whether a node path is a glob pattern."""
+    return any(ch in path for ch in "*?[")
+
+
+def node_target_in_scope(node_target: object, scope: str | Sequence[str] | Namespace | None) -> bool:
+    """Whether a parameter set node target, a path or a pattern, lies at or below *scope*.
+
+    A pattern is placed by its static prefix; the root namespace reaches every scope.
+    """
+    if not isinstance(node_target, str):
+        return False
+    target = node_target
+    if has_path_wildcard(node_target):
+        prefix = resolve_common_namespace_from_paths([node_target])
+        target = f"/{'/'.join(prefix)}" if prefix else ""
+    return is_root_namespace(target) or namespace_path_is_descendant(target, scope, include_self=True)
+
+
 def normalize_node_group_path(raw_path: str) -> str:
     path = raw_path.strip()
     if not path.startswith("/"):
@@ -158,7 +177,7 @@ def node_group_pattern_matches(pattern: str, node_path: str) -> bool:
     normalized_node_path = normalize_node_group_path(node_path)
 
     # glob-style pattern (supports broad wildcard matching)
-    if any(ch in normalized_pattern for ch in ["*", "?", "["]):
+    if has_path_wildcard(normalized_pattern):
         return fnmatch(normalized_node_path, normalized_pattern)
 
     # plain path: treat as prefix to include all nodes under the path

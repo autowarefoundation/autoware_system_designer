@@ -20,13 +20,6 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Type
 
-from autoware_system_designer.builder.resolution.variant_resolver import (
-    EeArchitectureVariantResolver,
-    ModuleVariantResolver,
-    NodeVariantResolver,
-    SystemVariantResolver,
-    VariantResolver,
-)
 from autoware_system_designer.common.exceptions import (
     FormatVersionError,
     ModuleConfigurationError,
@@ -51,6 +44,13 @@ from autoware_system_designer.model.config import (
 )
 from autoware_system_designer.parser.data_parser import ConfigParser
 from autoware_system_designer.parser.data_validator import entity_name_decode, split_package_qualifier
+from autoware_system_designer.registry.variant_resolver import (
+    EeArchitectureVariantResolver,
+    ModuleVariantResolver,
+    NodeVariantResolver,
+    SystemVariantResolver,
+    VariantResolver,
+)
 from autoware_system_designer.schema.format_version import check_format_version
 
 logger = logging.getLogger(__name__)
@@ -488,23 +488,6 @@ class ConfigRegistry:
         """Get a device entity by name."""
         return self._get_entity_with_base(name, ConfigType.DEVICE, ValidationError)
 
-    def get_entity_by_type(self, name: str, entity_type: str) -> Config:
-        """Get an entity by name and type."""
-        if entity_type == ConfigType.NODE:
-            return self.get_node(name)
-        elif entity_type == ConfigType.MODULE:
-            return self.get_module(name)
-        elif entity_type == ConfigType.PARAMETER_SET:
-            return self.get_parameter_set(name)
-        elif entity_type == ConfigType.SYSTEM:
-            return self.get_system(name)
-        elif entity_type == ConfigType.EE_ARCHITECTURE:
-            return self.get_ee_architecture(name)
-        elif entity_type == ConfigType.DEVICE:
-            return self.get_device(name)
-        else:
-            raise ValidationError(f"Unknown entity type: {entity_type}")
-
     def get_package_path(self, package_name: str) -> Optional[str]:
         """Get package path by package name."""
         return self.package_paths.get(package_name)
@@ -558,16 +541,3 @@ class ConfigRegistry:
         if not source_dir:
             return None
         return os.path.join(source_dir, os.path.relpath(target, owner_dir))
-
-    def get_provider_resolution(self, provider: str) -> Optional[str]:
-        """Get the resolution type for a given provider.
-
-        Args:
-            provider: The provider identifier (e.g., 'autoware', 'ros', 'dummy').
-
-        Returns:
-            'source' if the provider's packages are built from source in the workspace,
-            'installed' if they are pre-built library packages,
-            or None if the provider is not in the workspace config.
-        """
-        return self._provider_resolution_map.get(provider)

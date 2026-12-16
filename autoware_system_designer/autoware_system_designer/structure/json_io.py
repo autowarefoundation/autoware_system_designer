@@ -18,7 +18,6 @@ import os
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Tuple
 
-from autoware_system_designer.builder.export.instance_to_json import collect_system_structure
 from autoware_system_designer.common.path_utils import contract_workspace_paths, expand_workspace_paths, export_path
 from autoware_system_designer.common.source_location import SourceLocation, format_source
 from autoware_system_designer.model.export_schema import (
@@ -28,46 +27,6 @@ from autoware_system_designer.model.export_schema import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def build_system_structure(instance, system_name: str, mode: str) -> SystemStructurePayload:
-    """Build a schema-versioned system structure payload from an Instance.
-
-    Delegates to the authoritative serializer in instance_serializer module.
-    """
-    return collect_system_structure(instance, system_name, mode)
-
-
-def build_system_structure_snapshot(
-    instance, system_name: str, mode: str, step: str, error: Exception | None = None
-) -> SystemStructurePayload:
-    """Build a system structure payload with step/error metadata for snapshots."""
-
-    payload = build_system_structure(instance, system_name, mode)
-    metadata: SystemStructureMetadata = payload.setdefault("metadata", {})
-    metadata["step"] = step
-    if error:
-        metadata["error"] = {
-            "message": str(error),
-            "type": error.__class__.__name__,
-        }
-    return payload
-
-
-def save_system_structure_snapshot(
-    output_path: str,
-    instance,
-    system_name: str,
-    mode: str,
-    step: str,
-    error: Exception | None = None,
-    workspace_root: str | None = None,
-) -> SystemStructurePayload:
-    """Build and save a system structure snapshot payload to JSON."""
-
-    payload = build_system_structure_snapshot(instance, system_name, mode, step, error)
-    save_system_structure(output_path, payload, workspace_root=workspace_root)
-    return payload
 
 
 def save_system_structure(output_path: str, payload: SystemStructurePayload, workspace_root: str | None = None) -> None:

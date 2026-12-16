@@ -23,7 +23,7 @@ from typing import List
 import pytest
 from pipeline_harness import FIXTURES_DIR, run_pipeline, stage_case
 
-from autoware_system_designer.builder.config.config_registry import ConfigRegistry
+from autoware_system_designer.artifacts import load_build_artifacts
 from autoware_system_designer.builder.ee_architecture import (
     cross_unit_pairs,
     parse_bitrate,
@@ -33,8 +33,8 @@ from autoware_system_designer.builder.ee_architecture import (
     topic_flows,
 )
 from autoware_system_designer.common.exceptions import ValidationError
-from autoware_system_designer.deploy import load_build_artifacts
 from autoware_system_designer.parser.data_parser import ConfigParser
+from autoware_system_designer.registry.config_registry import ConfigRegistry
 
 SYSTEM = FIXTURES_DIR / "compute_units" / "units_pkg" / "Multi.system.yaml"
 
@@ -319,7 +319,7 @@ def _warnings():
     handler = logging.Handler(logging.WARNING)
     handler.emit = records.append
     # Module loggers do not propagate under ROS launch logging; each one gets the handler.
-    names = ("deploy", "builder.config.config_registry", "builder.ee_architecture", "builder.instances.instance_tree")
+    names = ("deploy", "registry.config_registry", "builder.ee_architecture", "builder.instances.instance_tree")
     loggers = [logging.getLogger(f"autoware_system_designer.{name}") for name in names]
     for logger in loggers:
         logger.addHandler(handler)
@@ -1278,6 +1278,16 @@ def test_link_inside_a_device_entity_may_name_a_switch_part_without_a_port(tmp_p
         {"device": "ecu_a", "interface": "eth0"},
         {"device": "ecu_a.switch", "interface": None},
     ]
+
+
+def test_given_mode_configurations_resolve_as_the_modes_of_the_system(tmp_path):
+    from autoware_system_designer.builder.modes import mode_configurations
+
+    system = _system()
+    architecture = _architecture(tmp_path, TWO_DEVICES)
+    given = resolve_ee_architecture(architecture, system, mode_configs=mode_configurations(system))
+    assert given == resolve_ee_architecture(architecture, system)
+    assert cross_unit_pairs(system, mode_configurations(system)) == cross_unit_pairs(system)
 
 
 def test_malformed_architecture_warns_and_is_left_out(tmp_path, monkeypatch):

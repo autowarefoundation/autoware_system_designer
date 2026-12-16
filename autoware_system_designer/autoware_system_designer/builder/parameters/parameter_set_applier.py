@@ -1,38 +1,25 @@
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, List
 
 from autoware_system_designer.builder.observations import record_observations
 from autoware_system_designer.common.exceptions import ValidationError, error_context
 from autoware_system_designer.common.parameter_types import scalar_text
 from autoware_system_designer.common.source_location import format_source, source_from_config
-from autoware_system_designer.model.namespace import (
-    is_root_namespace,
-    namespace_path_is_descendant,
-    resolve_common_namespace_from_paths,
-)
+from autoware_system_designer.model.namespace import node_target_in_scope
 from autoware_system_designer.model.parameters import ParameterType
 from autoware_system_designer.parser.data_validator import entity_name_decode
 
 if TYPE_CHECKING:
-    from autoware_system_designer.builder.config.config_registry import ConfigRegistry
     from autoware_system_designer.builder.instances.instances import Instance
+    from autoware_system_designer.registry.config_registry import ConfigRegistry
 
 logger = logging.getLogger(__name__)
-
-
-def _resolve_parameter_target_namespace(node_target: str) -> str:
-    """Resolve the static namespace prefix used to scope a parameter-set node target."""
-    if any(ch in node_target for ch in ["*", "?", "["]):
-        target_namespace = resolve_common_namespace_from_paths([node_target])
-        return f"/{'/'.join(target_namespace)}" if target_namespace else ""
-
-    return node_target
 
 
 def apply_parameter_set(
     owner_instance: "Instance",
     target_instance: "Instance",
-    cfg_component: dict,
+    parameter_sets: List[str],
     config_registry: "ConfigRegistry",
     check_namespace: bool = True,
     file_parameter_type: ParameterType = ParameterType.OVERRIDE_FILE,
@@ -40,21 +27,11 @@ def apply_parameter_set(
 ) -> None:
     """Apply parameter set(s) to an instance using direct node targeting.
 
-    Supports both single parameter_set (str) and multiple parameter_sets (list of str).
-    When multiple parameter_sets are provided, they are applied sequentially, allowing
-    later sets to overwrite earlier ones.
+    The sets are applied in the listed order, so a later set overwrites an earlier one.
 
     Only applies parameters to nodes that are descendants of the given instance.
     """
-    parameter_set = cfg_component.get("parameter_set")
-    if parameter_set is None:
-        return
-
-    # Normalize to list for uniform processing
-    parameter_set_list = parameter_set if isinstance(parameter_set, list) else [parameter_set]
-
-    # Apply each parameter set sequentially
-    for param_set_id in parameter_set_list:
+    for param_set_id in parameter_sets:
         with error_context(f"applying parameter set '{param_set_id}' to instance '{target_instance.name}'"):
             param_set_name, entity_type = entity_name_decode(param_set_id)
             if entity_type != "parameter_set":
@@ -66,10 +43,7 @@ def apply_parameter_set(
 
             def in_scope(node_path: str) -> bool:
                 """Whether a node path lies under the instance the set is applied to."""
-                return isinstance(node_path, str) and (
-                    is_root_namespace(node_path)
-                    or namespace_path_is_descendant(node_path, target_instance.resolved_path, include_self=True)
-                )
+                return node_target_in_scope(node_path, target_instance.resolved_path)
 
             node_params = cfg_param_set.parameters
             logger.info(f"Applying parameter set '{param_set_name}' to component '{target_instance.name}'")
@@ -90,10 +64,8 @@ def apply_parameter_set(
                     node_namespace = param_config.get("node")
                     node_source = source_from_config(cfg_param_set, f"/parameters/{node_idx}/node")
 
-                    target_namespace = _resolve_parameter_target_namespace(node_namespace)
-
                     # Only apply if the target node or wildcard prefix is under this component's namespace
-                    if check_namespace and not in_scope(target_namespace):
+                    if check_namespace and not in_scope(node_namespace):
                         logger.debug(
                             f"Parameter set '{param_set_name}' skip node '{node_namespace}' (component path '{target_instance.path}')"
                         )
@@ -108,7 +80,6 @@ def apply_parameter_set(
                         )
                         continue
 
-                    # Support both new and old keys
                     param_files_raw = param_config.get("param_files") or []
                     param_values_raw = param_config.get("param_values") or []
 

@@ -94,3 +94,16 @@ def test_queue_id_is_distinct_from_a_process_of_the_same_name():
     filler.set_outcomes([filler.event], [], queues)
     assert queues["imu"].unique_id != filler.event.unique_id
     assert filler.event.actions == [queues["imu"]]
+
+
+def test_unknown_sole_trigger_condition_builds_with_a_warning(tmp_path, capfd, monkeypatch):
+    monkeypatch.setenv("AUTOWARE_SYSTEM_DESIGNER_PRINT_LEVEL", "WARNING")
+    workspace = stage_case("module_pipeline", tmp_path)
+    source = workspace / "pipeline_pkg" / "Source.node.yaml"
+    source.write_text(
+        source.read_text().replace("trigger_conditions: []", "trigger_conditions:\n      - on_timer: true")
+    )
+
+    run_pipeline(workspace, "pipeline_pkg/Chain.system.yaml", tmp_path, strict=True)
+
+    assert "Unknown trigger condition 'on_timer' of process 'capture'" in capfd.readouterr().err

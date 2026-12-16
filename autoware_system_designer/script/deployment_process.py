@@ -20,8 +20,8 @@ import yaml
 
 from autoware_system_designer.common.deployment_config import DeploymentConfig
 from autoware_system_designer.common.exceptions import SystemDesignerError, render_error
-from autoware_system_designer.deploy import (
-    build_deployment,
+from autoware_system_designer.deploy import build_deployment
+from autoware_system_designer.generator.pipeline import (
     export_component_subsystems,
     export_parameter_set_templates,
     export_reference_latency,
@@ -30,7 +30,7 @@ from autoware_system_designer.deploy import (
     generate_launchers,
     generate_subsystem_launch_file,
 )
-from autoware_system_designer.parser.subsystem_parser import is_subsystem_file
+from autoware_system_designer.subsystem.reader import is_subsystem_file
 
 # Stable name whether imported or executed as a script.
 _logger = logging.getLogger("autoware_system_designer.deployment_process")
@@ -141,7 +141,7 @@ def _registry_hints(artifacts, exc) -> list:
     registry = _find_registry(artifacts, exc)
     if registry is None:
         return []
-    from autoware_system_designer.builder.config.config_registry import (
+    from autoware_system_designer.registry.config_registry import (
         format_duplicate_report,
         format_mismatch_hint,
     )

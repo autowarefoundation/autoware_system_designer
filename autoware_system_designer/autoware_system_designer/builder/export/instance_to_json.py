@@ -33,9 +33,11 @@ from autoware_system_designer.model.export_schema import (
     ParameterData,
     ParameterFileData,
     PortData,
+    SystemStructureMetadata,
     SystemStructurePayload,
 )
 from autoware_system_designer.model.serde import dump
+from autoware_system_designer.structure.json_io import save_system_structure
 
 if TYPE_CHECKING:
     from autoware_system_designer.builder.instances import Instance
@@ -211,3 +213,35 @@ def collect_system_structure(instance: "Instance", system_name: str, mode: str) 
         "metadata": metadata,
         "data": collect_instance_data(instance),
     }
+
+
+def build_system_structure_snapshot(
+    instance, system_name: str, mode: str, step: str, error: Exception | None = None
+) -> SystemStructurePayload:
+    """Build a system structure payload with step/error metadata for snapshots."""
+
+    payload = collect_system_structure(instance, system_name, mode)
+    metadata: SystemStructureMetadata = payload.setdefault("metadata", {})
+    metadata["step"] = step
+    if error:
+        metadata["error"] = {
+            "message": str(error),
+            "type": error.__class__.__name__,
+        }
+    return payload
+
+
+def save_system_structure_snapshot(
+    output_path: str,
+    instance,
+    system_name: str,
+    mode: str,
+    step: str,
+    error: Exception | None = None,
+    workspace_root: str | None = None,
+) -> SystemStructurePayload:
+    """Build and save a system structure snapshot payload to JSON."""
+
+    payload = build_system_structure_snapshot(instance, system_name, mode, step, error)
+    save_system_structure(output_path, payload, workspace_root=workspace_root)
+    return payload

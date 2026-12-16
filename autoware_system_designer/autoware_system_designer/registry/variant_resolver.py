@@ -15,9 +15,9 @@
 import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from autoware_system_designer.builder.resolution.connection_resolver import filter_connections_by_removed_entities
 from autoware_system_designer.model.config import (
     CommunicationDomain,
+    Component,
     ComputeUnit,
     DomainBridge,
     EeArchitectureConfig,
@@ -28,6 +28,7 @@ from autoware_system_designer.model.config import (
     debug_level_value,
 )
 from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
+from autoware_system_designer.registry.connection_resolver import filter_connections_by_removed_entities
 
 logger = logging.getLogger(__name__)
 
@@ -208,7 +209,7 @@ class SystemVariantResolver(VariantResolver):
             {"field": "compute_units", "key_field": "name", "converter": ComputeUnit.from_dict},
             {"field": "domain_bridges", "key_field": "name", "converter": DomainBridge.from_dict},
             {"field": "peripherals", "key_field": "name"},
-            {"field": "components", "key_field": "name"},
+            {"field": "components", "key_field": "name", "converter": Component.from_dict},
             {"field": "connections", "key_field": None},
             {"field": "node_groups", "key_field": "name"},
             {

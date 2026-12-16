@@ -22,6 +22,11 @@ import logging
 import os
 from typing import TYPE_CHECKING, Any, Dict, Iterator, List
 
+from autoware_system_designer.builder.parameters.param_file import (
+    existing_parameter_file,
+    flatten_parameters,
+    wildcard_parameters,
+)
 from autoware_system_designer.common.exceptions import ParameterConfigurationError, ValidationError, error_context
 from autoware_system_designer.common.naming import GLOBAL_PARAMETER_LOADER_PACKAGE
 from autoware_system_designer.common.parameter_types import coerce_numeric_value, normalize_type_name
@@ -31,8 +36,8 @@ from autoware_system_designer.model.parameters import ParameterType, canonical_p
 from autoware_system_designer.parser.yaml_parser import yaml_parser
 
 if TYPE_CHECKING:
-    from autoware_system_designer.builder.config.config_registry import ConfigRegistry
     from autoware_system_designer.builder.instances.instances import Instance
+    from autoware_system_designer.registry.config_registry import ConfigRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +98,6 @@ def _resolve_global_parameters(
 ) -> List[Dict[str, Any]]:
     """Declared global parameters by name: the values of the files in order, then the direct values."""
     resolver = instance.parameter_resolver
-    manager = instance.parameter_manager
     merged: Dict[str, Dict[str, Any]] = {}
 
     for idx, path in enumerate(declared.get("param_files") or []):
@@ -103,19 +107,16 @@ def _resolve_global_parameters(
             raise ParameterConfigurationError(
                 f"Global parameter file is not resolved at build time: {resolved}{format_source(source)}"
             )
-        if not os.path.exists(resolved):
-            counterpart = config_registry.source_counterpart(resolved) if config_registry else None
-            if not counterpart or not os.path.exists(counterpart):
-                raise ParameterConfigurationError(f"Global parameter file not found: {resolved}{format_source(source)}")
-            resolved = counterpart
-        data = yaml_parser.load_config(resolved) or {}
-        section = data.get("/**") if isinstance(data, dict) else None
-        ros_parameters = section.get("ros__parameters") if isinstance(section, dict) else None
-        if not isinstance(ros_parameters, dict):
+        existing = existing_parameter_file(resolved, config_registry)
+        if not existing:
+            raise ParameterConfigurationError(f"Global parameter file not found: {resolved}{format_source(source)}")
+        resolved = existing
+        ros_parameters = wildcard_parameters(yaml_parser.load_config(resolved) or {})
+        if ros_parameters is None:
             raise ParameterConfigurationError(
                 f"Global parameter file has no '/**' ros__parameters: {resolved}{format_source(source)}"
             )
-        for name, value in manager._flatten_parameters(ros_parameters).items():
+        for name, value in flatten_parameters(ros_parameters).items():
             if resolver:
                 value = resolver.resolve_parameter_value(value, source=source)
             merged[name] = {

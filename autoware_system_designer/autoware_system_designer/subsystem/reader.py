@@ -25,6 +25,7 @@ builds as a system whose boundary ports are the interface ports.
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,10 +35,11 @@ from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.naming import GLOBAL_PARAMETER_LOADER_PACKAGE
 from autoware_system_designer.common.path_utils import canonical_path
 from autoware_system_designer.common.source_location import format_source, source_from_source_map
-from autoware_system_designer.model.config import DEBUG_LEVELS, SystemConfig, debug_level_value
-from autoware_system_designer.model.domain import PortDefinition
+from autoware_system_designer.model.config import DEBUG_LEVELS, debug_level_value
 from autoware_system_designer.parser.data_validator import entity_name_decode, split_package_qualifier
 from autoware_system_designer.parser.yaml_parser import yaml_parser
+
+logger = logging.getLogger(__name__)
 
 SUBSYSTEM_SUFFIX = ".subsystem.yaml"
 
@@ -66,10 +68,10 @@ _KNOWN_KEYS = (
     "system_launches",
     "node_groups",
 )
-_INSTANCE_KEYS = ("name", "entity", "path", "parameter_set", "debug")
+_INSTANCE_KEYS = ("name", "entity", "path", "parameter_sets", "parameter_set", "debug")
 # Interface sections by direction, each with the port role of its entries.
-_INPUT_SECTIONS = (("subscribers", "subscriber"), ("clients", "client"))
-_OUTPUT_SECTIONS = (("publishers", "publisher"), ("servers", "server"))
+INPUT_SECTIONS = (("subscribers", "subscriber"), ("clients", "client"))
+OUTPUT_SECTIONS = (("publishers", "publisher"), ("servers", "server"))
 # Lowest debug level at which a launched node outside the subsystem reads a debug output it publishes:
 # "local" for a reader in the communication domain of the publisher, "full" for readers in other domains.
 DEBUG_READ_LEVELS = ("local", "full")
@@ -166,7 +168,7 @@ def _parse_instance(reader: _Reader, data: Dict[str, Any]) -> Dict[str, Any]:
     item = data.get("instance")
     yaml_path = "/instance"
     if not isinstance(item, dict):
-        raise reader.error(yaml_path, "'instance' must be a mapping of 'name', 'entity', 'path' and 'parameter_set'")
+        raise reader.error(yaml_path, "'instance' must be a mapping of 'name', 'entity', 'path' and 'parameter_sets'")
     unknown = sorted(set(item) - set(_INSTANCE_KEYS))
     if unknown:
         raise reader.error(f"{yaml_path}/{unknown[0]}", f"unknown instance key(s) {unknown}")
@@ -183,9 +185,17 @@ def _parse_instance(reader: _Reader, data: Dict[str, Any]) -> Dict[str, Any]:
     path = reader.string(item, "path", yaml_path, required=False)
     if path is not None and not path.startswith("/"):
         raise reader.error(f"{yaml_path}/path", f"path '{path}' must be absolute")
-    sets = item.get("parameter_set", [])
+    if "parameter_sets" in item and "parameter_set" in item:
+        source = source_from_source_map(reader.source_map, reader.file_path, f"{yaml_path}/parameter_set")
+        logger.warning(
+            f"Subsystem {reader.file_path.name}: 'instance' gives 'parameter_sets' and its older name "
+            f"'parameter_set'; 'parameter_set' is ignored{format_source(source)}"
+        )
+        item = {key: value for key, value in item.items() if key != "parameter_set"}
+    sets_key = "parameter_set" if "parameter_set" in item else "parameter_sets"
+    sets = item.get(sets_key, [])
     if not isinstance(sets, list) or not all(isinstance(s, str) and s for s in sets):
-        raise reader.error(f"{yaml_path}/parameter_set", "'parameter_set' must be a list of parameter set names")
+        raise reader.error(f"{yaml_path}/{sets_key}", f"'{sets_key}' must be a list of parameter set names")
     if not isinstance(item.get("debug", False), bool):
         raise reader.error(f"{yaml_path}/debug", "'debug' must be a boolean")
     return item
@@ -355,75 +365,10 @@ def parse_subsystem(subsystem_path: str) -> SubsystemConfig:
         variables=_parse_variables(reader, data, {a.name for a in arguments}),
         global_parameters=global_parameters,
         debug_level=debug_level,
-        inputs=_parse_ports(reader, data, _INPUT_SECTIONS),
-        outputs=_parse_ports(reader, data, _OUTPUT_SECTIONS),
+        inputs=_parse_ports(reader, data, INPUT_SECTIONS),
+        outputs=_parse_ports(reader, data, OUTPUT_SECTIONS),
         system_launches=system_launches,
         node_groups=reader.items(data, "node_groups"),
         source_map=source_map,
         raw=data,
-    )
-
-
-def subsystem_launch_file(name: str) -> str:
-    """Launch file of a subsystem, relative to the share directory of the package installing it."""
-    return f"launch/{name}.launch.xml"
-
-
-def subsystem_record(subsystem: SubsystemConfig) -> Dict[str, Any]:
-    """Launch-file interface of a subsystem as the artifacts manifest carries it."""
-    return {
-        "launch_file": subsystem_launch_file(subsystem.name),
-        "arguments": [
-            {"name": a.name, "default": a.default, "description": a.description} for a in subsystem.arguments
-        ],
-        **{
-            key: [{"name": p.name, "topic": p.topic} for p in ports if p.role == role]
-            for sections, ports in ((_INPUT_SECTIONS, subsystem.inputs), (_OUTPUT_SECTIONS, subsystem.outputs))
-            for key, role in sections
-        },
-        "system_launches": [
-            {
-                "package": launch.package,
-                "file": launch.file,
-                "scoped": launch.scoped,
-                "arguments": [{"name": name, "value": value} for name, value in launch.arguments],
-            }
-            for launch in subsystem.system_launches
-        ],
-    }
-
-
-def _interface_ports(ports: List[SubsystemPort]) -> List[PortDefinition]:
-    return [PortDefinition(name=port.name, port_role=port.role, topic=port.topic) for port in ports]
-
-
-def subsystem_system_config(subsystem: SubsystemConfig, config_registry: Any) -> SystemConfig:
-    """System the deployment build runs for the subsystem, on one compute unit.
-
-    The interface ports are the boundary ports of the system, each bound to its topic and
-    connected to the instance port of the same name.
-    """
-    instance = subsystem.instance["name"]
-    connections = [[f"{p.role}.{p.name}", f"{instance}.{p.role}.{p.name}"] for p in subsystem.inputs] + [
-        [f"{instance}.{p.role}.{p.name}", f"{p.role}.{p.name}"] for p in subsystem.outputs
-    ]
-
-    return SystemConfig(
-        name=subsystem.name,
-        full_name=f"{subsystem.name}.system",
-        entity_type="system",
-        config=subsystem.raw,
-        file_path=subsystem.file_path,
-        source_map=subsystem.source_map,
-        package=config_registry.deployment_package_name,
-        arguments=[{"name": argument.name} for argument in subsystem.arguments],
-        components=[{**subsystem.instance, "compute_unit": subsystem.name}],
-        connections=connections,
-        variables=subsystem.variables or None,
-        node_groups=subsystem.node_groups or None,
-        inputs=_interface_ports(subsystem.inputs),
-        outputs=_interface_ports(subsystem.outputs),
-        global_parameters=subsystem.global_parameters,
-        debug_level=subsystem.debug_level,
-        debug_reads={p.name: p.debug_read for p in subsystem.outputs if p.debug_read} or None,
     )

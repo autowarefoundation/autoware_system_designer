@@ -17,19 +17,17 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.path_utils import canonical_path
-from autoware_system_designer.model.config import SystemConfig
 from autoware_system_designer.parser.data_validator import entity_name_decode, split_package_qualifier
-from autoware_system_designer.parser.subsystem_parser import is_subsystem_file, parse_subsystem, subsystem_system_config
 from autoware_system_designer.parser.yaml_parser import yaml_parser
 
 logger = logging.getLogger(__name__)
 
 
-def _normalize_system_name(system_ref: str) -> str:
+def normalize_system_name(system_ref: str) -> str:
     """System name of a target; a package-qualified entity reference keeps its qualifier."""
     package, bare_ref = split_package_qualifier(system_ref)
     if package is None or bare_ref.endswith(".yaml"):
@@ -41,7 +39,7 @@ def _normalize_system_name(system_ref: str) -> str:
     return f"{package}/{bare_ref}" if package else bare_ref
 
 
-def _resolve_deployments_path(input_path: str) -> str:
+def resolve_deployments_path(input_path: str) -> str:
     candidate = Path(input_path)
     if candidate.suffix != ".yaml":
         candidate = Path(f"{input_path}.yaml")
@@ -55,7 +53,7 @@ def _resolve_deployments_path(input_path: str) -> str:
     )
 
 
-def _parse_deployments_list(deployments_path: str) -> Tuple[str, List[Dict[str, Any]], List[str]]:
+def parse_deployments_list(deployments_path: str) -> Tuple[str, List[Dict[str, Any]], List[str]]:
     config_yaml = yaml_parser.load_config(deployments_path)
     if not isinstance(config_yaml, dict):
         raise ValidationError(f"Invalid deployments table format: {deployments_path}")
@@ -107,50 +105,3 @@ def _parse_deployments_list(deployments_path: str) -> Tuple[str, List[Dict[str, 
     ee_architectures = named
 
     return base, deploy_list, ee_architectures
-
-
-def peek_target_system_name(input_path: str) -> str:
-    """System entity name the build target designates."""
-    if is_subsystem_file(input_path):
-        return parse_subsystem(input_path).name
-    if input_path.endswith(".deployments") or input_path.endswith(".deployments.yaml"):
-        table_path = _resolve_deployments_path(input_path)
-        base_name, _, _ = _parse_deployments_list(table_path)
-        return _normalize_system_name(base_name)
-    return _normalize_system_name(input_path)
-
-
-def resolve_input_target(
-    input_path: str,
-    config_registry: Any,
-) -> Tuple[SystemConfig, List[Dict[str, Any]], Optional[str]]:
-    """Resolve the build target for a deployment.
-
-    Supports:
-    - deployments table mode: '*.deployments[.yaml]'
-    - legacy system-only mode: input identifies one system entity
-    - subsystem mode: '*.subsystem.yaml', built as a system of its one instance
-    """
-
-    if is_subsystem_file(input_path):
-        subsystem = parse_subsystem(input_path)
-        return subsystem_system_config(subsystem, config_registry), [], subsystem.file_path.as_posix()
-
-    if input_path.endswith(".deployments") or input_path.endswith(".deployments.yaml"):
-        table_path = _resolve_deployments_path(input_path)
-        base_name, deploy_list, _ = _parse_deployments_list(table_path)
-        system_name = _normalize_system_name(base_name)
-        system_config = config_registry.get_system(system_name)
-        return system_config, deploy_list, table_path
-
-    system_name = _normalize_system_name(input_path)
-    system_config = config_registry.get_system(system_name)
-    return system_config, [], None
-
-
-def deployment_ee_architectures(input_path: str) -> List[str]:
-    """E/E architecture entities a deployments table declares the system for; none for a system-only target."""
-    if input_path.endswith(".deployments") or input_path.endswith(".deployments.yaml"):
-        _, _, ee_architectures = _parse_deployments_list(_resolve_deployments_path(input_path))
-        return ee_architectures
-    return []

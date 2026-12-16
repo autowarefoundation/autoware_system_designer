@@ -21,7 +21,7 @@ from conftest import write_node, write_system
 
 from autoware_system_designer.common import path_utils
 from autoware_system_designer.common.path_utils import canonical_path, resolve_manifest_path
-from autoware_system_designer.deploy import DeploymentBuilder
+from autoware_system_designer.workspace.manifest import read_workspace_root
 
 _COLLECTOR_PATH = Path(__file__).resolve().parents[1] / "script" / "collect_system_design_manifests.py"
 _spec = importlib.util.spec_from_file_location("collect_system_design_manifests", _COLLECTOR_PATH)
@@ -79,20 +79,20 @@ def _write_package_map(manifest_dir: Path, workspace_root):
 def test_read_workspace_root_returns_recorded_root(tmp_path):
     manifest_dir = tmp_path / "resource"
     _write_package_map(manifest_dir, str(tmp_path))
-    assert DeploymentBuilder._read_workspace_root(str(manifest_dir)) == canonical_path(str(tmp_path))
+    assert read_workspace_root(str(manifest_dir)) == canonical_path(str(tmp_path))
 
 
 def test_read_workspace_root_none_when_root_is_stale(tmp_path):
     manifest_dir = tmp_path / "resource"
     _write_package_map(manifest_dir, "/nonexistent/build/machine/ws")
-    assert DeploymentBuilder._read_workspace_root(str(manifest_dir)) is None
+    assert read_workspace_root(str(manifest_dir)) is None
 
 
 def test_read_workspace_root_none_when_unrecorded(tmp_path):
     manifest_dir = tmp_path / "resource"
     _write_package_map(manifest_dir, None)
-    assert DeploymentBuilder._read_workspace_root(str(manifest_dir)) is None
-    assert DeploymentBuilder._read_workspace_root(str(tmp_path / "missing")) is None
+    assert read_workspace_root(str(manifest_dir)) is None
+    assert read_workspace_root(str(tmp_path / "missing")) is None
 
 
 def test_contract_expand_round_trip(tmp_path):

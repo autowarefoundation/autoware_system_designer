@@ -18,9 +18,9 @@ import copy
 import logging
 from typing import List, Tuple
 
-from autoware_system_designer.builder.resolution.variant_resolver import SystemVariantResolver
 from autoware_system_designer.common.source_location import format_source, source_from_config
 from autoware_system_designer.model.config import SystemConfig
+from autoware_system_designer.registry.variant_resolver import SystemVariantResolver
 
 logger = logging.getLogger(__name__)
 
@@ -34,19 +34,6 @@ def apply_mode_configuration(base_system_config: SystemConfig, mode_name: str) -
     """Create a copy of base system and apply mode-specific overrides/removals."""
 
     modified_config = copy.deepcopy(base_system_config)
-
-    # Filter out components with explicit 'mode' fields from base (deprecated old format)
-    if modified_config.components:
-        filtered_components = []
-        for comp in modified_config.components:
-            if "mode" in comp:
-                logger.debug(
-                    "Filtering out component '%s' with deprecated 'mode' field from base",
-                    comp.get("name"),
-                )
-            else:
-                filtered_components.append(comp)
-        modified_config.components = filtered_components
 
     if mode_name == "default" or not base_system_config.mode_configs:
         return modified_config
@@ -93,3 +80,9 @@ def select_modes(system_config: SystemConfig) -> Tuple[List[str], str]:
         return mode_names, default_mode
 
     return ["default"], "default"
+
+
+def mode_configurations(system_config: SystemConfig) -> List[SystemConfig]:
+    """System configuration of each mode of a system, in the order the modes are built."""
+    mode_names, _ = select_modes(system_config)
+    return [apply_mode_configuration(system_config, mode_name) for mode_name in mode_names]

@@ -12,9 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, TypedDict, Union
+from typing import Any, Dict, List, Optional, Tuple, TypedDict
 
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.selectors import OBSERVED_KEYS, OBSERVED_PATTERN, observed_mode
@@ -25,6 +26,8 @@ from autoware_system_designer.model.domain import (
     PortDefinition,
 )
 from autoware_system_designer.model.execution import LaunchState
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -39,12 +42,51 @@ class RemapEntry:
         return cls(source=d["source"], topic=d["topic"])
 
 
+@dataclass
+class Component:
+    """A component of a system: an instance of a module or a node, bound to a compute unit."""
+
+    name: str
+    entity: str
+    # Instance path; None places the component at its name under the root.
+    path: Optional[str] = None
+    compute_unit: Optional[str] = None
+    # Parameter set references, applied in order.
+    parameter_sets: List[str] = field(default_factory=list)
+    # Debug component: every node under it is a debug node.
+    debug: bool = False
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Component":
+        if "parameter_sets" in d and "parameter_set" in d:
+            logger.warning(
+                f"Component '{d.get('name')}' gives 'parameter_sets' and its older name 'parameter_set'; "
+                "'parameter_set' is ignored"
+            )
+        return cls(
+            name=d.get("name"),
+            entity=d.get("entity"),
+            path=d.get("path"),
+            compute_unit=d.get("compute_unit"),
+            parameter_sets=component_parameter_sets(d),
+            debug=d.get("debug") is True,
+        )
+
+
 COMPUTE_UNIT_KINDS = ("onboard", "offboard")
 
 # Debug levels of a system or mode: debug nodes and the connections into debug inputs run at "full";
 # at "local" no domain bridge carries such a connection; at "off" debug nodes are not launched either.
 DEBUG_LEVELS = ("off", "local", "full")
 DEFAULT_DEBUG_LEVEL = "full"
+
+
+def component_parameter_sets(component: Dict[str, Any]) -> List[str]:
+    """Parameter set references of a component or subsystem instance: `parameter_sets`, else `parameter_set`."""
+    sets = component["parameter_sets"] if "parameter_sets" in component else component.get("parameter_set")
+    if not sets:
+        return []
+    return [sets] if isinstance(sets, str) else list(sets)
 
 
 def debug_level_value(raw: Any) -> Any:
@@ -189,14 +231,6 @@ class InstanceRefDict(TypedDict, total=False):
     entity: str
 
 
-class ComponentDict(TypedDict, total=False):
-    name: str
-    entity: str
-    path: str
-    compute_unit: str
-    parameter_set: Union[str, List[str]]
-
-
 class ArgumentDict(TypedDict, total=False):
     name: str
 
@@ -215,7 +249,7 @@ class VariableDict(TypedDict, total=False):
 
 class VariableFileDict(TypedDict, total=False):
     name: str
-    path: str
+    value: str
 
 
 class NodeGroupDict(TypedDict, total=False):
@@ -265,10 +299,6 @@ class ConfigSubType:
     # For SYSTEM
     BASE = "base"
     VARIANT = "variant"
-
-    @classmethod
-    def get_all_sub_types(cls) -> List[str]:
-        return [cls.BASE, cls.VARIANT]
 
 
 @dataclass
@@ -376,7 +406,7 @@ class SystemConfig(Config):
     compute_units: Optional[List[ComputeUnit]] = None  # Declared units; None when the system declares none
     domain_bridges: Optional[List[DomainBridge]] = None  # Bridges between declared domains; None without any
     peripherals: Optional[List[Dict[str, Any]]] = None  # Hardware a component talks to, by logical name
-    components: Optional[List[ComponentDict]] = None
+    components: Optional[List[Component]] = None
     connections: Optional[List[Any]] = None
     variables: Optional[List[VariableDict]] = None
     variable_files: Optional[List[VariableFileDict]] = None

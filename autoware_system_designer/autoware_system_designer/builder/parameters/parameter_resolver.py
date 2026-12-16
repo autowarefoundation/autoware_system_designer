@@ -20,7 +20,9 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Set
 
+from autoware_system_designer.builder.parameters.param_file import flatten_parameters, node_parameter_sections
 from autoware_system_designer.common.source_location import SourceLocation, format_source
+from autoware_system_designer.common.substitutions import VAR_PATTERN
 from autoware_system_designer.parser.yaml_parser import yaml_parser
 
 logger = logging.getLogger(__name__)
@@ -191,7 +193,6 @@ def _evaluate_node(node: ast.AST) -> Any:
 
 
 # $(var <name>) with a plain name; a nested substitution in the name is resolved first.
-VAR_PATTERN = re.compile(r"\$\(var\s+([^()$\s]+)\s*\)")
 # $(env <name> [<default>]).
 ENV_PATTERN = re.compile(r"\$\(env\s+([^()$\s]+)(?:\s+([^()$]*?))?\s*\)")
 
@@ -254,17 +255,6 @@ class ParameterResolver:
     def declare_arguments(self, names: List[str]):
         """Declare system argument names, left for ros2 launch to resolve."""
         self.argument_names.update(name for name in names if name)
-
-    def update_variables(self, new_variables: Dict[str, str]):
-        """Update the variable map with new variables.
-        Prioritizes non-empty values.
-
-        Args:
-            new_variables: Dictionary of new variables to add/update
-        """
-        for k, v in new_variables.items():
-            if v or k not in self.variable_map:
-                self.variable_map[k] = v
 
     def _build_variable_map(self, variables_list: List[Dict[str, Any]]) -> Dict[str, str]:
         """Build variable mapping from deployment parameters."""
@@ -483,54 +473,6 @@ class ParameterResolver:
             # Non-string values (int, float, bool) don't need resolution
             return param_value
 
-    def resolve_parameters(self, parameters: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Resolve substitutions in a list of parameter configurations.
-
-        Args:
-            parameters: List of parameter dicts with 'name', 'value', etc.
-
-        Returns:
-            Parameters with resolved values
-        """
-        resolved_params = []
-        for param in parameters:
-            resolved_param = param.copy()
-            if "value" in resolved_param:
-                resolved_param["value"] = self.resolve_parameter_value(resolved_param["value"])
-                if "name" in resolved_param:
-                    self.variable_map[resolved_param["name"]] = str(resolved_param["value"])
-            resolved_params.append(resolved_param)
-        return resolved_params
-
-    def resolve_parameter_files(self, parameter_files: List[Dict[str, str]]) -> List[Dict[str, str]]:
-        """Resolve substitutions in parameter file mappings.
-
-        Args:
-            parameter_files: List of dicts mapping parameter names to file paths
-
-        Returns:
-            Parameter files with resolved paths
-        """
-        resolved_files = []
-        for file_mapping in parameter_files:
-            resolved_mapping = {}
-            for param_name, file_path in file_mapping.items():
-                resolved_mapping[param_name] = self.resolve_parameter_file_path(file_path)
-            resolved_files.append(resolved_mapping)
-        return resolved_files
-
-    def get_resolved_package_path(self, package_name: str) -> Optional[str]:
-        """Get the resolved absolute path for a package.
-
-        Args:
-            package_name: Package name (may contain variables)
-
-        Returns:
-            Absolute package path or None if not found
-        """
-        resolved_name = self.resolve_string(package_name)
-        return self.package_paths.get(resolved_name)
-
     def load_system_variables(self, variables: List[Dict[str, Any]]):
         """Load system variables into the resolver, respecting existing overrides.
 
@@ -597,12 +539,9 @@ class ParameterResolver:
                 if not data:
                     continue
 
-                # Iterate through nodes in the yaml (standard ROS 2 param file structure)
-                for node_name, node_data in data.items():
-                    if isinstance(node_data, dict) and "ros__parameters" in node_data:
-                        params = node_data["ros__parameters"]
-                        flattened = self._flatten_parameters(params, parent_key=prefix)
-                        variables_to_add.update(flattened)
+                for params in node_parameter_sections(data):
+                    flattened = flatten_parameters(params, parent_key=prefix)
+                    variables_to_add.update({name: str(value) for name, value in flattened.items()})
 
             except Exception as e:
                 logger.warning(
@@ -614,24 +553,3 @@ class ParameterResolver:
             if k not in self.variable_map or not self.variable_map[k]:
                 self.variable_map[k] = v
                 logger.debug(f"Added/Updated system variable file parameter default: {k}={v}")
-
-    def _flatten_parameters(self, params: Dict[str, Any], parent_key: str = "", separator: str = ".") -> Dict[str, str]:
-        """Flatten nested dictionary into dot-separated keys.
-
-        Args:
-            params: Dictionary to flatten
-            parent_key: Key prefix from parent levels
-            separator: Separator for keys
-
-        Returns:
-            Flattened dictionary with string values
-        """
-        items = {}
-        for k, v in params.items():
-            new_key = f"{parent_key}{separator}{k}" if parent_key else k
-
-            if isinstance(v, dict):
-                items.update(self._flatten_parameters(v, new_key, separator))
-            else:
-                items[new_key] = str(v)
-        return items
