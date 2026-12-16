@@ -26,6 +26,7 @@ from autoware_system_designer.builder.compute_units import declared_records, rai
 from autoware_system_designer.builder.config.launch_manager import LaunchManager
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.model.config import DomainBridge, SystemConfig
+from autoware_system_designer.model.domain import SERVICE_ROLES
 from autoware_system_designer.model.execution import LaunchConfig, LaunchState
 from autoware_system_designer.schema.system_checks import domain_bridge_issues
 
@@ -36,9 +37,6 @@ logger = logging.getLogger(__name__)
 
 DOMAIN_BRIDGE_TYPES_FILE = Path(__file__).resolve().parents[1] / "config" / "domain_bridge_types.yaml"
 
-# Port roles of a topic connection; a connection of a server and a client is a service.
-_TOPIC_ROLES = (None, "publisher", "subscriber")
-_SERVICE_ROLES = {"server", "client"}
 # Keys of a domain bridge type: its process and the far-side naming rule of topics and services.
 _TYPE_KEYS = ("package", "executable", "topic_name", "service_name")
 
@@ -151,7 +149,7 @@ def _name_bridged_node_inputs(instance: "Instance", topology: DomainTopology) ->
         name = out_port.get_topic()
         bridge = topology.bridge_between(source, target)
         if bridge is not None and name not in bridge.shared_names:
-            is_service = {out_port.role, in_port.role} == _SERVICE_ROLES
+            is_service = {out_port.role, in_port.role} == set(SERVICE_ROLES)
             name = topology.far_name(bridge, source, name) or far_side_name(
                 bridge, name, topology.prefixes[source], is_service
             )
@@ -168,7 +166,7 @@ def _check_one_name_per_input(arrivals: _Arrivals) -> None:
                 f"\n  {port.port_path} in '{domain}' as '{name}'" for name, (port, domain) in sorted(names.items())
             )
             raise ValidationError(
-                f"[E_TOPIC_CONFLICT] {in_port.role or 'input'} '{in_port.port_path}' is reached under "
+                f"[E_TOPIC_CONFLICT] {in_port.role} '{in_port.port_path}' is reached under "
                 f"{len(names)} names across communication domains, and a port takes one topic:{listed}\n"
                 "Share the name on the bridge, or connect publishers of one domain."
             )
@@ -285,7 +283,7 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
         if bridge is None:
             issues.append(f"Connection {connection} {crossing}, which no domain bridge joins")
             continue
-        if {out_port.role, in_port.role} == _SERVICE_ROLES:
+        if {out_port.role, in_port.role} == set(SERVICE_ROLES):
             service = out_port.get_topic()
             entry = {"service": service, "message_type": out_port.msg_type, "from": source, "to": target}
             if in_port.get_topic() != service:
@@ -297,11 +295,6 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
                     f"Service '{service}' has servers in the communication domains '{source}' and "
                     f"'{known['from']}'; domain bridge '{bridge.name}' carries a service from one domain"
                 )
-            continue
-        if out_port.role not in _TOPIC_ROLES or in_port.role not in _TOPIC_ROLES:
-            logger.warning(
-                f"Connection {connection} {crossing}; domain bridge '{bridge.name}' carries topics and services only"
-            )
             continue
         topic = out_port.get_topic()
         shared = topic in bridge.shared_names

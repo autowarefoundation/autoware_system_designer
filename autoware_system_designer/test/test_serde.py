@@ -54,8 +54,8 @@ def test_parameter_dump_shape():
         "name": "gain",
         "value": 0.5,
         "type": "double",
-        "parameter_type": "DEFAULT",
-        "source": {"file_path": "/ws/A.node.yaml", "yaml_path": None, "line": 3, "column": 5},
+        "parameter_type": "default",
+        "source": {"file_path": "/ws/A.node.yaml", "line": 3},
     }
 
 
@@ -67,8 +67,8 @@ def test_parameter_dump_marks_only_values_without_substitutions():
 def test_parameter_file_dump_excludes_working_fields():
     data = dump(ParameterFile("cfg", "config/a.yaml", schema_path="schema/a.json", is_override=True))
     assert "schema_path" not in data
-    assert data["is_override"] is True
-    assert data["parameter_type"] == "DEFAULT_FILE"
+    assert "is_override" not in data
+    assert data["parameter_type"] == "default_file"
 
 
 def test_port_dump_refs_and_computed():

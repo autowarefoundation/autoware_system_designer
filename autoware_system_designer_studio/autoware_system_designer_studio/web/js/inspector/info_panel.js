@@ -36,13 +36,9 @@
 
   // Parameter source -> badge label; the matching colors live in css/inspector.css.
   const PARAM_TYPE_LABELS = {
-    DEFAULT: "default",
-    DEFAULT_FILE: "def-file",
-    OVERRIDE: "override",
-    OVERRIDE_FILE: "ovr-file",
-    MODE: "mode",
-    MODE_FILE: "mode-file",
-    GLOBAL: "global",
+    default_file: "def-file",
+    override_file: "ovr-file",
+    mode_file: "mode-file",
   };
 
   const isEmpty = (value) =>
@@ -76,8 +72,7 @@
   // A topic name is unique within its communication domain.
   function topicCard(topic, domain) {
     const row = element("div", "info-row");
-    const value = Array.isArray(topic) ? "/" + topic.join("/") : topic;
-    row.appendChild(element("span", "info-value info-value-full", value));
+    row.appendChild(element("span", "info-value info-value-full", topic));
     return card(domain ? `Topic in ${domain}` : "Topic", row);
   }
 
@@ -103,7 +98,7 @@
     ports.forEach((port) => {
       const entry = element("div", "port-entry");
       entry.appendChild(element("div", "port-name", port.name || "Unnamed"));
-      const type = port.msg_type || port.type || "";
+      const type = port.message_type || "";
       if (type) entry.appendChild(element("div", "port-type", type));
       group.appendChild(entry);
     });
@@ -494,19 +489,22 @@
     const outPorts = data.out_ports || [];
     if (!inPorts.length && !outPorts.length) return null;
 
-    const groups = [];
-    if (inPorts.length) groups.push(portGroup("Input Ports", inPorts));
-    if (outPorts.length) groups.push(portGroup("Output Ports", outPorts));
+    const ofRole = (ports, role) => ports.filter((port) => port.role === role);
+    const groups = [
+      ["Subscribers", ofRole(inPorts, "subscriber")],
+      ["Publishers", ofRole(outPorts, "publisher")],
+      ["Clients", ofRole(inPorts, "client")],
+      ["Servers", ofRole(outPorts, "server")],
+    ]
+      .filter(([, ports]) => ports.length)
+      .map(([title, ports]) => portGroup(title, ports));
     return card("Interface", ...groups);
   }
 
   // Badge naming the parameter's source; links into the editor when the
   // source carries a file location.
   function sourceBadge(parameterType, source) {
-    const label =
-      PARAM_TYPE_LABELS[parameterType] ||
-      (parameterType || "").toLowerCase() ||
-      "—";
+    const label = PARAM_TYPE_LABELS[parameterType] || parameterType || "—";
 
     if (source && source.file_path) {
       const badge = SD.editor.sourceLink(source.file_path, source.line || 1);
@@ -538,22 +536,21 @@
     return entry;
   }
 
-  // Parameters arrive either as a plain name -> value map or as records
-  // carrying the resolved source.
-  function parameterCard(parameters) {
+  // Parameter records with their resolved source; a source without a file is
+  // in `sourceFile`, the design file of the node.
+  function parameterCard(parameters, sourceFile) {
     if (isEmpty(parameters)) return null;
 
-    const entries = Array.isArray(parameters)
-      ? parameters.map((param) =>
-          parameterEntry(
-            param.name,
-            param.value,
-            sourceBadge(param.parameter_type, param.source),
-          ),
-        )
-      : Object.entries(parameters).map(([name, value]) =>
-          parameterEntry(name, value, null),
-        );
+    const entries = parameters.map((param) =>
+      parameterEntry(
+        param.name,
+        param.value,
+        sourceBadge(
+          param.parameter_type,
+          param.source && { file_path: sourceFile, ...param.source },
+        ),
+      ),
+    );
 
     return card("Parameter", ...entries);
   }
@@ -586,7 +583,7 @@
       data.chain ? chainCard(data.chain) : null,
       infoCard(data),
       interfaceCard(data),
-      parameterCard(data.parameters),
+      parameterCard(data.parameters, data.source_file),
     ].filter(Boolean);
 
     if (!cards.length) {

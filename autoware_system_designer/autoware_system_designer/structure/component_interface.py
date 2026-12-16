@@ -17,28 +17,21 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from autoware_system_designer.model.config import SystemConfig
+from autoware_system_designer.structure.json_io import launched_nodes
 from autoware_system_designer.structure.launcher_args import required_system_arguments
 from autoware_system_designer.subsystem.reader import SubsystemArgument, SubsystemConfig, SubsystemPort
 from autoware_system_designer.subsystem.system import subsystem_record
 
 
-def _component_nodes(component: Dict[str, Any]) -> Iterator[Dict[str, Any]]:
-    if component.get("entity_type") == "node":
-        yield component
-    for child in component.get("children", []):
-        yield from _component_nodes(child)
-
-
 def _launcher_nodes(component: Dict[str, Any]) -> List[Dict[str, Any]]:
-    return [node["launcher"] for node in _component_nodes(component) if node.get("launcher")]
+    return [node["launcher"] for node in launched_nodes(component)]
 
 
 def _topic(port: Dict[str, Any]) -> str:
-    topic = port.get("topic")
-    return "/" + "/".join(topic) if isinstance(topic, list) else str(topic or "")
+    return str(port.get("topic") or "")
 
 
 def component_interface(component: Dict[str, Any]) -> Tuple[List[SubsystemPort], List[SubsystemPort]]:

@@ -23,6 +23,7 @@ from autoware_system_designer.common.parameter_types import to_launch_arg_attr
 from autoware_system_designer.common.path_utils import export_path
 from autoware_system_designer.common.template_renderer import TemplateRenderer
 from autoware_system_designer.model.config import ConfigType, NodeConfig
+from autoware_system_designer.model.domain import PortDefinition, default_remap_target
 from autoware_system_designer.model.execution import LaunchState
 from autoware_system_designer.model.parameters import canonical_parameter_type
 from autoware_system_designer.parser.data_parser import ConfigParser
@@ -42,6 +43,11 @@ def _process_parameter_path(path: Any, package_name: Optional[str]) -> Any:
     return path
 
 
+def _launcher_port(port: PortDefinition) -> Dict[str, str]:
+    """Launch argument of a port and the node-local name it is remapped from."""
+    return {"name": port.name, "remap_from": port.remap_target or default_remap_target(port.port_role, port.name)}
+
+
 def create_node_launcher_xml(node_config: NodeConfig) -> str:
     """Generate a single-node launch XML (as a string) from a NodeConfig."""
 
@@ -59,14 +65,9 @@ def create_node_launcher_xml(node_config: NodeConfig) -> str:
 
     if launch_state != LaunchState.ROS2_LAUNCH_FILE:
         template_data["executable_name"] = launch_config.get("executable")
-        template_data["container_target"] = launch_config.get("container_target")
-        if launch_state == LaunchState.NODE_CONTAINER:
-            template_data["container_name"] = template_data["node_name"]
-        if launch_state == LaunchState.COMPOSABLE_NODE:
-            template_data["plugin_name"] = launch_config.get("plugin")
 
-    template_data["inputs"] = node_config.inputs or []
-    template_data["outputs"] = node_config.outputs or []
+    template_data["inputs"] = [_launcher_port(port) for port in node_config.inputs or []]
+    template_data["outputs"] = [_launcher_port(port) for port in node_config.outputs or []]
 
     template_data["param_files"] = [
         {

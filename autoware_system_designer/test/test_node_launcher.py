@@ -81,19 +81,3 @@ def test_only_string_parameters_are_marked_as_text(tmp_path):
     root = _launcher(tmp_path)
     types = {p.get("name"): p.get("type") for p in root.find("node").findall("param") if p.get("name")}
     assert types == {"enabled": None, "gain": None, "serial": "str", "scales": None}
-
-
-def test_composable_node_loads_its_parameter_files(tmp_path):
-    root = _launcher(tmp_path, "  type: composable_node\n  container_target: /pointcloud_container\n")
-    node = root.find("load_composable_node").find("composable_node")
-    assert [p.get("from") for p in node.findall("param") if p.get("from")] == [
-        "$(var probe_param_path)",
-        "$(var literal_param_path)",
-    ]
-
-
-def test_node_container_is_named_after_the_node(tmp_path):
-    root = _launcher(tmp_path, "  type: node_container\n")
-    args = {arg.get("name"): arg.get("default") for arg in root.findall("arg")}
-    assert args["container_name"] == "probe"
-    assert root.find("node_container").get("name") == "$(var container_name)"

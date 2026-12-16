@@ -140,9 +140,9 @@ ParameterLayer = Union[str, dict[str, Any]]
 
 # Priority tiers of the exported XML launchers: (value types expanded from files, file type, direct value types).
 _PARAMETER_TIERS = (
-    (("GLOBAL", "DEFAULT_FILE"), "DEFAULT_FILE", ("DEFAULT",)),
-    (("OVERRIDE_FILE",), "OVERRIDE_FILE", ("OVERRIDE",)),
-    (("MODE_FILE",), "MODE_FILE", ("MODE",)),
+    (("global", "default_file"), "default_file", ("default",)),
+    (("override_file",), "override_file", ("override",)),
+    (("mode_file",), "mode_file", ("mode",)),
 )
 
 
@@ -157,20 +157,20 @@ def parameter_layers(node_spec: Mapping[str, Any], base_files: Sequence[str] = (
     launch_time_defaults = [
         f["path"]
         for f in node_spec.get("launcher", {}).get("launch_time_param_files", [])
-        if f.get("parameter_type") == "DEFAULT_FILE"
+        if f.get("parameter_type") == "default_file"
     ]
 
     def values(types: Sequence[str]) -> dict[str, Any]:
-        return params_dict(p for p in params if p.get("parameter_type", "DEFAULT") in types)
+        return params_dict(p for p in params if p.get("parameter_type", "default") in types)
 
     layers: list[ParameterLayer] = list(base_files)
     for file_value_types, file_type, value_types in _PARAMETER_TIERS:
         layers.append(values(file_value_types))
-        if file_type == "DEFAULT_FILE":
+        if file_type == "default_file":
             layers.extend(launch_time_defaults)
         else:
             layers.extend(
-                f["path"] for f in node_spec.get("parameter_files_all", []) if f.get("parameter_type") == file_type
+                f["path"] for f in node_spec.get("parameter_files", []) if f.get("parameter_type") == file_type
             )
         layers.append(values(value_types))
     return [layer for layer in layers if layer]

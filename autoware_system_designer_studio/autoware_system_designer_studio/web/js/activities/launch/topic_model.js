@@ -102,28 +102,14 @@
     unit: (row) => row.unit || null,
   };
 
-  function topicName(topic) {
-    if (Array.isArray(topic))
-      return `/${topic
-        .map((part) => String(part).replace(/^\/+|\/+$/g, ""))
-        .filter(Boolean)
-        .join("/")}`;
-    const text = String(topic || "");
-    return text.startsWith("/") ? text : `/${text}`;
-  }
-
   // Topic of a port, or null for a port connected to no topic.
   function portTopic(port) {
-    if (port.topic === undefined || port.topic === null) return null;
-    const name = topicName(port.topic);
-    return name === "/" ? null : name;
+    return port.topic || null;
   }
 
-  // Whether a port is a service's server or client: by its role, else by its
-  // type on an export that carries no role.
+  // Whether a port is a service's server or client.
   function isService(port) {
-    if (port.role) return port.role === "server" || port.role === "client";
-    return String(port.msg_type || "").includes("/srv/");
+    return port.role === "server" || port.role === "client";
   }
 
   function positive(value) {
@@ -135,7 +121,7 @@
   // monitor checks; `once` for a port declared to publish once.
   function declaredRates(entity, port) {
     const event = port.event || {};
-    let hz = positive(event.frequency);
+    let hz = positive(event.frequency_hz);
     if (hz === null) {
       const producers = new Set((event.trigger_ids || []).map(String));
       (entity.events || []).forEach((process) => {
@@ -147,16 +133,16 @@
         if (
           producing &&
           process.type === "periodic" &&
-          positive(process.frequency)
+          positive(process.frequency_hz)
         )
-          hz = Math.max(hz || 0, process.frequency);
+          hz = Math.max(hz || 0, process.frequency_hz);
       });
     }
     return {
       declaredHz: hz,
-      warnHz: hz === null ? null : positive(event.warn_rate),
-      errorHz: hz === null ? null : positive(event.error_rate),
-      once: event.frequency === 0,
+      warnHz: hz === null ? null : positive(event.warn_rate_hz),
+      errorHz: hz === null ? null : positive(event.error_rate_hz),
+      once: event.frequency_hz === 0,
     };
   }
 
@@ -190,7 +176,7 @@
       (entity.out_ports || []).forEach((port) => {
         const name = portTopic(port);
         if (!name) return;
-        const record = entry(name, port.msg_type);
+        const record = entry(name, port.message_type);
         if (isService(port)) record.service = true;
         if (entity.compute_unit) record.units.add(entity.compute_unit);
         const rates = declaredRates(entity, port);
@@ -200,7 +186,7 @@
       (entity.in_ports || []).forEach((port) => {
         const name = portTopic(port);
         if (!name) return;
-        const record = entry(name, port.msg_type);
+        const record = entry(name, port.message_type);
         if (isService(port)) record.service = true;
         if (entity.compute_unit) record.units.add(entity.compute_unit);
         record.subscribers.push(path);

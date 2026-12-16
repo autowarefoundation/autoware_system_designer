@@ -164,9 +164,9 @@ def run_pipeline(
 
 
 def normalize(value, replacements: Dict[str, str]):
-    """Make a payload run-independent: drop timestamps, tokenize path prefixes."""
+    """Make a payload run-independent: tokenize path prefixes."""
     if isinstance(value, dict):
-        return {k: normalize(v, replacements) for k, v in value.items() if k != "generated_at"}
+        return {k: normalize(v, replacements) for k, v in value.items()}
     if isinstance(value, list):
         return [normalize(v, replacements) for v in value]
     if isinstance(value, str):

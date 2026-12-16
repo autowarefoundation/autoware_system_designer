@@ -40,7 +40,6 @@ function build({ nodes, links = [] }) {
         action_ids: [],
         read_ids: [],
         reader_ids: [],
-        frequency: null,
       });
     }
     return events.get(id);
@@ -59,19 +58,19 @@ function build({ nodes, links = [] }) {
   const children = nodes.map((node) => {
     const inPorts = (node.inputs || []).map(port).map(({ name, type }) => ({
       name,
-      msg_type: type,
-      topic: [`${node.name}_${name}`],
+      message_type: type,
+      topic: `/${node.name}_${name}`,
       event: event(`${node.name}.in.${name}`, `input_${name}`, "on_input"),
     }));
     const outPorts = (node.outputs || []).map(port).map(({ name, type }) => ({
       name,
-      msg_type: type,
-      topic: [`${node.name}_${name}`],
+      message_type: type,
+      topic: `/${node.name}_${name}`,
       event: event(`${node.name}.out.${name}`, `output_${name}`, "to_output"),
     }));
     const processes = (node.processes || []).map((p) => {
       const e = event(`${node.name}.${p.name}`, p.name, p.type ?? null);
-      if (p.frequency !== undefined) e.frequency = p.frequency;
+      if (p.frequency !== undefined) e.frequency_hz = p.frequency;
       if (p.latency !== undefined) e.expected_latency_ms = p.latency;
       if (p.condition) e.process_event = false;
       return e;

@@ -150,7 +150,7 @@ def deploy_argument_names(artifacts: BuildArtifacts) -> List[str]:
             variable_names.append(name)
 
     for deploy_item in artifacts.deploy_variants:
-        for argument in deploy_item.get("arguments", deploy_item.get("variables", [])):
+        for argument in deploy_item.get("arguments", []):
             if not isinstance(argument, dict):
                 continue
             name = argument.get("name")

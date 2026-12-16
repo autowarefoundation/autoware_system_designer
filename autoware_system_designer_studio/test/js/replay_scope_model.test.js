@@ -37,13 +37,14 @@ const model = global.window.SD.activities.replay.model;
 const STRING = "std_msgs/msg/String";
 
 function port(topic, type = STRING, extra = {}) {
-  return { name: topic, topic, msg_type: type, ...extra };
+  return { name: topic, topic, message_type: type, ...extra };
 }
 
 function node(nodePath, inPorts, outPorts, launcher = {}) {
   const segments = nodePath.split("/").filter(Boolean);
   return {
     entity_type: "node",
+    launched: true,
     name: segments[segments.length - 1],
     namespace: `/${segments.slice(0, -1).join("/")}`,
     path: nodePath,
@@ -72,12 +73,20 @@ function design() {
           ),
           node(
             "/mod/b",
-            [port("/mid"), port("/tf"), port("/srv/get", "pkg/srv/Get")],
+            [
+              port("/mid"),
+              port("/tf"),
+              port("/srv/get", "pkg/srv/Get", { role: "client" }),
+            ],
             [port("/out")],
           ),
         ],
       },
-      node("/sink", [port("/out")], [port("/srv/get", "pkg/srv/Get")]),
+      node(
+        "/sink",
+        [port("/out")],
+        [port("/srv/get", "pkg/srv/Get", { role: "server" })],
+      ),
       node("/cc", [], [], { launch_state: "node_container" }),
     ],
   };

@@ -22,7 +22,7 @@ from autoware_system_designer.common.substitutions import VAR_PATTERN
 from autoware_system_designer.model.execution import LaunchState
 
 # Origins of the parameters a launch-file node receives as launch arguments.
-_LAUNCH_ARGUMENT_PARAMETER_TYPES = {"DEFAULT", "DEFAULT_FILE", "MODE", "OVERRIDE"}
+_LAUNCH_ARGUMENT_PARAMETER_TYPES = {"default", "default_file", "mode", "override"}
 
 
 def launcher_var_names(value: Any, in_launcher: bool = False) -> set:

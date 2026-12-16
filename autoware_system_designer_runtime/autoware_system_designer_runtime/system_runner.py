@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import logging
 import os
 import re
@@ -50,9 +49,10 @@ from ._impl.ros2.launching_side import add_launching_side
 from ._impl.ros2.operation_mode import OperationModeGuard
 from .control_protocol import DEFAULT_POLICY, GUARD_POLICY, POLICIES
 from .debug_level import DEBUG_LEVELS, apply_debug_level
-from .export_tree import manifest_path, read_manifest, resolve_structure_paths
+from .export_tree import manifest_path, read_manifest
 from .rates_record import RATES_FILE
 from .run_log import LAUNCH_LOGS, LOG_BASE, RUN_MANIFEST, write_run_manifest
+from .structure import load_structure
 
 logger = logging.getLogger("autoware_system_designer")
 
@@ -184,9 +184,7 @@ def launch_from_json(
     tracer_flags: Optional[dict[str, bool]] = None,
     debug_level: Optional[str] = None,
 ) -> int:
-    with open(json_path) as f:
-        data = json.load(f)
-    data = resolve_structure_paths(data, json_path)
+    data = load_structure(json_path)
     data = bind_deploy_arguments(data, json_path, deploy=deploy, overrides=arguments or {})
     bind_launching_side(data["data"], json_path, deploy=deploy, overrides=arguments or {})
 

@@ -21,32 +21,41 @@ global.window = {
     diagrams: { register: (_type, ModuleClass) => (Module = ModuleClass) },
   },
 };
+require(path.join(JS_DIR, "core", "structure.js"));
 require(path.join(JS_DIR, "diagrams", "subsystem_interface.js"));
 
 const port = (id, name, portPath, msgType = "") => ({
   unique_id: id,
   name,
   port_path: portPath,
-  msg_type: msgType,
+  message_type: msgType,
 });
 
 test("port rows carry the boundary port and the instance ports linked to it", () => {
   const cloud = port("b1", "pointcloud", "/input/pointcloud", "pkg/msg/Cloud");
   const objects = port("b2", "objects", "/output/objects", "pkg/msg/Objects");
-  const links = [
-    {
-      from_port: cloud,
-      to_port: port("c1", "pointcloud", "/a/input/pointcloud"),
-    },
-    { from_port: cloud, to_port: port("c2", "cloud", "/b/input/cloud") },
-    { from_port: port("c3", "objects", "/a/output/objects"), to_port: objects },
-  ];
+  const root = {
+    in_ports: [cloud],
+    out_ports: [objects],
+    children: [
+      {
+        in_ports: [port("c1", "pointcloud", "/a/input/pointcloud")],
+        out_ports: [port("c3", "objects", "/a/output/objects")],
+      },
+      { in_ports: [port("c2", "cloud", "/b/input/cloud")] },
+    ],
+    links: [
+      { from_port_id: "b1", to_port_id: "c1" },
+      { from_port_id: "b1", to_port_id: "c2" },
+      { from_port_id: "c3", to_port_id: "b2" },
+    ],
+  };
 
   const inputs = Module.portRows(
     "input",
     [{ name: "pointcloud", topic: "/sensing/pointcloud" }],
     [cloud],
-    links,
+    root,
   );
   assert.deepEqual(inputs, [
     {
@@ -62,7 +71,7 @@ test("port rows carry the boundary port and the instance ports linked to it", ()
     "output",
     [{ name: "objects", topic: "/perception/objects" }],
     [objects],
-    links,
+    root,
   );
   assert.deepEqual(outputs[0].peers, ["/a/output/objects"]);
 });
@@ -72,7 +81,7 @@ test("a declared port without a boundary port keeps its topic", () => {
     "input",
     [{ name: "map", topic: "/map/vector_map" }],
     [],
-    [],
+    {},
   );
   assert.deepEqual(rows, [
     {

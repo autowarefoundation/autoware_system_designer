@@ -890,10 +890,11 @@
     }
 
     topicOf(event) {
-      const topic = event.port?.topic;
-      if (Array.isArray(topic) && topic.length) return `/${topic.join("/")}`;
-      if (typeof topic === "string" && topic) return topic;
-      return event.port?.name || event.name.replace(/^(input|output)_/, "");
+      return (
+        event.port?.topic ||
+        event.port?.name ||
+        event.name.replace(/^(input|output)_/, "")
+      );
     }
 
     // What the measurement says about the edges a hop folds: the link it rode

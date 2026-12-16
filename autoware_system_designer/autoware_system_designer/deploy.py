@@ -587,7 +587,7 @@ class DeploymentBuilder:
         """Warn on deployment arguments the system does not declare."""
         declared = set(artifacts.argument_names)
         for deploy_item in artifacts.deploy_variants:
-            for argument in deploy_item.get("arguments", deploy_item.get("variables", [])):
+            for argument in deploy_item.get("arguments", []):
                 name = argument.get("name") if isinstance(argument, dict) else None
                 if name and name not in declared:
                     logger.warning(

@@ -30,11 +30,8 @@ from typing import Any, Iterable, Optional
 
 from autoware_system_designer_runtime import records
 from autoware_system_designer_runtime.debug_level import DEBUG_LEVELS
-from autoware_system_designer_runtime.export_tree import (
-    derive_workspace_root,
-    expand_workspace_paths,
-    resolve_structure_paths,
-)
+from autoware_system_designer_runtime.export_tree import derive_workspace_root, expand_workspace_paths
+from autoware_system_designer_runtime.structure import load_structure
 
 logger = logging.getLogger(__name__)
 
@@ -204,16 +201,14 @@ class SystemExport:
     def structure(self, mode: str) -> tuple[dict, dict]:
         """(data, metadata) of a mode's system structure, workspace paths expanded.
 
-        Raises OSError or ValueError when the mode has no readable structure.
+        Raises OSError or ValueError when the mode has no readable structure, and StructureVersionError when
+        the structure is of a schema version this studio does not read.
         """
         if mode not in self.mode_keys():
             raise ValueError(f"{self.id} has no mode {mode!r}")
         path = self.structure_path(mode)
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        payload = resolve_structure_paths(payload, str(path))
-        if isinstance(payload, dict) and "schema_version" in payload and "data" in payload:
-            return payload.get("data") or {}, payload.get("metadata") or {}
-        return payload, {}
+        payload = load_structure(str(path))
+        return payload.get("data") or {}, payload.get("metadata") or {}
 
     def reference_latency(self, mode: str) -> Optional[Path]:
         """Reference measurement the designer exported for a mode, when there is one."""

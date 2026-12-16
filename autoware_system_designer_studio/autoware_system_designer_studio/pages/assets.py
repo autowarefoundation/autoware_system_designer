@@ -86,6 +86,7 @@ DEFAULT_DIAGRAM_TYPE = "node_diagram"
 # Page core every page loads first: the SD namespace, theme and editor links.
 CORE_SCRIPTS = (
     "js/core/sd.js",
+    "js/core/structure.js",
     "js/core/editor_link.js",
     "js/core/build_guide.js",
 )

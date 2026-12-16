@@ -287,10 +287,7 @@
   // ── Graph helpers ───────────────────────────────────────────────────────────
 
   function topicOf(event) {
-    const topic = event?.port?.topic;
-    if (Array.isArray(topic) && topic.length) return `/${topic.join("/")}`;
-    if (typeof topic === "string" && topic) return topic;
-    return null;
+    return event?.port?.topic || null;
   }
 
   // Output events of the gate's node that the gate feeds, directly or through

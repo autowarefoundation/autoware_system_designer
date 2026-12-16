@@ -52,7 +52,7 @@ def generate_deploy_launchers(
 
         for deploy_item in deploy_variants:
             deploy_name = deploy_item.get("name")
-            arguments = deploy_item.get("arguments", deploy_item.get("variables", []))
+            arguments = deploy_item.get("arguments", [])
             if not deploy_name:
                 continue
 

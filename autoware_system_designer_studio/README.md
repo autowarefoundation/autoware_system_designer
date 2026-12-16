@@ -183,8 +183,8 @@ container, each in the member states it applies to while the session of the mode
 with `exact` so they reach that member alone; each is confirmed in the bar. A composable
 node links to its container there, and a module has no actions. Logs is the member tree beside the
 selected member's log, read only. Topics is one row per topic of the mode: the design's publisher,
-subscribers and declared rate (the output port's `frequency`, with the system monitor's `warn_rate`
-and `error_rate`), beside the publish rate, mean callback time and mean communication time the
+subscribers and declared rate (the output port's `frequency_hz`, with the system monitor's
+`warn_rate_hz` and `error_rate_hz`), beside the publish rate, mean callback time and mean communication time the
 runtimes count. A row's status is `silent` (no message), `error` or `slow` (below the declared
 error or warn rate, else below 0.8 of the rate), `fast` (above 1.25 of it), `ok`, `once` (declared
 to publish once), `intra` (intra-process only, which rcl does not count), `new`, `unseen` or

@@ -52,12 +52,13 @@ class Event:
     actions: List["Event"] = field(default_factory=list, metadata={"ref": True, "alias": "action_ids"})
     # queues this event reads when it runs; a read neither fires it nor paces it
     reads: List["Event"] = field(default_factory=list, metadata={"ref": True, "alias": "read_ids"})
-    frequency: Optional[float] = None
-    warn_rate: Optional[float] = None
-    error_rate: Optional[float] = None
-    timeout: Optional[float] = None
+    frequency: Optional[float] = field(default=None, metadata={"alias": "frequency_hz", "omit_none": True})
+    warn_rate: Optional[float] = field(default=None, metadata={"alias": "warn_rate_hz", "omit_none": True})
+    error_rate: Optional[float] = field(default=None, metadata={"alias": "error_rate_hz", "omit_none": True})
+    # seconds without an activation before the event counts as timed out
+    timeout: Optional[float] = field(default=None, metadata={"alias": "timeout_s", "omit_none": True})
     # run the design expects of a process, in milliseconds; a condition gate runs nothing
-    expected_latency_ms: Optional[float] = None
+    expected_latency_ms: Optional[float] = field(default=None, metadata={"omit_none": True})
     is_set: bool = field(default=False, metadata={"exclude": True})
 
     __serde_computed__: ClassVar[tuple] = (("unique_id", "unique_id"),)

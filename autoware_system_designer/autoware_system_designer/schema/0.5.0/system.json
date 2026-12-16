@@ -199,8 +199,9 @@
             "description": "Parameter sets applied to the nodes of the component, in order; a later set overwrites an earlier one"
           },
           "parameter_set": {
-            "description": "Older name of parameter_sets; ignored with a build warning when parameter_sets is given"
-          }
+            "description": "Same as parameter_sets; ignored with a build warning when parameter_sets is given"
+          },
+          "arguments": null
         }
       }
     }

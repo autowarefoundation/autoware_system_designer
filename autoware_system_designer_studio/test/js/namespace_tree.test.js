@@ -221,3 +221,9 @@ test("the launching side of a subsystem is no top entry of its design", () => {
     "/pointcloud_container/filter",
   ]);
 });
+
+test("a structure the studio could not load is no structure", async () => {
+  global.DiagramBase = { DATA_GLOBAL: "structureData" };
+  global.window.structureData = { Stale: { load_error: "schema version" } };
+  assert.equal(await NamespaceTree.loadStructure("", "Stale"), null);
+});

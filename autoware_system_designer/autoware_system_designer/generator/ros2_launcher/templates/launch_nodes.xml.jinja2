@@ -30,11 +30,11 @@
 {% endfor %}
 {% else %}
 <!-- Parameters - Non-Override Parameters -->
-{{ param_tier(node, ['GLOBAL', 'DEFAULT_FILE'], 'DEFAULT_FILE', ['DEFAULT']) }}
+{{ param_tier(node, ['global', 'default_file'], 'default_file', ['default']) }}
 <!-- Parameters - Overrides -->
-{{ param_tier(node, ['OVERRIDE_FILE'], 'OVERRIDE_FILE', ['OVERRIDE']) }}
+{{ param_tier(node, ['override_file'], 'override_file', ['override']) }}
 <!-- Parameters - Mode Overrides (highest priority) -->
-{{ param_tier(node, ['MODE_FILE'], 'MODE_FILE', ['MODE']) -}}
+{{ param_tier(node, ['mode_file'], 'mode_file', ['mode']) -}}
 {% endif %}
 {% endmacro %}
 
@@ -45,7 +45,7 @@
   <arg name="{{ param_file.name }}" value="{{ param_file.path }}"/>
 {% endfor %}
 {% for param in node.param_values %}
-{% if param.parameter_type == 'DEFAULT' or param.parameter_type == 'DEFAULT_FILE' %}
+{% if param.parameter_type == 'default' or param.parameter_type == 'default_file' %}
 {% if param.name in forward_args %}
   <arg name="{{ param.name }}" value="$(var {{ param.name }})"/>
 {% else %}
@@ -54,7 +54,7 @@
 {% endif %}
 {% endfor %}
 {% for param in node.param_values %}
-{% if param.parameter_type == 'MODE' %}
+{% if param.parameter_type == 'mode' %}
 {% if param.name in forward_args %}
   <arg name="{{ param.name }}" value="$(var {{ param.name }})"/>
 {% else %}
@@ -63,7 +63,7 @@
 {% endif %}
 {% endfor %}
 {% for param in node.param_values %}
-{% if param.parameter_type == 'OVERRIDE' %}
+{% if param.parameter_type == 'override' %}
 {% if param.name in forward_args %}
   <arg name="{{ param.name }}" value="$(var {{ param.name }})"/>
 {% else %}

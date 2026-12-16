@@ -37,14 +37,14 @@ def collect_component_nodes(component_data: Dict[str, Any]) -> List[Dict[str, An
     def traverse(current_data: Dict[str, Any]):
         for child in current_data.get("children", []):
             if child.get("entity_type") == "node":
-                if child.get("launcher"):
+                if child.get("launched"):
                     nodes.append(_extract_node_data(child, child.get("namespace")))
             elif child.get("entity_type") == "module":
                 traverse(child)
 
     if component_data.get("entity_type") == "module":
         traverse(component_data)
-    elif component_data.get("entity_type") == "node" and component_data.get("launcher"):
+    elif component_data.get("entity_type") == "node" and component_data.get("launched"):
         nodes.append(_extract_node_data(component_data, component_data.get("namespace")))
 
     return nodes

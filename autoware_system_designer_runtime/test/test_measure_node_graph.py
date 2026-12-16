@@ -19,10 +19,9 @@ from autoware_system_designer_runtime._impl.measure.node_graph import NodeGraph,
 from .measure_fixtures import chain_design, in_port, node, out_port, process, system
 
 
-def test_resolve_topic_accepts_segments_and_strings():
-    assert resolve_topic({"topic": ["a", "b/c"]}) == "/a/b/c"
-    assert resolve_topic({"topic": "x/y"}) == "/x/y"
-    assert resolve_topic({"topic": []}) is None
+def test_resolve_topic_is_none_for_a_port_on_no_topic():
+    assert resolve_topic({"topic": "/a/b/c"}) == "/a/b/c"
+    assert resolve_topic({"topic": ""}) is None
     assert resolve_topic({}) is None
 
 
@@ -165,8 +164,8 @@ def test_declared_trigger_names_ports_without_a_topic():
                 in_ports=[
                     {
                         "name": "set_mode",
-                        "msg_type": "std_srvs/srv/Trigger",
-                        "topic": ["api", "set_mode"],
+                        "message_type": "std_srvs/srv/Trigger",
+                        "topic": "/api/set_mode",
                         "event": {"unique_id": "api.svc", "type": "on_input", "trigger_ids": [], "action_ids": []},
                     },
                     in_port("state", "/state", "api.in"),

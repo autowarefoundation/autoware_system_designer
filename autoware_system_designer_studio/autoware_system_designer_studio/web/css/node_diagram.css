@@ -122,6 +122,12 @@
   stroke: var(--border-hover);
 }
 
+/* Service link: a call from a client and the response of its server */
+.edge-path.service {
+  stroke-dasharray: 1 3;
+  stroke-linecap: round;
+}
+
 /* Debug link: into debug inputs only */
 .edge-path.debug {
   stroke-dasharray: 4 3;

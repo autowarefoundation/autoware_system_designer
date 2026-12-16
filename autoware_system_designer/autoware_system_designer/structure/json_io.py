@@ -18,9 +18,11 @@ import os
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Tuple
 
+from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.path_utils import contract_workspace_paths, expand_workspace_paths, export_path
 from autoware_system_designer.common.source_location import SourceLocation, format_source
 from autoware_system_designer.model.export_schema import (
+    SCHEMA_VERSION,
     InstanceData,
     SystemStructureMetadata,
     SystemStructurePayload,
@@ -35,7 +37,7 @@ def save_system_structure(output_path: str, payload: SystemStructurePayload, wor
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
     try:
         with open(output_path, "w") as f:
-            json.dump(contract_workspace_paths(payload, workspace_root), f, indent=2, ensure_ascii=True)
+            json.dump(contract_workspace_paths(payload, workspace_root), f, separators=(",", ":"), ensure_ascii=True)
         logger.info(f"Saved system structure JSON: {output_path}")
     except Exception as e:
         src = SourceLocation(file_path=Path(output_path))
@@ -48,7 +50,9 @@ def load_system_structure(input_path: str, workspace_root: str | None = None) ->
 
     try:
         with open(input_path, "r") as f:
-            return expand_workspace_paths(json.load(f), workspace_root)
+            payload = json.load(f)
+        check_schema_version(payload, input_path)
+        return expand_workspace_paths(payload, workspace_root)
     except Exception as e:
         src = SourceLocation(file_path=Path(input_path))
         logger.error(f"Failed to load system structure JSON: {input_path}: {e}{format_source(src)}")
@@ -58,11 +62,40 @@ def load_system_structure(input_path: str, workspace_root: str | None = None) ->
 def extract_system_structure_data(
     payload: Dict[str, Any],
 ) -> Tuple[InstanceData, SystemStructureMetadata]:
-    """Return (data, metadata) from payload or raw data if unversioned."""
+    """Return (data, metadata) of a system structure payload."""
 
-    if isinstance(payload, dict) and "schema_version" in payload and "data" in payload:
-        return payload.get("data", {}), payload.get("metadata", {})
-    return payload, {}
+    return payload["data"], payload.get("metadata", {})
+
+
+def check_schema_version(payload: Any, source: str = "system structure") -> None:
+    """Accept a payload of the major version this designer writes; a newer minor version warns."""
+
+    if not isinstance(payload, dict) or "data" not in payload:
+        raise ValidationError(f"{source} is no system structure: it has no 'schema_version' and 'data'")
+    found = str(payload.get("schema_version")).split(".")
+    supported = SCHEMA_VERSION.split(".")
+    if len(found) != 2 or not all(part.isdigit() for part in found) or found[0] != supported[0]:
+        raise ValidationError(
+            f"{source} has schema version {payload.get('schema_version')!r}; this designer reads {SCHEMA_VERSION}. "
+            "Rebuild the system."
+        )
+    if int(found[1]) > int(supported[1]):
+        logger.warning(f"{source} has schema version {payload.get('schema_version')}, newer than {SCHEMA_VERSION}")
+
+
+def walk_nodes(data: InstanceData) -> Iterator[InstanceData]:
+    """Node instances of the tree, parents first."""
+
+    if data.get("entity_type") == "node":
+        yield data
+    for child in data.get("children", []):
+        yield from walk_nodes(child)
+
+
+def launched_nodes(data: InstanceData) -> Iterator[InstanceData]:
+    """Nodes of the tree the system launches."""
+
+    return (node for node in walk_nodes(data) if node.get("launched") is True)
 
 
 def iter_mode_payloads(
@@ -110,11 +143,11 @@ def launch_target_compute_units(metadata: SystemStructureMetadata) -> List[str] 
 def compute_unit_domain_ids(metadata: SystemStructureMetadata) -> Dict[str, int]:
     """Identifier of the communication domain of each declared unit that has one, by unit name."""
 
-    units = metadata.get("compute_units") if isinstance(metadata, dict) else None
+    ids = {domain["name"]: domain.get("id") for domain in metadata.get("communication_domains", [])}
     return {
-        unit["name"]: unit["domain_id"]
-        for unit in (units if isinstance(units, list) else [])
-        if isinstance(unit, dict) and unit.get("name") and isinstance(unit.get("domain_id"), int)
+        unit["name"]: ids[unit["communication_domain"]]
+        for unit in metadata.get("compute_units", [])
+        if isinstance(ids.get(unit.get("communication_domain")), int)
     }
 
 

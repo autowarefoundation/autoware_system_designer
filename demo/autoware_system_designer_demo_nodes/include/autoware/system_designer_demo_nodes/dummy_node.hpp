@@ -222,7 +222,7 @@ protected:
   {
     services_.push_back(
       create_service<ServiceT>(
-        "~/service/" + name, [this, name](
+        "~/output/" + name, [this, name](
                                const typename ServiceT::Request::SharedPtr,
                                typename ServiceT::Response::SharedPtr) {
           RCLCPP_INFO(get_logger(), "served %s", name.c_str());

@@ -17,12 +17,15 @@
 Field metadata keys:
   ``exclude``  working state, never exported
   ``omit_default``  exported only when the value differs from the field default
+  ``omit_none``  exported only when the value is not None
   ``alias``    exported key name when it differs from the field name
   ``ref``      export the referenced object's ``unique_id`` (or a list of them)
   ``dump``     value converter applied before the generic rules
 
+An enum member is exported as its name in lower case.
+
 A class-level ``__serde_computed__`` tuple of ``(attribute, key)`` pairs exports
-derived values (typically properties such as ``unique_id``) alongside the fields.
+derived values (properties such as ``unique_id``, or methods without arguments) alongside the fields.
 """
 
 from dataclasses import fields, is_dataclass
@@ -42,7 +45,7 @@ def _dump_value(value: Any) -> JsonValue:
     if value is None or isinstance(value, (bool, str)):
         return value
     if isinstance(value, Enum):
-        return value.name
+        return value.name.lower()
     if isinstance(value, (int, float)):
         return value
     if isinstance(value, Path):
@@ -66,6 +69,8 @@ def _dump_record(record: Any) -> Dict[str, JsonValue]:
         raw = getattr(record, spec.name)
         if meta.get("omit_default") and raw == spec.default:
             continue
+        if meta.get("omit_none") and raw is None:
+            continue
         if meta.get("ref"):
             data[key] = _dump_ref(raw)
             continue
@@ -74,7 +79,8 @@ def _dump_record(record: Any) -> Dict[str, JsonValue]:
             raw = converter(raw)
         data[key] = _dump_value(raw)
     for attribute, key in getattr(record, "__serde_computed__", ()):
-        data[key or attribute] = _dump_value(getattr(record, attribute))
+        value = getattr(record, attribute)
+        data[key or attribute] = _dump_value(value() if callable(value) else value)
     return data
 
 

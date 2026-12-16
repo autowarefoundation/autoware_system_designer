@@ -349,6 +349,61 @@ def _format_version_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
     # warning is handled at the config_registry and linter layers.
 
 
+# Port sections of a node or module by side; the ports of a side share one name space.
+_PORT_SIDES = (("subscribers", "clients"), ("publishers", "servers"))
+
+
+def _port_name_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
+    """A port name is unique among the subscribers and clients, and among the publishers and servers."""
+    issues: List[SchemaIssue] = []
+    for base_path, section in (("", config), ("/override", config.get("override"))):
+        if not isinstance(section, dict):
+            continue
+        for side in _PORT_SIDES:
+            seen: Dict[str, str] = {}
+            for key in side:
+                ports = section.get(key)
+                for idx, port in enumerate(ports if isinstance(ports, list) else []):
+                    name = port.get("name") if isinstance(port, dict) else None
+                    if not isinstance(name, str):
+                        continue
+                    if name in seen:
+                        issues.append(
+                            SchemaIssue(
+                                message=f"Duplicate port name '{name}' in '{key}': '{seen[name]}' holds it already; "
+                                f"{' and '.join(side)} share one name space",
+                                yaml_path=f"{base_path}/{key}/{idx}/name",
+                            )
+                        )
+                    else:
+                        seen[name] = key
+    return issues
+
+
+def _system_root_key_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
+    """A root key of a system is a field of the format or the section of a declared mode.
+
+    A variant file sets the sections of its modes under 'override'.
+    """
+    try:
+        fields = set(load_schema("system", str(config.get("autoware_system_design_format"))).get("properties", {}))
+    except Exception:
+        return []
+    variant = "base" in config
+    modes = config.get("modes")
+    declared = [] if variant else [m.get("name") for m in modes or [] if isinstance(m, dict)]
+    issues: List[SchemaIssue] = []
+    for key in config:
+        if key in fields or key in declared:
+            continue
+        if variant:
+            message = f"Unknown key '{key}': no field of a system; a variant sets a mode section under 'override'"
+        else:
+            message = f"Unknown key '{key}': no field of a system and no declared mode; declared modes: {declared}"
+        issues.append(SchemaIssue(message=message, yaml_path=f"/{_jp_escape(str(key))}"))
+    return issues
+
+
 def _system_compute_unit_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
     """Compute unit rules over the components of the system and of every mode section.
 
@@ -429,12 +484,16 @@ def get_semantic_checks(
         return (
             _format_version_semantics,
             _node_semantics,
+            _port_name_semantics,
             _variant_forbidden_root_fields_semantics(
                 forbidden_fields=(
                     "package",
                     "launch",
-                    "inputs",
-                    "outputs",
+                    "debug",
+                    "subscribers",
+                    "publishers",
+                    "servers",
+                    "clients",
                     "param_files",
                     "param_values",
                     "processes",
@@ -445,8 +504,9 @@ def get_semantic_checks(
     elif entity_type == "module":
         return (
             _format_version_semantics,
+            _port_name_semantics,
             _variant_forbidden_root_fields_semantics(
-                forbidden_fields=("instances", "inputs", "outputs", "connections"),
+                forbidden_fields=("instances", "subscribers", "publishers", "servers", "clients", "connections"),
                 message_prefix="Variant rule",
             ),
         )
@@ -458,6 +518,7 @@ def get_semantic_checks(
     elif entity_type == "system":
         return (
             _format_version_semantics,
+            _system_root_key_semantics,
             _system_compute_unit_semantics,
             _system_communication_domain_semantics,
             _system_domain_bridge_semantics,
@@ -472,7 +533,9 @@ def get_semantic_checks(
                     "components",
                     "connections",
                     "node_groups",
+                    "remaps",
                     "global_parameters",
+                    "debug_level",
                     "arguments",
                     "variables",
                     "variable_files",

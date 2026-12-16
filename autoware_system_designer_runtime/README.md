@@ -41,6 +41,10 @@ deploy variant named by `--deploy`, read from the `deployment.json` beside
 `system_structure/`; `--arg NAME=VALUE` binds or overrides one argument directly.
 A system that declares no arguments needs neither.
 
+The file is read through `structure.load_structure`, which checks its `schema_version`: a file of
+another major version is refused with both versions named, a newer minor version is read with a
+warning. A node instance is launched when its `launched` flag is true.
+
 The structure of a subsystem launches alone: its launch arguments take their defaults unless
 bound by `--arg`, and the launching side its launch file expects is added from the
 `subsystem` record of `deployment.json`, a container per `external` node group and a
@@ -259,6 +263,7 @@ log base, the manifest, the member directory name and the tail of a member file.
 | `replay.py`                           | CLI entry point (`autoware-system-designer-replay`), see [Deterministic replay](#deterministic-replay)  |
 | `replay_record.py`                    | Files of a replay run and the topics of a bag, for other tools (no ROS import with a bag metadata file) |
 | `export_tree.py`                      | Layout of an export tree: manifest, system structure paths (no ROS import)                              |
+| `structure.py`                        | Reader of the system structure: version check, path expansion, launched nodes (no ROS import)           |
 | `records.py`                          | Layout of the measurement records (no ROS import)                                                       |
 | `rates_record.py`                     | Rates record of a run: writer, reader, rates between two samples (no ROS import)                        |
 | `run_log.py`                          | Layout of a run's log directory: log base, manifest, member directory, file tail (no ROS import)        |
@@ -318,14 +323,13 @@ For programmatic use:
 
 ```python
 import asyncio
-import json
 from autoware_system_designer_runtime import (
     populate_builder, ActorConfig, ensure_output_dir,
 )
+from autoware_system_designer_runtime.structure import load_structure
 
 async def main():
-    with open("system_structure/MySystem.json") as f:
-        data = json.load(f)
+    data = load_structure("system_structure/MySystem.json")
 
     config = ActorConfig(
         respawn_enabled=True,

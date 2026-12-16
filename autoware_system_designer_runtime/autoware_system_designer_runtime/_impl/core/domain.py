@@ -19,6 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, MutableMapping, Optional
 
+from ...structure import launched_nodes
+
 
 @dataclass(frozen=True)
 class LaunchDomain:
@@ -32,6 +34,8 @@ def unit_domains(structure: Mapping[str, Any]) -> dict[str, LaunchDomain]:
     """Communication domain of each compute unit that is in one, by unit name."""
     metadata = structure.get("metadata")
     units = metadata.get("compute_units") if isinstance(metadata, Mapping) else None
+    declared = metadata.get("communication_domains") if isinstance(metadata, Mapping) else None
+    ids = {domain.get("name"): domain.get("id") for domain in declared or [] if isinstance(domain, Mapping)}
     domains: dict[str, LaunchDomain] = {}
     for unit in units if isinstance(units, list) else []:
         if not isinstance(unit, Mapping) or not isinstance(unit.get("name"), str):
@@ -39,18 +43,10 @@ def unit_domains(structure: Mapping[str, Any]) -> dict[str, LaunchDomain]:
         name = unit.get("communication_domain")
         if not isinstance(name, str):
             continue
-        domain_id = unit.get("domain_id")
+        domain_id = ids.get(name)
         valid = isinstance(domain_id, int) and not isinstance(domain_id, bool)
         domains[unit["name"]] = LaunchDomain(name, domain_id if valid else None)
     return domains
-
-
-def _launched_units(entity: Mapping[str, Any], units: set[str]) -> set[str]:
-    if entity.get("entity_type") == "node" and entity.get("launcher"):
-        units.add(entity.get("compute_unit") or "")
-    for child in entity.get("children", []):
-        _launched_units(child, units)
-    return units
 
 
 def launch_domain(structure: Mapping[str, Any], ecu: Optional[str]) -> LaunchDomain:
@@ -62,7 +58,11 @@ def launch_domain(structure: Mapping[str, Any], ecu: Optional[str]) -> LaunchDom
     declared = unit_domains(structure)
     if not declared:
         return LaunchDomain()
-    units = {ecu} if ecu is not None else _launched_units(structure.get("data") or {}, set())
+    units = (
+        {ecu}
+        if ecu is not None
+        else {node.get("compute_unit") or "" for node in launched_nodes(structure.get("data") or {})}
+    )
     domains = {unit: declared.get(unit, LaunchDomain()) for unit in sorted(units)}
     if len(set(domains.values())) > 1:
         listing = ", ".join(f"{unit or '(no unit)'}={domain.name or 'none'}" for unit, domain in domains.items())

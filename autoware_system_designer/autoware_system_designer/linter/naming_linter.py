@@ -98,27 +98,6 @@ class NamingLinter:
         # Check variant override/remove names
         self._lint_variant_names(config, result)
 
-        # Check port names (for nodes)
-        if "inputs" in config and isinstance(config["inputs"], list):
-            for idx, input_port in enumerate(config["inputs"]):
-                if isinstance(input_port, dict) and "name" in input_port:
-                    port_name = input_port["name"]
-                    if not self._is_snake_case(port_name):
-                        result.add_error(
-                            f"Input port name '{port_name}' should be in snake_case format "
-                            f"(e.g., 'pointcloud', 'vector_map')"
-                        )
-
-        if "outputs" in config and isinstance(config["outputs"], list):
-            for idx, output_port in enumerate(config["outputs"]):
-                if isinstance(output_port, dict) and "name" in output_port:
-                    port_name = output_port["name"]
-                    if not self._is_snake_case(port_name):
-                        result.add_error(
-                            f"Output port name '{port_name}' should be in snake_case format "
-                            f"(e.g., 'objects', 'detected_objects')"
-                        )
-
     @staticmethod
     def _is_pascal_case(name: str) -> bool:
         """Check if a string is in PascalCase format.

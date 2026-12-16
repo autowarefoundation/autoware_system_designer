@@ -212,7 +212,7 @@ def test_input_also_published_inside_the_scope_is_flagged():
 
 
 def test_client_without_server_in_scope_fails_until_accepted():
-    client = {"name": "ask", "msg_type": "std_srvs/srv/Trigger", "topic": ["ask"], "role": "client"}
+    client = {"name": "ask", "message_type": "std_srvs/srv/Trigger", "topic": "/ask", "role": "client"}
     design = system([node("/mod/a", in_ports=[client])])
     boundary = boundary_of(design, "/mod")
     info = info_from_metadata(bag({}), "bag")

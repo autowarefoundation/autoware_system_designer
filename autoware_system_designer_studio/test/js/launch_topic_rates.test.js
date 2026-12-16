@@ -27,8 +27,8 @@ const launch = global.window.SD.activities.launch.topicModel;
 function port(topic, eventId, triggers = [], rates = {}) {
   return {
     name: topic,
-    msg_type: "std_msgs/msg/String",
-    topic: topic.split("/").filter(Boolean),
+    message_type: "std_msgs/msg/String",
+    topic,
     event: {
       unique_id: eventId,
       trigger_ids: triggers,
@@ -57,7 +57,7 @@ function node(
 const ENTITIES = [
   node("/sensing/lidar/driver", {
     outs: [port("/sensing/lidar/points", "d.out", ["d.tick"])],
-    events: [{ unique_id: "d.tick", type: "periodic", frequency: 10 }],
+    events: [{ unique_id: "d.tick", type: "periodic", frequency_hz: 10 }],
   }),
   node("/perception/detector", {
     ins: [port("/sensing/lidar/points", "p.in")],
@@ -65,22 +65,22 @@ const ENTITIES = [
     events: [{ unique_id: "p.run", type: "on_input" }],
   }),
   node("/map", {
-    outs: [port("/map/vector_map", "m.out", ["m.once"], { frequency: 0 })],
+    outs: [port("/map/vector_map", "m.out", ["m.once"], { frequency_hz: 0 })],
     events: [{ unique_id: "m.once", type: "once" }],
   }),
   node("/control", {
     outs: [
       port("/control/cmd", "c.out", ["c.run"], {
-        frequency: 10,
-        warn_rate: 3.3,
-        error_rate: 2,
+        frequency_hz: 10,
+        warn_rate_hz: 3.3,
+        error_rate_hz: 2,
       }),
     ],
     events: [{ unique_id: "c.run", type: "on_input" }],
   }),
   node("/perception/filter", {
     outs: [port("/perception/filtered", "f.out", ["f.tick"])],
-    events: [{ unique_id: "f.tick", type: "periodic", frequency: 10 }],
+    events: [{ unique_id: "f.tick", type: "periodic", frequency_hz: 10 }],
     intra: true,
   }),
   node("/planning/planner", {
@@ -188,7 +188,9 @@ test("a topic of several publishers compares each with its own declared rate", (
   const sources = ["/a", "/b", "/c"].map((path, index) =>
     node(path, {
       outs: [port("/diagnostics", `${path}.out`, [`${path}.tick`])],
-      events: [{ unique_id: `${path}.tick`, type: "periodic", frequency: 10 }],
+      events: [
+        { unique_id: `${path}.tick`, type: "periodic", frequency_hz: 10 },
+      ],
     }),
   );
   const design = launch.designTopics(sources);
@@ -486,13 +488,13 @@ test("a selected topic marks its publishers' interfaces by direction", () => {
   assert.equal(launch.flowMarks(rows, new Set()).size, 0);
 });
 
-test("services are told from topics by the port role, else by the type", () => {
+test("services are told from topics by the port role", () => {
   const srv = (name, role) => ({
     name,
-    msg_type: "std_srvs/srv/Trigger",
-    topic: name.split("/").filter(Boolean),
+    message_type: "std_srvs/srv/Trigger",
+    topic: name,
     event: { unique_id: `${name}.${role}`, trigger_ids: [], action_ids: [] },
-    ...(role ? { role } : {}),
+    role,
   });
   const entities = [
     node("/map/loader", {
@@ -501,11 +503,10 @@ test("services are told from topics by the port role, else by the type", () => {
     node("/planning/planner", {
       ins: [srv("/map/get_map", "client"), port("/map/vector_map", "p.in")],
     }),
-    // An export without roles: the type tells.
-    node("/old", { outs: [srv("/old/reset")] }),
+    node("/system/operator", { outs: [srv("/system/reset", "server")] }),
   ];
   assert.equal(
-    launch.isService({ msg_type: "a/srv/B", role: "publisher" }),
+    launch.isService({ message_type: "a/srv/B", role: "publisher" }),
     false,
   );
   const rows = launch.topicRows(launch.designTopics(entities), new Map());
@@ -520,7 +521,7 @@ test("services are told from topics by the port role, else by the type", () => {
     ],
     [true, "service", ["/map/loader"], ["/planning/planner"]],
   );
-  assert.equal(byTopic.get("/old/reset").service, true);
+  assert.equal(byTopic.get("/system/reset").service, true);
   assert.equal(byTopic.get("/map/vector_map").service, false);
 
   // The services sit in their own group, after the namespaces.
@@ -536,7 +537,7 @@ test("services are told from topics by the port role, else by the type", () => {
     ]),
     [
       ["/map", ["/map/get_map"]],
-      ["/old", ["/old/reset"]],
+      ["/system", ["/system/reset"]],
     ],
   );
 

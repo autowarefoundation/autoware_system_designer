@@ -19,6 +19,7 @@ from typing import ClassVar, List, Optional
 from autoware_system_designer.common.exceptions import DeploymentError, ValidationError
 from autoware_system_designer.common.naming import generate_unique_id
 from autoware_system_designer.common.source_location import SourceLocation, format_source
+from autoware_system_designer.model.domain import PORT_ROLES, SOURCE_ROLES
 from autoware_system_designer.model.ports import InPort, OutPort, Port
 
 
@@ -32,14 +33,13 @@ class ConnectionType(int, Enum):
 @dataclass(init=False, eq=False, repr=False)
 class Link:
     # Link is a connection between two ports
-    msg_type: Optional[str] = None
+    msg_type: Optional[str] = field(default=None, metadata={"exclude": True})
     # from-port and to-port connection; exported boundary-relative by the serializer
     from_port: Optional[Port] = field(default=None, metadata={"exclude": True})
     to_port: Optional[Port] = field(default=None, metadata={"exclude": True})
     namespace: List[str] = field(default_factory=list, metadata={"exclude": True})
-    connection_type: ConnectionType = ConnectionType.UNDEFINED
 
-    __serde_computed__: ClassVar[tuple] = (("unique_id", "unique_id"), ("topic", "topic"))
+    __serde_computed__: ClassVar[tuple] = (("unique_id", "unique_id"),)
 
     def __init__(
         self,
@@ -47,13 +47,11 @@ class Link:
         from_port: Port,
         to_port: Port,
         namespace: Optional[List[str]] = None,
-        connection_type: ConnectionType = ConnectionType.UNDEFINED,
     ):
         self.msg_type = msg_type
         self.from_port = from_port
         self.to_port = to_port
         self.namespace = [] if namespace is None else namespace
-        self.connection_type = connection_type
         self._check_connection()
 
     @property
@@ -122,7 +120,8 @@ class Link:
             # set the trigger event of the node to-ports
             for to_port_ref in to_port_ref_list:
                 for server_port in to_port_ref.servers:
-                    to_port_ref.event.add_trigger_event(server_port.event)
+                    if to_port_ref.event is not None and server_port.event is not None:
+                        to_port_ref.event.add_trigger_event(server_port.event)
 
         # case 2: from internal output to external output
         elif is_from_port_internal and not is_to_port_internal:
@@ -212,7 +211,7 @@ class Connection:
             for char in self.WILDCARDS
         )
 
-    PORT_TYPES: ClassVar[tuple] = ("publisher", "subscriber", "server", "client")
+    PORT_TYPES: ClassVar[tuple] = PORT_ROLES
     WILDCARDS: ClassVar[str] = "*^+"
 
     @staticmethod
@@ -234,7 +233,7 @@ class Connection:
     @staticmethod
     def _is_output_port_type(port_type: str) -> bool:
         """Check if port type is an output type (publisher or server)."""
-        return port_type in ["publisher", "server"]
+        return port_type in SOURCE_ROLES
 
     @staticmethod
     def _determine_connection_type(

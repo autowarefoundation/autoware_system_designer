@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from ...run_log import member_dir_name
+from ...structure import is_launched
 from ..core.config import ActorConfig
 from ..core.coordinator import Coordinator, CoordinatorBuilder, _MemberEntry
 from ..core.regular_actor import NodeSpec
@@ -49,7 +50,7 @@ def collect_nodes(entity: Mapping[str, Any], *, ecu: Optional[str] = None) -> li
 
 
 def _collect(entity: Mapping[str, Any], out: list[dict[str, Any]], ecu: Optional[str]) -> None:
-    if entity.get("entity_type") == "node" and entity.get("launcher"):
+    if is_launched(entity):
         if ecu is None or entity.get("compute_unit") == ecu:
             out.append(
                 {
@@ -58,7 +59,7 @@ def _collect(entity: Mapping[str, Any], out: list[dict[str, Any]], ecu: Optional
                     "path": entity.get("path", ""),
                     "launcher": entity["launcher"],
                     "parameters": entity.get("parameters", []),
-                    "parameter_files_all": entity.get("parameter_files_all", []),
+                    "parameter_files": entity.get("parameter_files", []),
                 }
             )
     for child in entity.get("children", []):
@@ -174,11 +175,6 @@ def populate_builder(
             entry = builder.add_node(spec)
             target_fqn = node_fqn(name, n.get("namespace"))
             container_entries[target_fqn] = entry
-            if "container_components" not in n["launcher"]:
-                logger.warning(
-                    "container %r lists no container_components; the system structure predates schema 1.5",
-                    target_fqn,
-                )
             container_components[target_fqn] = [
                 container_component_spec(c, target_fqn)
                 for c in n["launcher"].get("container_components", [])

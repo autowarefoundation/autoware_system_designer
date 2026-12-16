@@ -52,9 +52,8 @@ def container_components_for(container_name: str) -> List[Dict[str, str]]:
 class LaunchManager:
     """Manages launch configuration for a node instance.
 
-    Holds canonical launch config in a single LaunchConfig (runtime) object.
-    Used for launcher generation and serialization instead of parsing
-    instance.configuration.launch. Handles launch_override via apply_override().
+    Holds canonical launch config in a single LaunchConfig (runtime) object,
+    the source of launcher generation and serialization.
     """
 
     def __init__(self, *, launch_config: LaunchConfig):

@@ -28,7 +28,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 COMBINATORS = ("all", "any", "not")
 SCOPE_ATOMS = ("within", "outputs_of", "inputs_of")
-SCOPE_KINDS = ("namespace", "component")
+SCOPE_KINDS = ("namespace", "instance")
 SIGNATURE_KEYS = ("entity", "package", "port")
 ATOMS = ("topic", "message_type", "signature", "publisher", *SCOPE_ATOMS, "domain", "compute_unit")
 
@@ -257,7 +257,7 @@ def _atom_matches(atom: Selector, record: TopicRecord, domain: Optional[str]) ->
         return getattr(record, kind) in value
     if kind in SCOPE_ATOMS:
         ((scope, text),) = value.items()
-        if scope == "component":
+        if scope == "instance":
             return any(glob_match(text, ref, ".") for ref in getattr(record, kind))
         published_inside = _inside(record.node, text)
         if kind == "within":

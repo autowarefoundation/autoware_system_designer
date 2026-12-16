@@ -27,27 +27,36 @@ VARIABLE = "DOMAIN_VARIABLE"
 
 
 def _node(name, unit):
-    return {"entity_type": "node", "name": name, "compute_unit": unit, "launcher": {"launch_state": "single_node"}}
-
-
-def _structure(units, nodes):
     return {
-        "metadata": {"compute_units": units},
+        "entity_type": "node",
+        "launched": True,
+        "name": name,
+        "compute_unit": unit,
+        "launcher": {"launch_state": "single_node"},
+    }
+
+
+def _structure(units, nodes, domains=None):
+    return {
+        "metadata": {"compute_units": units, "communication_domains": DOMAINS if domains is None else domains},
         "data": {"entity_type": "system", "children": [{"entity_type": "module", "children": nodes}]},
     }
 
 
+DOMAINS = [{"name": "main", "id": 1}, {"name": "mrm", "id": 3}, {"name": "free"}]
 UNITS = [
-    {"name": "main", "communication_domain": "main", "domain_id": 1},
-    {"name": "mrm_ecu", "communication_domain": "mrm", "domain_id": 3},
-    {"name": "perception", "communication_domain": "main", "domain_id": 1},
+    {"name": "main", "communication_domain": "main"},
+    {"name": "mrm_ecu", "communication_domain": "mrm"},
+    {"name": "perception", "communication_domain": "main"},
     {"name": "logging"},
     {"name": "tools", "communication_domain": "free"},
 ]
 
 
 def test_unit_domains_skip_units_in_none_and_identifiers_that_are_no_integer():
-    structure = _structure([*UNITS, {"name": "odd", "communication_domain": "odd", "domain_id": True}], [])
+    structure = _structure(
+        [*UNITS, {"name": "odd", "communication_domain": "odd"}], [], [*DOMAINS, {"name": "odd", "id": True}]
+    )
     assert unit_domains(structure) == {
         "main": LaunchDomain("main", 1),
         "mrm_ecu": LaunchDomain("mrm", 3),

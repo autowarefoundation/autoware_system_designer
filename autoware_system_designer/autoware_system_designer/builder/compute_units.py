@@ -36,16 +36,18 @@ def compute_unit_names(system_config: SystemConfig) -> List[str]:
     return [unit.name for unit in system_config.compute_units or []]
 
 
-def compute_unit_records(system_config: SystemConfig) -> List[Dict[str, Any]]:
-    """Export records of the declared units, each in its domain or the default one; a unit in a domain with an
-    identifier carries it as ``domain_id``."""
+def compute_unit_records(system_config: SystemConfig, *, with_domain_id: bool = True) -> List[Dict[str, Any]]:
+    """Export records of the declared units, each in its domain or the default one.
+
+    With *with_domain_id*, a unit in a domain with an identifier carries it as ``domain_id``.
+    """
     ids = {domain.name: domain.id for domain in system_config.communication_domains or []}
     default = default_communication_domain(system_config)
     records = []
     for unit in system_config.compute_units or []:
         domain = unit.communication_domain or default
         record = serde.dump(dataclasses.replace(unit, communication_domain=domain))
-        if ids.get(domain) is not None:
+        if with_domain_id and ids.get(domain) is not None:
             record["domain_id"] = ids[domain]
         records.append(record)
     return records
@@ -58,6 +60,11 @@ def deployment_compute_unit_records(mode_configs: Iterable[SystemConfig]) -> Lis
         for record in compute_unit_records(mode_config):
             records.setdefault(record["name"], record)
     return list(records.values())
+
+
+def communication_domain_records(system_config: SystemConfig) -> List[Dict[str, Any]]:
+    """Export records of the declared communication domains."""
+    return [serde.dump(domain) for domain in system_config.communication_domains or []]
 
 
 def raise_first_issue(system_config: SystemConfig, issues: List[SchemaIssue]) -> None:

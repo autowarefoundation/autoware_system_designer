@@ -188,7 +188,7 @@ def _parse_instance(reader: _Reader, data: Dict[str, Any]) -> Dict[str, Any]:
     if "parameter_sets" in item and "parameter_set" in item:
         source = source_from_source_map(reader.source_map, reader.file_path, f"{yaml_path}/parameter_set")
         logger.warning(
-            f"Subsystem {reader.file_path.name}: 'instance' gives 'parameter_sets' and its older name "
+            f"Subsystem {reader.file_path.name}: 'instance' gives both 'parameter_sets' and "
             f"'parameter_set'; 'parameter_set' is ignored{format_source(source)}"
         )
         item = {key: value for key, value in item.items() if key != "parameter_set"}

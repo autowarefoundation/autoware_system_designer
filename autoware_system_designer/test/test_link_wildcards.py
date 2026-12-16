@@ -80,11 +80,6 @@ def test_filter_candidates_by_side():
     assert LinkManager._filter_candidates(ports, "subscriber", external=False) == {}
 
 
-def test_filter_candidates_keeps_roleless_ports():
-    ports = {"a.status": _info("status", None)}
-    assert set(LinkManager._filter_candidates(ports, "publisher", external=False)) == {"a.status"}
-
-
 # ---------------------------------------------------------------------------
 # Wildcard pairing over filtered candidates
 # ---------------------------------------------------------------------------

@@ -77,7 +77,7 @@ class ReplayMiddleware:
     def parameter_entries(self) -> list[dict[str, Any]]:
         """The node parameters as parameter entries of a system structure."""
         return [
-            {"name": name, "value": value, "type": _PARAMETER_TYPES[type(value)], "parameter_type": "MODE"}
+            {"name": name, "value": value, "type": _PARAMETER_TYPES[type(value)], "parameter_type": "mode"}
             for name, value in self.node_parameters.items()
         ]
 

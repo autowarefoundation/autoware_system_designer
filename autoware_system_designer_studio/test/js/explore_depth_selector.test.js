@@ -88,7 +88,7 @@ test("a direct node is unlinked when no link joins its ports", () => {
   const module = { name: "m", in_ports: [port(4)], children: [{}] };
   const root = {
     children: [linked, alone, portless, module],
-    links: [{ from_port: port(2), to_port: port(9) }],
+    links: [{ from_port_id: 2, to_port_id: 9 }],
   };
   assert.deepEqual(unlinkedNodes(root), [alone, portless]);
   assert.deepEqual(unlinkedNodes({}), []);

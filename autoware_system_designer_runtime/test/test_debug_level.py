@@ -22,6 +22,7 @@ from autoware_system_designer_runtime.debug_level import apply_debug_level, laun
 
 def _node(path, launcher=None, **fields):
     node = {"entity_type": "node", "path": path, "name": path.rsplit("/", 1)[-1], **fields}
+    node["launched"] = launcher is not None
     if launcher is not None:
         node["launcher"] = launcher
     return node
@@ -54,7 +55,7 @@ STRUCTURE = {
                         "name": "publish_markers",
                         "value": True,
                         "type": "bool",
-                        "parameter_type": "DEFAULT",
+                        "parameter_type": "default",
                         "debug_switch": {"off": False, "local": False, "full": True},
                     }
                 ],
@@ -119,6 +120,7 @@ def test_off_launches_no_debug_node_nor_a_container_of_debug_nodes_only(export, 
     nodes = _nodes(data)
 
     assert "launcher" not in nodes["/viz"] and "launcher" not in nodes["/viz_container"]
+    assert nodes["/viz"]["launched"] is False and nodes["/planner"]["launched"] is True
     assert "launcher" in nodes["/planner"] and nodes["/planner"]["parameters"][0]["value"] is False
 
 

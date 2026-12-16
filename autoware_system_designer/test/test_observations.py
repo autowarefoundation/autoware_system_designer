@@ -149,10 +149,10 @@ def test_namespace_scopes_derive_from_the_graph():
     assert _topics({"inputs_of": {"namespace": "/perception/tracker"}}) == ["/perception/objects"]
 
 
-def test_component_scopes_follow_the_declared_ports():
-    assert _topics({"outputs_of": {"component": "perception"}}) == ["/perception/tracks"]
-    assert _topics({"inputs_of": {"component": "perception.*"}}) == ["/perception/objects", "/sub/lidar/points"]
-    assert _topics({"within": {"component": "perception.detector"}}) == ["/perception/objects"]
+def test_instance_scopes_follow_the_declared_ports():
+    assert _topics({"outputs_of": {"instance": "perception"}}) == ["/perception/tracks"]
+    assert _topics({"inputs_of": {"instance": "perception.*"}}) == ["/perception/objects", "/sub/lidar/points"]
+    assert _topics({"within": {"instance": "perception.detector"}}) == ["/perception/objects"]
 
 
 def test_unmatched_atoms_outside_not_are_reported():
@@ -224,7 +224,7 @@ def run(tmp_path_factory):
 def test_multiple_observer_receives_the_selected_topics_and_their_types(run):
     recorder = _observations(run, "default")["/logging/recorder"]
     assert recorder["parameter_set"] == "Logging.parameter_set"
-    assert recorder["priority"] == "OVERRIDE"
+    assert recorder["parameter_type"] == "override"
     # The objects stay inside perception, and the debug image is no output: no node outside reads it.
     assert recorder["topics"] == [
         {
@@ -242,7 +242,7 @@ def test_observation_inputs_are_linked_and_take_no_remap(run):
     nodes = _nodes(run.structure("default")["data"])
     (port,) = nodes["/logging/recorder"]["in_ports"]
     assert port["observed"] is True
-    assert port["topic"] == ["perception", "tracks"]
+    assert port["topic"] == "/perception/tracks"
     assert nodes["/logging/recorder"]["launcher"]["ports"] == []
     tracks = next(p for p in nodes["/perception/tracker"]["out_ports"] if p["name"] == "tracks")
     assert port["unique_id"] in tracks["connected_ids"]
@@ -269,7 +269,7 @@ def test_observer_across_a_bridge_takes_the_far_side_name(run):
 def test_mode_set_replaces_the_selection_of_a_component_set(run):
     recorder = _observations(run, "replay")["/logging/recorder"]
     assert recorder["parameter_set"] == "Replay.parameter_set"
-    assert recorder["priority"] == "MODE"
+    assert recorder["parameter_type"] == "mode"
     assert [topic["topic"] for topic in recorder["topics"]] == ["/sub/lidar/points"]
     node = _nodes(run.structure("replay")["data"])["/logging/recorder"]
     assert _values(node)["record.topics"] == ["/sub/lidar/points"]
@@ -562,7 +562,7 @@ def test_selection_explain_reads_the_default_mode_of_the_deployment(tmp_path):
 def test_selection_explain(run, capsys):
     assert selection_main(["explain", str(run.exports_dir), "/logging/recorder", "--mode", "replay"]) == 0
     out = capsys.readouterr().out
-    assert "selection: Replay.parameter_set at priority MODE" in out
+    assert "selection: Replay.parameter_set at priority mode" in out
     assert "/sub/lidar/points [sensor_msgs/msg/PointCloud2]" in out
     assert "published by /lidar/output/points" in out
     assert selection_main(["explain", str(run.exports_dir)]) == 0

@@ -10,21 +10,17 @@
             "action_ids": [
               "id_11899dc5d83f2896"
             ],
-            "error_rate": null,
-            "expected_latency_ms": null,
-            "frequency": null,
             "latch_ids": [],
             "name": "publish",
             "process_event": true,
             "read_ids": [],
-            "timeout": null,
             "trigger_ids": [],
             "type": "or",
-            "unique_id": "id_608583f5023b734e",
-            "warn_rate": null
+            "unique_id": "id_608583f5023b734e"
           }
         ],
         "in_ports": [],
+        "launched": true,
         "launcher": {
           "args": "",
           "executable": "talker_node",
@@ -36,19 +32,19 @@
           "param_values": [
             {
               "name": "rate_hz",
-              "parameter_type": "DEFAULT",
+              "parameter_type": "default",
               "type": "double",
               "value": 10.0
             },
             {
               "name": "verbose",
-              "parameter_type": "DEFAULT",
+              "parameter_type": "default",
               "type": "bool",
               "value": false
             },
             {
               "name": "tiny_gain",
-              "parameter_type": "DEFAULT",
+              "parameter_type": "default",
               "type": "double",
               "value": 1e-05
             }
@@ -69,88 +65,63 @@
             "connected_ids": [],
             "event": {
               "action_ids": [],
-              "error_rate": null,
-              "expected_latency_ms": null,
-              "frequency": null,
               "latch_ids": [],
               "name": "output_status",
               "process_event": false,
               "read_ids": [],
-              "timeout": null,
               "trigger_ids": [
                 "id_608583f5023b734e"
               ],
               "type": "to_output",
-              "unique_id": "id_11899dc5d83f2896",
-              "warn_rate": null
+              "unique_id": "id_11899dc5d83f2896"
             },
             "is_global": false,
-            "is_outward": true,
             "is_remapped": false,
-            "msg_type": "std_msgs/msg/String",
+            "message_type": "std_msgs/msg/String",
             "name": "status",
-            "namespace": [
-              "talker"
-            ],
             "port_path": "/talker/output/status",
             "remap_target": "~/output/status",
             "role": "publisher",
-            "topic": [
-              "talker",
-              "status"
-            ],
+            "topic": "/talker/status",
             "unique_id": "id_11899dc5d83f2896"
           }
         ],
         "package": "fleet_pkg",
-        "parameter_files_all": [
+        "parameter_files": [
           {
             "allow_substs": true,
-            "is_override": false,
             "name": "talker_param_path",
-            "parameter_type": "DEFAULT_FILE",
+            "parameter_type": "default_file",
             "path": "config/talker.param.yaml",
             "source": {
-              "column": 5,
-              "file_path": "${workspace_root}/ws/fleet_pkg/Talker.node.yaml",
-              "line": 26,
-              "yaml_path": "/param_files/0"
+              "line": 26
             }
           }
         ],
         "parameters": [
           {
             "name": "rate_hz",
-            "parameter_type": "DEFAULT",
+            "parameter_type": "default",
             "source": {
-              "column": 5,
-              "file_path": "${workspace_root}/ws/fleet_pkg/Talker.node.yaml",
-              "line": 31,
-              "yaml_path": "/param_values/0"
+              "line": 31
             },
             "type": "double",
             "value": 10.0
           },
           {
             "name": "verbose",
-            "parameter_type": "DEFAULT",
+            "parameter_type": "default",
             "source": {
-              "column": 5,
-              "file_path": "${workspace_root}/ws/fleet_pkg/Talker.node.yaml",
-              "line": 34,
-              "yaml_path": "/param_values/1"
+              "line": 34
             },
             "type": "bool",
             "value": false
           },
           {
             "name": "tiny_gain",
-            "parameter_type": "DEFAULT",
+            "parameter_type": "default",
             "source": {
-              "column": 5,
-              "file_path": "${workspace_root}/ws/fleet_pkg/Talker.node.yaml",
-              "line": 37,
-              "yaml_path": "/param_values/2"
+              "line": 37
             },
             "type": "double",
             "value": 1e-05
@@ -175,10 +146,11 @@
     "unique_id": "id_979ceb833748df4e"
   },
   "metadata": {
+    "communication_domains": [],
     "compute_units": [],
     "debug_level": "full",
     "mode": "default",
     "system_name": "Fleet"
   },
-  "schema_version": "1.7"
+  "schema_version": "2.0"
 }

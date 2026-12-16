@@ -32,7 +32,7 @@ class Header:
 def test_the_package_file_gives_the_replay_settings():
     middleware = replay_middleware()
     assert middleware.parameter_entries() == [
-        {"name": "use_sim_time", "value": True, "type": "bool", "parameter_type": "MODE"}
+        {"name": "use_sim_time", "value": True, "type": "bool", "parameter_type": "mode"}
     ]
     assert middleware.launcher == {"use_intra_process_comms": False}
     assert middleware.isolation({"ROS_DISTRO": "humble"}) == {"ROS_LOCALHOST_ONLY": "1"}

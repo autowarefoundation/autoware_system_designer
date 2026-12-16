@@ -26,7 +26,7 @@ import logging
 import posixpath
 from typing import Any, Iterable, Mapping
 
-from ..measure.node_graph import walk_entities
+from ...structure import launched_nodes
 from ..replay.scope import add_external_containers
 from .common.substitutions import bind_variables, unresolved_var_names
 from .launchers.launch_file import GLOBAL_PARAMETER_LOADER_PACKAGE as GLOBAL_PARAMETER_LOADER
@@ -52,7 +52,7 @@ def add_launching_side(data: dict[str, Any], record: Mapping[str, Any], argument
     missing = unresolved_var_names(bound)
     if missing:
         raise ValueError(f"unbound launch argument(s) of the subsystem's launching side: {', '.join(sorted(missing))}")
-    for entity in _launched_nodes(data):
+    for entity in launched_nodes(data):
         target = entity["launcher"].get("container_target")
         if isinstance(target, str):
             entity["launcher"]["container_target"] = bind_variables(target, arguments)
@@ -69,7 +69,7 @@ def add_system_launches(data: dict[str, Any], launches: Iterable[Mapping[str, An
     needs the ``vehicle_model`` argument.
     """
     unit = _compute_unit(data)
-    paths = {str(entity.get("path") or "") for entity in _launched_nodes(data)}
+    paths = {str(entity.get("path") or "") for entity in launched_nodes(data)}
     for launch in launches:
         package = str(launch.get("package") or "")
         file = str(launch.get("file") or "")
@@ -91,12 +91,13 @@ def add_system_launches(data: dict[str, Any], launches: Iterable[Mapping[str, An
                 "name": name,
                 "unique_id": f"{_SYSTEM_LAUNCH_ID}{package}/{file}",
                 "entity_type": "node",
+                "launched": True,
                 "namespace": "/",
                 "path": f"/{name}",
                 "compute_unit": unit,
                 "children": [],
                 "parameters": [
-                    {"name": key, "value": value, "type": "string", "parameter_type": "DEFAULT"}
+                    {"name": key, "value": value, "type": "string", "parameter_type": "default"}
                     for key, value in arguments.items()
                 ],
                 "launcher": {
@@ -114,15 +115,9 @@ def add_system_launches(data: dict[str, Any], launches: Iterable[Mapping[str, An
         )
 
 
-def _launched_nodes(data: Mapping[str, Any]) -> Iterable[Mapping[str, Any]]:
-    for entity in walk_entities(data):
-        if entity.get("entity_type") == "node" and entity.get("launcher"):
-            yield entity
-
-
 def _compute_unit(data: Mapping[str, Any]) -> str:
     """Compute unit of the subsystem: the one its launched nodes carry."""
-    for entity in _launched_nodes(data):
+    for entity in launched_nodes(data):
         if entity.get("compute_unit"):
             return str(entity["compute_unit"])
     return ""
@@ -130,7 +125,7 @@ def _compute_unit(data: Mapping[str, Any]) -> str:
 
 def _set_sim_time(data: Mapping[str, Any], value: Any) -> None:
     """Sets ``use_sim_time`` on the nodes and launch files of the instance that set none."""
-    for entity in _launched_nodes(data):
+    for entity in launched_nodes(data):
         if entity["launcher"].get("launch_state") == "node_container":
             continue
         if str(entity.get("unique_id") or "").startswith(_SYSTEM_LAUNCH_ID):
@@ -138,7 +133,7 @@ def _set_sim_time(data: Mapping[str, Any], value: Any) -> None:
         parameters = entity.setdefault("parameters", [])
         if any(p.get("name") == SIM_TIME for p in parameters):
             continue
-        parameters.append({"name": SIM_TIME, "value": value, "type": "bool", "parameter_type": "GLOBAL"})
+        parameters.append({"name": SIM_TIME, "value": value, "type": "bool", "parameter_type": "global"})
 
 
 def _launch_name(file: str) -> str:

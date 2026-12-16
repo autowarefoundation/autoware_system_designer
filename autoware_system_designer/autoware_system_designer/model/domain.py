@@ -33,15 +33,32 @@ class ParameterType(Enum):
     MODE = 6  # Mode specific parameter (highest priority)
 
 
+# Roles of a port. A publisher owns the name of its topic and a server the name of its service: the
+# source side of a connection. A subscriber and a client take the name: the target side.
+SOURCE_ROLES = ("publisher", "server")
+TARGET_ROLES = ("subscriber", "client")
+TOPIC_ROLES = ("publisher", "subscriber")
+SERVICE_ROLES = ("server", "client")
+PORT_ROLES = (*TOPIC_ROLES, *SERVICE_ROLES)
+
+# Namespace of the node-local name a port is remapped from when its design names none: that of its side.
+_REMAP_NAMESPACES = {"subscriber": "input", "publisher": "output", "server": "output", "client": "input"}
+
+
+def default_remap_target(role: str, name: str) -> str:
+    """Node-local name a port of *role* is remapped from when its design gives no `remap_target`."""
+    return f"~/{_REMAP_NAMESPACES[role]}/{name}"
+
+
 @dataclass
 class PortDefinition:
-    """Typed definition for a node or module input/output port."""
+    """Typed definition for a port of a node or module."""
 
     name: str
-    port_role: Optional[str]  # "subscriber" | "client" | "publisher" | "server"
+    port_role: str  # one of PORT_ROLES
     message_type: Optional[str] = None
     remap_target: Optional[str] = None
-    global_topic: Optional[str] = None  # global ROS topic override (was "global" key)
+    global_topic: Optional[str] = None  # global ROS topic override (the "global" key)
     topic: Optional[str] = None  # topic a subsystem interface port is bound to; absent from design files
     # Debug output (debug data) or debug input (reader of data for debugging).
     debug: bool = False
@@ -50,7 +67,7 @@ class PortDefinition:
     def from_dict(cls, d: dict) -> PortDefinition:
         return cls(
             name=d["name"],
-            port_role=d.get("port_role"),
+            port_role=d["port_role"],
             message_type=d.get("message_type"),
             remap_target=d.get("remap_target"),
             global_topic=d.get("global"),
@@ -63,7 +80,7 @@ class ParameterFileDefinition:
     """Typed definition for a parameter file reference."""
 
     name: str
-    path: str  # file path (was "value" or "default" key in YAML)
+    path: str  # file path
     # whether launch substitutions in the file content are performed
     allow_substs: bool = True
 

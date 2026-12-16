@@ -26,27 +26,16 @@
   };
 
   function resolveTopic(port) {
-    const topic = port.topic;
-    if (Array.isArray(topic)) {
-      const parts = topic
-        .filter(Boolean)
-        .map((part) => String(part).replace(/^\/+|\/+$/g, ""));
-      return parts.length ? `/${parts.join("/")}` : null;
-    }
-    if (typeof topic === "string" && topic)
-      return topic.startsWith("/") ? topic : `/${topic}`;
-    return null;
+    return port.topic || null;
   }
 
   function isTopicPort(port) {
-    const type = String(port.msg_type || "");
+    const type = String(port.message_type || "");
     return !type.includes("/srv/") && !type.includes("/action/");
   }
 
   function fqn(entity) {
-    const namespace = Array.isArray(entity.namespace)
-      ? entity.namespace.join("/")
-      : String(entity.namespace || "");
+    const namespace = String(entity.namespace || "");
     const parts = namespace.split("/").filter(Boolean);
     if (parts[parts.length - 1] === entity.name) parts.pop();
     return `/${[...parts, entity.name].join("/")}`;
@@ -57,8 +46,8 @@
   function nodes(root) {
     const list = [];
     const walk = (entity) => {
-      if (entity.entity_type === "node" && entity.launcher) {
-        const path = entity.path || fqn(entity);
+      if (entity.entity_type === "node" && entity.launched) {
+        const path = entity.path;
         const node = {
           path,
           // Path that names the node alone: a node placed at a module's own
@@ -80,13 +69,13 @@
           services: [],
         };
         [
-          ["in_ports", node.inputs, node.inputNames, "client"],
-          ["out_ports", node.outputs, node.outputNames, "server"],
-        ].forEach(([side, topics, names, fallbackRole]) => {
+          ["in_ports", node.inputs, node.inputNames],
+          ["out_ports", node.outputs, node.outputNames],
+        ].forEach(([side, topics, names]) => {
           (entity[side] || []).forEach((port) => {
             const name = resolveTopic(port);
             if (name === null) return;
-            const type = String(port.msg_type || "");
+            const type = String(port.message_type || "");
             if (isTopicPort(port)) {
               if (!topics.has(name)) {
                 topics.set(name, type);
@@ -94,10 +83,7 @@
               }
               return;
             }
-            const role = ["client", "server"].includes(port.role)
-              ? port.role
-              : fallbackRole;
-            node.services.push({ name, type, role });
+            node.services.push({ name, type, role: port.role });
           });
         });
         list.push(node);

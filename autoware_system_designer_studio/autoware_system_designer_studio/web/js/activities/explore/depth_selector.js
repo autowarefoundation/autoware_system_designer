@@ -72,8 +72,8 @@
   function unlinkedNodes(root) {
     const linked = new Set();
     (root?.links || []).forEach((link) => {
-      linked.add(String(link.from_port?.unique_id));
-      linked.add(String(link.to_port?.unique_id));
+      linked.add(String(link.from_port_id));
+      linked.add(String(link.to_port_id));
     });
     const observe = (instance) => {
       (instance?.in_ports || []).forEach((port) => {

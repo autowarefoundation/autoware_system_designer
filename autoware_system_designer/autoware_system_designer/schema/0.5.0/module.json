@@ -8,7 +8,8 @@
           "debug": {
             "type": "boolean",
             "description": "Debug instance: every node below it is a debug node"
-          }
+          },
+          "launch": null
         }
       }
     }

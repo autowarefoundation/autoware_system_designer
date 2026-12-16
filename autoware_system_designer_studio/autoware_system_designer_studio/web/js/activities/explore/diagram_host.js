@@ -41,10 +41,7 @@
   // Topic name of a selected port, "" for any other element.
   function topicOf(data, type) {
     if (type !== "Port") return "";
-    const topic = data?.topic;
-    const parts = Array.isArray(topic) ? topic : String(topic || "").split("/");
-    const name = parts.filter(Boolean).join("/");
-    return name ? `/${name}` : "";
+    return data?.topic || "";
   }
 
   // Node path -> peripherals it is a gateway of, in the mode's structure.

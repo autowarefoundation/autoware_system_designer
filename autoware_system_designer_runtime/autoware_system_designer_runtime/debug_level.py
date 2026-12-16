@@ -35,7 +35,7 @@ DOMAIN_BRIDGE_DIR = "domain_bridge"
 
 
 def built_debug_level(data: Dict[str, Any]) -> str:
-    """Debug level a system structure was built at; full for a structure that predates the field."""
+    """Debug level a system structure was built at; full when its metadata names none."""
     return (data.get("metadata") or {}).get("debug_level") or "full"
 
 
@@ -90,6 +90,7 @@ def _drop_debug_nodes(nodes: List[Dict[str, Any]]) -> None:
             launcher.get("launch_state") == "node_container" and held and all(m.get("debug") for m in held)
         ):
             del node["launcher"]
+            node["launched"] = False
 
 
 def _drop_debug_bridging(data: Dict[str, Any], nodes: List[Dict[str, Any]], json_path: Path, out_dir: Path) -> None:

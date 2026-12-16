@@ -21,7 +21,7 @@ A design file is validated against the schema of the version it declares, resolv
     "title": "System Entity Schema 0.5.0",
     "properties": {
       "compute_units": { "type": "array" },
-      "remaps": null
+      "components": { "items": { "properties": { "arguments": null } } }
     }
   }
   ```

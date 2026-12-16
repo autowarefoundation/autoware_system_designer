@@ -130,7 +130,7 @@ def _stage(tmp_path: Path) -> Path:
 
 def _overrides(run, name: str) -> dict:
     node = next(child for child in run.structure("default")["data"]["children"] if child["name"] == name)
-    return {p["name"]: p["value"] for p in node["parameters"] if p["parameter_type"] == "OVERRIDE"}
+    return {p["name"]: p["value"] for p in node["parameters"] if p["parameter_type"] == "override"}
 
 
 def test_set_values_and_local_variables_resolve_inside_the_set(tmp_path):

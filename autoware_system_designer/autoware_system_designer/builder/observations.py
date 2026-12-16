@@ -43,6 +43,7 @@ from autoware_system_designer.common.selectors import (
 from autoware_system_designer.common.source_location import SourceLocation, format_source, source_from_config
 from autoware_system_designer.model.config import ParameterSetConfig
 from autoware_system_designer.model.domain import ParameterType
+from autoware_system_designer.model.parameters import parameter_type_to_str, source_record
 from autoware_system_designer.model.ports import InPort
 
 if TYPE_CHECKING:
@@ -52,9 +53,6 @@ logger = logging.getLogger(__name__)
 
 # `${debug [output ...]}` substitution of a debug switch parameter.
 _DEBUG_SWITCH = re.compile(r"\$\{debug(?:\s+([^}]*))?\}")
-
-# Port roles a selector sees: topic publishers.
-_PUBLISHER_ROLES = (None, "publisher")
 
 
 @dataclass
@@ -86,15 +84,15 @@ class ObservationResult:
     parameters: List[Dict[str, Any]] = field(default_factory=list)
     parameter_set: Optional[str] = None
     priority: Optional[str] = None
-    source: Optional[str] = None
+    source: Optional[Dict[str, Any]] = None
     warnings: List[str] = field(default_factory=list)
     dropped: bool = False
 
     def record(self) -> Dict[str, Any]:
-        data: Dict[str, Any] = {"node": self.node, "mode": self.mode}
+        data: Dict[str, Any] = {"node": self.node, "observer_mode": self.mode}
         if self.parameter_set:
             data["parameter_set"] = self.parameter_set
-            data["priority"] = self.priority
+            data["parameter_type"] = self.priority
         if self.source:
             data["source"] = self.source
         data["topics"] = self.topics
@@ -234,7 +232,7 @@ def build_topic_table(root: "Instance") -> Tuple[List[TopicRecord], Dict[int, An
         domain = unit_domains.get(node.compute_unit, "")
         configuration = node.configuration
         for port in node.link_manager.out_ports.values():
-            if port.role not in _PUBLISHER_ROLES:
+            if port.role != "publisher":
                 continue
             topic = port.get_topic()
             readers = sorted({in_owners[id(user)].path for user in port.users if id(user) in in_owners})
@@ -409,8 +407,8 @@ def _observe(
         return result
 
     result.parameter_set = record.parameter_set
-    result.priority = record.priority.name
-    result.source = _location(record.source)
+    result.priority = parameter_type_to_str(record.priority)
+    result.source = source_record(record.source)
     selection = evaluate(record.selector, records, domain or None)
     whole = evaluate(record.selector, records + hidden, domain or None)
     for atom in whole.unmatched:
@@ -503,12 +501,6 @@ def _delivery_source(node: "Instance", observer) -> SourceLocation:
     definitions = node.configuration.param_values or []
     idx = next((i for i, d in enumerate(definitions) if d.name == observer.param_values[0].name), None)
     return source_from_config(node.configuration, f"/param_values/{idx}" if idx is not None else None)
-
-
-def _location(source: SourceLocation) -> Optional[str]:
-    if source.file_path is None:
-        return None
-    return f"{source.file_path}:{source.line}" if source.line is not None else str(source.file_path)
 
 
 def _wire(node: "Instance", grouped: Dict[str, List[TopicRecord]], ports: Dict[int, Any]) -> None:

@@ -59,10 +59,6 @@ test("a composable follows its container once that left pending or running", () 
 test("node ROS names strip a namespace segment equal to the name", () => {
   assert.equal(launch.nodeFqn({ name: "c", namespace: "/demo" }), "/demo/c");
   assert.equal(launch.nodeFqn({ name: "c", namespace: "/demo/c" }), "/demo/c");
-  assert.equal(
-    launch.nodeFqn({ name: "c", namespace: ["demo", "c"] }),
-    "/demo/c",
-  );
   assert.equal(launch.nodeFqn({ name: "c", namespace: "" }), "/c");
 });
 

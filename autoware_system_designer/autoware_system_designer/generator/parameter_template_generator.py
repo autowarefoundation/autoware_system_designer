@@ -19,7 +19,7 @@ from typing import Any, Dict, List
 
 from autoware_system_designer.common.path_utils import export_path
 from autoware_system_designer.common.source_location import SourceLocation, format_source
-from autoware_system_designer.model.parameters import ParameterType
+from autoware_system_designer.model.parameters import ParameterType, parameter_type_to_str
 
 logger = logging.getLogger(__name__)
 
@@ -111,20 +111,17 @@ class ParameterTemplateGenerator:
         parameters: List[Dict[str, Any]] = []
 
         base_path = node_path
-        for param_file in instance_data.get("parameter_files_all", []):
+        file_types = [parameter_type_to_str(t) for t in (ParameterType.DEFAULT_FILE, ParameterType.OVERRIDE_FILE)]
+        for param_file in instance_data.get("parameter_files", []):
             param_name = param_file.get("name")
             if not param_name:
                 continue
             template_path = f"{base_path}/{param_name}.param.yaml"
-            priority = 2 if param_file.get("is_override") else 1
+            priority = 1 if param_file.get("parameter_type") == file_types[0] else 2
             parameter_files.append({"name": param_name, "path": template_path, "priority": priority})
 
-        skip_types = {
-            ParameterType.DEFAULT_FILE.name,
-            ParameterType.OVERRIDE_FILE.name,
-            ParameterType.GLOBAL.name,
-        }
-        type_priority = {ptype.name: ptype.value for ptype in ParameterType}
+        skip_types = {*file_types, parameter_type_to_str(ParameterType.GLOBAL)}
+        type_priority = {parameter_type_to_str(ptype): ptype.value for ptype in ParameterType}
         for param in instance_data.get("parameters", []):
             param_type = param.get("parameter_type")
             if param_type in skip_types:

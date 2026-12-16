@@ -37,12 +37,12 @@ def _install_tree(root, *, compute_units):
     install = root / "install"
     export = install / PKG / "share" / PKG / "exports" / SYSTEM
     (export / "system_structure").mkdir(parents=True)
-    structure = {"schema_version": "1.2", "metadata": {"compute_units": compute_units}, "data": {"path": "/"}}
+    structure = {"schema_version": "2.0", "metadata": {"compute_units": compute_units}, "data": {"path": "/"}}
     (export / "system_structure" / "Runtime.json").write_text(json.dumps(structure))
     (export / "launcher" / "Runtime" / "main_ecu").mkdir(parents=True)
     (export / "launcher" / "Runtime" / "main_ecu" / "main_ecu.launch.xml").write_text("<launch/>")
     manifest = {
-        "schema_version": "1.2",
+        "schema_version": "2.0",
         "default_mode": "Runtime",
         "mode_keys": ["Runtime", "Simulation"],
         "compute_units": compute_units,

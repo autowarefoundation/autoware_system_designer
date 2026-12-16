@@ -41,12 +41,9 @@
   // ROS name of a node entity: its namespace, less a trailing segment equal to the
   // node name, then the name.
   function nodeFqn(entity) {
-    const namespace = entity.namespace;
-    const parts = (
-      Array.isArray(namespace)
-        ? namespace.map((part) => String(part).replace(/^\/+|\/+$/g, ""))
-        : String(namespace || "").split("/")
-    ).filter(Boolean);
+    const parts = String(entity.namespace || "")
+      .split("/")
+      .filter(Boolean);
     if (parts.length && parts[parts.length - 1] === entity.name) parts.pop();
     return `/${[...parts, entity.name].join("/")}`;
   }

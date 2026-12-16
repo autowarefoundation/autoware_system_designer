@@ -18,6 +18,7 @@ import copy
 import logging
 from typing import List, Tuple
 
+from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.source_location import format_source, source_from_config
 from autoware_system_designer.model.config import SystemConfig
 from autoware_system_designer.registry.variant_resolver import SystemVariantResolver
@@ -51,6 +52,15 @@ def apply_mode_configuration(base_system_config: SystemConfig, mode_name: str) -
         else:
             logger.debug("Mode '%s' has no override block; using base configuration", mode_name)
         return modified_config
+
+    # Launch arguments are the launch interface of the whole system, the same in every mode.
+    for section in ("override", "remove"):
+        if "arguments" in (mode_config.get(section) or {}):
+            raise ValidationError(
+                f"Mode '{mode_name}' of system {base_system_config.full_name} sets arguments under '{section}'; "
+                "launch arguments are the same in every mode, so they are declared on the system only",
+                source=source_from_config(base_system_config, f"/{mode_name}/{section}/arguments"),
+            )
 
     logger.info("Applying mode configuration for mode '%s'", mode_name)
 

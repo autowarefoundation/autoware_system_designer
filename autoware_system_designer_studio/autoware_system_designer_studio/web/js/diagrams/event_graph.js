@@ -64,10 +64,10 @@
           kind,
           ownerId: String(instance.unique_id),
           port: port || null,
-          frequency: event.frequency ?? null,
-          warn_rate: event.warn_rate ?? null,
-          error_rate: event.error_rate ?? null,
-          timeout: event.timeout ?? null,
+          frequency: event.frequency_hz ?? null,
+          warn_rate: event.warn_rate_hz ?? null,
+          error_rate: event.error_rate_hz ?? null,
+          timeout: event.timeout_s ?? null,
           expected_latency_ms: event.expected_latency_ms ?? null,
           // a nested trigger condition of a process: a gate that runs nothing
           condition: kind === "process" && event.process_event === false,
@@ -254,7 +254,7 @@
 
     // The message type a port event carries; a process event carries none.
     msgType(event) {
-      return event?.port?.msg_type || null;
+      return event?.port?.message_type || null;
     }
 
     // The queues an event reads when it runs, and the events reading a queue.

@@ -210,7 +210,7 @@ def test_types_in_the_launcher_and_the_structure(tmp_path):
     }
 
     probe = next(child for child in run.structure("default")["data"]["children"] if child["name"] == "probe")
-    stored = {p["name"]: (p["value"], p["type"]) for p in probe["parameters"]}
+    stored = {p["name"]: (p["value"], p.get("type")) for p in probe["parameters"]}
     assert stored["serial"] == ("012", "string")
     assert stored["untyped_rate"] == (2.5, "double")
     assert stored["untyped_arg"] == ("$(var vehicle_id)", None)

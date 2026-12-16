@@ -135,8 +135,8 @@ def test_boundary_inputs_are_fed_from_outside_and_outputs_leave_or_end():
 
 
 def test_boundary_lists_service_ports_with_their_scope_peers():
-    client = {"name": "ask", "msg_type": "std_srvs/srv/Trigger", "topic": ["ask"], "role": "client"}
-    server = {"name": "ask", "msg_type": "std_srvs/srv/Trigger", "topic": ["ask"], "role": "server"}
+    client = {"name": "ask", "message_type": "std_srvs/srv/Trigger", "topic": "/ask", "role": "client"}
+    server = {"name": "ask", "message_type": "std_srvs/srv/Trigger", "topic": "/ask", "role": "server"}
     design = system([node("/mod/a", in_ports=[client]), node("/mod/b", out_ports=[server]), node("/c")])
 
     inside = compute_boundary(design, select_scope(design["data"], ["/mod"]))
@@ -157,7 +157,7 @@ def test_replay_structure_keeps_the_scope_on_simulated_time_without_intra_proces
     kept = {child["path"]: child for child in structure["children"]}
     assert set(kept) == {"/b", "/cc", "/d"}
     assert kept["/d"]["launcher"]["use_intra_process_comms"] is False
-    assert {"name": "use_sim_time", "value": True, "type": "bool", "parameter_type": "MODE"} in kept["/d"]["parameters"]
+    assert {"name": "use_sim_time", "value": True, "type": "bool", "parameter_type": "mode"} in kept["/d"]["parameters"]
     # The design itself is left as it was.
     assert next(c for c in design["data"]["children"] if c["path"] == "/d")["launcher"]["use_intra_process_comms"]
 
@@ -169,7 +169,7 @@ def test_scope_fqns_and_unconnected_ports():
                 "/mod/a",
                 in_ports=[
                     in_port("in", "/in", "a.in"),
-                    {"name": "spare", "msg_type": "std_msgs/msg/String", "remap_target": "~/input/spare"},
+                    {"name": "spare", "message_type": "std_msgs/msg/String", "remap_target": "~/input/spare"},
                 ],
             )
         ]

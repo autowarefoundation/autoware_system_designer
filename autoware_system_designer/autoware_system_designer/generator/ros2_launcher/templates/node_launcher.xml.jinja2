@@ -22,15 +22,6 @@
   <arg name="{{ param.name }}" default="{{ param.default_value }}"/>
 {% endfor %}
 
-{% if launch_state == 'composable_node' %}
-  {# Default from design (container_name) when set; user can override via launch arg #}
-  <arg name="container_target" default="{{ container_target }}"/>
-{% endif %}
-
-{% if launch_state == 'node_container' %}
-  <arg name="container_name" default="{{ container_name }}"/>
-{% endif %}
-
 {% if launch_state == 'ros2_launch_file' %}
   <include file="$(find-pkg-share {{package_name}})/launch/{{ros2_launch_file}}">
 {% for input in inputs %}
@@ -46,39 +37,14 @@
     <arg name="{{param_file.name}}" value="$(var {{ param_file.name }})"/>
 {% endfor %}
   </include>
-{% elif launch_state == 'composable_node' %}
-  <load_composable_node target="$(var container_target)">
-    <composable_node pkg="{{ package_name }}" plugin="{{ plugin_name }}" name="$(var node_name)">
-      <!-- Remap input and output topics -->
-{% for input in inputs %}
-      <remap from="~/input/{{ input.name }}" to="$(var input/{{ input.name }})"/>
-{% endfor %}
-{% for output in outputs %}
-      <remap from="~/output/{{ output.name }}" to="$(var output/{{ output.name }})"/>
-{% endfor %}
-
-      <!-- Parameter files -->
-{% for param_file in param_files %}
-      <param from="$(var {{ param_file.name }})" allow_substs="{{ param_file.allow_substs }}"/>
-{% endfor %}
-
-      <!-- Parameters -->
-{% for param in param_values %}
-      <param name="{{ param.name }}" value="$(var {{ param.name }})"{% if param.is_string %} type="str"{% endif %}/>
-{% endfor %}
-    </composable_node>
-  </load_composable_node>
-{% elif launch_state == 'node_container' %}
-  <node_container pkg="{{ package_name }}" exec="{{ executable_name }}" name="$(var container_name)" namespace="/" output="{{ node_output }}">
-  </node_container>
 {% else %}
   <node pkg="{{ package_name }}" exec="{{ executable_name }}" name="$(var node_name)" output="{{ node_output }}">
     <!-- Remap input and output topics -->
 {% for input in inputs %}
-    <remap from="~/input/{{ input.name }}" to="$(var input/{{ input.name }})"/>
+    <remap from="{{ input.remap_from }}" to="$(var input/{{ input.name }})"/>
 {% endfor %}
 {% for output in outputs %}
-    <remap from="~/output/{{ output.name }}" to="$(var output/{{ output.name }})"/>
+    <remap from="{{ output.remap_from }}" to="$(var output/{{ output.name }})"/>
 {% endfor %}
 
     <!-- Parameter files -->

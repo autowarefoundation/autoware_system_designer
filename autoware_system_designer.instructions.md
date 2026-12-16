@@ -6,7 +6,9 @@ This document describes how to create and manage Autoware System Designer config
 
 ## 2. File Format Version
 
-All main-format files (Nodes, Modules, Systems, Parameter Sets) MUST start with the format version specification. Sub-format files (Deployments, Subsystems; see Section 9) are outside the format versioning. The tool supports files whose _major_ version matches and whose _minor_ version is less-than-or-equal-to `DESIGN_FORMAT_VERSION`. All entity types (Nodes, Modules, Systems, Parameter Sets) must use a version up to `DESIGN_FORMAT_VERSION`.
+All main-format files (Nodes, Modules, Systems, Parameter Sets) start with the format version specification, and each is validated against the schema of the version it declares. Sub-format files (Deployments, Subsystems; see Section 9) are outside the format versioning and have no schema by design: their parsers check them. A file of another _major_ version than `DESIGN_FORMAT_VERSION` is rejected. A file of a newer minor or patch version, or without a version, is read with a warning.
+
+A version is incremented only by a format change: a change of a root key of an entity type is a minor version, a change below a root key is a patch version (see `autoware_system_designer/autoware_system_designer/schema/README.md`).
 
 **Note**: The supported format version is defined in `autoware_system_designer/__init__.py` as `DESIGN_FORMAT_VERSION`.
 
@@ -40,14 +42,15 @@ Represents a single ROS 2 node.
 - `package`: Dictionary defining the ROS 2 package information.
   - `name`: ROS 2 package name.
   - `provider`: Provider of the package (e.g., `dummy`, `tier4`, `autoware`). Optional for a `design_only` node (0.5.0).
-- `launch`: Dictionary defining execution details.
-  - `plugin`: C++ class name (component) or script entry point.
-  - `executable`: (Optional) Name of the executable.
-  - `ros2_launch_file`: (Required if `executable` and `plugin` are not set) Alternative setting used for normal ros2 launcher wrapper.
-  - `node_output`: (Optional) `screen`, `log`, etc.
-  - `launch_state`: (Optional, 0.5.0) `design_only` for a node that is in the graph for its ports only, served by a process started outside the design (e.g. a tool plugin running inside a visualizer). It takes no other `launch` key; the node is neither built nor launched, no per-node launch file is generated, node groups leave it out, and its package is no build target. Without `processes`, its outputs fire once and its inputs end their event chains.
+- `launch`: Dictionary defining execution details. It takes the keys below only. Whether a node runs as a process of its own or is loaded into a container is no node setting: a system `node_groups` entry decides it.
+  - `plugin`: Component class of the node, loaded when a node group holds the node.
+  - `executable`: Name of the executable, run when no node group holds the node.
+  - `ros2_launch_file`: Launch file of the node's package, included in place of the node (a wrapper of a hand-written launch file). One of `plugin`, `executable` and `ros2_launch_file` is required.
+  - `node_output`: (Optional) `screen` (default) or `log`.
+  - `args`: (Optional) Command line arguments of the executable.
+  - `launch_state`: (Optional, 0.5.0) `design_only`, its one value, for a node that is in the graph for its ports only, served by a process started outside the design (e.g. a tool plugin running inside a visualizer). It takes no other `launch` key; the node is neither built nor launched, no per-node launch file is generated, node groups leave it out, and its package is no build target. Without `processes`, its outputs fire once and its inputs end their event chains.
 - `subscribers`: List of input ports (subscribers).
-  - `name`: Port name. Can include slashes (e.g., `perception/objects`).
+  - `name`: Port name. Can include slashes (e.g., `perception/objects`). Unique among the subscribers and clients of the node.
   - `description`: (Optional) Brief explanation of the port.
   - `message_type`: Full ROS message type (e.g., `sensor_msgs/msg/PointCloud2`).
   - `remap_target`: (Optional) The internal ROS 2 topic name used by the node.
@@ -57,7 +60,7 @@ Represents a single ROS 2 node.
   - `qos`: (Optional) QoS settings (`reliability`, `durability`, etc.).
   - `debug`: (Optional, 0.5.0) `true` for a debug input, one reading data for debugging. Servers and clients take it too.
 - `publishers`: List of output ports (publishers).
-  - `name`: Port name. Can include slashes.
+  - `name`: Port name. Can include slashes. Unique among the publishers and servers of the node.
   - `description`: (Optional) Brief explanation of the port.
   - `message_type`: Full ROS message type.
   - `qos`: (Optional) QoS settings (`reliability`, `durability`, etc.).
@@ -66,20 +69,22 @@ Represents a single ROS 2 node.
     - **Required when**: The node implementation uses a specific topic name that does not follow the `~/output/` convention.
   - `global`: (Optional) If set, the output topic is published to a global topic name (e.g., `/tf`).
   - `debug`: (Optional, 0.5.0) `true` for a debug output, one publishing data for debugging. A debug output reaches debug inputs only; a connection to any other input is rejected. An unconnected debug output is expected, an unconnected functional output is not.
-- `servers`: (Optional) List of service/action servers.
+- `servers`: (Optional) List of service/action servers. A server owns the name of its service and connects to clients. It is no output of a process: `to_output` does not name it, and it carries no event or rate.
   - `name`: Server name.
   - `description`: (Optional) Brief explanation of the server.
   - `message_type`: Full ROS service or action type (e.g., `std_srvs/srv/SetBool` or `example_interfaces/action/Fibonacci`).
   - `global`: (Optional) If set, the server uses a global topic name.
   - `qos`: (Optional) QoS settings.
   - `remap_target`: (Optional) The internal ROS 2 service/action name used by the node.
-- `clients`: (Optional) List of service/action clients.
+    - **Default**: If not provided, it defaults to `~/output/<name>`.
+- `clients`: (Optional) List of service/action clients. A client takes the name of the service of the server it connects to. It triggers no process: `on_input` does not name it.
   - `name`: Client name.
   - `description`: (Optional) Brief explanation of the client.
   - `message_type`: Full ROS service or action type (e.g., `std_srvs/srv/SetBool` or `example_interfaces/action/Fibonacci`).
   - `global`: (Optional) If set, the client uses a global topic name.
   - `qos`: (Optional) QoS settings.
   - `remap_target`: (Optional) The internal ROS 2 service/action name used by the node.
+    - **Default**: If not provided, it defaults to `~/input/<name>`.
 - `param_files`: List of parameter file references. Can be an empty list `[]`.
   - `name`: Identifier for the file reference.
   - `description`: (Optional) Brief explanation of the file reference.
@@ -90,14 +95,14 @@ Represents a single ROS 2 node.
 - `param_values`: List of individual default parameters. Can be an empty list `[]`.
   - `name`: Parameter name.
   - `type`: Parameter type (`bool`, `int`, `double`, `string`, `array`, etc.).
-  - `default`: Default value. `${input port}` and `${output port}` stand for the topic of a port, `${parameter name}` for the value of another parameter of the node. `${debug}` (0.5.0) stands for the debug switch of the node, `true` or `false`, for a `bool` parameter that turns the node's debug outputs on: `false` at debug level `off`; at `full`, `true` when a launched node reads a debug output of the node; at `local`, only a reader of the node's own communication domain counts. `${debug port ...}` takes the named debug outputs only. A value a parameter set or mode gives replaces it.
+  - `default`: Default value. `${input port}` and `${output port}` stand for the topic of a port, `${parameter name}` for the value of another parameter of the node. `${debug}` (0.5.0) stands for the debug switch of the node, `true` or `false`, for a `bool` parameter that turns the node's debug outputs on: `false` at debug level `off`; at `full`, `true` when a launched node reads a debug output of the node; at `local`, only a reader of the node's own communication domain counts. `${debug <output> ...}`, with one or more debug output names, takes the named debug outputs only. A value a parameter set or mode gives replaces it.
     - `${observed ...}` (0.5.0) makes the node an observer: it subscribes the topics a parameter set selects for it (`observations`, Section 4.4), such as a recorder or a topic monitor. `${observed topic_list}` and `${observed message_type_list}` are the lists of the observed topic names and of their message types in the same order, each as the whole value, for zero or more topics (`multiple` observer). `${observed topic}` and `${observed message_type}` are the name and message type of exactly one observed topic, within any text (`single` observer). A node takes the substitutions of one kind; a variant gives them in `override.param_values`. These parameters are the delivery parameters: a selection sets them at the priority of the set holding it. The observed topics take no remap at launch: the node reads them from its delivery parameters. They are connected to their publishers in the graph and carried by domain bridges, and they trigger no process, so they stay out of event chains.
   - `description`: (Optional) Brief explanation of the parameter.
 - `processes`: Execution logic / Event chains.
   - `name`: Name of the process/callback.
   - `description`: (Optional) Brief explanation of the process.
   - `trigger_conditions`: Logic to start process. Can be nested with `or`/`and`. The process runs at the rate of the conditions that pace it, and that rate follows its outcomes to the ports it publishes: an `and` runs at its slowest condition, any other at its quickest.
-    - `on_input`: Triggered by input port (`on_input: port_name`).
+    - `on_input`: Triggered by input port (`on_input: port_name`), a subscriber.
     - `on_trigger`: Triggered by another process (`on_trigger: process_name`).
     - `periodic`: Triggered periodically (`periodic: 10.0` [Hz]). The rate may reference the node's effective parameter (`periodic: ${parameter rate}`), so a parameter set that retunes the parameter retunes the design rate.
     - Any other key (e.g. `on_timer`) as the only condition is ignored with a build warning: the process and the ports it publishes get no rate. Among several conditions it is an error.
@@ -105,7 +110,7 @@ Represents a single ROS 2 node.
     - **Monitoring**: Optional fields `warn_rate`, `error_rate`, `timeout` can be added to trigger definitions. Like `periodic`, each is a number or a `${parameter ...}` reference that resolves to one.
   - `expected_latency_ms`: (Optional) Run the process is expected to take, in milliseconds (`expected_latency_ms: 30.0`); a number or a `${parameter ...}` reference. The latency view times the process by it; without it a tenth of the process's interval is assumed.
   - `outcomes`: Result of process.
-    - `to_output`: Sends result to output port (`to_output: port_name`).
+    - `to_output`: Sends result to output port (`to_output: port_name`), a publisher.
     - `to_trigger`: Triggers another process (`to_trigger: process_name`).
     - `to_queue`: Parks the result in a node-owned queue (`to_queue: queue_name`). The queue exists once any process of the node names it; its fill rate is the filling process's rate.
     - `terminal`: Ends the chain (`terminal: null`).
@@ -139,7 +144,6 @@ Represents a composite component containing nodes or other modules.
   - `name`: Local name for the instance (e.g., `lidar_driver`).
   - `entity`: Reference to the entity definition (e.g., `LidarDriver.node`).
   - `description`: (Optional) Brief explanation of the instance.
-  - `launch`: (Optional) Override launch configurations for this instance.
   - `debug`: (Optional, 0.5.0) `true` makes every node below the instance a debug node, for a node or module that is a debug tool in this place only.
 - `subscribers`: List of externally accessible input ports. A module port is a debug port when every node port it stands for is one.
   - `name`: Port name.
@@ -153,7 +157,7 @@ Represents a composite component containing nodes or other modules.
 - `clients`: (Optional) List of externally accessible service/action clients.
   - `name`: Client name.
   - `description`: (Optional) Brief explanation of the client.
-- `connections`: Internal wiring. List of connection pairs, where each connection is a list of two port paths. Supports wildcards (e.g., `subscriber.*` or `node.publisher.*`); a wildcard matches only ports of the declared kind, so `publisher.*` and `server.*` lines pair independent port sets. Connection entries do not take a `description`.
+- `connections`: Internal wiring. List of connection pairs, where each connection is a list of two port paths. Supports the wildcards `*`, `^` and `+`, each any text (e.g., `subscriber.*` or `node.publisher.*`); with wildcards on both sides, each capture of the first side fills the same character of the second. A wildcard matches only ports of the declared kind, so `publisher.*` and `server.*` lines pair independent port sets. Connection entries do not take a `description`.
 
 **Connection Syntax:**
 
@@ -265,9 +269,9 @@ Top-level entry point defining the complete system.
   - `name`: Name of the component instance.
   - `entity`: Reference to module/node (e.g., `SensingModule.module`).
   - `description`: (Optional) Brief explanation of the component.
-  - `namespace`: ROS namespace prefix.
+  - `path`: (Optional) Absolute path the component is placed at (e.g., `/sensing/lidar`): its last segment names the instance, the segments before it are its namespace. Default `/<name>`.
   - `compute_unit`: Compute unit the component runs on (e.g., `main_ecu`); a declared `compute_units` entry when the system declares any.
-  - `parameter_sets`: (Optional, 0.5.0) List of parameter sets applied to the nodes of the component, in order. `parameter_set`, a name or a list, is its older name; given beside `parameter_sets` it is ignored with a build warning.
+  - `parameter_sets`: (Optional, 0.5.0) List of parameter sets applied to the nodes of the component, in order. `parameter_set`, a name or a list, is read the same way; given beside `parameter_sets` it is ignored with a build warning.
   - `debug`: (Optional, 0.5.0) `true` makes every node of the component a debug node.
 - `global_parameters`: (Optional) Parameters every node of the system receives at the lowest priority; a node's own value of the same name wins.
   - `param_files`: Parameter files resolved at build time; the values under `/**` are applied in order.
@@ -278,13 +282,17 @@ Top-level entry point defining the complete system.
 - `node_groups`: (Optional) Group nodes into a ROS 2 component container (synthetic container node).
   - `name`: Unique group name. It will be used as the component name for the container.
   - `type`: Node group execution type. select `ros2_component_container_mt` or `ros2_component_container`.
-  - `nodes`: List of non-empty path patterns. Glob patterns (`*`, `?`, `[...]`) match the full node path.
-- `connections`: Top-level wiring between components. List of connection pairs, where each connection is a list of two port paths. Supports wildcards (e.g., `component.publisher.^` for wildcard); a wildcard matches only ports of the declared kind. Connection entries do not take a `description`.
+  - `nodes`: List of non-empty path patterns. A plain path holds every node at or below it. A pattern with `*`, `?` or `[...]` matches the full node path, `*` across levels.
+- `remaps`: (Optional) Fixed topic names of output ports, for a topic whose name is given from outside the design (e.g. an API name).
+  - `source`: The port, `<component>.<publisher|server>.<port>`.
+  - `topic`: Absolute topic or service name the port takes; it wins over a `global` name of the node port.
+  - `description`: (Optional) Brief explanation of the remap.
+- `connections`: Top-level wiring between components. List of connection pairs, where each connection is a list of two port paths. Supports the wildcards of module connections (`*`, `^`, `+`); a wildcard matches only ports of the declared kind. Connection entries do not take a `description`.
 
 **Mode-Specific Overrides:**
-Each mode can define overrides using the mode name as a key:
+Each mode can define overrides using the mode name as a root key. A root key of a system is a field above or the name of a declared mode; any other key is an error when the file is parsed. A variant (`base`) sets the sections of its modes under `override`.
 
-- `override`: Dictionary containing mode-specific overrides. All system configuration fields can be overridden (e.g., `variables`, `variable_files`, `modes`, `parameter_sets`, `communication_domains`, `compute_units`, `domain_bridges`, `components`, `connections`). The variant resolver applies the appropriate merge strategy for each field type (key-based replacement for fields with identifiers, append for lists without keys, dictionary merge for dictionaries).
+- `override`: Dictionary containing mode-specific overrides. All system configuration fields can be overridden (e.g., `arguments`, `variables`, `variable_files`, `modes`, `parameter_sets`, `communication_domains`, `compute_units`, `domain_bridges`, `components`, `connections`, `node_groups`, `remaps`). The variant resolver applies the appropriate merge strategy for each field type (key-based replacement for fields with identifiers, append for lists without keys, dictionary merge for dictionaries).
 - `remove`: Dictionary specifying what to remove in this mode. All system configuration fields can be removed (e.g., `modes`, `parameter_sets`, `compute_units`, `components`, `variables`, `connections`). The variant resolver applies the appropriate removal strategy (key-based removal for fields with identifiers, full match for lists without keys). When components are removed, connections involving them are automatically filtered out.
 
 ### 4.4. Parameter Set Configuration (`.parameter_set.yaml`)
@@ -295,6 +303,7 @@ Overrides parameters for specific nodes within the system hierarchy.
 - `autoware_system_design_format`: Must be a version up to the supported `DESIGN_FORMAT_VERSION`.
 - `name`: Must match filename.
 - `description`: (Optional) Brief explanation of the parameter set.
+- `local_variables`: (Optional) List of `name` / `value` pairs, variables of this set alone. A value takes the substitutions of a system variable and may reference the system variables and the local variables before it; `$(var name)` in the values of the set resolves to them.
 - `parameters`: List of overrides.
   - `node`: Full hierarchical path to the node instance (e.g., `/perception/object_recognition/detector_a1/node_detector`).
   - `description`: (Optional) Brief explanation of the override entry.
@@ -313,9 +322,9 @@ Overrides parameters for specific nodes within the system hierarchy.
     - `message_type`: glob of the message type (e.g. `sensor_msgs/msg/*`).
     - `signature`: the publishing port by its node design: `entity` (e.g. `Tracker.node`), `package`, `port`; globs, one or more of them.
     - `publisher`: glob of the path of the node publishing the topic.
-    - `within`, `outputs_of`, `inputs_of`: a scope, `namespace: <path>` or `component: <reference glob>`, the reference being a system component name or a dotted path of instances below it (e.g. `perception.detector`).
+    - `within`, `outputs_of`, `inputs_of`: a scope, `namespace: <path>` or `instance: <reference glob>`, the reference being a system component name or a dotted path of instances below it (e.g. `perception.detector`).
       - With `namespace`: `within` is a topic published inside the namespace; `outputs_of` one published inside and read by a node outside; `inputs_of` one published outside and read by a node inside.
-      - With `component`: `within` is a topic published by a node of the instance; `outputs_of` and `inputs_of` follow the declared ports of the instance.
+      - With `instance`: `within` is a topic published by a node of the instance; `outputs_of` and `inputs_of` follow the declared ports of the instance.
     - `domain`, `compute_unit`: the communication domain or compute unit of the publisher, a name or a list of names.
   - `expect`: (Optional) `required` (default): a selection matching no topic is an error; `optional`: a warning.
   - The selection sees every publisher of the built system but domain bridges and the debug nodes the debug level turns off, after the connections are linked; an observer never selects its own outputs. Observer nodes publish their declared outputs and read nothing for a selector, so a topic only observers read is no output of its namespace. Across a domain bridge, a debug output, or any topic for a debug observer, is visible at debug level `full` only. At debug level `off`, a debug output a `${debug}` parameter of its node switches is not visible. A selection the debug level empties is reported with the topics it hides; a `multiple` observer then runs with no topic, with a warning. A condition outside `not` matching no topic is reported as a warning. A topic of another communication domain needs a domain bridge joining the two. An observation naming a node of no instance the set applies to is skipped, as a `parameters` entry is. A `single` observer needs exactly one topic.
@@ -511,10 +520,10 @@ Removals are applied **before** overrides to ensure removed items don't interfer
 
 ## 7. Examples
 
-### Node Example (0.4.0)
+### Node Example (0.5.0)
 
 ```yaml
-autoware_system_design_format: 0.4.0
+autoware_system_design_format: 0.5.0
 name: Detector.node
 description: Camera-based object detector.
 package:
@@ -549,10 +558,10 @@ processes:
       - to_output: objects
 ```
 
-### Module Example (0.4.0)
+### Module Example (0.5.0)
 
 ```yaml
-autoware_system_design_format: 0.4.0
+autoware_system_design_format: 0.5.0
 name: DetectorA.module
 instances:
   - name: node_detector
@@ -603,7 +612,7 @@ compute_units:
 components:
   - name: sensing
     entity: SampleSensorKit.module
-    namespace: sensing
+    path: /sensing
     compute_unit: main_ecu
     parameter_sets: [sample_system_sensing.parameter_set]
 
@@ -620,7 +629,7 @@ LoggingSimulation:
     components:
       - name: sensing
         entity: SampleSensorKit_sim.module
-        namespace: sensing
+        path: /sensing
         compute_unit: main_ecu
     node_groups:
       - name: sensing_container
@@ -629,10 +638,10 @@ LoggingSimulation:
           - /sensing
 ```
 
-### Parameter Set Example (0.4.0)
+### Parameter Set Example (0.5.0)
 
 ```yaml
-autoware_system_design_format: 0.4.0
+autoware_system_design_format: 0.5.0
 name: PerceptionModuleA.parameter_set
 parameters:
   - node: /perception/object_recognition/detector_a1/node_detector
@@ -735,23 +744,26 @@ autoware_system_designer_parameter()
 
 ## 9. Sub Formats
 
-The sub formats are build inputs of `autoware_system_designer_build_deploy`. A sub-format file names main-format entities to build, is read only by the package that builds it, and is plain YAML checked by its parser without a schema.
+The sub formats are build inputs of `autoware_system_designer_build_deploy`. A sub-format file names main-format entities to build and is read only by the package that builds it. It is plain YAML outside the format versioning and has no schema by design; its parser checks it and rejects unknown keys.
 
 ### 9.1. Deployment (`.deployments.yaml`)
 
 Instantiates one system for each listed environment or vehicle.
 
 - `base`: The system to deploy (e.g., `TypeAlpha.system`).
+- `ee_architectures`: (Optional, experimental) E/E architectures the system is deployed on (Section 4.5).
 - `deploy_list`: List of deployments.
   - `name`: Deployment name.
   - `arguments`: List of `name` / `value` pairs filling the system `arguments`.
+  - `ee_architecture`: (Optional, experimental) The listed E/E architecture of this deployment.
+- Any other key is an error.
 
 ### 9.2. Subsystem (`.subsystem.yaml`)
 
 Launches one module or node behind a generated entry launch file with fixed topics and launch arguments. A subsystem never holds a system; a system is built through its deployments.
 
 - `name`: Launch file stem. Must match filename; lowercase letters, digits and underscores.
-- `instance`: The module or node to launch (`name`, `entity`, `path`, `parameter_sets` as a list, `debug`; `parameter_set` is the older name of `parameter_sets`, ignored with a build warning when both are given).
+- `instance`: The module or node to launch (`name`, `entity`, `path`, `parameter_sets` as a list, `debug`; `parameter_set` is read the same way, ignored with a build warning when both are given).
 - `debug_level`: (Optional) As in a system; a component subsystem takes the one of its mode.
 - `arguments`: (Optional) Launch arguments of the generated file (`name`, `default`, `description`).
 - `variables`: (Optional) Build-time values, as in a system.

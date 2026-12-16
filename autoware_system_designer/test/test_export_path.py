@@ -46,3 +46,32 @@ def test_export_layout_validates_system_name():
     assert ExportLayout("/out", "TypeAlpha").exports_dir.endswith(os.path.join("exports", "TypeAlpha"))
     with pytest.raises(ValidationError):
         ExportLayout("/out", "../escape")
+
+
+def test_runtime_reader_reads_the_version_the_designer_writes():
+    import re
+    from pathlib import Path
+
+    import pytest
+
+    from autoware_system_designer.model.export_schema import SCHEMA_VERSION
+
+    reader = Path(__file__).resolve().parents[2] / "autoware_system_designer_runtime"
+    reader = reader / "autoware_system_designer_runtime" / "structure.py"
+    if not reader.is_file():
+        pytest.skip("the runtime package is not beside the designer")
+    assert re.search(r'^SCHEMA_VERSION = "(.+)"$', reader.read_text(), re.M).group(1) == SCHEMA_VERSION
+
+
+def test_structure_of_another_major_version_is_refused(tmp_path):
+    import json
+
+    import pytest
+
+    from autoware_system_designer.common.exceptions import ValidationError
+    from autoware_system_designer.structure.json_io import load_system_structure
+
+    path = tmp_path / "default.json"
+    path.write_text(json.dumps({"schema_version": "1.7", "metadata": {}, "data": {}}))
+    with pytest.raises(ValidationError, match="1.7"):
+        load_system_structure(str(path))

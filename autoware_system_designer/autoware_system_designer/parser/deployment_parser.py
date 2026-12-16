@@ -27,6 +27,10 @@ from autoware_system_designer.parser.yaml_parser import yaml_parser
 logger = logging.getLogger(__name__)
 
 
+_TABLE_KEYS = ("autoware_system_design_format", "base", "ee_architectures", "deploy_list")
+_DEPLOY_KEYS = ("name", "arguments", "ee_architecture")
+
+
 def normalize_system_name(system_ref: str) -> str:
     """System name of a target; a package-qualified entity reference keeps its qualifier."""
     package, bare_ref = split_package_qualifier(system_ref)
@@ -58,6 +62,12 @@ def parse_deployments_list(deployments_path: str) -> Tuple[str, List[Dict[str, A
     if not isinstance(config_yaml, dict):
         raise ValidationError(f"Invalid deployments table format: {deployments_path}")
 
+    unknown = sorted(set(config_yaml) - set(_TABLE_KEYS))
+    if unknown:
+        raise ValidationError(
+            f"Unknown key(s) {unknown} in deployments table; supported: {list(_TABLE_KEYS)}: {deployments_path}"
+        )
+
     base = config_yaml.get("base")
     if not isinstance(base, str) or not base:
         raise ValidationError(f"Deployments table must define non-empty 'base' (string): {deployments_path}")
@@ -75,7 +85,12 @@ def parse_deployments_list(deployments_path: str) -> Tuple[str, List[Dict[str, A
             raise ValidationError(
                 f"deploy_list[{idx}] requires non-empty 'name' in deployments table: {deployments_path}"
             )
-        arguments = item.get("arguments", item.get("variables", []))
+        unknown = sorted(set(item) - set(_DEPLOY_KEYS))
+        if unknown:
+            raise ValidationError(
+                f"Unknown key(s) {unknown} in deploy_list[{idx}]; supported: {list(_DEPLOY_KEYS)}: {deployments_path}"
+            )
+        arguments = item.get("arguments", [])
         if arguments is None:
             arguments = []
         if not isinstance(arguments, list):

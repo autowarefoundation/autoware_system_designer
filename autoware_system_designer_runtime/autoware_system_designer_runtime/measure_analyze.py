@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import sys
 from datetime import datetime
@@ -28,7 +27,7 @@ from ._impl.measure.clock import CLOCK_AUTO, CLOCK_CHOICES
 from ._impl.measure.node_graph import NodeGraph
 from ._impl.measure.node_stats import NS_PER_S
 from ._impl.measure.session import analyze_traces, default_latency_out
-from .export_tree import resolve_structure_paths
+from .structure import StructureVersionError, load_structure
 
 logger = logging.getLogger("autoware_system_designer")
 
@@ -75,12 +74,13 @@ def main() -> None:
 
     logging.basicConfig(level=getattr(logging, args.log_level), format="%(message)s")
 
-    with open(args.json_file) as handle:
-        data = json.load(handle)
     try:
-        data = resolve_structure_paths(data, str(args.json_file))
+        data = load_structure(str(args.json_file))
+    except StructureVersionError:
+        raise
     except RuntimeError as exc:
         logger.warning("%s", exc)
+        data = load_structure(str(args.json_file), expand_paths=False)
     graph = NodeGraph.from_system_structure(data, ecu=args.compute_unit)
     mode = graph.mode or args.json_file.stem
 
