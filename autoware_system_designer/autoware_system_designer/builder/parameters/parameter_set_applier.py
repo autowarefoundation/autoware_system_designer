@@ -5,6 +5,7 @@ from autoware_system_designer.builder.observations import record_observations
 from autoware_system_designer.common.exceptions import ValidationError, error_context
 from autoware_system_designer.common.parameter_types import scalar_text
 from autoware_system_designer.common.source_location import format_source, source_from_config
+from autoware_system_designer.model.config import component_parameter_sets
 from autoware_system_designer.model.namespace import (
     is_root_namespace,
     namespace_path_is_descendant,
@@ -40,18 +41,11 @@ def apply_parameter_set(
 ) -> None:
     """Apply parameter set(s) to an instance using direct node targeting.
 
-    Supports both single parameter_set (str) and multiple parameter_sets (list of str).
-    When multiple parameter_sets are provided, they are applied sequentially, allowing
-    later sets to overwrite earlier ones.
+    The sets are applied in the listed order, so a later set overwrites an earlier one.
 
     Only applies parameters to nodes that are descendants of the given instance.
     """
-    parameter_set = cfg_component.get("parameter_set")
-    if parameter_set is None:
-        return
-
-    # Normalize to list for uniform processing
-    parameter_set_list = parameter_set if isinstance(parameter_set, list) else [parameter_set]
+    parameter_set_list = component_parameter_sets(cfg_component)
 
     # Apply each parameter set sequentially
     for param_set_id in parameter_set_list:

@@ -107,7 +107,7 @@ def test_subsystem_file_narrows_the_shared_parameter_sets(tmp_path):
         "entity": "Duo.module",
         "path": "/app/duo",
         # A set of this component alone is named as it is; the set of the system is narrowed.
-        "parameter_set": ["Tuning.parameter_set", "Shared_duo_default.parameter_set"],
+        "parameter_sets": ["Tuning.parameter_set", "Shared_duo_default.parameter_set"],
     }
     assert duo["subscribers"] == [{"name": "input", "topic": "/feeder/output"}]
     assert duo["global_parameters"] == {"param_values": [{"name": "use_sim_time", "type": "bool", "value": True}]}
@@ -118,7 +118,7 @@ def test_subsystem_file_narrows_the_shared_parameter_sets(tmp_path):
     assert [entry["node"] for entry in narrowed["parameters"]] == ["/app/duo/worker_a"]
 
     feeder = yaml.safe_load((subsystem_dir / "feeder.subsystem.yaml").read_text())
-    assert feeder["instance"]["parameter_set"] == ["Feed.parameter_set", "Shared_feeder_default.parameter_set"]
+    assert feeder["instance"]["parameter_sets"] == ["Feed.parameter_set", "Shared_feeder_default.parameter_set"]
     assert sorted(p.name for p in (subsystem_dir / "parameter_set").iterdir()) == [
         "Shared_duo_default.parameter_set.yaml",
         "Shared_feeder_default.parameter_set.yaml",

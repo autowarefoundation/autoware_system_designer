@@ -190,7 +190,20 @@
           "debug": {
             "type": "boolean",
             "description": "Debug component: every node of it is a debug node"
+          },
+          "parameter_sets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Parameter sets applied to the nodes of the component, in order; a later set overwrites an earlier one"
+          },
+          "parameter_set": {
+            "description": "Older name of parameter_sets; one of the two"
           }
+        },
+        "not": {
+          "required": ["parameter_sets", "parameter_set"]
         }
       }
     }

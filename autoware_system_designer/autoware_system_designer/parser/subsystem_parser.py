@@ -66,7 +66,7 @@ _KNOWN_KEYS = (
     "system_launches",
     "node_groups",
 )
-_INSTANCE_KEYS = ("name", "entity", "path", "parameter_set", "debug")
+_INSTANCE_KEYS = ("name", "entity", "path", "parameter_sets", "parameter_set", "debug")
 # Interface sections by direction, each with the port role of its entries.
 _INPUT_SECTIONS = (("subscribers", "subscriber"), ("clients", "client"))
 _OUTPUT_SECTIONS = (("publishers", "publisher"), ("servers", "server"))
@@ -166,7 +166,7 @@ def _parse_instance(reader: _Reader, data: Dict[str, Any]) -> Dict[str, Any]:
     item = data.get("instance")
     yaml_path = "/instance"
     if not isinstance(item, dict):
-        raise reader.error(yaml_path, "'instance' must be a mapping of 'name', 'entity', 'path' and 'parameter_set'")
+        raise reader.error(yaml_path, "'instance' must be a mapping of 'name', 'entity', 'path' and 'parameter_sets'")
     unknown = sorted(set(item) - set(_INSTANCE_KEYS))
     if unknown:
         raise reader.error(f"{yaml_path}/{unknown[0]}", f"unknown instance key(s) {unknown}")
@@ -183,9 +183,14 @@ def _parse_instance(reader: _Reader, data: Dict[str, Any]) -> Dict[str, Any]:
     path = reader.string(item, "path", yaml_path, required=False)
     if path is not None and not path.startswith("/"):
         raise reader.error(f"{yaml_path}/path", f"path '{path}' must be absolute")
-    sets = item.get("parameter_set", [])
+    if "parameter_sets" in item and "parameter_set" in item:
+        raise reader.error(
+            f"{yaml_path}/parameter_set", "give 'parameter_sets' alone; 'parameter_set' is its older name"
+        )
+    sets_key = "parameter_set" if "parameter_set" in item else "parameter_sets"
+    sets = item.get(sets_key, [])
     if not isinstance(sets, list) or not all(isinstance(s, str) and s for s in sets):
-        raise reader.error(f"{yaml_path}/parameter_set", "'parameter_set' must be a list of parameter set names")
+        raise reader.error(f"{yaml_path}/{sets_key}", f"'{sets_key}' must be a list of parameter set names")
     if not isinstance(item.get("debug", False), bool):
         raise reader.error(f"{yaml_path}/debug", "'debug' must be a boolean")
     return item

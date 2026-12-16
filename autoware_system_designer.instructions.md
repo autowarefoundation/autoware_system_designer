@@ -266,7 +266,7 @@ Top-level entry point defining the complete system.
   - `description`: (Optional) Brief explanation of the component.
   - `namespace`: ROS namespace prefix.
   - `compute_unit`: Compute unit the component runs on (e.g., `main_ecu`); a declared `compute_units` entry when the system declares any.
-  - `parameter_set`: (Optional) Parameter set file name(s) to apply. Can be a string or an array of strings.
+  - `parameter_sets`: (Optional, 0.5.0) List of parameter sets applied to the nodes of the component, in order. `parameter_set`, a name or a list, is its older name; a component takes one of the two.
   - `debug`: (Optional, 0.5.0) `true` makes every node of the component a debug node.
 - `global_parameters`: (Optional) Parameters every node of the system receives at the lowest priority; a node's own value of the same name wins.
   - `param_files`: Parameter files resolved at build time; the values under `/**` are applied in order.
@@ -604,7 +604,7 @@ components:
     entity: SampleSensorKit.module
     namespace: sensing
     compute_unit: main_ecu
-    parameter_set: sample_system_sensing.parameter_set
+    parameter_sets: [sample_system_sensing.parameter_set]
 
 node_groups:
   - name: sensing_container
@@ -750,7 +750,7 @@ Instantiates one system for each listed environment or vehicle.
 Launches one module or node behind a generated entry launch file with fixed topics and launch arguments. A subsystem never holds a system; a system is built through its deployments.
 
 - `name`: Launch file stem. Must match filename; lowercase letters, digits and underscores.
-- `instance`: The module or node to launch (`name`, `entity`, `path`, `parameter_set` as a list, `debug`).
+- `instance`: The module or node to launch (`name`, `entity`, `path`, `parameter_sets` as a list, `debug`; `parameter_set` is the older name of `parameter_sets`).
 - `debug_level`: (Optional) As in a system; a component subsystem takes the one of its mode.
 - `arguments`: (Optional) Launch arguments of the generated file (`name`, `default`, `description`).
 - `variables`: (Optional) Build-time values, as in a system.

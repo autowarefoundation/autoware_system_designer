@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple
 from autoware_system_designer.builder.parameters.debug_switch import debug_read
 from autoware_system_designer.builder.parameters.parameter_manager import ParameterManager
 from autoware_system_designer.builder.parameters.parameter_resolver import ParameterResolver
-from autoware_system_designer.model.config import SystemConfig
+from autoware_system_designer.model.config import SystemConfig, component_parameter_sets
 from autoware_system_designer.model.namespace import (
     is_root_namespace,
     namespace_path_is_descendant,
@@ -360,7 +360,7 @@ def component_subsystem_files(
 
         result = ComponentSubsystemFiles(subsystem={})
         references: List[str] = []
-        applied = [(reference, True) for reference in _set_names(cfg_component.get("parameter_set"))]
+        applied = [(reference, True) for reference in component_parameter_sets(cfg_component)]
         applied += [(reference, False) for reference in _set_names(system_config.parameter_sets)]
         for reference, check_namespace in applied:
             set_name, _ = entity_name_decode(split_package_qualifier(reference)[1])
@@ -380,7 +380,7 @@ def component_subsystem_files(
         if cfg_component.get("debug") is True:
             instance["debug"] = True
         if references:
-            instance["parameter_set"] = references
+            instance["parameter_sets"] = references
 
         subsystem: Dict[str, Any] = {"name": name, "instance": instance}
         arguments = [

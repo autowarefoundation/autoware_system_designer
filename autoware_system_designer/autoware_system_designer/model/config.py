@@ -47,6 +47,16 @@ DEBUG_LEVELS = ("off", "local", "full")
 DEFAULT_DEBUG_LEVEL = "full"
 
 
+def component_parameter_sets(component: Dict[str, Any]) -> List[str]:
+    """Parameter set references of a component or subsystem instance, from `parameter_sets` or `parameter_set`."""
+    sets = component.get("parameter_sets")
+    if sets is None:
+        sets = component.get("parameter_set")
+    if not sets:
+        return []
+    return [sets] if isinstance(sets, str) else list(sets)
+
+
 def debug_level_value(raw: Any) -> Any:
     """Debug level as written; YAML 1.1 reads a bare `off` as false."""
     return "off" if raw is False else raw
