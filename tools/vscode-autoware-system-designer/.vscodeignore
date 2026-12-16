@@ -3,6 +3,7 @@
 src/**
 server/test/**
 **/__pycache__/**
+**/.pytest_cache/**
 **/*.pyc
 .gitignore
 .yarnrc

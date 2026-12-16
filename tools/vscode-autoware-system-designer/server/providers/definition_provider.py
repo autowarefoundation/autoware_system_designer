@@ -4,6 +4,7 @@ from typing import Optional
 
 from lsprotocol import types as lsp
 from registry_manager import RegistryManager
+from utils.entity_utils import child_entity
 from utils.source_map_utils import source_map_line
 from utils.text_utils import get_word_at_position
 from utils.uri_utils import path_to_uri, uri_to_path
@@ -59,35 +60,11 @@ class DefinitionProvider:
         # Parse the word as a potential connection reference
         parts = word.split(".")
 
-        if len(parts) >= 3:
-            _PORT_DIRECTIONS = {"subscriber", "publisher", "server", "client"}
-
-            if config.entity_type == ConfigType.MODULE:
-                # Handle module connections: instance.direction.port_name
-                if len(parts) >= 3 and parts[1] in _PORT_DIRECTIONS:
-                    instance_name = parts[0]
-
-                    # Find the instance
-                    instances = config.instances or []
-                    for instance in instances:
-                        if instance.get("name") == instance_name:
-                            entity_name = instance.get("entity")
-                            target = self.registry_manager.get_entity(entity_name)
-                            if target is not None:
-                                return self._entity_location(target)
-
-            elif config.entity_type == ConfigType.SYSTEM:
-                # Handle system connections: component.direction.port_name
-                if len(parts) >= 3 and parts[1] in _PORT_DIRECTIONS:
-                    component_name = parts[0]
-
-                    # Find the component
-                    components = config.components or []
-                    for component in components:
-                        if component.get("name") == component_name:
-                            component_entity = component.get("entity")
-                            target = self.registry_manager.get_entity(component_entity)
-                            if target is not None:
-                                return self._entity_location(target)
+        # Module and system connections: child.direction.port_name
+        if len(parts) >= 3 and parts[1] in {"subscriber", "publisher", "server", "client"}:
+            entity_name = child_entity(config, parts[0])
+            target = self.registry_manager.get_entity(entity_name) if entity_name else None
+            if target is not None:
+                return self._entity_location(target)
 
         return None

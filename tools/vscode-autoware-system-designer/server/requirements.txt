@@ -1,2 +1,4 @@
 pygls>=1.0.0,<2.0.0
 lsprotocol>=2022.0.0
+PyYAML>=5.4.0
+jsonschema>=4.0.0

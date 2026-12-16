@@ -9,6 +9,7 @@ import yaml
 from lsprotocol import types as lsp
 from registry_manager import RegistryManager
 from resolution_service import ResolutionService
+from utils.entity_utils import child_refs, children_key
 from utils.source_map_utils import source_map_range
 
 from autoware_system_designer.builder.graph.link_manager import match_and_pair_wildcard_ports
@@ -249,15 +250,10 @@ class ValidationEngine:
         """
         graph = _ConnectionGraph()
 
-        children = (config.instances or []) if config.entity_type == ConfigType.MODULE else (config.components or [])
-        for child in children:
-            if not isinstance(child, dict):
-                continue
-            child_name = child.get("name")
+        for child_name, entity_name in child_refs(config):
             if not child_name:
                 continue
             graph.child_names.append(child_name)
-            entity_name = child.get("entity")
             entity_config = self.registry_manager.get_entity(entity_name) if entity_name else None
             if entity_config is None:
                 graph.unresolved[child_name] = entity_name
@@ -603,32 +599,14 @@ class ValidationEngine:
 
     def validate_incomplete_references(self, config: Config, document_content: str) -> List[lsp.Diagnostic]:
         """Validate incomplete references and show warnings with underlines."""
-        diagnostics = []
+        diagnostics = self._validate_child_entities(config, document_content)
         lines = document_content.split("\n")
 
         for line_num, line in enumerate(lines):
             stripped = line.strip()
 
-            # Check for entity references that might be incomplete
-            if "entity:" in stripped:
-                entity_value = stripped.split(":", 1)[1].strip().strip("\"'")
-                if entity_value and not self._is_valid_entity_reference(entity_value):
-                    # Find the entity value in the line
-                    value_start = line.find(entity_value)
-                    if value_start != -1:
-                        diagnostics.append(
-                            lsp.Diagnostic(
-                                range=lsp.Range(
-                                    start=lsp.Position(line=line_num, character=value_start),
-                                    end=lsp.Position(line=line_num, character=value_start + len(entity_value)),
-                                ),
-                                message=f"Entity '{entity_value}' not found in registry",
-                                severity=lsp.DiagnosticSeverity.Error,
-                            )
-                        )
-
             # Check for message types that might be incomplete
-            elif "message_type:" in stripped:
+            if "message_type:" in stripped:
                 msg_type = stripped.split(":", 1)[1].strip().strip("\"'")
                 if msg_type and "/" in msg_type and not self._is_valid_message_type(msg_type):
                     # Find the message type in the line
@@ -645,6 +623,32 @@ class ValidationEngine:
                             )
                         )
 
+        return diagnostics
+
+    def _validate_child_entities(self, config: Config, document_content: str) -> List[lsp.Diagnostic]:
+        """Report child entity references missing from the registry, at their 'entity' values."""
+        key = children_key(config)
+        if key is None:
+            return []
+        source_map = getattr(config, "source_map", None)
+        diagnostics = []
+        for index, (_, entity_name) in enumerate(child_refs(config)):
+            if not isinstance(entity_name, str) or not entity_name or self._is_valid_entity_reference(entity_name):
+                continue
+            diagnostic_range = source_map_range(source_map, f"/{key}/{index}/entity", document_content)
+            if diagnostic_range is None:
+                continue
+            diagnostic_range.end = lsp.Position(
+                line=diagnostic_range.start.line,
+                character=diagnostic_range.start.character + len(entity_name),
+            )
+            diagnostics.append(
+                lsp.Diagnostic(
+                    range=diagnostic_range,
+                    message=f"Entity '{entity_name}' not found in registry",
+                    severity=lsp.DiagnosticSeverity.Error,
+                )
+            )
         return diagnostics
 
     def _is_valid_entity_reference(self, entity_name: str) -> bool:
