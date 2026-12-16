@@ -186,3 +186,23 @@ def test_system_variant_overrides_and_removes_arguments():
     )
     assert [argument["name"] for argument in config.arguments] == ["vehicle_id", "sensor_model"]
     assert config.variable_files == []
+
+
+@pytest.mark.parametrize("section", ["override", "remove"])
+def test_mode_does_not_change_arguments(section):
+    from autoware_system_designer.builder.modes import apply_mode_configuration
+    from autoware_system_designer.common.exceptions import ValidationError
+    from autoware_system_designer.model.config import SystemConfig
+
+    config = SystemConfig(
+        name="A",
+        full_name="A.system",
+        entity_type="system",
+        config={},
+        file_path=None,
+        arguments=[{"name": "vehicle_id"}],
+        modes=[{"name": "Sim"}],
+        mode_configs={"Sim": {section: {"arguments": [{"name": "vehicle_id"}]}}},
+    )
+    with pytest.raises(ValidationError, match="same in every mode"):
+        apply_mode_configuration(config, "Sim")
