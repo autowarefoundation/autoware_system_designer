@@ -72,11 +72,11 @@ def test_component_takes_parameter_sets():
     assert component_parameter_sets({"parameter_set": "X.parameter_set"}) == ["X.parameter_set"]
 
 
-def test_parameter_sets_wins_over_its_older_name(capfd):
+def test_parameter_sets_wins_over_parameter_set(capfd):
     component = {"name": "a", "entity": "A.module", "parameter_sets": [], "parameter_set": ["X.parameter_set"]}
     assert _issues("system", _system(components=[component])) == []
     assert Component.from_dict(component).parameter_sets == []
-    assert "Component 'a' gives 'parameter_sets' and its older name 'parameter_set'" in capfd.readouterr().err
+    assert "Component 'a' gives both 'parameter_sets' and 'parameter_set'" in capfd.readouterr().err
 
 
 def test_launch_takes_the_declared_keys():

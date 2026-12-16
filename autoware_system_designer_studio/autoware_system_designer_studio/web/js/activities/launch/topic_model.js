@@ -107,11 +107,9 @@
     return port.topic || null;
   }
 
-  // Whether a port is a service's server or client: by its role, else by its
-  // type on an export that carries no role.
+  // Whether a port is a service's server or client.
   function isService(port) {
-    if (port.role) return port.role === "server" || port.role === "client";
-    return String(port.message_type || "").includes("/srv/");
+    return port.role === "server" || port.role === "client";
   }
 
   function positive(value) {

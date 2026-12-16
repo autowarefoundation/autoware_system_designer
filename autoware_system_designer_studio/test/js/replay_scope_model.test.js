@@ -73,12 +73,20 @@ function design() {
           ),
           node(
             "/mod/b",
-            [port("/mid"), port("/tf"), port("/srv/get", "pkg/srv/Get")],
+            [
+              port("/mid"),
+              port("/tf"),
+              port("/srv/get", "pkg/srv/Get", { role: "client" }),
+            ],
             [port("/out")],
           ),
         ],
       },
-      node("/sink", [port("/out")], [port("/srv/get", "pkg/srv/Get")]),
+      node(
+        "/sink",
+        [port("/out")],
+        [port("/srv/get", "pkg/srv/Get", { role: "server" })],
+      ),
       node("/cc", [], [], { launch_state: "node_container" }),
     ],
   };

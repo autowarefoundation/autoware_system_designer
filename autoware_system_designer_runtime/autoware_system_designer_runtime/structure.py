@@ -24,7 +24,7 @@ import json
 import logging
 from typing import Any, Iterable, Mapping, Optional
 
-from .export_tree import WORKSPACE_ROOT_ENV, resolve_structure_paths
+from .export_tree import resolve_structure_paths
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +92,6 @@ def launched_nodes(data: Mapping[str, Any], ecu: Optional[str] = None) -> Iterab
 
 __all__ = [
     "SCHEMA_VERSION",
-    "WORKSPACE_ROOT_ENV",
     "StructureVersionError",
     "check_schema_version",
     "is_launched",

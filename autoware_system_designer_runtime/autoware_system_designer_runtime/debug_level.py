@@ -35,7 +35,7 @@ DOMAIN_BRIDGE_DIR = "domain_bridge"
 
 
 def built_debug_level(data: Dict[str, Any]) -> str:
-    """Debug level a system structure was built at; full for a structure that predates the field."""
+    """Debug level a system structure was built at; full when its metadata names none."""
     return (data.get("metadata") or {}).get("debug_level") or "full"
 
 

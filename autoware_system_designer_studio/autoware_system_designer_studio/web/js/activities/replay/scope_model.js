@@ -47,7 +47,7 @@
     const list = [];
     const walk = (entity) => {
       if (entity.entity_type === "node" && entity.launched) {
-        const path = entity.path || fqn(entity);
+        const path = entity.path;
         const node = {
           path,
           // Path that names the node alone: a node placed at a module's own
@@ -69,9 +69,9 @@
           services: [],
         };
         [
-          ["in_ports", node.inputs, node.inputNames, "client"],
-          ["out_ports", node.outputs, node.outputNames, "server"],
-        ].forEach(([side, topics, names, fallbackRole]) => {
+          ["in_ports", node.inputs, node.inputNames],
+          ["out_ports", node.outputs, node.outputNames],
+        ].forEach(([side, topics, names]) => {
           (entity[side] || []).forEach((port) => {
             const name = resolveTopic(port);
             if (name === null) return;
@@ -83,10 +83,7 @@
               }
               return;
             }
-            const role = ["client", "server"].includes(port.role)
-              ? port.role
-              : fallbackRole;
-            node.services.push({ name, type, role });
+            node.services.push({ name, type, role: port.role });
           });
         });
         list.push(node);

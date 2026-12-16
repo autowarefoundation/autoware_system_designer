@@ -42,7 +42,7 @@ Represents a single ROS 2 node.
 - `package`: Dictionary defining the ROS 2 package information.
   - `name`: ROS 2 package name.
   - `provider`: Provider of the package (e.g., `dummy`, `tier4`, `autoware`). Optional for a `design_only` node (0.5.0).
-- `launch`: Dictionary defining execution details. From 0.5.0 it takes the keys below only. Whether a node runs as a process of its own or is loaded into a container is no node setting: a system `node_groups` entry decides it.
+- `launch`: Dictionary defining execution details. It takes the keys below only. Whether a node runs as a process of its own or is loaded into a container is no node setting: a system `node_groups` entry decides it.
   - `plugin`: Component class of the node, loaded when a node group holds the node.
   - `executable`: Name of the executable, run when no node group holds the node.
   - `ros2_launch_file`: Launch file of the node's package, included in place of the node (a wrapper of a hand-written launch file). One of `plugin`, `executable` and `ros2_launch_file` is required.
@@ -271,7 +271,7 @@ Top-level entry point defining the complete system.
   - `description`: (Optional) Brief explanation of the component.
   - `path`: (Optional) Absolute path the component is placed at (e.g., `/sensing/lidar`): its last segment names the instance, the segments before it are its namespace. Default `/<name>`.
   - `compute_unit`: Compute unit the component runs on (e.g., `main_ecu`); a declared `compute_units` entry when the system declares any.
-  - `parameter_sets`: (Optional, 0.5.0) List of parameter sets applied to the nodes of the component, in order. `parameter_set`, a name or a list, is its older name; given beside `parameter_sets` it is ignored with a build warning.
+  - `parameter_sets`: (Optional, 0.5.0) List of parameter sets applied to the nodes of the component, in order. `parameter_set`, a name or a list, is read the same way; given beside `parameter_sets` it is ignored with a build warning.
   - `debug`: (Optional, 0.5.0) `true` makes every node of the component a debug node.
 - `global_parameters`: (Optional) Parameters every node of the system receives at the lowest priority; a node's own value of the same name wins.
   - `param_files`: Parameter files resolved at build time; the values under `/**` are applied in order.
@@ -763,7 +763,7 @@ Instantiates one system for each listed environment or vehicle.
 Launches one module or node behind a generated entry launch file with fixed topics and launch arguments. A subsystem never holds a system; a system is built through its deployments.
 
 - `name`: Launch file stem. Must match filename; lowercase letters, digits and underscores.
-- `instance`: The module or node to launch (`name`, `entity`, `path`, `parameter_sets` as a list, `debug`; `parameter_set` is the older name of `parameter_sets`, ignored with a build warning when both are given).
+- `instance`: The module or node to launch (`name`, `entity`, `path`, `parameter_sets` as a list, `debug`; `parameter_set` is read the same way, ignored with a build warning when both are given).
 - `debug_level`: (Optional) As in a system; a component subsystem takes the one of its mode.
 - `arguments`: (Optional) Launch arguments of the generated file (`name`, `default`, `description`).
 - `variables`: (Optional) Build-time values, as in a system.

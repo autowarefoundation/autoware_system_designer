@@ -60,7 +60,7 @@ class Component:
     def from_dict(cls, d: dict) -> "Component":
         if "parameter_sets" in d and "parameter_set" in d:
             logger.warning(
-                f"Component '{d.get('name')}' gives 'parameter_sets' and its older name 'parameter_set'; "
+                f"Component '{d.get('name')}' gives both 'parameter_sets' and 'parameter_set'; "
                 "'parameter_set' is ignored"
             )
         return cls(

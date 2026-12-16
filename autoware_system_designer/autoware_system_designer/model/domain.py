@@ -58,7 +58,7 @@ class PortDefinition:
     port_role: str  # one of PORT_ROLES
     message_type: Optional[str] = None
     remap_target: Optional[str] = None
-    global_topic: Optional[str] = None  # global ROS topic override (was "global" key)
+    global_topic: Optional[str] = None  # global ROS topic override (the "global" key)
     topic: Optional[str] = None  # topic a subsystem interface port is bound to; absent from design files
     # Debug output (debug data) or debug input (reader of data for debugging).
     debug: bool = False
@@ -80,7 +80,7 @@ class ParameterFileDefinition:
     """Typed definition for a parameter file reference."""
 
     name: str
-    path: str  # file path (was "value" or "default" key in YAML)
+    path: str  # file path
     # whether launch substitutions in the file content are performed
     allow_substs: bool = True
 

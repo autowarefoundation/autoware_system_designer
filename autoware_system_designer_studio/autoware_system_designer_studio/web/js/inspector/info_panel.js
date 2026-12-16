@@ -536,26 +536,21 @@
     return entry;
   }
 
-  // Parameters arrive either as a plain name -> value map or as records
-  // carrying the resolved source.
-  // A source without a file is in `sourceFile`, the design file of the node.
+  // Parameter records with their resolved source; a source without a file is
+  // in `sourceFile`, the design file of the node.
   function parameterCard(parameters, sourceFile) {
     if (isEmpty(parameters)) return null;
 
-    const entries = Array.isArray(parameters)
-      ? parameters.map((param) =>
-          parameterEntry(
-            param.name,
-            param.value,
-            sourceBadge(
-              param.parameter_type,
-              param.source && { file_path: sourceFile, ...param.source },
-            ),
-          ),
-        )
-      : Object.entries(parameters).map(([name, value]) =>
-          parameterEntry(name, value, null),
-        );
+    const entries = parameters.map((param) =>
+      parameterEntry(
+        param.name,
+        param.value,
+        sourceBadge(
+          param.parameter_type,
+          param.source && { file_path: sourceFile, ...param.source },
+        ),
+      ),
+    );
 
     return card("Parameter", ...entries);
   }

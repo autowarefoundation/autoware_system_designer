@@ -488,13 +488,13 @@ test("a selected topic marks its publishers' interfaces by direction", () => {
   assert.equal(launch.flowMarks(rows, new Set()).size, 0);
 });
 
-test("services are told from topics by the port role, else by the type", () => {
+test("services are told from topics by the port role", () => {
   const srv = (name, role) => ({
     name,
     message_type: "std_srvs/srv/Trigger",
     topic: name,
     event: { unique_id: `${name}.${role}`, trigger_ids: [], action_ids: [] },
-    ...(role ? { role } : {}),
+    role,
   });
   const entities = [
     node("/map/loader", {
@@ -503,8 +503,7 @@ test("services are told from topics by the port role, else by the type", () => {
     node("/planning/planner", {
       ins: [srv("/map/get_map", "client"), port("/map/vector_map", "p.in")],
     }),
-    // An export without roles: the type tells.
-    node("/old", { outs: [srv("/old/reset")] }),
+    node("/system/operator", { outs: [srv("/system/reset", "server")] }),
   ];
   assert.equal(
     launch.isService({ message_type: "a/srv/B", role: "publisher" }),
@@ -522,7 +521,7 @@ test("services are told from topics by the port role, else by the type", () => {
     ],
     [true, "service", ["/map/loader"], ["/planning/planner"]],
   );
-  assert.equal(byTopic.get("/old/reset").service, true);
+  assert.equal(byTopic.get("/system/reset").service, true);
   assert.equal(byTopic.get("/map/vector_map").service, false);
 
   // The services sit in their own group, after the namespaces.
@@ -538,7 +537,7 @@ test("services are told from topics by the port role, else by the type", () => {
     ]),
     [
       ["/map", ["/map/get_map"]],
-      ["/old", ["/old/reset"]],
+      ["/system", ["/system/reset"]],
     ],
   );
 

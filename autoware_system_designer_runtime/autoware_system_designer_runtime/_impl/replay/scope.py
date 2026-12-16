@@ -241,15 +241,14 @@ def _to_replay_node(entity: dict[str, Any]) -> None:
 
 def _service_ports(entity: Mapping[str, Any]) -> Iterable[tuple[str, str, str]]:
     """(resolved name, type, role) of the service and action ports of a node."""
-    for side, fallback in (("in_ports", "client"), ("out_ports", "server")):
+    for side in ("in_ports", "out_ports"):
         for port in entity.get(side, []):
             if is_topic_port(port):
                 continue
             name = resolve_topic(port)
             if name is None:
                 continue
-            role = port.get("role") if port.get("role") in ("client", "server") else fallback
-            yield name, str(port.get("message_type", "")), role
+            yield name, str(port.get("message_type", "")), port["role"]
 
 
 def compute_boundary(data: Mapping[str, Any], scope: Scope, *, ecu: Optional[str] = None) -> Boundary:

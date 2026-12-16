@@ -37,7 +37,7 @@ class _PortInfo:
     port_name: str
     instance: Optional["Instance"]
     port: Optional[InPort | OutPort]
-    role: Optional[str] = None
+    role: str
 
 
 logger = logging.getLogger(__name__)
@@ -358,9 +358,7 @@ class LinkManager:
                     )
                     continue
 
-            self.links.append(
-                Link(from_port.msg_type, from_port, to_port, self.instance.resolved_path, connection.type)
-            )
+            self.links.append(Link(from_port.msg_type, from_port, to_port, self.instance.resolved_path))
             if connection.type == ConnectionType.EXTERNAL_TO_INTERNAL:
                 self.in_ports.setdefault(from_port.name, from_port)
             elif connection.type == ConnectionType.INTERNAL_TO_EXTERNAL:
