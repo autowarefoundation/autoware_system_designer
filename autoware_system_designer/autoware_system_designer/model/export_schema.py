@@ -23,21 +23,15 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-# Version for the on-disk system structure JSON payload.
-# 1.1: parameter types are canonical ROS 2 names; presentation data (vis_guide) is not exported.
-# 1.2: metadata carries the declared compute units of the mode.
-# 1.3: parameter values keep their native type; a null parameter type marks text typed at launch.
-# 1.4: a compute unit in a communication domain carries `communication_domain` and, with an identifier,
-#      `domain_id`; an instance carries the `communication_domain` it runs in; metadata lists the
-#      `domain_bridges` with the topics and services each carries.
-# 1.5: a design-only node carries `design_only: true` and no `launcher`; a node container launcher lists
-#      the `container_components` loaded before its members.
-# 1.6: metadata carries the `debug_level` of the mode; debug instances, ports and links carry `debug: true`;
-#      a debug node the debug level turns off carries no `launcher`; a parameter resolved from a
-#      `${debug}` default carries its `debug_switch` value per debug level up to the one of the mode, and a
-#      bridge topic or service carrying debug connections only carries `debug: true`.
-# 1.7: metadata lists the `observations` of the observer nodes: the topics each subscribes and the
-#      parameters delivering them; an observation input carries `observed: true`.
+# Version of the system structure file. A reader refuses another major version and warns on a newer minor
+# one: a change a reader cannot ignore bumps the major, an added record or key the minor. Each version
+# lists what it brings to the one before.
+# 2.0: baseline. The payload is a `schema_version` / `metadata` / `data` envelope; enum values are lower
+#      snake case; an unset scalar is absent. A port carries its `role`, `message_type` and resolved `topic`;
+#      a link names its ports by id with the side of each end (`from_outward`, `to_outward`); a port and its
+#      event are written once, on the instance owning the port. Event rates carry their unit (`frequency_hz`,
+#      `timeout_s`, ...). A node carries `launched`; metadata lists the `communication_domains` and the
+#      `global_parameters` of the system.
 SCHEMA_VERSION = "2.0"
 
 # Serialized record shapes (JSON objects), keyed as written by model.serde.
