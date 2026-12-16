@@ -328,15 +328,26 @@ class EventChain(Event):
 TRIGGER_CONDITION_KEYS = ("on_input", "on_trigger", "once", "periodic", "and", "or")
 
 
+TRIGGER_CHAIN_KEYS = ("and", "or")
+
+
 def unknown_trigger_condition(trigger_conditions: Any) -> Optional[str]:
-    """Key of a sole trigger condition the event model does not know; such a process runs at no rate."""
+    """Key of a sole trigger condition the event model does not know; such a process runs at no rate.
+
+    The sole condition of a list or of an and/or chain stands for the list or the chain.
+    """
     condition = trigger_conditions
-    if isinstance(condition, list) and len(condition) == 1:
-        condition = condition[0]
-    if not isinstance(condition, dict) or not condition:
-        return None
-    key = next(iter(condition))
-    return None if key in TRIGGER_CONDITION_KEYS else str(key)
+    while True:
+        if isinstance(condition, list) and len(condition) == 1:
+            condition = condition[0]
+            continue
+        if not isinstance(condition, dict) or not condition:
+            return None
+        key = next(iter(condition))
+        if key in TRIGGER_CHAIN_KEYS and isinstance(condition[key], list) and len(condition[key]) == 1:
+            condition = condition[key][0]
+            continue
+        return None if key in TRIGGER_CONDITION_KEYS else str(key)
 
 
 class Process:

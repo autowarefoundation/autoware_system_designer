@@ -218,6 +218,9 @@ def test_expected_latency_must_be_a_non_negative_number():
         ([{"periodic": 10.0}], None),
         ([{"or": [{"on_input": "a"}, {"on_input": "b"}]}], None),
         ([{"on_input": "a"}, {"on_timer": True}], None),
+        ([{"or": [{"on_timer": True}]}], "on_timer"),
+        ({"and": [{"or": [{"on_timer": True}]}]}, "on_timer"),
+        ([{"or": [{"periodic": 10.0}]}], None),
         ([], None),
     ],
 )

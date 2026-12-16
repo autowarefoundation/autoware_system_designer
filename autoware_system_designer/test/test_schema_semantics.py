@@ -14,7 +14,7 @@
 
 import pytest
 
-from autoware_system_designer.model.config import component_parameter_sets
+from autoware_system_designer.model.config import Component, component_parameter_sets
 from autoware_system_designer.schema.yaml_schema import get_semantic_checks, validate_against_schema
 
 
@@ -50,9 +50,11 @@ def test_component_takes_parameter_sets():
     assert component_parameter_sets({"parameter_set": "X.parameter_set"}) == ["X.parameter_set"]
 
 
-def test_component_takes_one_of_the_parameter_set_keys():
-    component = {"name": "a", "entity": "A.module", "parameter_sets": [], "parameter_set": []}
-    assert [path for path, _ in _issues("system", _system(components=[component]))] == ["/components/0"]
+def test_parameter_sets_wins_over_its_older_name(capfd):
+    component = {"name": "a", "entity": "A.module", "parameter_sets": [], "parameter_set": ["X.parameter_set"]}
+    assert _issues("system", _system(components=[component])) == []
+    assert Component.from_dict(component).parameter_sets == []
+    assert "Component 'a' gives 'parameter_sets' and its older name 'parameter_set'" in capfd.readouterr().err
 
 
 def _process(*conditions):

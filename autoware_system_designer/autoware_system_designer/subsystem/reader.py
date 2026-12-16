@@ -25,6 +25,7 @@ builds as a system whose boundary ports are the interface ports.
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,6 +38,8 @@ from autoware_system_designer.common.source_location import format_source, sourc
 from autoware_system_designer.model.config import DEBUG_LEVELS, debug_level_value
 from autoware_system_designer.parser.data_validator import entity_name_decode, split_package_qualifier
 from autoware_system_designer.parser.yaml_parser import yaml_parser
+
+logger = logging.getLogger(__name__)
 
 SUBSYSTEM_SUFFIX = ".subsystem.yaml"
 
@@ -183,9 +186,12 @@ def _parse_instance(reader: _Reader, data: Dict[str, Any]) -> Dict[str, Any]:
     if path is not None and not path.startswith("/"):
         raise reader.error(f"{yaml_path}/path", f"path '{path}' must be absolute")
     if "parameter_sets" in item and "parameter_set" in item:
-        raise reader.error(
-            f"{yaml_path}/parameter_set", "give 'parameter_sets' alone; 'parameter_set' is its older name"
+        source = source_from_source_map(reader.source_map, reader.file_path, f"{yaml_path}/parameter_set")
+        logger.warning(
+            f"Subsystem {reader.file_path.name}: 'instance' gives 'parameter_sets' and its older name "
+            f"'parameter_set'; 'parameter_set' is ignored{format_source(source)}"
         )
+        item = {key: value for key, value in item.items() if key != "parameter_set"}
     sets_key = "parameter_set" if "parameter_set" in item else "parameter_sets"
     sets = item.get(sets_key, [])
     if not isinstance(sets, list) or not all(isinstance(s, str) and s for s in sets):

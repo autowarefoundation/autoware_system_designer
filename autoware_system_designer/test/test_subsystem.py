@@ -235,6 +235,19 @@ def test_subsystem_errors(tmp_path, changes, message):
     assert "pipeline.subsystem.yaml" in str(excinfo.value)
 
 
+def test_subsystem_instance_parameter_sets_wins_over_its_older_name(tmp_path, capfd):
+    from autoware_system_designer.subsystem.reader import parse_subsystem
+
+    workspace = stage_case("subsystem", tmp_path)
+    instance = yaml.safe_load((workspace / SUBSYSTEM).read_text())["instance"]
+    instance.pop("parameter_set", None)
+    _rewrite_subsystem(workspace, instance={**instance, "parameter_sets": [], "parameter_set": ["Old.parameter_set"]})
+    subsystem = parse_subsystem(workspace / SUBSYSTEM)
+    assert "parameter_set" not in subsystem.instance
+    assert subsystem.instance["parameter_sets"] == []
+    assert "'parameter_set' is ignored" in capfd.readouterr().err
+
+
 def test_subsystem_global_parameters_reach_every_node(tmp_path):
     workspace = stage_case("subsystem", tmp_path)
     _rewrite_subsystem(
