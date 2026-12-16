@@ -96,9 +96,9 @@ def test_subsystem_generates_one_launch_file(tmp_path):
     assert nodes["node_merger"][0] == "/perception/pipeline/pipeline_container"
     assert nodes["node_merger"][1]["~/output/objects"] == "$(var output/objects)"
     # Services are bound like topics: a server through its output argument, clients through the input one.
-    assert nodes["node_merger"][1]["~/service/reset"] == "$(var output/reset)"
-    assert remaps["~/service/get_config"] == "$(var input/get_config)"
-    assert nodes["filter_secondary"][1]["~/service/get_config"] == "$(var input/get_config)"
+    assert nodes["node_merger"][1]["~/output/reset"] == "$(var output/reset)"
+    assert remaps["~/input/get_config"] == "$(var input/get_config)"
+    assert nodes["filter_secondary"][1]["~/input/get_config"] == "$(var input/get_config)"
 
     # Nodes sit in the group of their namespace; the external group starts no container.
     groups = _groups(root)

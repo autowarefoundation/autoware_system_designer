@@ -152,11 +152,11 @@ def test_port_takes_a_role_of_its_side():
     [
         (InPort, "subscriber", "on_input", "~/input/a"),
         (OutPort, "publisher", "to_output", "~/output/a"),
-        (InPort, "client", None, "~/service/a"),
-        (OutPort, "server", None, "~/service/a"),
+        (InPort, "client", None, "~/input/a"),
+        (OutPort, "server", None, "~/output/a"),
     ],
 )
-def test_service_port_carries_no_event_and_its_own_default_remap(port_cls, role, event_type, remap_target):
+def test_service_port_carries_no_event_and_the_default_remap_of_its_side(port_cls, role, event_type, remap_target):
     port = port_cls("a", "p/msg/A", ["n"], role=role)
     assert (port.event.type if port.event else None) == event_type
     assert port.remap_target == remap_target

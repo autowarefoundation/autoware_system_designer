@@ -41,8 +41,8 @@ TOPIC_ROLES = ("publisher", "subscriber")
 SERVICE_ROLES = ("server", "client")
 PORT_ROLES = (*TOPIC_ROLES, *SERVICE_ROLES)
 
-# Namespace of the node-local name a port is remapped from when its design names none.
-_REMAP_NAMESPACES = {"subscriber": "input", "publisher": "output", "server": "service", "client": "service"}
+# Namespace of the node-local name a port is remapped from when its design names none: that of its side.
+_REMAP_NAMESPACES = {"subscriber": "input", "publisher": "output", "server": "output", "client": "input"}
 
 
 def default_remap_target(role: str, name: str) -> str:

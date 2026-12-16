@@ -76,7 +76,7 @@ Represents a single ROS 2 node.
   - `global`: (Optional) If set, the server uses a global topic name.
   - `qos`: (Optional) QoS settings.
   - `remap_target`: (Optional) The internal ROS 2 service/action name used by the node.
-    - **Default**: If not provided, it defaults to `~/service/<name>`.
+    - **Default**: If not provided, it defaults to `~/output/<name>`.
 - `clients`: (Optional) List of service/action clients. A client takes the name of the service of the server it connects to. It triggers no process: `on_input` does not name it.
   - `name`: Client name.
   - `description`: (Optional) Brief explanation of the client.
@@ -84,7 +84,7 @@ Represents a single ROS 2 node.
   - `global`: (Optional) If set, the client uses a global topic name.
   - `qos`: (Optional) QoS settings.
   - `remap_target`: (Optional) The internal ROS 2 service/action name used by the node.
-    - **Default**: If not provided, it defaults to `~/service/<name>`.
+    - **Default**: If not provided, it defaults to `~/input/<name>`.
 - `param_files`: List of parameter file references. Can be an empty list `[]`.
   - `name`: Identifier for the file reference.
   - `description`: (Optional) Brief explanation of the file reference.

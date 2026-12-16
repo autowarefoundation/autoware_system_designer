@@ -40,12 +40,12 @@
                 },
                 {
                   "name": "set_mode",
-                  "remap_target": "~/service/set_mode",
+                  "remap_target": "~/output/set_mode",
                   "topic": "/api/set_mode"
                 },
                 {
                   "name": "reset",
-                  "remap_target": "~/service/reset",
+                  "remap_target": "~/output/reset",
                   "topic": "/api/reset"
                 }
               ]
@@ -94,7 +94,7 @@
                 "message_type": "std_srvs/srv/SetBool",
                 "name": "set_mode",
                 "port_path": "/api/provider/output/set_mode",
-                "remap_target": "~/service/set_mode",
+                "remap_target": "~/output/set_mode",
                 "role": "server",
                 "topic": "/api/set_mode",
                 "unique_id": "id_3c5169a9ffdd939d"
@@ -109,7 +109,7 @@
                 "message_type": "std_srvs/srv/Trigger",
                 "name": "reset",
                 "port_path": "/api/provider/output/reset",
-                "remap_target": "~/service/reset",
+                "remap_target": "~/output/reset",
                 "role": "server",
                 "topic": "/api/reset",
                 "unique_id": "id_0af2f1410d28129f"
@@ -178,7 +178,7 @@
                 "message_type": "std_srvs/srv/SetBool",
                 "name": "set_mode",
                 "port_path": "/api/consumer/input/set_mode",
-                "remap_target": "~/service/set_mode",
+                "remap_target": "~/input/set_mode",
                 "role": "client",
                 "topic": "/api/set_mode",
                 "unique_id": "id_cba889a22f44c1d7"
@@ -192,7 +192,7 @@
                 "message_type": "std_srvs/srv/Trigger",
                 "name": "reset",
                 "port_path": "/api/consumer/input/reset",
-                "remap_target": "~/service/reset",
+                "remap_target": "~/input/reset",
                 "role": "client",
                 "topic": "/api/reset",
                 "unique_id": "id_cd63ec35f995fecc"
@@ -216,12 +216,12 @@
                 },
                 {
                   "name": "set_mode",
-                  "remap_target": "~/service/set_mode",
+                  "remap_target": "~/input/set_mode",
                   "topic": "/api/set_mode"
                 },
                 {
                   "name": "reset",
-                  "remap_target": "~/service/reset",
+                  "remap_target": "~/input/reset",
                   "topic": "/api/reset"
                 }
               ]
@@ -322,7 +322,7 @@
             "message_type": "std_srvs/srv/SetBool",
             "name": "set_mode",
             "port_path": "/api/output/set_mode",
-            "remap_target": "~/service/set_mode",
+            "remap_target": "~/output/set_mode",
             "role": "server",
             "topic": "/api/set_mode",
             "unique_id": "id_55394dbc3ca101a2"
@@ -336,7 +336,7 @@
             "message_type": "std_srvs/srv/Trigger",
             "name": "reset",
             "port_path": "/api/output/reset",
-            "remap_target": "~/service/reset",
+            "remap_target": "~/output/reset",
             "role": "server",
             "topic": "/api/reset",
             "unique_id": "id_450ed52fc655cc48"
@@ -403,7 +403,7 @@
             "message_type": "std_srvs/srv/SetBool",
             "name": "set_mode",
             "port_path": "/watcher/input/set_mode",
-            "remap_target": "~/service/set_mode",
+            "remap_target": "~/input/set_mode",
             "role": "client",
             "topic": "/api/set_mode",
             "unique_id": "id_ff3c5abe0a5ff8b4"
@@ -417,7 +417,7 @@
             "message_type": "std_srvs/srv/Trigger",
             "name": "reset",
             "port_path": "/watcher/input/reset",
-            "remap_target": "~/service/reset",
+            "remap_target": "~/input/reset",
             "role": "client",
             "topic": "/api/reset",
             "unique_id": "id_43a940fd98d50ec8"
@@ -441,12 +441,12 @@
             },
             {
               "name": "set_mode",
-              "remap_target": "~/service/set_mode",
+              "remap_target": "~/input/set_mode",
               "topic": "/api/set_mode"
             },
             {
               "name": "reset",
-              "remap_target": "~/service/reset",
+              "remap_target": "~/input/reset",
               "topic": "/api/reset"
             }
           ]
