@@ -5,6 +5,7 @@ from typing import Optional
 from lsprotocol import types as lsp
 from registry_manager import RegistryManager
 from resolution_service import ResolutionService
+from utils.entity_utils import child_refs
 from utils.text_utils import get_word_at_position
 
 from autoware_system_designer.model.config import Config, ConfigType
@@ -75,10 +76,8 @@ class HoverProvider:
 
             if instances:
                 hover_text += "\n### Instances\n"
-                for instance in instances[:5]:  # Show first 5
-                    inst_name = instance.get("name", "unknown")
-                    entity = instance.get("entity", "unknown")
-                    hover_text += f"- `{inst_name}`: {entity}\n"
+                for inst_name, entity in child_refs(config)[:5]:  # Show first 5
+                    hover_text += f"- `{inst_name or 'unknown'}`: {entity or 'unknown'}\n"
                 if len(instances) > 5:
                     hover_text += f"_... and {len(instances) - 5} more_\n"
 
@@ -90,10 +89,8 @@ class HoverProvider:
 
             if components:
                 hover_text += "\n### Components\n"
-                for component in components[:5]:  # Show first 5
-                    comp_name = component.get("name", "unknown")
-                    entity = component.get("entity", "unknown")
-                    hover_text += f"- `{comp_name}`: {entity}\n"
+                for comp_name, entity in child_refs(config)[:5]:  # Show first 5
+                    hover_text += f"- `{comp_name or 'unknown'}`: {entity or 'unknown'}\n"
                 if len(components) > 5:
                     hover_text += f"_... and {len(components) - 5} more_\n"
 

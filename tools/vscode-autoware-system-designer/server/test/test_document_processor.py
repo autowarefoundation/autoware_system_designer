@@ -46,7 +46,7 @@ def publish(processor, tmp_path, file_name, content):
 def test_schema_violation_is_anchored_at_its_yaml_path(processor, tmp_path):
     content = "\n".join(
         [
-            "autoware_system_design_format: 0.4.0",
+            "autoware_system_design_format: 0.5.0",
             "name: Broken.node",
             "package:",
             "  name: demo_pkg",
@@ -63,7 +63,7 @@ def test_schema_violation_is_anchored_at_its_yaml_path(processor, tmp_path):
     diagnostics = publish(processor, tmp_path, "Broken.node.yaml", content)
 
     assert len(diagnostics) == 1
-    assert "'provider' is a required property" in diagnostics[0].message
+    assert "'provider' is required in the package of a node" in diagnostics[0].message
     # The 'package' mapping starts on the fourth line.
     assert diagnostics[0].range.start.line == 3
 

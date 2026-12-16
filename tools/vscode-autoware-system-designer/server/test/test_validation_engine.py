@@ -22,7 +22,7 @@ from registry_manager import RegistryManager
 from validation_engine import ValidationEngine
 
 TALKER = """
-autoware_system_design_format: 0.4.0
+autoware_system_design_format: 0.5.0
 name: Talker.node
 package:
   name: demo_pkg
@@ -45,7 +45,7 @@ processes: []
 """
 
 LISTENER = """
-autoware_system_design_format: 0.4.0
+autoware_system_design_format: 0.5.0
 name: Listener.node
 package:
   name: demo_pkg
@@ -68,7 +68,7 @@ processes: []
 """
 
 CHAIN_HEADER = """
-autoware_system_design_format: 0.4.0
+autoware_system_design_format: 0.5.0
 name: Chain.module
 instances:
   - name: talker
@@ -292,3 +292,89 @@ def test_wildcard_of_a_kind_without_ports_is_reported(workspace):
     )
     assert len(diagnostics) == 1
     assert "No ports match the wildcard connection" in diagnostics[0].message
+
+
+SYSTEM_HEADER = """
+autoware_system_design_format: 0.5.0
+name: Pair.system
+modes:
+  - name: default
+    default: true
+components:
+  - name: talker
+    entity: Talker.node
+  - name: listener
+    entity: Listener.node
+connections:
+"""
+
+
+def diagnose_system(workspace, connections: str):
+    """Validate a Pair.system holding *connections* and return all of its diagnostics."""
+    package, registry = workspace
+    content = SYSTEM_HEADER.lstrip() + textwrap.dedent(connections).lstrip("\n")
+    path = package / "Pair.system.yaml"
+    path.write_text(content)
+
+    config = registry.config_parser.parse_entity_from_content(content, str(path))
+    return ValidationEngine(registry).validate_all(config, content)
+
+
+def test_system_components_resolve_their_ports(workspace):
+    assert (
+        diagnose_system(
+            workspace,
+            """
+            - - talker.publisher.status
+              - listener.subscriber.status
+            """,
+        )
+        == []
+    )
+
+
+def test_unknown_system_port_names_the_component(workspace):
+    diagnostics = diagnose_system(
+        workspace,
+        """
+        - - talker.publisher.nope
+          - listener.subscriber.status
+        """,
+    )
+    assert len(diagnostics) == 1
+    assert "Output port 'nope' not found in component 'talker'" in diagnostics[0].message
+
+
+def test_missing_component_entity_is_reported_at_its_reference(workspace):
+    package, registry = workspace
+    content = SYSTEM_HEADER.lstrip().replace("Listener.node", "Ghost.node").replace("connections:", "connections: []")
+    path = package / "Pair.system.yaml"
+    path.write_text(content)
+
+    config = registry.config_parser.parse_entity_from_content(content, str(path))
+    diagnostics = ValidationEngine(registry).validate_all(config, content)
+
+    assert messages(diagnostics) == ["Entity 'Ghost.node' not found in registry"]
+    # The 'entity' value of the second component sits on the tenth line.
+    assert diagnostics[0].range.start.line == 9
+    assert diagnostics[0].range.end.character - diagnostics[0].range.start.character == len("Ghost.node")
+
+
+def test_selector_signature_entity_is_not_an_entity_reference(workspace):
+    package, registry = workspace
+    content = textwrap.dedent("""
+        autoware_system_design_format: 0.5.0
+        name: Monitor.parameter_set
+        parameters: []
+        observations:
+          - node: /monitor
+            select:
+              signature:
+                entity: Talk*
+                port: status
+        """).lstrip()
+    path = package / "Monitor.parameter_set.yaml"
+    path.write_text(content)
+
+    config = registry.config_parser.parse_entity_from_content(content, str(path))
+    assert ValidationEngine(registry).validate_all(config, content) == []

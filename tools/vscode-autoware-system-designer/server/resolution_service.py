@@ -4,6 +4,7 @@ import logging
 from typing import List, Optional, Set, Tuple
 
 from registry_manager import RegistryManager
+from utils.entity_utils import child_entity, get_field
 
 from autoware_system_designer.model.config import Config, ConfigType
 from autoware_system_designer.model.domain import PortDefinition
@@ -22,13 +23,6 @@ class ResolutionService:
         self.registry_manager = registry_manager
         # To prevent infinite loops in cyclic graphs (though system design should be acyclic)
         self._visited: Set[str] = set()
-
-    @staticmethod
-    def _get_field(item, key_field: str):
-        """Get a field value from either an object or a dict."""
-        if isinstance(item, dict):
-            return item.get(key_field)
-        return getattr(item, key_field, None)
 
     @staticmethod
     def _get_override_ports(override: dict, port_type: str):
@@ -105,8 +99,8 @@ class ResolutionService:
         if isinstance(override, dict):
             override_ports = self._get_override_ports(override, port_type)
             for port in override_ports:
-                if self._get_field(port, "name") == port_name:
-                    return self._get_field(port, "message_type")
+                if get_field(port, "name") == port_name:
+                    return get_field(port, "message_type")
 
         # Traverse base chain with cycle detection
         base_name = config.base if hasattr(config, "base") else None
@@ -246,10 +240,8 @@ class ResolutionService:
         if isinstance(override, dict):
             override_inputs = self._get_override_ports(override, "input")
             if override_inputs:
-                override_names = {
-                    self._get_field(p, "name") for p in override_inputs if self._get_field(p, "name") is not None
-                }
-                inputs = [p for p in inputs if self._get_field(p, "name") not in override_names]
+                override_names = {get_field(p, "name") for p in override_inputs if get_field(p, "name") is not None}
+                inputs = [p for p in inputs if get_field(p, "name") not in override_names]
                 inputs += [PortDefinition.from_dict(p) if isinstance(p, dict) else p for p in override_inputs]
 
         base_name = config.base if hasattr(config, "base") else None
@@ -278,10 +270,8 @@ class ResolutionService:
         if isinstance(override, dict):
             override_outputs = self._get_override_ports(override, "output")
             if override_outputs:
-                override_names = {
-                    self._get_field(p, "name") for p in override_outputs if self._get_field(p, "name") is not None
-                }
-                outputs = [p for p in outputs if self._get_field(p, "name") not in override_names]
+                override_names = {get_field(p, "name") for p in override_outputs if get_field(p, "name") is not None}
+                outputs = [p for p in outputs if get_field(p, "name") not in override_names]
                 outputs += [PortDefinition.from_dict(p) if isinstance(p, dict) else p for p in override_outputs]
 
         base_name = config.base if hasattr(config, "base") else None
@@ -296,21 +286,7 @@ class ResolutionService:
 
     def get_instance_entity(self, config: Config, instance_name: str) -> Optional[Config]:
         """Find the entity config for an instance."""
-        entity_name = None
-
-        if config.entity_type == ConfigType.MODULE:
-            instances = config.instances or []
-            for inst in instances:
-                if inst.get("name") == instance_name:
-                    entity_name = inst.get("entity")
-                    break
-        elif config.entity_type == ConfigType.SYSTEM:
-            components = config.components or []
-            for comp in components:
-                if comp.get("name") == instance_name:
-                    entity_name = comp.get("entity")
-                    break
-
+        entity_name = child_entity(config, instance_name)
         if entity_name:
             return self.registry_manager.get_entity(entity_name)
 

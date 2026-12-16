@@ -22,7 +22,7 @@ from autoware_system_designer.parser.data_parser import ConfigParser
 
 NODE = "\n".join(
     [
-        "autoware_system_design_format: 0.4.0",
+        "autoware_system_design_format: 0.5.0",
         "name: Talker.node",
         "package:",
         "  name: demo_pkg",
