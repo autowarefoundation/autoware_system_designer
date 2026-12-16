@@ -200,7 +200,8 @@
           },
           "parameter_set": {
             "description": "Older name of parameter_sets; ignored with a build warning when parameter_sets is given"
-          }
+          },
+          "arguments": null
         }
       }
     }

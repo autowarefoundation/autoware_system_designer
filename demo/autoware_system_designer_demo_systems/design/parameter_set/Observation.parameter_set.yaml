@@ -11,9 +11,9 @@ observations:
     description: Outputs of object recognition and planning, and the control command.
     select:
       - outputs_of:
-          component: object_recognition
+          instance: object_recognition
       - outputs_of:
-          component: planning
+          instance: planning
       - topic: /control/command/control_cmd
   - node: /control_cmd_monitor
     description: Control command, watched from the minimal risk maneuver domain.

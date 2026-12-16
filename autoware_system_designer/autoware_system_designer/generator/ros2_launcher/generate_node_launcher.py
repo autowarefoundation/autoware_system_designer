@@ -59,11 +59,6 @@ def create_node_launcher_xml(node_config: NodeConfig) -> str:
 
     if launch_state != LaunchState.ROS2_LAUNCH_FILE:
         template_data["executable_name"] = launch_config.get("executable")
-        template_data["container_target"] = launch_config.get("container_target")
-        if launch_state == LaunchState.NODE_CONTAINER:
-            template_data["container_name"] = template_data["node_name"]
-        if launch_state == LaunchState.COMPOSABLE_NODE:
-            template_data["plugin_name"] = launch_config.get("plugin")
 
     template_data["inputs"] = node_config.inputs or []
     template_data["outputs"] = node_config.outputs or []

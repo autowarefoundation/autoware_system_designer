@@ -149,10 +149,10 @@ def test_namespace_scopes_derive_from_the_graph():
     assert _topics({"inputs_of": {"namespace": "/perception/tracker"}}) == ["/perception/objects"]
 
 
-def test_component_scopes_follow_the_declared_ports():
-    assert _topics({"outputs_of": {"component": "perception"}}) == ["/perception/tracks"]
-    assert _topics({"inputs_of": {"component": "perception.*"}}) == ["/perception/objects", "/sub/lidar/points"]
-    assert _topics({"within": {"component": "perception.detector"}}) == ["/perception/objects"]
+def test_instance_scopes_follow_the_declared_ports():
+    assert _topics({"outputs_of": {"instance": "perception"}}) == ["/perception/tracks"]
+    assert _topics({"inputs_of": {"instance": "perception.*"}}) == ["/perception/objects", "/sub/lidar/points"]
+    assert _topics({"within": {"instance": "perception.detector"}}) == ["/perception/objects"]
 
 
 def test_unmatched_atoms_outside_not_are_reported():

@@ -43,6 +43,28 @@ def _node(**launch):
     }
 
 
+def test_section_of_a_declared_mode_is_a_root_key():
+    assert _issues("system", _system(Sim={"override": {"components": []}})) == []
+
+
+@pytest.mark.parametrize("key", ["Other", "componets"])
+def test_root_key_outside_the_fields_and_the_declared_modes_is_reported(key):
+    issues = _issues("system", _system(**{key: {"override": {}}}))
+    assert [path for path, _ in issues] == [f"/{key}"]
+    assert "no declared mode" in issues[0][1]
+
+
+def test_variant_takes_no_mode_section_at_its_root():
+    issues = _issues("system", {"name": "B.system", "base": "A.system", "Sim": {"override": {}}})
+    assert [path for path, _ in issues] == ["/Sim"]
+
+
+@pytest.mark.parametrize("field", ["subscribers", "publishers", "servers", "clients", "debug"])
+def test_node_variant_sets_its_ports_under_override(field):
+    issues = _issues("node", {"name": "B.node", "base": "A.node", field: True if field == "debug" else []})
+    assert [path for path, _ in issues] == [f"/{field}"]
+
+
 def test_component_takes_parameter_sets():
     component = {"name": "a", "entity": "A.module", "parameter_sets": ["X.parameter_set", "Y.parameter_set"]}
     assert _issues("system", _system(components=[component])) == []
@@ -55,6 +77,17 @@ def test_parameter_sets_wins_over_its_older_name(capfd):
     assert _issues("system", _system(components=[component])) == []
     assert Component.from_dict(component).parameter_sets == []
     assert "Component 'a' gives 'parameter_sets' and its older name 'parameter_set'" in capfd.readouterr().err
+
+
+def test_launch_takes_the_declared_keys():
+    assert _issues("node", _node(plugin="a::A", node_output="log", args="--x", ros2_launch_file="a.launch.xml")) == []
+
+
+@pytest.mark.parametrize(
+    "extra", [{"type": "composable_node"}, {"container_name": "c"}, {"launch_state": "single_node"}]
+)
+def test_launch_rejects_other_keys_and_states(extra):
+    assert [path.split("/")[1] for path, _ in _issues("node", _node(**extra))] == ["launch"]
 
 
 def _process(*conditions):
@@ -95,3 +128,27 @@ def test_trigger_conditions_take_the_declared_shapes(conditions):
 def test_trigger_condition_of_another_shape_is_reported(condition):
     paths = [path for path, _ in _issues("node", _process(condition))]
     assert paths and all(path.startswith("/processes/0/trigger_conditions/0") for path in paths)
+
+
+def test_system_variant_overrides_and_removes_arguments():
+    from autoware_system_designer.model.config import SystemConfig
+    from autoware_system_designer.registry.variant_resolver import SystemVariantResolver
+
+    config = SystemConfig(
+        name="A",
+        full_name="A.system",
+        entity_type="system",
+        config={},
+        file_path=None,
+        arguments=[{"name": "vehicle_id"}, {"name": "map_path"}],
+        variable_files=[{"name": "info", "value": "a.yaml"}],
+    )
+    SystemVariantResolver().resolve(
+        config,
+        {
+            "override": {"arguments": [{"name": "sensor_model"}]},
+            "remove": {"arguments": [{"name": "map_path"}], "variable_files": [{"name": "info"}]},
+        },
+    )
+    assert [argument["name"] for argument in config.arguments] == ["vehicle_id", "sensor_model"]
+    assert config.variable_files == []

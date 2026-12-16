@@ -36,7 +36,7 @@ The system is built upon four main entity types. Their files declare `autoware_s
 Represents a single ROS 2 node. It defines:
 
 - **Package**: Package name and provider information.
-- **Launch**: Node execution configuration (plugin, executable, container settings, etc.).
+- **Launch**: Node execution configuration (plugin, executable, launch file, output, arguments).
 - **Inputs/Outputs**: Ports (topics) with message types, QoS settings, and remap targets.
 - **Parameters**: Configuration variables (inline or via parameter files).
 - **Processes**: Internal logic flow with trigger conditions and outcomes.
@@ -54,7 +54,7 @@ A container for grouping nodes and other sub-modules. It defines:
 The top-level description of a complete autonomous driving system. It defines:
 
 - **Variables**: System-wide configuration variables and variable files.
-- **Components**: Top-level nodes/modules with compute unit assignment, namespaces, and parameter sets.
+- **Components**: Top-level nodes/modules with compute unit assignment, paths, and parameter sets.
 - **Node Groups**: Group nodes by listing their node paths (currently ROS 2 component containers are implemented).
 - **Connections**: Data flow between components.
 - **Modes**: Operation modes (e.g., Runtime, Simulation) with mode-specific overrides.
@@ -67,7 +67,7 @@ A parameter file is read at build time when its path resolves to a file: system 
 
 ### Sub Formats
 
-A sub format file is a build input of `autoware_system_designer_build_deploy`, read only by the package that builds it. It is plain YAML checked by its parser, without a schema, and names main-format entities to build.
+A sub format file is a build input of `autoware_system_designer_build_deploy`, read only by the package that builds it. It names main-format entities to build. It is plain YAML outside the format versioning and has no schema by design: its parser checks it and rejects unknown keys.
 
 #### Deployment (`*.deployments.yaml`)
 
@@ -179,6 +179,10 @@ Every component of a system is a subsystem, declared by the system build with no
 A parameter set of the system applies above the sets of a component; in a subsystem file all sets share one priority and apply in the listed order, which gives the same values as long as the sets of the system come last.
 
 Packages resolve against the workspace install when it exists, otherwise against the sources (`--source-only` forces this). `--package` names the package installing the output, `--workspace-root` the workspace to resolve packages in, and `--exports-dir` keeps the rest of the build output. Parameter files generated during a package build exist only in the install.
+
+### Experimental Formats
+
+The E/E architecture (`*.ee_architecture.yaml`) and device (`*.device.yaml`) files describe the hardware a system is deployed on: devices, interfaces, networks and the binding of compute units and peripherals. They are under development: the format is not fixed, has no schema, and a failure in it warns without failing a build. See Section 4.5 of [autoware_system_designer.instructions.md](autoware_system_designer.instructions.md).
 
 ## Project Structure
 

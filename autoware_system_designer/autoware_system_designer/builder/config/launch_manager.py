@@ -54,7 +54,7 @@ class LaunchManager:
 
     Holds canonical launch config in a single LaunchConfig (runtime) object.
     Used for launcher generation and serialization instead of parsing
-    instance.configuration.launch. Handles launch_override via apply_override().
+    instance.configuration.launch.
     """
 
     def __init__(self, *, launch_config: LaunchConfig):

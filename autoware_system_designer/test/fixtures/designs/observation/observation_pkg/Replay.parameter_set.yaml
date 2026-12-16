@@ -10,4 +10,4 @@ observations:
   - node: /logging/recorder
     select:
       inputs_of:
-        component: perception
+        instance: perception

@@ -201,6 +201,7 @@ class SystemVariantResolver(VariantResolver):
 
         override_config = config_yaml.get("override", {})
         merge_specs = [
+            {"field": "arguments", "key_field": "name"},
             {"field": "variables", "key_field": "name"},
             {"field": "variable_files", "key_field": None},
             {"field": "modes", "key_field": "name"},
@@ -269,7 +270,9 @@ class SystemVariantResolver(VariantResolver):
             {"field": "domain_bridges", "key_field": "name"},
             {"field": "peripherals", "key_field": "name"},
             {"field": "components", "key_field": "name"},
+            {"field": "arguments", "key_field": "name"},
             {"field": "variables", "key_field": "name"},
+            {"field": "variable_files", "key_field": None},
             {"field": "connections", "key_field": None},
             {"field": "node_groups", "key_field": "name"},
             {"field": "remaps", "key_field": "source"},

@@ -119,9 +119,9 @@
           "type": "string",
           "description": "Namespace path"
         },
-        "component": {
+        "instance": {
           "type": "string",
-          "description": "Glob of a component reference: a system component name, or a dotted path of instances below it"
+          "description": "Glob of an instance reference: a system component name, or a dotted path of instances below it"
         }
       },
       "additionalProperties": false

@@ -28,17 +28,13 @@ class LaunchState(str, Enum):
 
     @classmethod
     def from_config(cls, launch: Optional[Dict[str, Any]]) -> "LaunchState":
-        """Derive launch state from config dict (configuration.launch)."""
+        """Launch state a node design declares: design-only, a launch file, or a single node."""
         if not launch:
             return cls.SINGLE_NODE
-        if launch.get("launch_state") in cls._value2member_map_:
-            return cls(launch["launch_state"])
+        if launch.get("launch_state") == cls.DESIGN_ONLY.value:
+            return cls.DESIGN_ONLY
         if launch.get("ros2_launch_file") not in (None, ""):
             return cls.ROS2_LAUNCH_FILE
-        if launch.get("type") == "node_container":
-            return cls.NODE_CONTAINER
-        if launch.get("type") == "composable_node":
-            return cls.COMPOSABLE_NODE
         return cls.SINGLE_NODE
 
 
@@ -46,7 +42,7 @@ class LaunchConfig:
     """Canonical launch configuration for a node instance.
 
     Holds all launch-related fields; used by LaunchManager for launcher
-    generation and serialization. Handles launch_override via apply_override().
+    generation and serialization.
     """
 
     def __init__(
@@ -86,7 +82,6 @@ class LaunchConfig:
         args = launch.get("args", "")
         plugin = launch.get("plugin", "")
         executable = launch.get("executable", "")
-        container_target = launch.get("container_target", launch.get("container_name", ""))
         launch_state = LaunchState.from_config(launch)
 
         return cls(
@@ -96,41 +91,5 @@ class LaunchConfig:
             args=args,
             plugin=plugin,
             executable=executable,
-            container_target=container_target,
             launch_state=launch_state,
         )
-
-    def apply_override(self, override: Dict[str, Any]) -> None:
-        """Merge launch override into this config (e.g. from module instance config)."""
-        if not override:
-            return
-        if "ros2_launch_file" in override:
-            self.ros2_launch_file = override["ros2_launch_file"]
-        if "node_output" in override:
-            self.node_output = override["node_output"]
-        if "args" in override:
-            self.args = override["args"]
-        if "container_target" in override:
-            self.container_target = override["container_target"]
-
-        override_launch_state: Optional[LaunchState] = self.launch_state
-        if "launch_state" in override and override["launch_state"] in LaunchState._value2member_map_:
-            override_launch_state = LaunchState(override["launch_state"])
-        if "type" in override:
-            try:
-                override_launch_state = LaunchState(override["type"])
-            except ValueError:
-                pass
-
-        self._update_launch_state(override_launch_state=override_launch_state)
-
-    def _update_launch_state(self, *, override_launch_state: Optional[LaunchState] = None) -> None:
-        """Set launch_state from current members."""
-        if self.ros2_launch_file not in (None, ""):
-            self.launch_state = LaunchState.ROS2_LAUNCH_FILE
-        elif override_launch_state == LaunchState.NODE_CONTAINER:
-            self.launch_state = LaunchState.NODE_CONTAINER
-        elif override_launch_state == LaunchState.COMPOSABLE_NODE:
-            self.launch_state = LaunchState.COMPOSABLE_NODE
-        else:
-            self.launch_state = LaunchState.SINGLE_NODE
