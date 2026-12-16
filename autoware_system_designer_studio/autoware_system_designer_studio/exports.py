@@ -201,7 +201,8 @@ class SystemExport:
     def structure(self, mode: str) -> tuple[dict, dict]:
         """(data, metadata) of a mode's system structure, workspace paths expanded.
 
-        Raises OSError or ValueError when the mode has no readable structure.
+        Raises OSError or ValueError when the mode has no readable structure, and StructureVersionError when
+        the structure is of a schema version this studio does not read.
         """
         if mode not in self.mode_keys():
             raise ValueError(f"{self.id} has no mode {mode!r}")

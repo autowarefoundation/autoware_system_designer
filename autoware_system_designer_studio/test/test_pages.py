@@ -54,6 +54,19 @@ def test_site_lists_pages_and_the_data_of_modes_with_a_structure(tmp_path):
     ]
 
 
+def test_data_script_of_another_schema_version_carries_the_load_error(tmp_path):
+    _, system = _system(tmp_path)
+    path = system.structure_path("Runtime")
+    payload = json.loads(path.read_text())
+    payload["schema_version"] = "1.7"
+    path.write_text(json.dumps(payload))
+
+    data = _script_object(Site([system]).render(f"{SITE}/data/Runtime.js"), assets.DATA_GLOBAL)
+
+    assert list(data) == ["load_error"]
+    assert "schema version '1.7'" in data["load_error"] and "Rebuild the system" in data["load_error"]
+
+
 def test_data_script_carries_the_structure_with_vis_guides_and_units(tmp_path):
     _, system = _system(tmp_path)
     text = Site([system]).render(f"{SITE}/data/Runtime.js")

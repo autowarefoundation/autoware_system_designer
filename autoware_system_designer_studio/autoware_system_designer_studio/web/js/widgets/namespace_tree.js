@@ -5,13 +5,15 @@
   const SD = window.SD;
 
   // Mode's system structure, shared with the diagram modules through the page
-  // data global; its entity keys are indexed on first load.
+  // data global; its entity keys are indexed on first load. A structure the
+  // studio could not load is none.
   async function loadStructure(dataBase, mode) {
     let data = window[DiagramBase.DATA_GLOBAL]?.[mode];
     if (!data) {
       await DiagramBase.loadScript(`${dataBase}${mode}.js`);
       data = window[DiagramBase.DATA_GLOBAL]?.[mode] || null;
     }
+    if (data?.load_error) return null;
     if (data) indexKeys(mode, data);
     return data;
   }

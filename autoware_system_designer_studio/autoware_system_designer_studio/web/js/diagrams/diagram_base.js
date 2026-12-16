@@ -89,6 +89,7 @@
       }
       const data = window[DiagramBase.DATA_GLOBAL]?.[mode];
       if (!data) throw new Error(`No data available for mode: ${mode}`);
+      if (data.load_error) throw new Error(data.load_error);
       return structuredClone(data);
     }
 

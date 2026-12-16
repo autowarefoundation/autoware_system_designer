@@ -46,6 +46,7 @@ from autoware_system_designer_runtime.replay_record import (
     STORAGE_SUFFIXES,
 )
 from autoware_system_designer_runtime.special_topics import special_topics
+from autoware_system_designer_runtime.structure import StructureVersionError
 from autoware_system_designer_runtime.system_runner import bind_launching_side
 
 from .. import latency
@@ -278,7 +279,12 @@ class Site:
         return None
 
     def _structure(self, export: SystemExport, mode: str) -> str:
-        data, metadata = export.structure(mode)
+        # A structure of another schema version is served as its load error, which the page shows.
+        try:
+            data, metadata = export.structure(mode)
+        except StructureVersionError as exc:
+            logger.warning("%s mode %s is not shown: %s", export.id, mode, exc)
+            return data_script_text(assets.DATA_GLOBAL, mode, {"load_error": str(exc)})
         # A subsystem is shown with the launching side it launches with, its launch arguments at their defaults.
         launching_side_error = ""
         try:
