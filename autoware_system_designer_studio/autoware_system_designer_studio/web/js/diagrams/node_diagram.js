@@ -128,9 +128,8 @@
       this.portAbsPos = new Map();
       // Box id -> its laid-out rectangle in the zoom layer's own space.
       this.boxAbsPos = new Map();
-      // Port id -> the port and id of the entity owning it, and inner port id
-      // -> the boundary output of the entity it feeds, over the whole structure.
-      this.structurePorts = new Map();
+      // Port id -> the id of the entity owning it, and inner port id -> the
+      // boundary output of the entity it feeds, over the whole structure.
       // Port id -> the port, over the tree being drawn.
       this.linkPorts = new Map();
       this.portOwner = new Map();
@@ -719,7 +718,6 @@
     // name. Nodes publishing each global topic are indexed by its key.
     _indexDomains(root) {
       this.portDomain.clear();
-      this.structurePorts.clear();
       this.portOwner.clear();
       this.outerPortOf.clear();
       this.globalSources = new Map();
@@ -742,7 +740,6 @@
         [...(instance?.in_ports || []), ...(instance?.out_ports || [])].forEach(
           (port) => {
             if (!port.unique_id || !instance.unique_id) return;
-            this.structurePorts.set(String(port.unique_id), port);
             this.portOwner.set(
               String(port.unique_id),
               String(instance.unique_id),
@@ -2764,7 +2761,7 @@
               .forEach((sourceId) => {
                 const via = this._observedBridge(memberId, port, sourceId);
                 const target = via ? via.in : portId;
-                const source = this._drawnSourceOf(sourceId, port, target);
+                const source = this._drawnSourceOf(sourceId, target);
                 if (!source) return;
                 this._applyPortHighlight(portId, tone, direction);
                 const key = `${source.key}>${target}>${topic}`;
@@ -2864,11 +2861,11 @@
     }
 
     // Where an observed output shows: its port, else the boundary output of
-    // the entity it feeds, else the gathered global output or the box of the
-    // nearest entity drawn holding its node. A drawn port leaves through the
-    // boundary outputs it feeds of the entities not holding port `targetId`,
-    // the drawn ports it passes listed as its chain.
-    _drawnSourceOf(portId, observerPort, targetId) {
+    // the entity it feeds, else the box of the nearest entity drawn holding
+    // its node. A drawn port leaves through the boundary outputs it feeds of
+    // the entities not holding port `targetId`, the drawn ports it passes
+    // listed as its chain.
+    _drawnSourceOf(portId, targetId) {
       let id = portId;
       const visited = new Set();
       while (id && !this.portAbsPos.has(id) && !visited.has(id)) {
@@ -2892,19 +2889,8 @@
         }
         return { key: id, portId: id, point: this.portAbsPos.get(id), chain };
       }
-      const port = this.structurePorts.get(portId) || {};
-      const domain = this.portDomain.get(portId) || "";
-      const topic = (port.topic || observerPort.topic || []).join("/");
       let owner = this.portOwner.get(portId);
       while (owner) {
-        const gathered = `__global_out_ports__${owner}__${domain}__${topic}`;
-        if (this.portAbsPos.has(gathered))
-          return {
-            key: gathered,
-            portId: gathered,
-            point: this.portAbsPos.get(gathered),
-            chain: [gathered],
-          };
         const box = this.boxAbsPos.get(owner);
         if (box)
           return {
