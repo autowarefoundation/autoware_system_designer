@@ -86,8 +86,13 @@
     const { unitActions, unitHolder, holderLabel, peerLabel, peerTitle } =
       launch;
     const { argumentOverrides, commandWithArguments } = launch;
-    // Launch arguments a subsystem declares; a system declares none.
-    const declaredArguments = config.subsystem?.arguments || [];
+    // Launch arguments a subsystem declares; of a system, those the shown deploy leaves unbound.
+    const declaredArguments = () =>
+      config.subsystem
+        ? config.subsystem.arguments || []
+        : (config.unboundArguments?.[store.get("deploy")] || []).map(
+            (name) => ({ name, default: null, description: "" }),
+          );
     const argumentsKey = `${ARGUMENTS_KEY}.${config.systemId}`;
     let argumentValues = {};
     try {
@@ -128,12 +133,17 @@
     }
 
     const launchArguments = () =>
-      argumentOverrides(declaredArguments, argumentValues);
+      argumentOverrides(declaredArguments(), argumentValues);
     const argumentValue = (name) => launchArguments()[name] || "";
 
     function setArgument(name, value) {
-      argumentValues = { ...launchArguments(), [name]: value.trim() };
-      SD.storage.set(argumentsKey, JSON.stringify(launchArguments()));
+      // Values are kept per name across deploys; each launch takes those its deploy declares.
+      argumentValues = Object.fromEntries(
+        Object.entries({ ...argumentValues, [name]: value.trim() }).filter(
+          ([, text]) => typeof text === "string" && text !== "",
+        ),
+      );
+      SD.storage.set(argumentsKey, JSON.stringify(argumentValues));
       changed();
     }
 

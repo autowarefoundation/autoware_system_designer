@@ -152,22 +152,33 @@
       "Control",
     ]);
     const unitsEmpty = element("p", "main-empty");
-    // A subsystem's launch arguments: an empty one keeps its default.
+    // Launch arguments of a subsystem, or those the deploy of a system leaves unbound: an empty one keeps
+    // its default. The fields are rebuilt only when the argument names change.
     const argumentRow = element("div", "launch-drawer-row launch-arguments");
-    control.arguments.forEach((argument) => {
-      const input = element("input", "panel-search");
-      input.type = "text";
-      input.value = control.argumentValue(argument.name);
-      input.placeholder = argument.default ?? "required";
-      input.spellcheck = false;
-      input.addEventListener("change", () =>
-        control.setArgument(argument.name, input.value),
+    let argumentNames = null;
+    function renderArguments() {
+      const declared = control.arguments();
+      const names = declared.map((argument) => argument.name).join("\n");
+      if (names === argumentNames) return;
+      argumentNames = names;
+      argumentRow.replaceChildren(
+        ...declared.map((argument) => {
+          const input = element("input", "panel-search");
+          input.type = "text";
+          input.value = control.argumentValue(argument.name);
+          input.placeholder = argument.default ?? "required";
+          input.spellcheck = false;
+          input.addEventListener("change", () =>
+            control.setArgument(argument.name, input.value),
+          );
+          const wrapper = field(argument.name, input);
+          wrapper.title = argument.description || "";
+          return wrapper;
+        }),
       );
-      const wrapper = field(argument.name, input);
-      wrapper.title = argument.description || "";
-      argumentRow.appendChild(wrapper);
-    });
-    argumentRow.hidden = !control.arguments.length;
+      argumentRow.hidden = !declared.length;
+    }
+    renderArguments();
     drawer.append(optionRow, argumentRow, unitTable.element, unitsEmpty);
     slots.drawer.appendChild(drawer);
     const popover = SD.popover(toggle, slots.drawer, {
@@ -308,6 +319,7 @@
       const rows = control.rows();
       const offered = control.offered();
       checks.forEach((check) => (check.hidden = !offered));
+      renderArguments();
       renderRviz();
       unitTable.element.hidden = !rows.length || !offered;
       unitTable.body.replaceChildren(

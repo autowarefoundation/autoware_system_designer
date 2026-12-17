@@ -312,6 +312,17 @@ class SystemExport:
             )
         return views
 
+    def unbound_arguments(self) -> dict[str, list[str]]:
+        """Per deploy variant, the system arguments it leaves to the launch; ``""`` keys a system without variants."""
+        if self.kind != TARGET_SYSTEM:
+            return {}
+        names = self.manifest.get("argument_names")
+        names = [n for n in (names if isinstance(names, list) else []) if isinstance(n, str) and n]
+        variants = self.deploy_variants()
+        if not variants:
+            return {"": names}
+        return {v["name"]: [n for n in names if n not in v["arguments"]] for v in variants}
+
     def to_view(self, served_units: Optional[Iterable[str]], pages: dict[str, str]) -> dict[str, Any]:
         """API record of the system; ``served_units`` None means every onboard unit is local.
 
