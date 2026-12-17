@@ -50,6 +50,13 @@ times, from ``hello`` and each ``measure`` event. A window closed by the shutdow
 process of its own that outlives the launch; once the job has exited, the daemon reads that
 process's status file until the analysis is done or failed.
 
+A launcher writes its output to ``launcher.log`` in its run directory and does not depend on the
+daemon: it outlives a daemon that ends without stopping it. Its control socket and a record of the
+launch beside it are named by the daemon's key (its port) and the compute unit, so a daemon started
+again on the same port finds them: it adopts each launch whose launcher still runs and stops the
+members left by each whose launcher has ended. Whenever a launcher ends, the members it leaves running
+are stopped, and a daemon that stops stops its launches.
+
 RViz is a job of its own (``rviz2``, one per daemon) in the same launch environment.
 """
 
@@ -63,16 +70,17 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Awaitable, Callable, Mapping, Optional
 
 from autoware_system_designer_runtime.communication_domain import domain_id_variable
 from autoware_system_designer_runtime.control_protocol import DEFAULT_POLICY
 from autoware_system_designer_runtime.records import RECORD_DIR_ENV
-from autoware_system_designer_runtime.run_log import member_dir_name, new_run_dir
+from autoware_system_designer_runtime.run_log import member_dir_name, member_pids, new_run_dir, read_run_exit
 
 from ..exports import SystemExport
 from . import api, jobs
@@ -119,6 +127,15 @@ MAX_LINE = 8 << 20
 # A launch id is a launcher argument and a grouping key of runs.
 LAUNCH_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 SOCKET_DIR = "asd-studio"
+# Output of a launcher, in its run directory.
+LAUNCHER_LOG = "launcher.log"
+# Record of a launch, beside its control socket.
+RECORD_SUFFIX = ".launch.json"
+# Time the launches have to stop when the daemon stops: the job cancel escalation and a margin.
+LAUNCH_STOP_S = jobs.CANCEL_TERM_AFTER_S + jobs.CANCEL_KILL_AFTER_S + 5.0
+# Time the members left by an ended launcher have to stop before they are killed.
+MEMBER_STOP_S = 5.0
+MEMBER_POLL_S = 0.1
 _ARG_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -289,6 +306,11 @@ class LaunchSession:
             "measure": None,
         }
         self.log_dir: Optional[Path] = None
+        # Run directory the daemon gave the launcher, and the launcher's start time in clock ticks.
+        self.run_dir: Optional[Path] = None
+        self.runner_started: Optional[int] = None
+        # Stop of the members the ended launcher left.
+        self.leftovers: Optional[asyncio.Task] = None
         self.launch_ready = False
         self.shutting_down = False
         self.started_at = time.time()
@@ -367,6 +389,8 @@ class LaunchManager:
         self.rviz_config = rviz_config or find_rviz_config(self.env)
         # (compute unit, system id, mode) -> the last session of that mode on the unit.
         self.sessions: dict[tuple[str, str, str], LaunchSession] = {}
+        # Names the control sockets and launch records of this daemon; a later daemon of the same key adopts them.
+        self.key: Optional[str] = None
         self._tasks = TaskSet()
         self.storage = storage or Storage(settings_path=settings_file())
         self.archive = RunArchive(lambda: self.storage.launch_logs, self._log_dirs)
@@ -442,7 +466,7 @@ class LaunchManager:
                     api.CONFLICT, f"compute unit {compute_unit!r} is already launched (job {running.job.id})"
                 )
         self.require_mode(system.id, mode)
-        socket = socket_dir() / f"{os.getpid()}-{compute_unit}.sock"
+        socket = self._socket(compute_unit)
         argv = [
             str(self.launcher),
             str(system.structure_path(mode)),
@@ -470,34 +494,105 @@ class LaunchManager:
             raise api.ApiError(api.UNAVAILABLE, f"cannot create a run directory: {exc}") from exc
         argv += ["--log-dir", str(run_dir)]
         session = LaunchSession(system, compute_unit, mode, deploy, socket, launch_id)
+        session.run_dir = run_dir
         _unlink(socket)
-        spec = jobs.JobSpec(
-            key=f"{LAUNCH_JOB_KIND}:{compute_unit}",
+        params = {
+            "system": system.id,
+            "mode": mode,
+            "compute_unit": compute_unit,
+            "deploy": deploy,
+            "launch": launch_id,
+            "args": dict(args or {}),
+            "policy": policy,
+            "measure": measure,
+            "respawn": respawn,
+            "debug_level": debug_level,
+        }
+        session.job = await self._jobs.start(self._job_spec(session, argv, params))
+        session.runner_started = process_start(session.job.pid)
+        record = {
+            "pid": session.job.pid,
+            "started": session.runner_started,
+            "argv": argv,
+            "params": params,
+            "run_dir": str(run_dir),
+        }
+        try:
+            _write_json(_record_path(socket), record)
+        except OSError as exc:
+            logger.warning("no launch record of %s, so no later daemon adopts it: %s", compute_unit, exc)
+        self._add(session)
+        return session
+
+    async def adopt(self, find_system: Callable[[str], Awaitable[SystemExport]]) -> list[LaunchSession]:
+        """Takes over the launches the records of this daemon's key name whose launcher still runs; the
+        members of the others' ended launchers are stopped."""
+        adopted = []
+        for path in sorted(socket_dir().glob(f"{self.key}-*{RECORD_SUFFIX}")):
+            record = _launch_record(path)
+            if record is None:
+                logger.warning("launch record %s is unreadable; dropped", path)
+                _unlink(path)
+                continue
+            pid, started, run_dir, params = record["pid"], record["started"], Path(record["run_dir"]), record["params"]
+            unit = params["compute_unit"]
+            if process_start(pid) != started:
+                await stop_members(run_dir, started)
+                _unlink(path)
+                continue
+            try:
+                system = await find_system(params["system"])
+            except api.ApiError as exc:
+                logger.error("the launch of %s (pid %d) is of no exported system (%s); stopping it", unit, pid, exc)
+                self._tasks.spawn(self._stop_unknown(pid, started, run_dir, path), failure="stop of a launch")
+                continue
+            if params["mode"] not in system.mode_keys():
+                logger.error("the launch of %s (pid %d) is of no mode of %s; stopping it", unit, pid, system.id)
+                self._tasks.spawn(self._stop_unknown(pid, started, run_dir, path), failure="stop of a launch")
+                continue
+            socket = path.with_name(path.name[: -len(RECORD_SUFFIX)] + ".sock")
+            session = LaunchSession(system, unit, params["mode"], params.get("deploy"), socket, params.get("launch"))
+            session.run_dir = run_dir
+            session.runner_started = started
+            spec = self._job_spec(session, record["argv"], params)
+            session.job = self._jobs.adopt(spec, pid, read_exit=lambda run_dir=run_dir: read_run_exit(run_dir))
+            self._add(session)
+            logger.info("adopted the running launch of %s (pid %d)", unit, pid)
+            adopted.append(session)
+        return adopted
+
+    def _job_spec(self, session: LaunchSession, argv: list[str], params: dict[str, Any]) -> jobs.JobSpec:
+        assert session.run_dir is not None
+        return jobs.JobSpec(
+            key=f"{LAUNCH_JOB_KIND}:{session.compute_unit}",
             kind=LAUNCH_JOB_KIND,
-            title=f"launch {system.name} {mode}/{compute_unit}",
+            title=f"launch {session.system.name} {session.mode}/{session.compute_unit}",
             argv=argv,
             cwd=self._cwd,
             env={**self.env, RECORD_DIR_ENV: str(self.storage.records)},
-            params={
-                "system": system.id,
-                "mode": mode,
-                "compute_unit": compute_unit,
-                "deploy": deploy,
-                "launch": launch_id,
-                "args": dict(args or {}),
-                "policy": policy,
-                "measure": measure,
-                "respawn": respawn,
-                "debug_level": debug_level,
-            },
-            detail={"socket": str(socket)},
+            params=params,
+            detail={"socket": str(session.socket)},
             on_exit=lambda job: self._on_exit(session),
+            log_path=session.run_dir / LAUNCHER_LOG,
         )
-        session.job = await self._jobs.start(spec)
-        self.sessions[(compute_unit, system.id, mode)] = session
+
+    def _add(self, session: LaunchSession) -> None:
+        self.sessions[(session.compute_unit, session.system.id, session.mode)] = session
         self._publish(session)
         self._tasks.spawn(self._attach(session))
-        return session
+
+    def _socket(self, compute_unit: str) -> Path:
+        return socket_dir() / f"{self.key or os.getpid()}-{compute_unit}.sock"
+
+    async def _stop_unknown(self, pid: int, started: int, run_dir: Path, record: Path) -> None:
+        """Stops a launcher no session holds, then the members it leaves."""
+        _signal_group(pid, signal.SIGINT)
+        try:
+            await asyncio.wait_for(jobs.process_exit(pid), LAUNCH_STOP_S)
+        except asyncio.TimeoutError:
+            _signal_group(pid, signal.SIGKILL)
+        await stop_members(run_dir, started)
+        _unlink(record)
 
     def launch_of(self, system_id: str, mode: str) -> Optional[str]:
         """The launch of this daemon's units running ``mode`` of the system; None while none runs it."""
@@ -680,6 +775,18 @@ class LaunchManager:
         self._publish(session)
         return result
 
+    async def stop_all(self) -> None:
+        """Stops every running launch and the members its launcher leaves."""
+        active = [session for session in self.sessions.values() if session.active]
+        for session in active:
+            assert session.job is not None
+            self._jobs.cancel(session.job.id)
+        if active:
+            await asyncio.wait([asyncio.ensure_future(s.job.done.wait()) for s in active], timeout=LAUNCH_STOP_S)
+        leftovers = [s.leftovers for s in self.sessions.values() if s.leftovers is not None and not s.leftovers.done()]
+        if leftovers:
+            await asyncio.wait(leftovers, timeout=MEMBER_STOP_S + 1.0)
+
     async def close(self) -> None:
         for session in self.sessions.values():
             if session.client is not None:
@@ -778,6 +885,11 @@ class LaunchManager:
             session.client.close()
             session.client = None
         _unlink(session.socket)
+        _unlink(_record_path(session.socket))
+        if session.run_dir is not None and session.runner_started is not None:
+            session.leftovers = self._tasks.spawn(
+                stop_members(session.run_dir, session.runner_started), failure="stop of the members left"
+            )
         self._publish(session)
         measure = session.control.get("measure")
         if isinstance(measure, dict) and measure.get("state") == "analyzing" and measure.get("analysis_status"):
@@ -835,6 +947,95 @@ def _read_json(path: Path) -> Optional[dict[str, Any]]:
     except (OSError, ValueError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def _record_path(socket: Path) -> Path:
+    return socket.with_name(socket.name[: -len(".sock")] + RECORD_SUFFIX)
+
+
+def _write_json(path: Path, value: dict[str, Any]) -> None:
+    partial = path.with_name(path.name + ".tmp")
+    partial.write_text(json.dumps(value) + "\n")
+    os.replace(partial, path)
+
+
+def _launch_record(path: Path) -> Optional[dict[str, Any]]:
+    """A launch record with every field a daemon adopting its launch reads; None for any other content."""
+    record = _read_json(path)
+    if record is None:
+        return None
+    params = record.get("params")
+    argv = record.get("argv")
+    valid = (
+        isinstance(record.get("pid"), int)
+        and isinstance(record.get("started"), int)
+        and isinstance(record.get("run_dir"), str)
+        and isinstance(argv, list)
+        and all(isinstance(arg, str) for arg in argv)
+        and isinstance(params, dict)
+        and all(isinstance(params.get(key), str) for key in ("system", "mode", "compute_unit"))
+    )
+    return record if valid else None
+
+
+def _proc_stat(pid: int) -> Optional[list[str]]:
+    """The fields of ``/proc/<pid>/stat`` after the command name, from the state on."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rpartition(")")[2].split()
+    except OSError:
+        return None
+
+
+def process_start(pid: Optional[int]) -> Optional[int]:
+    """Start time of a running process in clock ticks since boot, which tells it from a later process of
+    the same pid; None for no process, or an ended one."""
+    fields = None if pid is None else _proc_stat(pid)
+    if not fields or len(fields) < 20 or fields[0] == "Z" or not fields[19].isdigit():
+        return None
+    return int(fields[19])
+
+
+def _running_groups(groups: set[int], since: int) -> set[int]:
+    """The groups of ``groups`` holding a running process started at ``since`` or later."""
+    found: set[int] = set()
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return found
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        fields = _proc_stat(int(entry))
+        if not fields or len(fields) < 20 or fields[0] == "Z":
+            continue
+        if fields[2].isdigit() and int(fields[2]) in groups and fields[19].isdigit() and int(fields[19]) >= since:
+            found.add(int(fields[2]))
+    return found
+
+
+def _signal_group(pgid: int, sig: signal.Signals) -> None:
+    try:
+        os.killpg(pgid, sig)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+async def stop_members(run_dir: Path, since: int) -> None:
+    """Stops the process groups of a run's members started since its launcher: SIGINT, then SIGKILL
+    to those still running after ``MEMBER_STOP_S``."""
+    groups = await asyncio.to_thread(_running_groups, set(member_pids(run_dir).values()), since)
+    if not groups:
+        return
+    logger.warning("stopping %d member process group(s) the launcher of %s left", len(groups), run_dir)
+    for pgid in groups:
+        _signal_group(pgid, signal.SIGINT)
+    deadline = time.monotonic() + MEMBER_STOP_S
+    while groups and time.monotonic() < deadline:
+        await asyncio.sleep(MEMBER_POLL_S)
+        groups = await asyncio.to_thread(_running_groups, groups, since)
+    for pgid in groups:
+        _signal_group(pgid, signal.SIGKILL)
 
 
 def _alive(pid: int) -> bool:

@@ -64,9 +64,9 @@ UNITS = [
 class _Running:
     """A daemon on its own event loop thread, reachable through http.client."""
 
-    def __init__(self, install, **kwargs):
+    def __init__(self, install, port=0, **kwargs):
         self.loop = asyncio.new_event_loop()
-        self.daemon = ServeDaemon(install, port=0, **kwargs)
+        self.daemon = ServeDaemon(install, port=port, **kwargs)
         self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
         self.thread.start()
         self.port = asyncio.run_coroutine_threadsafe(self.daemon.start(), self.loop).result(5)
@@ -87,10 +87,30 @@ class _Running:
         base = {"Content-Type": "application/json", CLIENT_HEADER: "test"}
         return self.json("POST", "/api/rpc", json.dumps(envelope), {**base, **(headers or {})})
 
-    def close(self):
-        asyncio.run_coroutine_threadsafe(self.daemon.stop(), self.loop).result(5)
+    def close(self, timeout=5):
+        asyncio.run_coroutine_threadsafe(self.daemon.stop(), self.loop).result(timeout)
         self.loop.call_soon_threadsafe(self.loop.stop)
         self.thread.join(5)
+        self.loop.close()
+
+    def abandon(self):
+        """Ends the daemon the way a crash does: its listeners close and its launches keep running."""
+
+        async def close_listeners():
+            for server in (self.daemon._server, *self.daemon._listen_servers):
+                server.close()
+                await server.wait_closed()
+
+        asyncio.run_coroutine_threadsafe(close_listeners(), self.loop).result(5)
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(5)
+
+    def discard(self):
+        """Drops the tasks of an abandoned daemon; the processes it started are left as they are."""
+        tasks = asyncio.all_tasks(self.loop)
+        for task in tasks:
+            task.cancel()
+        self.loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
         self.loop.close()
 
 

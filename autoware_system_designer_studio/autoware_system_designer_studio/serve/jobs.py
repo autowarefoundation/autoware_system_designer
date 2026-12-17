@@ -18,6 +18,12 @@ A job is one child process in its own process group, stdout and stderr merged in
 numbered lines. At most one job per key is active; a finished job stays listed until evicted by
 newer finished jobs. Events: ``job`` (job view on every state change) and ``job.log`` (contiguous
 line batches ``{"job", "first_seq", "lines"}``).
+
+A job with a log file writes its output there and the ring follows the file, so the process does not
+depend on the daemon to write. Such a process outlives the daemon that started it; a later daemon
+adopts it by its pid: it follows the same file from near its end, watches the process end through a
+pid file descriptor and signals its group like its own job's. The exit code of an adopted process is
+the one its ``read_exit`` gives, None where it gives none.
 """
 
 from __future__ import annotations
@@ -57,6 +63,12 @@ FINISHED_JOBS_KEPT = 20
 CANCEL_TERM_AFTER_S = 10.0
 CANCEL_KILL_AFTER_S = 5.0
 SHUTDOWN_WAIT_S = 5.0
+# Interval at which a log file is read for new output.
+LOG_FILE_POLL_S = 0.2
+# Output of an adopted process read back from its log file.
+ADOPTED_LOG_BYTES = 256 * 1024
+# Interval at which the end of a process is looked for where no pid file descriptor is had.
+EXIT_POLL_S = 0.5
 
 
 @dataclass
@@ -74,6 +86,8 @@ class JobSpec:
     detail: dict[str, Any] = field(default_factory=dict)
     on_line: Optional[Callable[["Job", str], Optional[bool]]] = None
     on_exit: Optional[Callable[["Job"], None]] = None
+    # File the process writes its output to, followed into the log.
+    log_path: Optional[Path] = None
 
 
 class LogRing:
@@ -115,6 +129,10 @@ class Job:
         self.log = LogRing()
         self.detail: dict[str, Any] = dict(spec.detail)
         self.process: Optional[asyncio.subprocess.Process] = None
+        # Leader of the job's process group, its own child or an adopted process.
+        self.pid: Optional[int] = None
+        self.adopted = False
+        self.read_exit: Optional[Callable[[], Optional[int]]] = None
         self.done = asyncio.Event()
 
     @property
@@ -138,6 +156,8 @@ class Job:
             "finished_at": self.finished_at,
             "log": {"first_seq": self.log.first_seq, "last_seq": self.log.last_seq},
             "detail": self.detail,
+            "pid": self.pid,
+            "adopted": self.adopted,
         }
 
 
@@ -176,24 +196,50 @@ class JobRunner:
         job = Job(f"{spec.kind}-{self._counter}", spec)
         env = dict(os.environ if spec.env is None else spec.env)
         env.setdefault("PYTHONUNBUFFERED", "1")
+        output = None
         try:
+            if spec.log_path is not None:
+                output = open(spec.log_path, "ab", buffering=0)
             job.process = await asyncio.create_subprocess_exec(
                 *spec.argv,
                 cwd=str(spec.cwd),
                 env=env,
                 stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE if output is None else output,
                 stderr=asyncio.subprocess.STDOUT,
                 start_new_session=True,
             )
         except OSError as exc:
             raise api.ApiError(api.UNAVAILABLE, f"cannot start {spec.argv[0]!r}: {exc}") from exc
+        finally:
+            if output is not None:
+                output.close()
+        job.pid = job.process.pid
+        self._register(job)
+        return job
+
+    def adopt(self, spec: JobSpec, pid: int, read_exit: Optional[Callable[[], Optional[int]]] = None) -> Job:
+        """A job of a running process group another daemon started, writing its output to ``spec.log_path``."""
+        if spec.log_path is None:
+            raise ValueError("an adopted job follows its log file")
+        running = self._active_by_key.get(spec.key)
+        if running is not None:
+            raise api.ApiError(api.CONFLICT, f"job {running.id} is still running", {"job": running.id})
+        self._counter += 1
+        job = Job(f"{spec.kind}-{self._counter}", spec)
+        job.pid = pid
+        job.adopted = True
+        job.read_exit = read_exit
+        self._register(job)
+        return job
+
+    def _register(self, job: Job) -> None:
+        spec = job.spec
         self._jobs[job.id] = job
         self._active_by_key[spec.key] = job
         self._evict_finished()
         self._publish_state(job)
         self._tasks.spawn(self._supervise(job))
-        return job
 
     def cancel(self, job_id: str) -> Job:
         job = self.get(job_id)
@@ -221,10 +267,12 @@ class JobRunner:
 
     @staticmethod
     def _signal(job: Job, sig: signal.Signals) -> None:
-        if job.process is None or job.process.returncode is not None:
+        if job.pid is None or not job.active:
+            return
+        if job.process is not None and job.process.returncode is not None:
             return
         try:
-            os.killpg(job.process.pid, sig)
+            os.killpg(job.pid, sig)
         except (ProcessLookupError, PermissionError):
             pass
 
@@ -267,29 +315,38 @@ class JobRunner:
             elif flush_handle is None:
                 flush_handle = asyncio.get_running_loop().call_later(LOG_FLUSH_INTERVAL_S, flush)
 
-        assert job.process is not None and job.process.stdout is not None
         buffer = b""
+
+        def feed(chunk: bytes) -> None:
+            nonlocal buffer
+            buffer += chunk
+            *lines, buffer = buffer.split(b"\n")
+            for raw in lines:
+                add_line(raw)
+            # An unterminated line is cut at the length cap so the buffer stays bounded.
+            while len(buffer) > MAX_LINE_CHARS * 4:
+                add_line(buffer[: MAX_LINE_CHARS * 4])
+                buffer = buffer[MAX_LINE_CHARS * 4 :]
+
+        ended = asyncio.ensure_future(self._exit_code(job))
         try:
-            while True:
-                chunk = await job.process.stdout.read(READ_CHUNK_BYTES)
-                if not chunk:
-                    break
-                buffer += chunk
-                *lines, buffer = buffer.split(b"\n")
-                for raw in lines:
-                    add_line(raw)
-                # An unterminated line is cut at the length cap so the buffer stays bounded.
-                while len(buffer) > MAX_LINE_CHARS * 4:
-                    add_line(buffer[: MAX_LINE_CHARS * 4])
-                    buffer = buffer[MAX_LINE_CHARS * 4 :]
+            if job.spec.log_path is None:
+                assert job.process is not None and job.process.stdout is not None
+                while True:
+                    chunk = await job.process.stdout.read(READ_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    feed(chunk)
+            else:
+                await _follow_file(job.spec.log_path, feed, ended, from_end=job.adopted)
             if buffer:
                 add_line(buffer)
-            job.exit_code = await job.process.wait()
+            job.exit_code = await ended
         except Exception as exc:  # noqa: BLE001 - recorded on the job
             logger.exception("job %s supervision failed", job.id)
             job.error = str(exc)
             self._signal(job, signal.SIGKILL)
-            job.exit_code = await job.process.wait()
+            job.exit_code = await ended
         flush()
 
         if job.cancel_requested:
@@ -310,6 +367,14 @@ class JobRunner:
         self._publish_state(job)
         self._evict_finished()
 
+    @staticmethod
+    async def _exit_code(job: Job) -> Optional[int]:
+        if job.process is not None:
+            return await job.process.wait()
+        assert job.pid is not None
+        await process_exit(job.pid)
+        return None if job.read_exit is None else job.read_exit()
+
     def _publish_state(self, job: Job) -> None:
         self._hub.publish(TOPIC_JOB, job.to_view())
 
@@ -317,3 +382,66 @@ class JobRunner:
         finished = sorted((j for j in self._jobs.values() if not j.active), key=lambda j: j.created_at)
         for job in finished[: max(len(finished) - self._finished_kept, 0)]:
             del self._jobs[job.id]
+
+
+async def process_exit(pid: int) -> None:
+    """Returns once the process ``pid`` has ended."""
+    try:
+        fd = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return
+    except (AttributeError, OSError):
+        while pid_alive(pid):
+            await asyncio.sleep(EXIT_POLL_S)
+        return
+    loop = asyncio.get_running_loop()
+    ended = loop.create_future()
+    loop.add_reader(fd, lambda: ended.done() or ended.set_result(None))
+    try:
+        await ended
+    finally:
+        loop.remove_reader(fd)
+        os.close(fd)
+
+
+def pid_alive(pid: int) -> bool:
+    """Whether ``pid`` names a process that has not ended; a zombie has."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rpartition(")")[2].split()[0] != "Z"
+    except (OSError, IndexError):
+        return False
+
+
+async def _follow_file(
+    path: Path, feed: Callable[[bytes], None], ended: "asyncio.Future[Any]", *, from_end: bool
+) -> None:
+    """Feeds what is written to ``path`` until ``ended`` is done and the rest is read; ``from_end`` starts
+    within ``ADOPTED_LOG_BYTES`` of the end, at a line start."""
+    handle = None
+    try:
+        while handle is None:
+            try:
+                handle = open(path, "rb")
+            except FileNotFoundError:
+                if ended.done():
+                    return
+                await asyncio.wait({ended}, timeout=LOG_FILE_POLL_S)
+        if from_end:
+            size = os.fstat(handle.fileno()).st_size
+            if size > ADOPTED_LOG_BYTES:
+                handle.seek(size - ADOPTED_LOG_BYTES)
+                handle.readline()
+        while True:
+            last = ended.done()
+            while True:
+                chunk = handle.read(READ_CHUNK_BYTES)
+                if not chunk:
+                    break
+                feed(chunk)
+            if last:
+                return
+            await asyncio.wait({ended}, timeout=LOG_FILE_POLL_S)
+    finally:
+        if handle is not None:
+            handle.close()

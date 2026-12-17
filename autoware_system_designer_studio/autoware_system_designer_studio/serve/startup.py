@@ -17,7 +17,8 @@
 A daemon kept by a service manager launches its units without a client. The launch is named by
 the ``startup`` block of the site file and by the ``--startup-*`` flags, which replace the block
 field by field. Each unit is started as a ``launch.start`` request, so a startup launch is a
-launch like any other to every client.
+launch like any other to every client. A unit whose launch already runs, adopted from a previous
+daemon, is kept as it is.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ SITE_STARTUP_KEY = "startup"
 
 STATE_PENDING = "pending"
 STATE_STARTED = "started"
+STATE_RUNNING = "running"
 STATE_FAILED = "failed"
 
 _FIELDS = ("system", "mode", "deploy", "args", "compute_units", "policy", "respawn", "debug_level")
@@ -154,17 +156,19 @@ def with_flags(
 
 class StartupLaunch:
     """One run of a startup launch. ``units`` gives the units of the system local to the daemon,
-    ``start`` handles a ``launch.start`` request."""
+    ``start`` handles a ``launch.start`` request, ``running`` gives the view of a unit's running launch."""
 
     def __init__(
         self,
         spec: StartupSpec,
         units: Callable[[str], Awaitable[list[str]]],
         start: api.Handler,
+        running: Callable[[str], Optional[dict[str, Any]]] = lambda unit: None,
     ) -> None:
         self.spec = spec
         self._units = units
         self._start = start
+        self._running = running
         self.done = False
         self.error: Optional[str] = None
         self.units: list[dict[str, Any]] = []
@@ -188,6 +192,22 @@ class StartupLaunch:
             unit = entry["compute_unit"]
             if unit not in local:
                 self._fail_unit(entry, f"{unit!r} is no compute unit of {spec.system} on this daemon")
+                continue
+            running = self._running(unit)
+            if running is not None:
+                entry.update(state=STATE_RUNNING, job=running.get("job"))
+                if (running.get("system"), running.get("deploy")) != (spec.system, spec.deploy) or (
+                    spec.mode is not None and running.get("mode") != spec.mode
+                ):
+                    logger.warning(
+                        "startup launch: kept %s running %s %s (deploy %s), not the startup launch",
+                        unit,
+                        running.get("system"),
+                        running.get("mode"),
+                        running.get("deploy"),
+                    )
+                else:
+                    logger.info("startup launch: kept the running launch of %s (job %s)", unit, entry["job"])
                 continue
             params = {**spec.to_view(), "compute_unit": unit}
             try:

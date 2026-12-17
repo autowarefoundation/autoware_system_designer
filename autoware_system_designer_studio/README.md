@@ -513,8 +513,8 @@ mode was built at, which the system record lists per mode as `debug_levels`), an
 under `$XDG_RUNTIME_DIR`. The daemon connects to the socket once the runtime serves it, forwards the
 runtime's `member`, `member.log` and `member.activity` events and relays `launch.stop|restart|kill`
 (a member `pattern`: the exact path, else, without `exact`, every path containing it), `launch.shutdown` and
-`measure.*` as requests. A shutdown asked before the channel is up cancels the job. The runtime's own
-output is the job's log.
+`measure.*` as requests. A shutdown asked before the channel is up cancels the job. The runtime
+writes its own output to `launcher.log` in its run directory, which the job's log follows.
 
 A compute unit runs one launch at a time, and the daemon one mode of one system at a time across its
 units: a start on a running unit, or of another system or mode while a unit runs, answers `conflict`.
@@ -614,7 +614,17 @@ daemon of a site carries its own startup launch and needs no other daemon to sta
 exported, or has no unit on the daemon) and per unit `compute_unit`, `state` (`pending`, `started`,
 `failed`), `job` and `error`. A unit that cannot be started is logged and reported, and the daemon
 keeps serving. A startup launch runs once per daemon start; its sessions are stopped, restarted and
-launched again like any other, and end with the daemon.
+launched again like any other, and end with a daemon that stops.
+
+A launcher does not depend on the daemon that started it: its socket and a record of its launch
+(`<daemon port>-<compute unit>.launch.json` beside the socket) are named by the daemon's port, so a
+daemon started again on that port after it ended without stopping its launches (a crash, a kill)
+adopts each launch whose launcher still runs. An adopted session is the same session to every
+client: its job (`adopted` in the job view) follows `launcher.log` from near its end, signals the
+launcher's process group and takes its exit code from the run directory's `exit_code`. The
+startup launch keeps a unit whose launch it adopted, reported with `state` `running`. When a
+launcher ends, by itself or while no daemon ran, the member process groups it leaves running (the
+`pid` files of its run directory, started after it) get `SIGINT` and, 5 s later, `SIGKILL`.
 
 A systemd service of one execution environment:
 
@@ -627,17 +637,22 @@ After=network-online.target
 Environment=AUTOWARE_SYSTEM_DESIGNER_SITE_FILE=/etc/autoware_system_designer/site.yaml
 ExecStart=/opt/ws/install/autoware_system_designer_studio/bin/autoware-system-designer-studio serve \
     --install-root /opt/ws/install --env-script /opt/ws/install/setup.bash
+KillMode=process
 KillSignal=SIGINT
-TimeoutStopSec=30
+TimeoutStopSec=60
+Restart=on-failure
 User=ros
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-On `SIGINT` or `SIGTERM` the daemon interrupts its launches, which shut their members down, kills
-the launchers still running 5 s later and exits. With systemd's default `KillMode=control-group`
-the members receive the stop signal as well and whatever outlives the stop timeout is killed.
+On `SIGINT` or `SIGTERM` the daemon interrupts its launches, which shut their members down, escalates
+to `SIGTERM` and `SIGKILL` for the launchers still running 10 s and 15 s later, stops the members
+they leave and exits within about 25 s. `KillMode=process` signals the daemon alone, so a stop goes
+through that sequence and a daemon that fails leaves its launches running for the restarted daemon
+to adopt; with systemd's default `KillMode=control-group` every process of the service ends with
+the daemon.
 
 ### Network listener
 

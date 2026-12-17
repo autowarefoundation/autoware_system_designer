@@ -402,7 +402,9 @@ class ServeDaemon:
         )
         self.records = record_watch.RecordWatcher(self.hub, self.storage.records)
         self.startup = (
-            None if startup_spec is None else startup.StartupLaunch(startup_spec, self._local_units, self._launch_start)
+            None
+            if startup_spec is None
+            else startup.StartupLaunch(startup_spec, self._local_units, self._launch_start, self._running_launch)
         )
         self._startup_task: Optional[asyncio.Task] = None
         self._listen_task: Optional[asyncio.Task] = None
@@ -459,6 +461,8 @@ class ServeDaemon:
         self._record_watch = asyncio.ensure_future(self.records.run())
         self.peers.start()
         self._started_at = time.time()
+        self.launch.key = str(self.port)
+        await self.launch.adopt(self.find_system)
         if self.startup is not None:
             self._startup_task = asyncio.ensure_future(self.startup.run())
         return self.port
@@ -502,6 +506,7 @@ class ServeDaemon:
             if task is not None:
                 task.cancel()
         await self.peers.stop()
+        await self.launch.stop_all()
         await self.jobs.shutdown()
         await self.launch.close()
         self.hub.close()
@@ -773,6 +778,12 @@ class ServeDaemon:
             for unit in system.to_view(self.served_units, {})["compute_units"]
             if unit["status"] == exports.UNIT_AVAILABLE and self.peers.link_of(unit["name"]) is None
         ]
+
+    def _running_launch(self, compute_unit: str) -> Optional[dict[str, Any]]:
+        """View of the unit's running launch; None while none runs."""
+        running = [session for session in self.launch.sessions.values() if session.active]
+        session = next((s for s in running if s.compute_unit == compute_unit), None)
+        return None if session is None else session.to_view()
 
     async def _launch_start(self, params: dict[str, Any]) -> dict[str, Any]:
         system = await self.find_system(api.str_param(params, "system", required=True))

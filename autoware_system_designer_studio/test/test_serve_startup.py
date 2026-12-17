@@ -188,3 +188,28 @@ def test_a_unit_refused_by_the_launch_is_reported_as_failed(tmp_path, run_dir): 
         assert view["compute_units"][0]["state"] == "failed" and "Absent" in view["compute_units"][0]["error"]
     finally:
         running.close()
+
+
+def test_a_daemon_started_again_keeps_the_running_launch_of_its_startup_units(tmp_path, run_dir):  # noqa: F811
+    spec = startup.StartupSpec(system=SYSTEM_ID, args={"behaviour": "ready"})
+    first = _daemon(tmp_path, spec, served_units=["main_ecu"])
+    assert _wait_startup(first)["compute_units"][0]["state"] == "started"
+    pid = first.daemon.launch.active_session("main_ecu").job.pid
+    first.abandon()
+    second = _Running(
+        first.daemon.install_root,
+        port=first.port,
+        launch_env=first.daemon.launch.env,
+        startup_spec=spec,
+        heartbeat_s=60,
+        served_units=["main_ecu"],
+    )
+    try:
+        view = _wait_startup(second)
+        assert [(unit["compute_unit"], unit["state"]) for unit in view["compute_units"]] == [("main_ecu", "running")]
+        job = second.daemon.jobs.get(view["compute_units"][0]["job"])
+        assert job.adopted and job.pid == pid
+        second.rpc({"method": "launch.shutdown", "params": {"compute_unit": "main_ecu"}})
+    finally:
+        second.close()
+        first.discard()
