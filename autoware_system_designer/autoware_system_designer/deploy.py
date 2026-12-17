@@ -186,10 +186,11 @@ class DeploymentBuilder:
             # The lookup of the target raises the canonical error for a package lacking the system.
             return
         picked_path = canonical_path(str(picked.file_path))
+        declared_by_deployment = config_registry.declared_by_deployment(group)
         if config_registry.deployment_package_name is None:
             config_registry.deployment_package_name = file_package_map.get(picked_path) or picked.package
         if config_registry.anchor_dir is None:
-            if group.is_duplicated and package is None:
+            if group.is_duplicated and package is None and not declared_by_deployment:
                 logger.warning(
                     f"Deployment target '{system_name}' is a bare entity name with duplicated definitions; "
                     f"the anchor comes from the load-order pick:\n{group.describe()}"

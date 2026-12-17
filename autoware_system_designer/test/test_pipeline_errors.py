@@ -38,14 +38,20 @@ def test_circular_module_fails(tmp_path):
 def test_duplicate_entity_strict_fails(tmp_path):
     workspace = stage_case("errors_duplicate", tmp_path)
     with pytest.raises(SystemDesignerError) as excinfo:
-        run_pipeline(workspace, "pkg_a/Dup.system.yaml", tmp_path, strict=True)
+        run_pipeline(workspace, "pkg_c/Foreign.system.yaml", tmp_path, strict=True)
     assert "duplicated" in str(excinfo.value).lower()
     assert "Echo" in str(excinfo.value)
 
 
 def test_duplicate_entity_non_strict_builds(tmp_path):
     workspace = stage_case("errors_duplicate", tmp_path)
-    run = run_pipeline(workspace, "pkg_a/Dup.system.yaml", tmp_path, strict=False)
+    run = run_pipeline(workspace, "pkg_c/Foreign.system.yaml", tmp_path, strict=False)
+    assert (run.exports_dir / "system_structure" / "default.json").is_file()
+
+
+def test_duplicate_entity_declared_by_the_deployment_package_builds_strict(tmp_path):
+    workspace = stage_case("errors_duplicate", tmp_path)
+    run = run_pipeline(workspace, "pkg_a/Dup.system.yaml", tmp_path, strict=True)
     assert (run.exports_dir / "system_structure" / "default.json").is_file()
 
 

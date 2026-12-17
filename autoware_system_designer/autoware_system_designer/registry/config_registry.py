@@ -339,8 +339,18 @@ class ConfigRegistry:
         return [group for group in self.entities.values() if group.is_duplicated]
 
     def used_duplicates(self) -> List[EntityGroup]:
-        """Duplicated names this deployment resolved by a bare reference; package-qualified picks are explicit."""
-        return [group for group in self.entities.values() if group.is_duplicated and group.selected is not None]
+        """Duplicated names this deployment resolved by a bare reference; package-qualified picks and names
+        the deployment package declares are explicit."""
+        return [
+            group
+            for group in self.entities.values()
+            if group.is_duplicated and group.selected is not None and not self.declared_by_deployment(group)
+        ]
+
+    def declared_by_deployment(self, group: EntityGroup) -> bool:
+        """Whether the deployment package declares the name once, so a bare reference names that definition."""
+        package = self.deployment_package_name
+        return bool(package) and sum(candidate.package == package for candidate in group.candidates) == 1
 
     def _log_duplicate_scan(self) -> None:
         """Workspace-wide collision summary; the deployment-relevant subset is reported on use."""
@@ -401,7 +411,7 @@ class ConfigRegistry:
             entity, first_use = group.resolve(self.selection_policy, package)
         except ValidationError as e:
             raise error_cls(str(e)) from e
-        if first_use and group.is_duplicated and package is None:
+        if first_use and group.is_duplicated and package is None and not self.declared_by_deployment(group):
             self._report_duplicate(group, entity)
 
         if entity.sub_type == ConfigSubType.VARIANT:
