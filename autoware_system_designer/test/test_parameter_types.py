@@ -94,6 +94,11 @@ def test_launch_arg_text():
         ("{a: $(var x)}", "{a: $(var x)}", "string"),
         ("a: ${input b}", "a: ${input b}", "string"),
         ("[a, $(var x)]", "[a, $(var x)]", None),
+        ("$(eval \"{'a': 1}['$(var k)']\")", "$(eval \"{'a': 1}['$(var k)']\")", None),
+        ("${input a: b}", "${input a: b}", None),
+        ("{d: 2024-13-01, u: $(var u)}", "{d: 2024-13-01, u: $(var u)}", "string"),
+        ("[2024-02-30, $(var x)]", "[2024-02-30, $(var x)]", None),
+        ("2024-13-01", "2024-13-01", "string"),
     ],
 )
 def test_untyped_text_is_read_as_launch_reads_it(text, value, data_type):
