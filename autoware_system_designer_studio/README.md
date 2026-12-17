@@ -251,7 +251,8 @@ autoware-system-designer-studio serve \
     --peer sub_ecu=http://127.0.0.1:8782 \  # daemon serving another unit (repeatable), see Peers
     --peer-ssh sub_ecu=sub-ecu \   # SSH destination a peer on another device is forwarded from
     --ssh-config ~/asd/ssh_config \  # SSH configuration of those forwards (default: the user's)
-    --site-file bench.site.yaml \  # architecture, environment and peer bindings of a site (default: $AUTOWARE_SYSTEM_DESIGNER_SITE_FILE)
+    --site-file bench.site.yaml \  # architecture, environment, peer bindings and startup launch of a site (default: $AUTOWARE_SYSTEM_DESIGNER_SITE_FILE)
+    --startup-system demo_deployment:Demo \  # system launched once the daemon serves, see Startup launch
     --env-script install/setup.bash \  # sourced once into the environment launch jobs run in
     --rviz-config autoware.rviz    # opened by rviz.start (default: autoware_launch's autoware.rviz)
 ```
@@ -265,7 +266,7 @@ starts, follows and cancels builds. Nothing else of the install tree is served.
 | `GET /`            | Site entry, opening the system shown last                                                                    |
 | `GET /<site path>` | Page or data script of the [site layout](#site-layout)                                                       |
 | `GET /assets/<f>`  | Web bundle shipped with this package (`css/`, `js/`)                                                         |
-| `GET /api/health`  | Daemon status, including `workspace`, `record_root`, `restart_required`, `heartbeat_s` and `peers`           |
+| `GET /api/health`  | Daemon status, including `workspace`, `record_root`, `restart_required`, `heartbeat_s`, `peers`, `startup`   |
 | `GET /api/systems` | Exported systems: modes, compute units with their status, build scripts per mode, deploy variants, page URLs |
 | `GET /api/jobs`    | Jobs, newest first                                                                                           |
 | `GET /api/launch`  | Launch sessions with their members                                                                           |
@@ -576,6 +577,61 @@ this list is what explains an exited launcher. A member whose output grows by 4 
 a busy-log mark (a container's covers its composable nodes, whose output it holds), a folded entry
 the mark of the busiest member within, and the selected member's head shows its rate. The legend at
 the foot of the tree gives each mark's shape and colour.
+
+### Startup launch
+
+A daemon kept by a service manager launches its compute units by itself. The launch is named by the
+`startup` block of the site file:
+
+```yaml
+ee_architecture: TypeAlphaBridge
+environment: ecu_a/host
+startup:
+  system: demo_deployment:Demo # <package>:<system>
+  mode: Runtime # default: the system's default mode
+  deploy: vehicle_x
+  args: { map_path: /maps/site }
+  compute_units: [main_ecu] # default: every compute unit local to the daemon
+  policy: guard
+  respawn: false
+  debug_level: local
+```
+
+`--startup-system`, `--startup-mode`, `--startup-deploy`, `--startup-arg NAME=VALUE` (repeatable)
+and `--startup-respawn` replace the block field by field, an argument by its name, and name a
+startup launch alone when the site file has none. Once the listener is up the daemon starts each
+unit as a `launch.start` request of its own, in declared order, so the units join one launch and
+every rule of [Launch](#launch) holds. The units of its peers are left to their own daemons: each
+daemon of a site carries its own startup launch and needs no other daemon to start.
+
+`health` reports the startup launch under `startup`: its fields, `done`, `error` (the system is not
+exported, or has no unit on the daemon) and per unit `compute_unit`, `state` (`pending`, `started`,
+`failed`), `job` and `error`. A unit that cannot be started is logged and reported, and the daemon
+keeps serving. A startup launch runs once per daemon start; its sessions are stopped, restarted and
+launched again like any other, and end with the daemon.
+
+A systemd service of one execution environment:
+
+```ini
+[Unit]
+Description=Autoware System Designer daemon
+After=network-online.target
+
+[Service]
+Environment=AUTOWARE_SYSTEM_DESIGNER_SITE_FILE=/etc/autoware_system_designer/site.yaml
+ExecStart=/opt/autoware/install/autoware_system_designer_studio/bin/autoware-system-designer-studio serve \
+    --install-root /opt/autoware/install --env-script /opt/autoware/install/setup.bash
+KillSignal=SIGINT
+TimeoutStopSec=30
+User=autoware
+
+[Install]
+WantedBy=multi-user.target
+```
+
+On `SIGINT` or `SIGTERM` the daemon interrupts its launches, which shut their members down, kills
+the launchers still running 5 s later and exits. With systemd's default `KillMode=control-group`
+the members receive the stop signal as well and whatever outlives the stop timeout is killed.
 
 ### Live monitoring
 

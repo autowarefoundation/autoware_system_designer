@@ -64,6 +64,7 @@ from . import (
     replay,
     runs,
     sources,
+    startup,
     storage,
 )
 from .events import TOPIC_DAEMON, TOPIC_SYSTEMS_CHANGED
@@ -177,6 +178,7 @@ class ServeDaemon:
     ``environment`` is the daemon's place in an E/E architecture, None when it was given none.
     ``workspace`` is the colcon workspace builds run in, None when this daemon does not build.
     ``launch_env`` is the environment launch jobs run in (this process's when None; see launch.capture_env).
+    ``startup_spec`` is the launch started on the local units once the daemon serves (see startup).
     ``log_root``, ``config_root`` and ``record_root`` override the roots of the settings file at
     ``settings_path`` (see storage.Storage).
     ``restart_required`` turns true once a build rebuilt this package inside the served install tree:
@@ -201,6 +203,7 @@ class ServeDaemon:
         env_script: Optional[Path] = None,
         rviz_config: Optional[Path] = None,
         peer_specs: Iterable[peers.PeerSpec] = (),
+        startup_spec: Optional[startup.StartupSpec] = None,
         heartbeat_s: float = HEARTBEAT_INTERVAL_S,
         max_connections: int = MAX_CONNECTIONS,
         max_event_subscribers: int = MAX_EVENT_SUBSCRIBERS,
@@ -273,6 +276,10 @@ class ServeDaemon:
             storage=self.storage,
         )
         self.records = record_watch.RecordWatcher(self.hub, self.storage.records)
+        self.startup = (
+            None if startup_spec is None else startup.StartupLaunch(startup_spec, self._local_units, self._launch_start)
+        )
+        self._startup_task: Optional[asyncio.Task] = None
         self._server: Optional[asyncio.AbstractServer] = None
         self._heartbeat: Optional[asyncio.Task] = None
         self._record_watch: Optional[asyncio.Task] = None
@@ -292,12 +299,14 @@ class ServeDaemon:
         self._record_watch = asyncio.ensure_future(self.records.run())
         self.peers.start()
         self._started_at = time.time()
+        if self.startup is not None:
+            self._startup_task = asyncio.ensure_future(self.startup.run())
         return self.port
 
     async def stop(self) -> None:
         if self._server is not None:
             self._server.close()
-        for task in (self._heartbeat, self._record_watch):
+        for task in (self._heartbeat, self._record_watch, self._startup_task):
             if task is not None:
                 task.cancel()
         await self.peers.stop()
@@ -402,6 +411,7 @@ class ServeDaemon:
             "heartbeat_s": self.heartbeat_s,
             "peers": self.peers.views(),
             "launch": self.launch.info(),
+            "startup": None if self.startup is None else self.startup.to_view(),
             "event_subscribers": self.hub.subscriber_count,
             "methods": self.methods.names(),
         }
@@ -520,6 +530,15 @@ class ServeDaemon:
     def _unit_status(self, system: exports.SystemExport, compute_unit: str) -> Optional[str]:
         view = system.to_view(self.served_units, {})
         return next((u["status"] for u in view["compute_units"] if u["name"] == compute_unit), None)
+
+    async def _local_units(self, system_id: str) -> list[str]:
+        """Compute units of the system this daemon launches itself, in declared order."""
+        system = await self.find_system(system_id)
+        return [
+            unit["name"]
+            for unit in system.to_view(self.served_units, {})["compute_units"]
+            if unit["status"] == exports.UNIT_AVAILABLE and self.peers.link_of(unit["name"]) is None
+        ]
 
     async def _launch_start(self, params: dict[str, Any]) -> dict[str, Any]:
         system = await self.find_system(api.str_param(params, "system", required=True))

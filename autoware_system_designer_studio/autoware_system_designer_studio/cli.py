@@ -28,7 +28,7 @@ from typing import Mapping, Optional, Sequence
 
 from .exports import discover_systems, resolve_install_root
 from .pack import PackError, pack
-from .serve import architecture, peers
+from .serve import architecture, peers, startup
 from .serve.build import resolve_workspace
 from .serve.launch import LaunchEnvError, capture_env
 from .serve.server import BIND_HOST, HEARTBEAT_INTERVAL_S, ServeDaemon
@@ -112,8 +112,28 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     serve.add_argument(
         "--site-file",
         type=Path,
-        help="YAML file naming 'ee_architecture' and 'environment' of this daemon and binding compute units to "
-        f"peer daemons under 'peers' (default: ${peers.SITE_FILE_ENV})",
+        help="YAML file naming 'ee_architecture' and 'environment' of this daemon, binding compute units to "
+        f"peer daemons under 'peers' and naming its startup launch under 'startup' (default: ${peers.SITE_FILE_ENV})",
+    )
+    serve.add_argument(
+        "--startup-system",
+        metavar="PACKAGE:SYSTEM",
+        help="system launched on this daemon's compute units once it serves (default: the site file's startup launch)",
+    )
+    serve.add_argument("--startup-mode", metavar="MODE", help="mode of the startup launch (default: the system's)")
+    serve.add_argument("--startup-deploy", metavar="VARIANT", help="deploy variant of the startup launch")
+    serve.add_argument(
+        "--startup-arg",
+        dest="startup_args",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="system argument of the startup launch (repeatable)",
+    )
+    serve.add_argument(
+        "--startup-respawn",
+        action="store_true",
+        help="restart the processes of the startup launch that exit non-cleanly",
     )
     serve.add_argument(
         "--env-script",
@@ -197,9 +217,28 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
             # With an architecture the bindings are complete once the exports are read.
             if args.ee_architecture is None:
                 args.peer_specs = _peer_specs(args, (), args.compute_units or (), _port(args, None))
-        except peers.PeerConfigError as exc:
+            args.startup_spec = _startup_spec(args, site_file)
+        except (peers.PeerConfigError, startup.StartupConfigError) as exc:
             serve.error(str(exc))
     return args
+
+
+def _startup_spec(args: argparse.Namespace, site_file: Optional[Path]) -> Optional[startup.StartupSpec]:
+    """Startup launch of the daemon: the site file's, with the --startup-* flags over it."""
+    site = None
+    if site_file is not None:
+        try:
+            site = startup.parse_block(peers.read_site_file(site_file).get(startup.SITE_STARTUP_KEY))
+        except startup.StartupConfigError as exc:
+            raise startup.StartupConfigError(f"site file {site_file}: {startup.SITE_STARTUP_KEY}: {exc}") from exc
+    return startup.with_flags(
+        site,
+        system=args.startup_system,
+        mode=args.startup_mode,
+        deploy=args.startup_deploy,
+        args=[startup.parse_arg(text) for text in args.startup_args],
+        respawn=args.startup_respawn,
+    )
 
 
 def _port(args: argparse.Namespace, binding: Optional[architecture.EnvironmentBinding]) -> int:
@@ -350,6 +389,7 @@ def _daemon(
         env_script=args.env_script,
         rviz_config=args.rviz_config,
         peer_specs=peer_specs,
+        startup_spec=args.startup_spec,
         heartbeat_s=args.heartbeat_interval,
     )
 

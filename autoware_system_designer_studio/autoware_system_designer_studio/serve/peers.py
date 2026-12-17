@@ -210,7 +210,7 @@ def site_file_path(explicit: Optional[Path]) -> Optional[Path]:
     return Path(named).expanduser() if named else None
 
 
-def _read_site_file(path: Path) -> dict[str, Any]:
+def read_site_file(path: Path) -> dict[str, Any]:
     import yaml
 
     try:
@@ -226,7 +226,7 @@ def _read_site_file(path: Path) -> dict[str, Any]:
 
 def load_site_environment(path: Path) -> tuple[Optional[str], Optional[str]]:
     """E/E architecture of the site and the environment of this daemon, as a site file names them."""
-    content = _read_site_file(path)
+    content = read_site_file(path)
     architecture, environment = content.get(SITE_ARCHITECTURE_KEY), content.get(SITE_ENVIRONMENT_KEY)
     for key, value in ((SITE_ARCHITECTURE_KEY, architecture), (SITE_ENVIRONMENT_KEY, environment)):
         if value is not None and not isinstance(value, str):
@@ -236,7 +236,7 @@ def load_site_environment(path: Path) -> tuple[Optional[str], Optional[str]]:
 
 def load_site_file(path: Path) -> list[PeerSpec]:
     """Peer bindings of a site file."""
-    content = _read_site_file(path)
+    content = read_site_file(path)
     peers = content.get(SITE_PEERS_KEY) or {}
     if not isinstance(peers, dict):
         raise PeerConfigError(f"site file {path}: {SITE_PEERS_KEY} must map compute units to peers")

@@ -1,0 +1,188 @@
+# Copyright 2026 TIER IV, inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Startup launch of the serve daemon: its configuration and its run over a fake runtime."""
+
+import time
+
+import pytest
+
+from autoware_system_designer_studio import cli
+from autoware_system_designer_studio.serve import startup
+
+from .test_serve import PKG, SYSTEM, UNITS, _install_tree, _Running
+from .test_serve_launch import _fake_launcher, _launch_env, run_dir  # noqa: F401
+
+SYSTEM_ID = f"{PKG}:{SYSTEM}"
+
+
+def _wait_startup(running):
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        _, body = running.json("GET", "/api/health")
+        view = body["result"]["startup"]
+        if view["done"]:
+            return view
+        time.sleep(0.05)
+    pytest.fail(f"startup launch did not end: {view}")
+
+
+def _sessions(running):
+    _, body = running.json("GET", "/api/launch")
+    return {session["compute_unit"]: session for session in body["result"]["sessions"]}
+
+
+# -- configuration ---------------------------------------------------------------
+
+
+def test_the_site_file_names_the_startup_launch_and_flags_replace_its_fields(tmp_path):
+    site = tmp_path / "bench.site.yaml"
+    site.write_text(
+        "startup:\n"
+        f"  system: {SYSTEM_ID}\n"
+        "  mode: Runtime\n"
+        "  deploy: vehicle_a\n"
+        "  args: {map_path: /maps/a, level: 4, redundant: true}\n"
+        "  compute_units: [main_ecu]\n"
+        "  policy: open\n"
+    )
+    spec = cli._parse_args(["serve", "--site-file", str(site)]).startup_spec
+    assert spec == startup.StartupSpec(
+        system=SYSTEM_ID,
+        mode="Runtime",
+        deploy="vehicle_a",
+        args={"map_path": "/maps/a", "level": "4", "redundant": "true"},
+        compute_units=("main_ecu",),
+        policy="open",
+    )
+    flagged = cli._parse_args(
+        [
+            "serve",
+            "--site-file",
+            str(site),
+            "--startup-deploy",
+            "vehicle_b",
+            "--startup-arg",
+            "map_path=/maps/b",
+            "--startup-respawn",
+        ]
+    ).startup_spec
+    assert flagged.deploy == "vehicle_b" and flagged.respawn and flagged.policy == "open"
+    assert flagged.args == {"map_path": "/maps/b", "level": "4", "redundant": "true"}
+
+
+def test_flags_alone_name_a_startup_launch_by_its_system():
+    assert cli._parse_args(["serve"]).startup_spec is None
+    spec = cli._parse_args(["serve", "--startup-system", SYSTEM_ID, "--startup-mode", "Runtime"]).startup_spec
+    assert spec == startup.StartupSpec(system=SYSTEM_ID, mode="Runtime")
+    with pytest.raises(SystemExit):
+        cli._parse_args(["serve", "--startup-deploy", "vehicle_a"])
+    with pytest.raises(SystemExit):
+        cli._parse_args(["serve", "--startup-system", SYSTEM_ID, "--startup-arg", "novalue"])
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "[1]",
+        "{mode: Runtime}",
+        f"{{system: '{SYSTEM_ID}', units: [main_ecu]}}",
+        f"{{system: '{SYSTEM_ID}', compute_units: main_ecu}}",
+        f"{{system: '{SYSTEM_ID}', policy: careless}}",
+        f"{{system: '{SYSTEM_ID}', respawn: 1}}",
+        f"{{system: '{SYSTEM_ID}', args: {{'bad name': 1}}}}",
+    ],
+)
+def test_a_malformed_startup_block_is_refused(tmp_path, block):
+    site = tmp_path / "bench.site.yaml"
+    site.write_text(f"startup: {block}\n")
+    with pytest.raises(SystemExit):
+        cli._parse_args(["serve", "--site-file", str(site)])
+
+
+# -- run -------------------------------------------------------------------------
+
+
+def _daemon(tmp_path, spec, **kwargs):
+    install = _install_tree(tmp_path, compute_units=UNITS)
+    return _Running(
+        install, launch_env=_launch_env(_fake_launcher(tmp_path)), startup_spec=spec, heartbeat_s=60, **kwargs
+    )
+
+
+def test_a_daemon_launches_its_local_units_once_it_serves(tmp_path, run_dir):  # noqa: F811
+    spec = startup.StartupSpec(system=SYSTEM_ID, args={"behaviour": "ready"}, respawn=True)
+    running = _daemon(tmp_path, spec, served_units=["main_ecu"])
+    try:
+        view = _wait_startup(running)
+        assert view["error"] is None and view["system"] == SYSTEM_ID
+        assert [(unit["compute_unit"], unit["state"]) for unit in view["compute_units"]] == [("main_ecu", "started")]
+        sessions = _sessions(running)
+        assert list(sessions) == ["main_ecu"] and sessions["main_ecu"]["mode"] == "Runtime"
+        job = running.daemon.jobs.get(view["compute_units"][0]["job"])
+        assert job.spec.params["respawn"] is True and job.spec.params["args"] == {"behaviour": "ready"}
+    finally:
+        running.close()
+
+
+def test_a_daemon_of_every_onboard_unit_launches_them_as_one_launch(tmp_path, run_dir):  # noqa: F811
+    running = _daemon(tmp_path, startup.StartupSpec(system=SYSTEM_ID))
+    try:
+        view = _wait_startup(running)
+        assert [unit["compute_unit"] for unit in view["compute_units"]] == ["main_ecu", "sub_ecu"]
+        assert {unit["state"] for unit in view["compute_units"]} == {"started"}
+        sessions = _sessions(running)
+        assert sessions["main_ecu"]["launch"] == sessions["sub_ecu"]["launch"]
+    finally:
+        running.close()
+
+
+def test_a_startup_launch_reports_what_it_could_not_start(tmp_path, run_dir):  # noqa: F811
+    spec = startup.StartupSpec(system=SYSTEM_ID, compute_units=("main_ecu", "sub_ecu"))
+    running = _daemon(tmp_path, spec, served_units=["main_ecu"])
+    try:
+        view = _wait_startup(running)
+        states = {unit["compute_unit"]: unit for unit in view["compute_units"]}
+        assert states["main_ecu"]["state"] == "started"
+        assert states["sub_ecu"]["state"] == "failed" and "sub_ecu" in states["sub_ecu"]["error"]
+    finally:
+        running.close()
+
+
+@pytest.mark.parametrize(
+    "spec, served, message",
+    [
+        (startup.StartupSpec(system=f"{PKG}:Absent"), ["main_ecu"], "Absent"),
+        (startup.StartupSpec(system=SYSTEM_ID), [], "no compute unit"),
+    ],
+)
+def test_a_startup_launch_without_a_system_or_a_unit_fails_and_the_daemon_serves(
+    tmp_path, run_dir, spec, served, message  # noqa: F811
+):
+    running = _daemon(tmp_path, spec, served_units=served)
+    try:
+        view = _wait_startup(running)
+        assert message in view["error"] and view["compute_units"] == []
+        assert _sessions(running) == {}
+    finally:
+        running.close()
+
+
+def test_a_unit_refused_by_the_launch_is_reported_as_failed(tmp_path, run_dir):  # noqa: F811
+    running = _daemon(tmp_path, startup.StartupSpec(system=SYSTEM_ID, mode="Absent"), served_units=["main_ecu"])
+    try:
+        view = _wait_startup(running)
+        assert view["compute_units"][0]["state"] == "failed" and "Absent" in view["compute_units"][0]["error"]
+    finally:
+        running.close()
