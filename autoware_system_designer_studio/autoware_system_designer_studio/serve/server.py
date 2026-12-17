@@ -26,6 +26,11 @@ Compute units bound to a peer daemon (see peers) are served through it: requests
 or a job or run id of it (``<unit>/<id>``), are forwarded, lists are merged with the peers' and the
 peers' events are relayed, so a client talks to this daemon alone.
 
+A network listener serves the same routes on an address of the device, to the units of its network:
+the methods of MONITOR_METHODS to every client, which watches the launches and changes nothing, and
+those of OPERATE_METHODS to a user signed in on it (see auth), who launches and stops the compute
+units. Building, replaying and the daemon's settings stay on the loopback listener.
+
 Access rules: the listener is bound to 127.0.0.1; every request must name this listener in Host
 (DNS rebinding); API requests flagged cross-site by the browser are refused; POST requires
 ``Content-Type: application/json`` and the ``X-System-Designer-Client`` header, which a cross-origin
@@ -35,12 +40,15 @@ page cannot send without a preflight this daemon never grants.
 from __future__ import annotations
 
 import asyncio
+import functools
 import html
 import json
 import logging
 import mimetypes
 import os
+import ssl
 import time
+from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
@@ -54,6 +62,7 @@ from ..pages.render import ICON_FILE, INDEX_PAGE, SYSTEMS_DIR, Site, system_page
 from . import (
     api,
     architecture,
+    auth,
     browse,
     build,
     events,
@@ -96,6 +105,72 @@ INDEX_PATH = "/"
 # Queries of the systems index naming the address that served nothing, and marking a running build.
 MISSING_QUERY = "missing"
 BUILDING_QUERY = "building"
+
+# What a caller is granted: every method on the loopback listener; on a network listener the
+# monitoring ones, and the operating ones once signed in.
+ACCESS_CONTROL = "control"
+ACCESS_OPERATE = "operate"
+ACCESS_MONITOR = "monitor"
+METHOD_LOGIN = "auth.login"
+METHOD_LOGOUT = "auth.logout"
+# Answered by a network listener itself: they set and drop the session cookie of its client.
+SIGN_IN_METHODS = frozenset({METHOD_LOGIN, METHOD_LOGOUT})
+# Seconds a refused sign-in is answered after.
+LOGIN_FAILURE_DELAY_S = 1.0
+# Methods that read the daemon's state or follow a launch's output, rates and resource use.
+MONITOR_METHODS = frozenset(
+    {
+        "health",
+        "systems.list",
+        "systems.sources",
+        "jobs.list",
+        "jobs.get",
+        "launch.status",
+        "launch.follow",
+        "launch.unfollow",
+        "launch.runs",
+        "launch.run",
+        "launch.run_tail",
+        "launch.run_rates",
+        "measure.status",
+        "monitor.follow",
+        "monitor.unfollow",
+        "monitor.sample",
+        "resources.follow",
+        "resources.unfollow",
+        "resources.sample",
+    }
+)
+
+# Methods of a signed-in user: the monitoring ones, and those that launch, stop and measure compute units.
+OPERATE_METHODS = MONITOR_METHODS | {
+    "launch.start",
+    "launch.stop",
+    "launch.restart",
+    "launch.kill",
+    "launch.shutdown",
+    "launch.forget",
+    "measure.start",
+    "measure.stop",
+    "monitor.options",
+}
+
+# Seconds between the tries of a network listener whose address is not there.
+LISTEN_RETRY_S = 5.0
+
+
+@dataclass(frozen=True)
+class Caller:
+    """Who a request comes from: the listener it reached, its access there and, signed in, its user."""
+
+    access: str = ACCESS_CONTROL
+    hosts: frozenset[str] = frozenset()
+    scheme: str = "http"
+    network: bool = False
+    client: str = ""
+    user: Optional[str] = None
+    token: Optional[str] = None
+
 
 MAX_CONNECTIONS = 64
 MAX_EVENT_SUBSCRIBERS = 16
@@ -179,6 +254,9 @@ class ServeDaemon:
     ``workspace`` is the colcon workspace builds run in, None when this daemon does not build.
     ``launch_env`` is the environment launch jobs run in (this process's when None; see launch.capture_env).
     ``startup_spec`` is the launch started on the local units once the daemon serves (see startup).
+    ``listen`` lists the (address, port) of the network listeners, a port None being the daemon's: each
+    serves the pages, the event stream and MONITOR_METHODS to the clients of its network. ``tls`` encrypts
+    them, and with ``users`` (see auth) a user signs in on one for OPERATE_METHODS.
     ``log_root``, ``config_root`` and ``record_root`` override the roots of the settings file at
     ``settings_path`` (see storage.Storage).
     ``restart_required`` turns true once a build rebuilt this package inside the served install tree:
@@ -204,6 +282,9 @@ class ServeDaemon:
         rviz_config: Optional[Path] = None,
         peer_specs: Iterable[peers.PeerSpec] = (),
         startup_spec: Optional[startup.StartupSpec] = None,
+        listen: Iterable[tuple[str, Optional[int]]] = (),
+        tls: Optional[ssl.SSLContext] = None,
+        users: Optional[Mapping[str, auth.PasswordRecord]] = None,
         heartbeat_s: float = HEARTBEAT_INTERVAL_S,
         max_connections: int = MAX_CONNECTIONS,
         max_event_subscribers: int = MAX_EVENT_SUBSCRIBERS,
@@ -280,7 +361,16 @@ class ServeDaemon:
             None if startup_spec is None else startup.StartupLaunch(startup_spec, self._local_units, self._launch_start)
         )
         self._startup_task: Optional[asyncio.Task] = None
+        self._listen_task: Optional[asyncio.Task] = None
         self._server: Optional[asyncio.AbstractServer] = None
+        if users is not None and tls is None:
+            raise ValueError("sign-in needs encrypted network listeners")
+        self._listen = list(listen)
+        self._tls = tls
+        self.sessions = None if users is None else auth.Sessions(users)
+        self._listen_servers: list[asyncio.AbstractServer] = []
+        # (address, port) each network listener is bound to.
+        self.listen_addresses: list[tuple[str, int]] = []
         self._heartbeat: Optional[asyncio.Task] = None
         self._record_watch: Optional[asyncio.Task] = None
         self._connections: set[asyncio.Task] = set()
@@ -295,6 +385,10 @@ class ServeDaemon:
             self._on_connection, BIND_HOST, self._requested_port, limit=MAX_HEADER_BYTES
         )
         self.port = self._server.sockets[0].getsockname()[1]
+        waiting = [(address, self.port if port is None else port) for address, port in self._listen]
+        waiting = await self._bind_listeners(waiting, warn=True)
+        if waiting:
+            self._listen_task = asyncio.ensure_future(self._retry_listeners(waiting))
         self._heartbeat = asyncio.ensure_future(self.hub.run_heartbeat())
         self._record_watch = asyncio.ensure_future(self.records.run())
         self.peers.start()
@@ -303,10 +397,37 @@ class ServeDaemon:
             self._startup_task = asyncio.ensure_future(self.startup.run())
         return self.port
 
+    async def _bind_listeners(self, targets: list[tuple[str, int]], *, warn: bool) -> list[tuple[str, int]]:
+        """Binds the network listeners of ``targets``; returns the ones whose address the device does not hold."""
+        waiting = []
+        for target in targets:
+            try:
+                server = await asyncio.start_server(
+                    functools.partial(self._on_connection, network=True),
+                    *target,
+                    limit=MAX_HEADER_BYTES,
+                    ssl=self._tls,
+                )
+            except OSError as exc:
+                if warn:
+                    logger.warning("network listener %s:%s is not up, trying again: %s", *target, exc)
+                waiting.append(target)
+                continue
+            self._listen_servers.append(server)
+            self.listen_addresses.append(server.sockets[0].getsockname()[:2])
+            logger.info("serving the network on %s:%s", *self.listen_addresses[-1])
+        return waiting
+
+    async def _retry_listeners(self, waiting: list[tuple[str, int]]) -> None:
+        while waiting:
+            await asyncio.sleep(LISTEN_RETRY_S)
+            waiting = await self._bind_listeners(waiting, warn=False)
+
     async def stop(self) -> None:
-        if self._server is not None:
-            self._server.close()
-        for task in (self._heartbeat, self._record_watch, self._startup_task):
+        for server in (self._server, *self._listen_servers):
+            if server is not None:
+                server.close()
+        for task in (self._heartbeat, self._record_watch, self._startup_task, self._listen_task):
             if task is not None:
                 task.cancel()
         await self.peers.stop()
@@ -318,12 +439,40 @@ class ServeDaemon:
             for task in pending:
                 task.cancel()
         # From Python 3.12 on, wait_closed waits for the open connections.
-        if self._server is not None:
-            await self._server.wait_closed()
+        for server in (self._server, *self._listen_servers):
+            if server is not None:
+                await server.wait_closed()
 
     @property
     def allowed_hosts(self) -> frozenset[str]:
         return frozenset(f"{name}:{self.port}" for name in LOOPBACK_HOST_NAMES)
+
+    def _caller(self, writer: asyncio.StreamWriter, request: Request, network: bool) -> Caller:
+        """Caller of a request; a network listener is named by its own address alone."""
+        if not network:
+            return Caller(hosts=self.allowed_hosts)
+        address, port = writer.get_extra_info("sockname")[:2]
+        host = f"[{address}]:{port}" if ":" in address else f"{address}:{port}"
+        peer = writer.get_extra_info("peername")
+        token = auth.cookie_token(request.header("cookie")) if self.sessions is not None else None
+        user = self.sessions.user_of(token) if token else None
+        return Caller(
+            access=ACCESS_MONITOR if user is None else ACCESS_OPERATE,
+            hosts=frozenset({host}),
+            scheme="http" if self._tls is None else "https",
+            network=True,
+            client=str(peer[0]) if peer else "",
+            user=user,
+            token=token,
+        )
+
+    def _granted(self, caller: Caller) -> frozenset[str]:
+        """Methods the caller may call."""
+        if caller.access == ACCESS_CONTROL:
+            return frozenset(self.methods.names())
+        if caller.access == ACCESS_OPERATE:
+            return OPERATE_METHODS | {METHOD_LOGOUT}
+        return MONITOR_METHODS | ({METHOD_LOGIN} if self.sessions is not None else frozenset())
 
     # -- peers -------------------------------------------------------------
 
@@ -412,6 +561,7 @@ class ServeDaemon:
             "peers": self.peers.views(),
             "launch": self.launch.info(),
             "startup": None if self.startup is None else self.startup.to_view(),
+            "listeners": [f"{address}:{port}" for address, port in self.listen_addresses],
             "event_subscribers": self.hub.subscriber_count,
             "methods": self.methods.names(),
         }
@@ -748,7 +898,9 @@ class ServeDaemon:
 
     # -- connection handling -----------------------------------------------
 
-    async def _on_connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def _on_connection(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, network: bool = False
+    ) -> None:
         task = asyncio.current_task()
         self._connections.add(task)
         try:
@@ -757,7 +909,7 @@ class ServeDaemon:
                     writer, _error_response(api.ApiError(api.UNAVAILABLE, "too many open connections"))
                 )
                 return
-            await self._serve_one(reader, writer)
+            await self._serve_one(reader, writer, network)
         except (ConnectionError, asyncio.TimeoutError, asyncio.IncompleteReadError):
             pass
         except asyncio.CancelledError:
@@ -768,7 +920,7 @@ class ServeDaemon:
             self._connections.discard(task)
             writer.close()
 
-    async def _serve_one(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def _serve_one(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, network: bool) -> None:
         try:
             request = await read_request(reader)
         except HttpError as exc:
@@ -776,41 +928,44 @@ class ServeDaemon:
             await write_response(writer, Response.json(exc.status, api.error_body(error)))
             return
         logger.debug("%s %s", request.method, request.path)
+        caller = self._caller(writer, request, network)
         try:
-            self._check_host(request)
+            self._check_host(request, caller)
             if request.path == EVENTS_PATH and request.method == "GET":
-                self._check_api_fetch(request)
+                self._check_api_fetch(request, caller)
                 await self._stream_events(reader, writer)
                 return
-            response = await self._route(request)
+            response = await self._route(request, caller)
         except api.ApiError as exc:
             response = _error_response(exc)
         await write_response(writer, response, head_only=request.method == "HEAD")
 
-    def _check_host(self, request: Request) -> None:
-        if request.header("host") not in self.allowed_hosts:
+    @staticmethod
+    def _check_host(request: Request, caller: Caller) -> None:
+        if request.header("host") not in caller.hosts:
             raise api.ApiError(api.FORBIDDEN, "Host header does not name this daemon")
 
-    def _check_api_fetch(self, request: Request) -> None:
+    @staticmethod
+    def _check_api_fetch(request: Request, caller: Caller) -> None:
         if request.header("sec-fetch-site") in ("cross-site", "same-site"):
             raise api.ApiError(api.FORBIDDEN, "cross-site API requests are refused")
         origin = request.header("origin")
-        if origin and origin not in {f"http://{host}" for host in self.allowed_hosts}:
+        if origin and origin not in {f"{caller.scheme}://{host}" for host in caller.hosts}:
             raise api.ApiError(api.FORBIDDEN, f"origin {origin!r} is not allowed")
 
-    async def _route(self, request: Request) -> Response:
+    async def _route(self, request: Request, caller: Caller) -> Response:
         if request.path.startswith(API_PREFIX):
-            self._check_api_fetch(request)
+            self._check_api_fetch(request, caller)
             if request.path == RPC_PATH:
                 if request.method != "POST":
                     raise api.ApiError(api.METHOD_NOT_ALLOWED, f"{RPC_PATH} accepts POST")
-                return await self._rpc(request)
+                return await self._rpc(request, caller)
             name = self.methods.method_for_get(request.path[len(API_PREFIX) :])
             if name is None:
                 raise api.ApiError(api.NOT_FOUND, f"no API endpoint at {request.path}")
             if request.method not in ("GET", "HEAD"):
                 raise api.ApiError(api.METHOD_NOT_ALLOWED, f"{request.path} accepts GET")
-            return Response.json(HTTPStatus.OK, api.ok_body(await self._call(name, {})))
+            return Response.json(HTTPStatus.OK, api.ok_body(await self._call(name, {}, caller)))
 
         if request.method not in ("GET", "HEAD"):
             raise api.ApiError(api.METHOD_NOT_ALLOWED, "static files accept GET")
@@ -879,7 +1034,7 @@ class ServeDaemon:
         body = await asyncio.to_thread(path.read_bytes)
         return Response(HTTPStatus.OK, [("Content-Type", _content_type(path)), ("Cache-Control", "no-cache")], body)
 
-    async def _rpc(self, request: Request) -> Response:
+    async def _rpc(self, request: Request, caller: Caller) -> Response:
         media_type = request.header("content-type").split(";", 1)[0].strip().lower()
         if media_type != "application/json":
             raise api.ApiError(api.UNSUPPORTED_MEDIA_TYPE, "requests must be application/json")
@@ -888,14 +1043,58 @@ class ServeDaemon:
         request_id: api.RequestId = None
         try:
             request_id, method, params = api.parse_rpc(request.body)
-            result = await self._call(method, params)
+            headers: list[tuple[str, str]] = []
+            if caller.network and method == METHOD_LOGIN:
+                result, cookie = await self._sign_in(params, caller)
+                headers.append(cookie)
+            elif caller.network and method == METHOD_LOGOUT:
+                if self.sessions is not None:
+                    self.sessions.sign_out(caller.token)
+                result = {"user": None}
+                headers.append(auth.session_cookie(None))
+            else:
+                result = await self._call(method, params, caller)
         except api.ApiError as exc:
             return _error_response(exc, request_id, with_id=True)
-        return Response.json(HTTPStatus.OK, api.ok_body(result, request_id))
+        return Response.json(HTTPStatus.OK, api.ok_body(result, request_id), headers)
 
-    async def _call(self, name: str, params: dict[str, Any]) -> Any:
+    async def _sign_in(self, params: dict[str, Any], caller: Caller) -> tuple[dict[str, Any], tuple[str, str]]:
+        """Opens a session of the named user on the caller's listener; its cookie is the second value."""
+        if self.sessions is None:
+            raise api.ApiError(api.UNAVAILABLE, "this listener has no users to sign in")
+        user = api.str_param(params, "user", required=True)
+        password = api.str_param(params, "password", required=True)
+        if self.sessions.blocked(caller.client):
+            raise api.ApiError(api.UNAVAILABLE, "too many refused sign-ins; try again later")
+        token = await asyncio.to_thread(self.sessions.sign_in, caller.client, user, password)
+        if token is None:
+            logger.warning("sign-in refused for %r from %s", user[: auth.MAX_NAME_CHARS], caller.client)
+            await asyncio.sleep(LOGIN_FAILURE_DELAY_S)
+            raise api.ApiError(api.FORBIDDEN, "unknown user or wrong password")
+        logger.info("%s signed in from %s", user, caller.client)
+        return {"user": user}, auth.session_cookie(token)
+
+    async def _call(self, name: str, params: dict[str, Any], caller: Caller = Caller()) -> Any:
+        """Result of a method for ``caller``; health names its access, its user and the methods it is granted."""
+        granted = self._granted(caller)
+        if caller.network and name in self.methods.names() and name not in granted:
+            needs = "a signed-in user" if name in OPERATE_METHODS else "the loopback listener"
+            raise api.ApiError(api.FORBIDDEN, f"{name} needs {needs}")
+        if caller.network and params.get("policy") not in (None, DEFAULT_POLICY):
+            raise api.ApiError(api.FORBIDDEN, f"policy {params['policy']!r} needs the loopback listener")
+        if caller.user is not None and name not in MONITOR_METHODS:
+            logger.info("%s from %s calls %s", caller.user, caller.client, name)
         try:
-            return await self.methods.call(name, params)
+            result = await self.methods.call(name, params)
+            if name == "health":
+                result = {
+                    **result,
+                    "access": caller.access,
+                    "user": caller.user,
+                    "sign_in": caller.network and self.sessions is not None,
+                    "methods": sorted(granted.intersection(result["methods"]) | granted.intersection(SIGN_IN_METHODS)),
+                }
+            return result
         except api.ApiError:
             raise
         except Exception as exc:  # noqa: BLE001 - reported to the caller as an internal error

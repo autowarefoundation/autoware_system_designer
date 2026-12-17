@@ -18,17 +18,20 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
+import ipaddress
 import json
 import logging
 import re
 import signal
+import ssl
 import sys
 from pathlib import Path
 from typing import Mapping, Optional, Sequence
 
 from .exports import discover_systems, resolve_install_root
 from .pack import PackError, pack
-from .serve import architecture, peers, startup
+from .serve import architecture, auth, peers, startup
 from .serve.build import resolve_workspace
 from .serve.launch import LaunchEnvError, capture_env
 from .serve.server import BIND_HOST, HEARTBEAT_INTERVAL_S, ServeDaemon
@@ -45,6 +48,26 @@ def _unit_name(value: str) -> str:
     if not _UNIT_NAME.match(value):
         raise argparse.ArgumentTypeError(f"invalid compute unit name {value!r} (expected {_UNIT_NAME.pattern})")
     return value
+
+
+def _listen(value: str) -> tuple[str, Optional[int]]:
+    """(address, port) of a --listen ADDRESS[:PORT]; the port is None when left to the daemon's."""
+    host, port = value, None
+    if value.startswith("["):
+        host, _, rest = value[1:].partition("]")
+        port = rest[1:] if rest.startswith(":") else None
+    elif value.count(":") == 1:
+        host, _, port = value.partition(":")
+    try:
+        address = ipaddress.ip_address(host)
+        number = None if port is None else int(port)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid listen address {value!r} (expected ADDRESS[:PORT])") from None
+    if address.is_unspecified:
+        raise argparse.ArgumentTypeError("a network listener needs the address of one interface")
+    if number is not None and not 0 <= number <= 65535:
+        raise argparse.ArgumentTypeError("the port must be within 0..65535")
+    return str(address), number
 
 
 def _add_common(parser: argparse.ArgumentParser) -> None:
@@ -114,6 +137,23 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
         type=Path,
         help="YAML file naming 'ee_architecture' and 'environment' of this daemon, binding compute units to "
         f"peer daemons under 'peers' and naming its startup launch under 'startup' (default: ${peers.SITE_FILE_ENV})",
+    )
+    serve.add_argument(
+        "--listen",
+        action="append",
+        default=[],
+        type=_listen,
+        metavar="ADDRESS[:PORT]",
+        help="address of this device the studio is also served on, for monitoring by the units of its network "
+        "(repeatable; default port: the daemon's)",
+    )
+    serve.add_argument("--tls-cert", type=Path, help="certificate chain the network listeners are encrypted with")
+    serve.add_argument("--tls-key", type=Path, help="private key of --tls-cert (default: held by the same file)")
+    serve.add_argument(
+        "--users-file",
+        type=Path,
+        help="YAML file of the users who sign in on a network listener to launch and stop compute units, "
+        "as 'users: {<name>: <password record>}' (see the password command); needs --tls-cert",
     )
     serve.add_argument(
         "--startup-system",
@@ -191,6 +231,11 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     _add_common(environment)
     _add_environment(environment)
 
+    commands.add_parser(
+        "password",
+        help="print the record of a password for a users file; the password is asked for, or read from a piped input",
+    )
+
     args = parser.parse_args(argv)
     if args.command == "serve" and (args.ee_architecture is None) != (args.environment is None):
         parser.error("--ee-architecture and --environment go together")
@@ -205,6 +250,12 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
             serve.error(f"--ssh-config {args.ssh_config} is not a file")
         if args.heartbeat_interval <= 0:
             serve.error("--heartbeat-interval must be positive")
+        if args.tls_key is not None and args.tls_cert is None:
+            serve.error("--tls-key goes with --tls-cert")
+        if (args.tls_cert is not None or args.users_file is not None) and not args.listen:
+            serve.error("--tls-cert and --users-file are for the listeners of --listen")
+        if args.users_file is not None and args.tls_cert is None:
+            serve.error("--users-file needs --tls-cert: users sign in on encrypted listeners only")
         try:
             site_file = peers.site_file_path(args.site_file)
             args.site_peers = [] if site_file is None else peers.load_site_file(site_file)
@@ -343,13 +394,40 @@ def _run_serve(args: argparse.Namespace) -> None:
     except LaunchEnvError as exc:
         sys.exit(str(exc))
     try:
-        daemon = _daemon(args, install_root, launch_env, binding, port, served_units, peer_specs)
+        tls = _tls_context(args)
+        users = None if args.users_file is None else auth.load_users(args.users_file)
+    except (OSError, ssl.SSLError, auth.AuthConfigError) as exc:
+        sys.exit(f"network listener: {exc}")
+    try:
+        daemon = _daemon(args, install_root, launch_env, binding, port, served_units, peer_specs, tls, users)
     except ValueError as exc:
         sys.exit(f"studio settings: {exc}")
     try:
         asyncio.run(_serve(daemon))
     except OSError as exc:
         sys.exit(f"cannot serve on {BIND_HOST}:{port}: {exc}")
+
+
+def _tls_context(args: argparse.Namespace) -> Optional[ssl.SSLContext]:
+    """Server context of the network listeners; None without a certificate."""
+    if args.tls_cert is None:
+        return None
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(args.tls_cert, args.tls_key)
+    return context
+
+
+def _run_password() -> None:
+    if sys.stdin.isatty():
+        password = getpass.getpass("Password: ")
+        if getpass.getpass("Again: ") != password:
+            sys.exit("the passwords differ")
+    else:
+        password = sys.stdin.readline().rstrip("\n")
+    if not password:
+        sys.exit("empty password")
+    print(auth.hash_password(password), flush=True)
 
 
 def _run_environment(args: argparse.Namespace) -> None:
@@ -373,6 +451,8 @@ def _daemon(
     port: int,
     served_units: Optional[Sequence[str]],
     peer_specs: Sequence[peers.PeerSpec],
+    tls: Optional[ssl.SSLContext],
+    users: Optional[Mapping[str, auth.PasswordRecord]],
 ) -> ServeDaemon:
     return ServeDaemon(
         install_root,
@@ -390,6 +470,9 @@ def _daemon(
         rviz_config=args.rviz_config,
         peer_specs=peer_specs,
         startup_spec=args.startup_spec,
+        listen=args.listen,
+        tls=tls,
+        users=users,
         heartbeat_s=args.heartbeat_interval,
     )
 
@@ -409,6 +492,9 @@ def _run_pack(args: argparse.Namespace) -> None:
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
     args = _parse_args(argv)
+    if args.command == "password":
+        _run_password()
+        return
     logging.basicConfig(level=args.log_level, format="[%(levelname)s] %(name)s: %(message)s")
     if args.command == "serve":
         _run_serve(args)

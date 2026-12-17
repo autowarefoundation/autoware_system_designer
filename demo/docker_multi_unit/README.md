@@ -72,6 +72,16 @@ to the other devices with; user, port and key are in the SSH configuration of th
 user, the destination is the address of the description. DDS crosses the bridge network without
 shared memory.
 
+A main daemon in a container also serves the network of its device: its
+[network listener](../../autoware_system_designer_studio/README.md#network-listener) is on the address
+the architecture gives its environment, which this machine reaches as a unit of that network would.
+`run.py` makes a certificate for that address per `up`, signed by itself, and the daemon has one
+user, `operator` with the password `operator` (`ASD_OPERATOR`, `ASD_OPERATOR_PASSWORD`). The page
+there monitors every unit; signed in, it launches and shuts them down, the units of the other
+devices through the main daemon alone, whose peers have no network listener. Building, replaying
+and settings stay on the loopback URL. The architectures on the host network (`TypeAlphaHost`,
+`TypeAlphaNativeMain`) and a main daemon started on this machine have no network listener.
+
 A daemon started on this machine needs the studio and the system built here for the same ROS
 distribution as the image, and `ASD_NATIVE_INSTALL` naming that install tree; its output is
 `native.log` in the state directory. `TypeAlphaNativeMain` has one, and so has any architecture
@@ -95,7 +105,8 @@ newer than it; an architecture the workspace does not export is reported and lef
 ```bash
 ./run.py architectures                # TypeAlphaBridge, TypeAlphaHost, ...
 ./run.py up TypeAlphaBridge           # build, start, wait until every daemon is healthy
-./run.py url TypeAlphaBridge          # http://127.0.0.1:8781/ the main daemon's workbench
+./run.py url TypeAlphaBridge          # http://127.0.0.1:8781/ the main daemon's workbench,
+                                      # https://172.30.87.11:8781/ its network listener
 ./run.py units TypeAlphaBridge        # environment, service, daemon port, address, network namespace, role of each unit
 ./run.py compose TypeAlphaBridge logs -f ecu_a-host
 ./run.py ssh TypeAlphaBridge ecu_b-host   # shell in a service with an sshd
@@ -117,6 +128,28 @@ curl -s http://127.0.0.1:8781/api/rpc -H 'Content-Type: application/json' -H 'X-
     -d '{"id": 1, "method": "launch.start", "params": {"system": "autoware_system_designer_demo_systems:TypeAlpha", "compute_unit": "map_localization", "mode": "runtime", "deploy": "vehicle_x"}}'
 ```
 
+The network listener answers the same requests to a client that signed in, here with the session
+cookie kept in a file and the certificate of the run:
+
+```bash
+site="${XDG_RUNTIME_DIR:-/tmp}/asd-multi-unit/site"
+rpc() { curl -s --cacert "$site/listener.pem" -b "$site/../cookies" -c "$site/../cookies" https://172.30.87.11:8781/api/rpc \
+    -H 'Content-Type: application/json' -H 'X-System-Designer-Client: shell' -d "$1"; }
+rpc '{"id": 1, "method": "launch.shutdown", "params": {"compute_unit": "map_localization"}}'   # forbidden
+rpc '{"id": 2, "method": "auth.login", "params": {"user": "operator", "password": "operator"}}'
+rpc '{"id": 3, "method": "launch.shutdown", "params": {"compute_unit": "map_localization"}}'
+```
+
+A browser asks once to accept the certificate, which no authority signed.
+
+With `ASD_STARTUP_SYSTEM` every daemon launches its own compute units of that system as it starts,
+the way an ECU does at boot, and `health` of each reports the outcome under `startup`:
+
+```bash
+ASD_STARTUP_SYSTEM=autoware_system_designer_demo_systems:TypeAlpha ASD_STARTUP_MODE=runtime ASD_STARTUP_DEPLOY=vehicle_x \
+    ./run.py up TypeAlphaBridge
+```
+
 | Variable                 | Default                             | Role                                            |
 | ------------------------ | ----------------------------------- | ----------------------------------------------- |
 | `ASD_ROS_DISTRO`         | `humble`                            | ROS distribution of the image                   |
@@ -131,6 +164,11 @@ curl -s http://127.0.0.1:8781/api/rpc -H 'Content-Type: application/json' -H 'X-
 | `ASD_HOST_DEVICE`        | the only device of the architecture | device of the architecture that is this machine |
 | `ASD_HOST_WORKSPACE`     | none                                | workspace of this machine to run instead        |
 | `ASD_GPUS`               | passed to `provides: [gpu]`         | `none` runs those environments without a GPU    |
+| `ASD_OPERATOR`           | `operator`                          | user of the main daemon's network listener      |
+| `ASD_OPERATOR_PASSWORD`  | `operator`                          | password of that user                           |
+| `ASD_STARTUP_SYSTEM`     | none                                | system every daemon launches its units of       |
+| `ASD_STARTUP_MODE`       | the system's default                | mode of that launch                             |
+| `ASD_STARTUP_DEPLOY`     | none                                | deploy variant of that launch                   |
 
 The variables are the environment's own: `ROS_DISTRO` and `ROS_DOMAIN_ID` of the calling shell are
 not read. Daemon ports and addresses are the description's.
@@ -177,7 +215,7 @@ python3 -m pytest demo/docker_multi_unit/test            # --keep leaves the las
 The tests carry the marker `docker` and are skipped without a Docker daemon. They bring up each
 architecture in turn and drive every unit through its main daemon alone: the peers connect without
 mismatch, a peer on another device through an SSH forward, every unit launches, each
-unit receives a topic of another unit, member output is readable, a shutdown ends one unit's
+unit receives a topic of another unit, a client of the network listener watches and launches only once signed in, member output is readable, a shutdown ends one unit's
 processes and leaves the others running, and the past runs of all units are listed and read. The
 units of a device other than the main daemon's also stay reachable over a slow, lossy link, and are
 reported `unreachable` and then read anew when the device is paused, taken off the network, or

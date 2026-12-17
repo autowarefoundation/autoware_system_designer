@@ -47,11 +47,19 @@
       );
       item("status-workspace", "");
       item("status-restart", "");
+      SD.signIn?.show(null);
       peers(null);
       return;
     }
     const version = health.version ? ` ${health.version}` : "";
-    item("status-source", `Daemon${version} · pid ${health.pid}`);
+    const access =
+      health.access === "monitor"
+        ? " · monitoring only"
+        : health.user
+          ? ` · signed in as ${health.user}`
+          : "";
+    item("status-source", `Daemon${version} · pid ${health.pid}${access}`);
+    SD.signIn?.show(health);
     item(
       "status-workspace",
       health.workspace ? `Workspace ${health.workspace}` : "No build workspace",

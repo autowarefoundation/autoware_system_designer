@@ -30,7 +30,9 @@ standing in for the hardware is derived from it:
 With ASD_HOST_WORKSPACE the workspace is one built on this machine: nothing is built in a container,
 and the containers mount it at its own path and serve from its install tree.
 
-Every daemon is given the architecture and its environment only.
+Every daemon is given the architecture and its environment only. The main daemon in a container also
+serves the network of its device, encrypted, with one user to sign in; with ASD_STARTUP_SYSTEM every
+daemon launches its own units of that system as it starts.
 """
 
 from __future__ import annotations
@@ -69,6 +71,17 @@ SITE_DIR = STATE_DIR / "site"
 CLIENT_KEY = STATE_DIR / "id_ed25519"
 PEER_KEY = SITE_DIR / "peer_ed25519"
 KNOWN_HOSTS = STATE_DIR / "known_hosts"
+# Certificate and key of the main daemon's network listener, made per run for its address.
+LISTENER_CERT = SITE_DIR / "listener.pem"
+# The user of the network listener; a stand-in's, known to whoever reads this file.
+OPERATOR = os.environ.get("ASD_OPERATOR") or "operator"
+OPERATOR_PASSWORD = os.environ.get("ASD_OPERATOR_PASSWORD") or "operator"
+# Startup launch of every daemon: the system, and the mode and deploy variant when named.
+STARTUP = {
+    name: os.environ[name]
+    for name in ("ASD_STARTUP_SYSTEM", "ASD_STARTUP_MODE", "ASD_STARTUP_DEPLOY")
+    if os.environ.get(name)
+}
 CONTROL_SOCKET = STATE_DIR / "main.sock"
 NATIVE_PID = STATE_DIR / "native.pid"
 NATIVE_LOG = STATE_DIR / "native.log"
@@ -281,6 +294,10 @@ class Architecture:
             if place.main:
                 self.main: Unit = place
             self.units += [replace(place, name=unit) for unit in env["compute_units"]]
+        if self.main.address is not None:
+            self.services[self.main.service]["environment"].update(
+                ASD_LISTEN=self.main.address, ASD_OPERATOR=OPERATOR, ASD_OPERATOR_PASSWORD=OPERATOR_PASSWORD
+            )
 
     @staticmethod
     def _exported(name: str) -> dict:
@@ -297,7 +314,7 @@ class Architecture:
         port = env["daemon_port"]
         gpus = {"gpus": "all"} if GPU in env["provides"] and PASS_GPUS else {}
         workspace = {}
-        variables = {"ASD_EE_ARCHITECTURE": self.name, "ASD_ENVIRONMENT": env["id"]}
+        variables = {"ASD_EE_ARCHITECTURE": self.name, "ASD_ENVIRONMENT": env["id"], **STARTUP}
         if HOST_WORKSPACE is not None:
             workspace = {"volumes": [f"{HOST_WORKSPACE}:{HOST_WORKSPACE}:ro"]}
             variables["ASD_INSTALL_ROOT"] = str(HOST_WORKSPACE / "install")
@@ -418,6 +435,13 @@ class Architecture:
     def url(self) -> str:
         return f"http://127.0.0.1:{self.main.port}/"
 
+    @property
+    def network_url(self) -> Optional[str]:
+        """URL of the main daemon's network listener; None for a main daemon on this machine's network."""
+        if self.main.address is None:
+            return None
+        return f"https://{self.main.address}:{self.main.port}/"
+
 
 def _ssh(unit: Unit, *args: str) -> List[str]:
     return [
@@ -435,11 +459,12 @@ def _ssh(unit: Unit, *args: str) -> List[str]:
     ]
 
 
-def _make_site() -> None:
+def _make_site(architecture: Architecture) -> None:
     """Keys of this run.
 
     The host's client key and the key a daemon reaches its peers with; the containers read the
-    public halves as authorized_keys.
+    public halves as authorized_keys. The certificate of the main daemon's network listener names
+    its address and signs itself.
     """
     SITE_DIR.mkdir(parents=True, exist_ok=True)
     for key in (CLIENT_KEY, PEER_KEY):
@@ -449,6 +474,13 @@ def _make_site() -> None:
     KNOWN_HOSTS.unlink(missing_ok=True)
     public = [key.with_name(f"{key.name}.pub").read_text() for key in (CLIENT_KEY, PEER_KEY)]
     (SITE_DIR / "authorized_keys").write_text("".join(public))
+    LISTENER_CERT.unlink(missing_ok=True)
+    if architecture.main.address is not None:
+        request = ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj", "/CN=asd"]
+        request += ["-addext", f"subjectAltName=IP:{architecture.main.address}"]
+        subprocess.run(
+            [*request, "-keyout", str(LISTENER_CERT), "-out", str(LISTENER_CERT)], check=True, capture_output=True
+        )
 
 
 def _close_tunnel() -> None:
@@ -547,7 +579,7 @@ def up(name: str) -> int:
     _stop_native()
     build()
     architecture = Architecture(name)
-    _make_site()
+    _make_site(architecture)
     if architecture.services:
         started = architecture.compose("up", "--wait")
         if started.returncode != 0:
@@ -556,6 +588,8 @@ def up(name: str) -> int:
         _start_native(architecture)
     _open_tunnel(architecture)
     print(architecture.url)
+    if architecture.network_url is not None:
+        print(f"{architecture.network_url} (sign in: {OPERATOR} / {OPERATOR_PASSWORD})")
     return 0
 
 
@@ -597,7 +631,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         ("down", "stop and remove the containers (--volumes drops their volumes)"),
         ("compose", "docker compose on the derived project (config, ps, logs, pause, exec, ...)"),
         ("units", "environment, service, daemon port, address, network namespace and role of each unit"),
-        ("url", "URL of the daemon that serves every unit"),
+        ("url", "URL of the daemon that serves every unit, and of its network listener"),
         ("ssh", "shell in a service with an sshd: ssh ARCHITECTURE SERVICE [CMD...]"),
     ):
         command = commands.add_parser(name, help=summary)
@@ -619,7 +653,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         elif args.command == "units":
             show_units(Architecture(args.architecture))
         elif args.command == "url":
-            print(Architecture(args.architecture).url)
+            shown = Architecture(args.architecture)
+            print("\n".join(url for url in (shown.url, shown.network_url) if url))
         elif args.command == "ssh":
             if not args.args:
                 parser.error("ssh needs a service")

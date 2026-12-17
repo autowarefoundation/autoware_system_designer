@@ -16,9 +16,11 @@
 
 from __future__ import annotations
 
+import http.cookiejar
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import time
@@ -69,6 +71,11 @@ def pytest_collection_finish(session: pytest.Session) -> None:
     session.config.last_architecture = getattr(last, "callspec", None) and last.callspec.params.get("environment")
 
 
+def run_operator() -> str:
+    """The user of the stand-in's network listener."""
+    return run.OPERATOR
+
+
 class RpcError(Exception):
     def __init__(self, code: str, message: str):
         super().__init__(f"{code}: {message}")
@@ -80,15 +87,17 @@ class Daemon:
 
     def __init__(self, port: int):
         self.port = port
+        self.url = f"http://127.0.0.1:{port}/"
+        self.opener = urllib.request.build_opener()
 
     def rpc(self, method: str, timeout: float = 20.0, **params) -> dict:
         request = urllib.request.Request(
-            f"http://127.0.0.1:{self.port}/api/rpc",
+            f"{self.url}api/rpc",
             data=json.dumps({"id": 1, "method": method, "params": params}).encode(),
             headers={"Content-Type": "application/json", "X-System-Designer-Client": "multi-unit-test"},
         )
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with self.opener.open(request, timeout=timeout) as response:
                 reply = json.load(response)
         except urllib.error.HTTPError as exc:
             reply = json.load(exc)
@@ -130,6 +139,25 @@ class Daemon:
         return 0.0
 
 
+class NetworkClient(Daemon):
+    """Request client of the main daemon's network listener, from this machine as a unit of its network.
+
+    It trusts the certificate of the run and keeps the session cookie of a sign-in.
+    """
+
+    def __init__(self, url: str, port: int):
+        super().__init__(port)
+        self.url = url
+        context = ssl.create_default_context(cafile=str(run.LISTENER_CERT))
+        self.opener = urllib.request.build_opener(
+            urllib.request.HTTPSHandler(context=context),
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+        )
+
+    def sign_in(self, password: str = run.OPERATOR_PASSWORD) -> dict:
+        return self.rpc("auth.login", user=run.OPERATOR, password=password)
+
+
 def wait_for(condition: Callable[[], bool], timeout: float, what: str, period: float = 0.5) -> None:
     deadline = time.monotonic() + timeout
     while not condition():
@@ -156,6 +184,11 @@ class Environment:
         self.ssh = {unit.name: unit.address if bindings.remote(unit) else None for unit in bindings.units}
         self.main_units = [unit.name for unit in bindings.units if unit.main]
         self.main = Daemon(bindings.main.port)
+
+    def network_client(self) -> Optional[NetworkClient]:
+        """A new client of the main daemon's network listener; None when the daemon has none."""
+        url = self.bindings.network_url
+        return None if url is None else NetworkClient(url, self.bindings.main.port)
 
     def peer(self, unit: str) -> dict:
         """The main daemon's record of the peer serving ``unit``."""

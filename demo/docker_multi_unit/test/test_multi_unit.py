@@ -26,7 +26,7 @@ from __future__ import annotations
 import os
 
 import pytest
-from conftest import SYSTEM, Environment, RpcError, wait_for
+from conftest import SYSTEM, Environment, RpcError, run_operator, wait_for
 
 pytestmark = pytest.mark.docker
 
@@ -247,3 +247,45 @@ def test_past_runs_listed_per_unit(launched: Environment) -> None:
         assert run["run"].startswith(f"{run['compute_unit']}/") == (run["compute_unit"] not in launched.main_units)
         members = main.rpc("launch.run", run=run["run"])["members"]
         assert members and main.rpc("launch.run_tail", run=run["run"], member=members[0]["slug"])["run"]
+
+
+def test_a_signed_in_user_operates_the_units_from_the_network(launched: Environment) -> None:
+    environment = launched  # every unit shut down by the tests before
+    client = environment.network_client()
+    if client is None:
+        pytest.skip(f"the main daemon of {environment.architecture} is on this machine's network")
+    # A unit of another daemon where there is one: the main daemon passes the request on to its peer.
+    unit = sorted(environment.units, key=lambda unit: unit in environment.main_units)[0]
+    start = {"system": SYSTEM, "compute_unit": unit, "mode": "runtime", "deploy": environment.main.deploy()}
+
+    health = client.rpc("health")
+    assert health["access"] == "monitor" and health["sign_in"] and health["user"] is None
+    assert client.unit_status(unit) == "available"
+    for method, params in (("launch.start", start), ("build.start", {"system": SYSTEM})):
+        with pytest.raises(RpcError) as refused:
+            client.rpc(method, **params)
+        assert refused.value.code == "forbidden"
+    with pytest.raises(RpcError) as refused:
+        client.sign_in(password="not the password")
+    assert refused.value.code == "forbidden"
+
+    assert client.sign_in() == {"user": run_operator()}
+    health = client.rpc("health")
+    assert health["access"] == "operate" and health["user"] == run_operator()
+    assert "build.start" not in health["methods"]
+    client.rpc("launch.start", **start)
+    wait_for(lambda: client.unit_status(unit) == "running", 60, f"{unit} running")
+    with pytest.raises(RpcError) as refused:
+        client.rpc("build.start", system=SYSTEM)
+    assert refused.value.code == "forbidden"
+    # A client that did not sign in watches the launch and cannot end it.
+    watcher = environment.network_client()
+    wait_for(lambda: watcher.session(unit)["connected"], 30, f"launch of {unit} connected")
+    with pytest.raises(RpcError) as refused:
+        watcher.shutdown(unit)
+    assert refused.value.code == "forbidden"
+
+    client.shutdown(unit)
+    wait_for(lambda: client.unit_status(unit) == "available", 30, f"{unit} available again")
+    client.rpc("auth.logout")
+    assert client.rpc("health")["access"] == "monitor"
