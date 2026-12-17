@@ -3,7 +3,8 @@
 #   build     colcon build of ASD_PACKAGES and their dependencies from /ws/src into /ws/out
 #   describe  the E/E architecture named by the argument, as the built workspace exports it
 #   serve     studio daemon of the environment ASD_ENVIRONMENT of the E/E architecture
-#             ASD_EE_ARCHITECTURE, with an sshd on ASD_SSHD_PORT when ASD_SSHD is true;
+#             ASD_EE_ARCHITECTURE, with its peer certificate from the site directory and an
+#             sshd on ASD_SSHD_PORT when ASD_SSHD is true;
 #             ASD_RMW_IMPLEMENTATION selects the RMW implementation; with ASD_INSTALL_ROOT it
 #             serves that mounted install tree as it is
 set -eo pipefail
@@ -28,7 +29,7 @@ build() {
     --cmake-args -DBUILD_TESTING=OFF
 }
 
-# sshd of the unprivileged user: key login as "asd" only, host key made once per container.
+# sshd of the unprivileged user, for this machine's client: key login as "asd" only, host key made once per container.
 start_sshd() {
   local dir=/run/asd/sshd
   mkdir -p "${dir}"
@@ -46,22 +47,6 @@ AllowTcpForwarding local
 X11Forwarding no
 CONFIG
   /usr/sbin/sshd -f "${dir}/sshd_config" -E "${dir}/sshd.log"
-}
-
-# SSH client configuration of the daemon's user: the user, port, key and host key handling its peers' sshd take.
-write_ssh_config() {
-  mkdir -p "${HOME}/.ssh"
-  chmod 700 "${HOME}/.ssh"
-  cat >"${HOME}/.ssh/config" <<CONFIG
-Host *
-  User asd
-  Port ${ASD_SSHD_PORT}
-  IdentityFile ${SITE}/peer_ed25519
-  IdentitiesOnly yes
-  StrictHostKeyChecking accept-new
-  UserKnownHostsFile /run/asd/known_hosts
-  ConnectTimeout 5
-CONFIG
 }
 
 use_workspace() {
@@ -97,7 +82,11 @@ serve() {
   if [[ "${ASD_SSHD:-}" == true ]]; then
     start_sshd
   fi
-  write_ssh_config
+  # Peer certificate of the environment, which its peers on other devices know this daemon by.
+  local peer_cert="${SITE}/peers/${ASD_ENVIRONMENT//\//__}.pem"
+  if [[ -f "${peer_cert}" ]]; then
+    options+=(--peer-cert "${peer_cert}" --peer-ca "${SITE}/peer_ca.pem")
+  fi
   if [[ -n "${ASD_LISTEN:-}" ]]; then
     options+=(--listen "${ASD_LISTEN}")
     # Sign-in of the one user of the stand-in, on the certificate of this run.

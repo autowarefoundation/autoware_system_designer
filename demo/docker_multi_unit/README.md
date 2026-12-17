@@ -32,14 +32,14 @@ A description added there and listed in the deployments table is a new architect
 
 ## Architectures
 
-| Architecture                 | Stands for                                                   | Network                                              | `sensing_perception` reaches its peers by |
-| ---------------------------- | ------------------------------------------------------------ | ---------------------------------------------------- | ----------------------------------------- |
-| `TypeAlphaHost`              | containers of one ECU                                        | host network and IPC, DDS on loopback                | the shared loopback                       |
-| `TypeAlphaNativeMain`        | one ECU: its operating system and three containers           | host network and IPC, DDS on loopback                | the shared loopback                       |
-| `TypeAlphaBridge`            | separate ECUs                                                | bridge network `172.30.87.0/24`, fixed addresses     | SSH forwards it keeps as tunnel jobs      |
-| `TypeAlphaLocalPair`         | two containers of the main ECU and two more ECUs             | the same network, two units in one network namespace | the shared loopback, an SSH forward       |
-| `TypeAlphaRemotePair`        | the main ECU, two containers of a second ECU and a third ECU | the same network, two peers behind one address       | two SSH forwards from one destination     |
-| `TypeAlphaSharedEnvironment` | the main ECU, one environment of two units and a third ECU   | the same network, one daemon serving two units       | one SSH forward, one link for both units  |
+| Architecture                 | Stands for                                                   | Network                                              | `sensing_perception` reaches its peers by  |
+| ---------------------------- | ------------------------------------------------------------ | ---------------------------------------------------- | ------------------------------------------ |
+| `TypeAlphaHost`              | containers of one ECU                                        | host network and IPC, DDS on loopback                | the shared loopback                        |
+| `TypeAlphaNativeMain`        | one ECU: its operating system and three containers           | host network and IPC, DDS on loopback                | the shared loopback                        |
+| `TypeAlphaBridge`            | separate ECUs                                                | bridge network `172.30.87.0/24`, fixed addresses     | their peer listeners, with mutual TLS      |
+| `TypeAlphaLocalPair`         | two containers of the main ECU and two more ECUs             | the same network, two units in one network namespace | the shared loopback, a peer listener       |
+| `TypeAlphaRemotePair`        | the main ECU, two containers of a second ECU and a third ECU | the same network, two peers behind one address       | two peer listeners on one address          |
+| `TypeAlphaSharedEnvironment` | the main ECU, one environment of two units and a third ECU   | the same network, one daemon serving two units       | one peer listener, one link for both units |
 
 `run.py` builds the workspace in a container, reads each architecture from the export
 (`autoware-system-designer-studio environment --ee-architecture <name>`) and derives a Compose
@@ -61,15 +61,17 @@ project from it, written under the state directory:
 In every architecture the daemon of `sensing_perception` is in the main environment and has the
 others as [peers](../../autoware_system_designer_studio/README.md#peers): its workbench and API on
 port 8781 launch, observe and shut down every unit. Each daemon takes its compute units, port,
-peers and SSH forwards from the [architecture](../../autoware_system_designer_studio/README.md#ee-architecture);
+peers and peer listener from the [architecture](../../autoware_system_designer_studio/README.md#ee-architecture);
 no site file is written.
 
-Every daemon binds the loopback of its network namespace. A container holding a network namespace
-runs an `sshd` on port 2222 as the unprivileged user `asd`. `run.py` makes two keys per `up`: the
-host's, with which it forwards the main daemon's port to the same port on the host (a daemon
-answers only requests whose `Host` names its port), and the one a main daemon opens its forwards
-to the other devices with; user, port and key are in the SSH configuration of the container's
-user, the destination is the address of the description. DDS crosses the bridge network without
+Every daemon binds the loopback of its network namespace, and a daemon the main daemon reaches from
+another network namespace also keeps a [peer listener](../../autoware_system_designer_studio/README.md#peers)
+at the address of the description. `run.py` makes a peer certificate authority per `up`, keeps its
+key in the state directory, and gives every environment a certificate of it naming the
+environment's address; the main daemon and its peers know each other by those. A container holding
+a network namespace runs an `sshd` on port 2222 as the unprivileged user `asd`, with the host's key
+of the `up`, with which `run.py` forwards the main daemon's port to the same port on the host (a
+daemon answers only requests whose `Host` names its port). DDS crosses the bridge network without
 shared memory.
 
 A main daemon in a container also serves the network of its device: its
@@ -91,8 +93,8 @@ whose device `ASD_HOST_DEVICE` names has an environment of kind `host`:
 ASD_HOST_DEVICE=ecu_a ASD_NATIVE_INSTALL=~/ws/install ./run.py up TypeAlphaBridge
 ```
 
-runs `ecu_a/host` here and `ecu_b`, `ecu_c`, `ecu_d` as containers. The daemon here opens its forwards with
-`--ssh-config` on a configuration written under the state directory, and DDS crosses the bridge
+runs `ecu_a/host` here and `ecu_b`, `ecu_c`, `ecu_d` as containers. The daemon here reaches their
+peer listeners with its peer certificate from the site directory, and DDS crosses the bridge
 network from this machine's address on it.
 
 `ASD_HOST_DEVICE` names the device of the main environment: a main daemon in a container reaches
@@ -214,7 +216,7 @@ python3 -m pytest demo/docker_multi_unit/test            # --keep leaves the las
 
 The tests carry the marker `docker` and are skipped without a Docker daemon. They bring up each
 architecture in turn and drive every unit through its main daemon alone: the peers connect without
-mismatch, a peer on another device through an SSH forward, every unit launches, each
+mismatch, a peer on another device on its peer listener, every unit launches, each
 unit receives a topic of another unit, a client of the network listener watches and launches only once signed in, member output is readable, a shutdown ends one unit's
 processes and leaves the others running, and the past runs of all units are listed and read. The
 units of a device other than the main daemon's also stay reachable over a slow, lossy link, and are

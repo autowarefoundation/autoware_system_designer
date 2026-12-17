@@ -33,8 +33,13 @@ after a reconnect. Tracer switches asked for through this daemon (``monitor.opti
 The sessions a peer last reported hold their system to their mode while it does not answer, and
 are listed ``stale``; ``launch.forget`` drops those of a unit.
 
-A peer on another device is reached through an SSH forward: a binding with an SSH destination
-(``--peer-ssh <unit>=<destination>`` or ``ssh`` in the site file) makes the daemon keep
+A peer on another device is reached directly at ``https://<address>:<port>``, on the peer listener
+of its daemon, with mutual TLS (see PeerTls): each daemon presents its own certificate and accepts
+the other's when the peer certificate authority signed it; this daemon also checks that the peer's
+certificate names the address it connects to.
+
+A peer on this device's loopback may instead be forwarded from an SSH destination
+(``--peer-ssh <unit>=<destination>`` or ``ssh`` in the site file): the daemon keeps
 ``ssh -N -L 127.0.0.1:<port>:127.0.0.1:<port> <destination>`` running as a job of kind ``tunnel``,
 started again with backoff whenever it ends. The forward keeps the peer's port, which the peer
 requires in ``Host``; everything else about the connection (user, port, keys, host keys) comes from
@@ -45,6 +50,7 @@ Site file (YAML)::
     peers:
       sub_ecu_1: http://127.0.0.1:8782
       sub_ecu_2: {url: "http://127.0.0.1:8783", ssh: sub-ecu-2}
+      sub_ecu_3: https://192.0.2.13:8784
 """
 
 from __future__ import annotations
@@ -54,6 +60,7 @@ import json
 import logging
 import os
 import shutil
+import ssl
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -83,6 +90,8 @@ _FEED_UNFOLLOWS = {f"{feed}.unfollow": feed for feed in launch.FEEDS}
 UNIT_TOPICS = (launch.TOPIC_MEMBER, launch.TOPIC_MEMBER_LOG, launch.TOPIC_MEMBER_ACTIVITY, *launch.FEEDS)
 
 CLIENT_NAME = "peer"
+# Access a peer listener grants this daemon, as the peer's health names it.
+PEER_ACCESS = "peer"
 ID_SEPARATOR = "/"
 
 RECONNECT_MIN_S = 0.5
@@ -114,6 +123,31 @@ class PeerConfigError(Exception):
     pass
 
 
+@dataclass(frozen=True)
+class PeerTls:
+    """TLS identity of a daemon towards its peers: ``server`` for its peer listener, which requires a
+    certificate of the peer certificate authority from every client, and ``client`` for its links to
+    peers, which present this daemon's certificate and check the peer's against the authority and the
+    peer's address."""
+
+    server: ssl.SSLContext
+    client: ssl.SSLContext
+
+    @classmethod
+    def load(cls, cert: Path, key: Optional[Path], ca: Path) -> "PeerTls":
+        try:
+            server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            for context in (server, client):
+                context.minimum_version = ssl.TLSVersion.TLSv1_2
+                context.load_cert_chain(cert, key)
+                context.load_verify_locations(cafile=str(ca))
+            server.verify_mode = ssl.CERT_REQUIRED
+        except (OSError, ssl.SSLError) as exc:
+            raise PeerConfigError(f"cannot load the peer certificate {cert} or authority {ca}: {exc}") from exc
+        return cls(server, client)
+
+
 class PeerUnreachable(Exception):
     """The peer gave no usable answer; ``refused`` when no connection could be made at all."""
 
@@ -124,7 +158,7 @@ class PeerUnreachable(Exception):
 
 @dataclass(frozen=True)
 class PeerSpec:
-    """A unit's peer address, and the SSH destination it is forwarded from when it is on another device."""
+    """A unit's peer address, and the SSH destination a loopback address is forwarded from."""
 
     unit: str
     url: str
@@ -132,25 +166,29 @@ class PeerSpec:
 
 
 def normalize_url(text: str) -> str:
-    """``http://<host>:<port>`` of a peer address; anything else is refused."""
+    """``http://<host>:<port>`` or ``https://<host>:<port>`` of a peer address; anything else is refused."""
     try:
         split = urlsplit(text.strip())
         port = split.port
     except ValueError as exc:
         raise PeerConfigError(f"invalid peer URL {text!r}: {exc}") from exc
-    if split.scheme != "http" or not split.hostname or port is None:
-        raise PeerConfigError(f"peer URL {text!r} must be http://<host>:<port>")
+    if split.scheme not in ("http", "https") or not split.hostname or port is None:
+        raise PeerConfigError(f"peer URL {text!r} must be http(s)://<host>:<port>")
     if split.path not in ("", "/") or split.query or split.fragment or split.username:
         raise PeerConfigError(f"peer URL {text!r} must name only a host and a port")
-    host = f"[{split.hostname}]" if ":" in split.hostname else split.hostname
-    return f"http://{host}:{port}"
+    return f"{split.scheme}://{url_host(split.hostname)}:{port}"
+
+
+def url_host(address: str) -> str:
+    """``address`` as the host of a URL or a Host header."""
+    return f"[{address}]" if ":" in address else address
 
 
 def parse_peer(text: str) -> PeerSpec:
     """A ``<unit>=<url>`` binding."""
     unit, sep, url = text.partition("=")
     if not sep or not unit.strip():
-        raise PeerConfigError(f"invalid peer {text!r} (expected <unit>=http://<host>:<port>)")
+        raise PeerConfigError(f"invalid peer {text!r} (expected <unit>=http(s)://<host>:<port>)")
     return PeerSpec(unit.strip(), normalize_url(url))
 
 
@@ -181,8 +219,9 @@ def with_ssh(specs: Iterable[PeerSpec], bindings: Iterable[tuple[str, str]]) -> 
 
 
 def validate_specs(specs: Iterable[PeerSpec], local_units: Iterable[str] = (), port: int = 0) -> None:
-    """A unit is local or bound to a peer, never both; a peer answers on this device's loopback, on
-    another port than this daemon's ``port``, and one address has one way to it.
+    """A unit is local or bound to a peer, never both; a peer answers over HTTP on this device's loopback,
+    on another port than this daemon's ``port``, or over HTTPS on its peer listener; one address has one
+    way to it.
     """
     specs = list(specs)
     both = sorted(set(local_units) & {spec.unit for spec in specs})
@@ -191,10 +230,14 @@ def validate_specs(specs: Iterable[PeerSpec], local_units: Iterable[str] = (), p
     ssh_by_url: dict[str, Optional[str]] = {}
     for spec in specs:
         address = urlsplit(spec.url)
+        if address.scheme == "https":
+            if spec.ssh is not None:
+                raise PeerConfigError(f"peer of {spec.unit!r} at {spec.url} is reached directly, not over SSH")
+            continue
         if address.hostname not in LOOPBACK_HOST_NAMES:
             raise PeerConfigError(
-                f"peer of {spec.unit!r} must be on 127.0.0.1: a daemon answers on loopback only, "
-                "and one on another device is forwarded from its SSH destination"
+                f"peer of {spec.unit!r} at http:// must be on 127.0.0.1: a daemon answers HTTP on loopback "
+                "only; one on another device is reached at https:// on its peer listener"
             )
         if port and address.port == port:
             raise PeerConfigError(f"peer of {spec.unit!r} is at this daemon's own port {port}")
@@ -309,20 +352,26 @@ async def read_event(reader: asyncio.StreamReader, idle_s: float) -> Optional[tu
 
 
 class PeerClient:
-    """Requests and the event stream of one peer daemon, one connection per exchange."""
+    """Requests and the event stream of one peer daemon, one connection per exchange; an https peer is
+    reached with ``tls``, the client side of this daemon's PeerTls."""
 
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, tls: Optional[ssl.SSLContext] = None) -> None:
         split = urlsplit(url)
         self.url = url
         self._host = split.hostname or ""
         self._port = split.port or 0
         self._netloc = split.netloc
+        self._https = split.scheme == "https"
+        self._tls = tls
 
     async def _open(self, head: str, body: bytes = b"") -> tuple[int, asyncio.StreamReader, asyncio.StreamWriter]:
         """Sends one request; answers the status with the stream positioned after the response head."""
+        if self._https and self._tls is None:
+            raise PeerUnreachable(f"{self.url} needs a peer certificate of this daemon", refused=True)
+        secure = {"ssl": self._tls, "server_hostname": self._host} if self._https else {}
         try:
             reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(self._host, self._port, limit=launch.MAX_LINE), CONNECT_TIMEOUT_S
+                asyncio.open_connection(self._host, self._port, limit=launch.MAX_LINE, **secure), CONNECT_TIMEOUT_S
             )
         except (OSError, asyncio.TimeoutError) as exc:
             raise PeerUnreachable(f"no connection to {self.url}: {exc or type(exc).__name__}", refused=True) from exc
@@ -440,11 +489,12 @@ class PeerLink:
         hub: EventHub,
         describe: Describe,
         tunnel: Optional[PeerTunnel] = None,
+        tls: Optional[ssl.SSLContext] = None,
     ) -> None:
         self.url = url
         self.units = sorted(set(units))
         self.tunnel = tunnel
-        self.client = PeerClient(url)
+        self.client = PeerClient(url, tls)
         self.state = PEER_CONNECTING
         self.error: Optional[str] = None
         self.version: Optional[str] = None
@@ -556,8 +606,10 @@ class PeerLink:
             found.append(f"version {self.version}, this daemon {local.get('version')}")
         methods = self._health.get("methods")
         peer_methods = set(methods) if isinstance(methods, list) else set()
-        missing = sorted(set(local.get("methods") or ()) - peer_methods)
-        extra = sorted(peer_methods - set(local.get("methods") or ()))
+        # A peer listener answers with the methods of the peer access alone.
+        expected = set(local.get("peer_methods" if self._health.get("access") == PEER_ACCESS else "methods") or ())
+        missing = sorted(expected - peer_methods)
+        extra = sorted(peer_methods - expected)
         if missing:
             found.append(f"methods missing: {', '.join(missing)}")
         if extra:
@@ -848,6 +900,7 @@ class PeerRegistry:
         local_units: Iterable[str] = (),
         port: int = 0,
         ssh_config: Optional[Path] = None,
+        tls: Optional[PeerTls] = None,
     ) -> None:
         specs = merge_specs(specs)
         validate_specs(specs, local_units, port)
@@ -862,6 +915,7 @@ class PeerRegistry:
                 hub,
                 describe,
                 PeerTunnel(url, ssh_by_url[url], runner, ssh_config) if ssh_by_url[url] else None,
+                None if tls is None else tls.client,
             )
             for url, units in units_by_url.items()
         ]

@@ -116,8 +116,9 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
         action="append",
         default=[],
         metavar="UNIT=URL",
-        help="daemon serving another compute unit, as <unit>=http://127.0.0.1:<port> (repeatable; "
-        "replaces the site file's binding of the unit)",
+        help="daemon serving another compute unit, as <unit>=http://127.0.0.1:<port>, or "
+        "<unit>=https://<address>:<port> for the peer listener of a daemon on another device "
+        "(repeatable; replaces the site file's binding of the unit)",
     )
     serve.add_argument(
         "--peer-ssh",
@@ -125,7 +126,7 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
         action="append",
         default=[],
         metavar="UNIT=DESTINATION",
-        help="SSH destination the unit's peer is forwarded from, for a peer on another device (repeatable)",
+        help="SSH destination the unit's peer on 127.0.0.1 is forwarded from (repeatable)",
     )
     serve.add_argument(
         "--ssh-config",
@@ -146,6 +147,25 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
         metavar="ADDRESS[:PORT]",
         help="address of this device the studio is also served on, for monitoring by the units of its network "
         "(repeatable; default port: the daemon's)",
+    )
+    serve.add_argument(
+        "--peer-listen",
+        action="append",
+        default=[],
+        type=_listen,
+        metavar="ADDRESS[:PORT]",
+        help="address of this device the main daemon reaches this one at, served to the daemons holding a "
+        "certificate of --peer-ca (repeatable; default port: the daemon's; default: the environment's address "
+        "when the main daemon is in another network namespace)",
+    )
+    serve.add_argument(
+        "--peer-cert",
+        type=Path,
+        help="certificate chain of this daemon towards its peers, on its peer listeners and its links to them",
+    )
+    serve.add_argument("--peer-key", type=Path, help="private key of --peer-cert (default: held by the same file)")
+    serve.add_argument(
+        "--peer-ca", type=Path, help="certificate authority whose certificates identify the daemons to each other"
     )
     serve.add_argument("--tls-cert", type=Path, help="certificate chain the network listeners are encrypted with")
     serve.add_argument("--tls-key", type=Path, help="private key of --tls-cert (default: held by the same file)")
@@ -256,6 +276,12 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
             serve.error("--tls-cert and --users-file are for the listeners of --listen")
         if args.users_file is not None and args.tls_cert is None:
             serve.error("--users-file needs --tls-cert: users sign in on encrypted listeners only")
+        if args.peer_key is not None and args.peer_cert is None:
+            serve.error("--peer-key goes with --peer-cert")
+        if (args.peer_cert is None) != (args.peer_ca is None):
+            serve.error("--peer-cert and --peer-ca go together")
+        if args.peer_listen and args.peer_cert is None:
+            serve.error("--peer-listen needs --peer-cert and --peer-ca: peers connect with mutual TLS only")
         try:
             site_file = peers.site_file_path(args.site_file)
             args.site_peers = [] if site_file is None else peers.load_site_file(site_file)
@@ -399,7 +425,18 @@ def _run_serve(args: argparse.Namespace) -> None:
     except (OSError, ssl.SSLError, auth.AuthConfigError) as exc:
         sys.exit(f"network listener: {exc}")
     try:
-        daemon = _daemon(args, install_root, launch_env, binding, port, served_units, peer_specs, tls, users)
+        peer_tls = None if args.peer_cert is None else peers.PeerTls.load(args.peer_cert, args.peer_key, args.peer_ca)
+    except peers.PeerConfigError as exc:
+        sys.exit(str(exc))
+    peer_listen = _peer_listen(args, binding, peer_tls)
+    if peer_tls is None:
+        direct = sorted({spec.url for spec in peer_specs if spec.url.startswith("https://")})
+        if direct:
+            logger.warning(f"peer(s) at {', '.join(direct)} stay unreachable: they need --peer-cert and --peer-ca")
+    try:
+        daemon = _daemon(
+            args, install_root, launch_env, binding, port, served_units, peer_specs, tls, users, peer_listen, peer_tls
+        )
     except ValueError as exc:
         sys.exit(f"studio settings: {exc}")
     try:
@@ -416,6 +453,24 @@ def _tls_context(args: argparse.Namespace) -> Optional[ssl.SSLContext]:
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(args.tls_cert, args.tls_key)
     return context
+
+
+def _peer_listen(
+    args: argparse.Namespace, binding: Optional[architecture.EnvironmentBinding], peer_tls: Optional[peers.PeerTls]
+) -> list[tuple[str, Optional[int]]]:
+    """Peer listeners of the daemon: --peer-listen's, else the one its environment takes, which a daemon without a
+    peer certificate leaves out."""
+    if args.peer_listen:
+        return list(args.peer_listen)
+    if binding is None or binding.peer_listen is None:
+        return []
+    if peer_tls is None:
+        logger.warning(
+            f"no peer listener on {binding.peer_listen}: it needs --peer-cert and --peer-ca, "
+            "so the main daemon cannot reach this one"
+        )
+        return []
+    return [(binding.peer_listen, None)]
 
 
 def _run_password() -> None:
@@ -453,6 +508,8 @@ def _daemon(
     peer_specs: Sequence[peers.PeerSpec],
     tls: Optional[ssl.SSLContext],
     users: Optional[Mapping[str, auth.PasswordRecord]],
+    peer_listen: Sequence[tuple[str, Optional[int]]] = (),
+    peer_tls: Optional[peers.PeerTls] = None,
 ) -> ServeDaemon:
     return ServeDaemon(
         install_root,
@@ -473,6 +530,8 @@ def _daemon(
         listen=args.listen,
         tls=tls,
         users=users,
+        peer_listen=peer_listen,
+        peer_tls=peer_tls,
         heartbeat_s=args.heartbeat_interval,
     )
 

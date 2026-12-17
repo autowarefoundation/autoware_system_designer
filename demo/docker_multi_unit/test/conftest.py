@@ -180,8 +180,8 @@ class Environment:
         self.address = {unit.name: unit.address for unit in bindings.units}
         self.device = {unit.name: unit.device for unit in bindings.units}
         self.netns = {unit.name: unit.netns for unit in bindings.units}
-        # SSH destination of the units on another device than the main daemon's, None for the others.
-        self.ssh = {unit.name: unit.address if bindings.remote(unit) else None for unit in bindings.units}
+        # Whether a unit is on another device than the main daemon's, reached on its peer listener.
+        self.remote_units = {unit.name: bindings.remote(unit) for unit in bindings.units}
         self.main_units = [unit.name for unit in bindings.units if unit.main]
         self.main = Daemon(bindings.main.port)
 
@@ -195,8 +195,8 @@ class Environment:
         return next(peer for peer in self.main.rpc("health")["peers"] if unit in peer["units"])
 
     def remote(self, unit: str) -> bool:
-        """Whether ``unit`` is on another device than the main daemon, behind an SSH forward."""
-        return self.ssh[unit] is not None
+        """Whether ``unit`` is on another device than the main daemon, reached on its peer listener."""
+        return self.remote_units[unit]
 
     def units_on(self, device: str) -> list:
         return [unit for unit in self.units if self.device[unit] == device]

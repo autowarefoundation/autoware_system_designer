@@ -249,7 +249,10 @@ autoware-system-designer-studio serve \
     --workspace . \                # colcon workspace builds run in (default: install parent holding src/)
     --compute-unit main_ecu \      # units local to this daemon (repeatable; default: the environment's, else every onboard unit)
     --peer sub_ecu=http://127.0.0.1:8782 \  # daemon serving another unit (repeatable), see Peers
-    --peer-ssh sub_ecu=sub-ecu \   # SSH destination a peer on another device is forwarded from
+    --peer-cert daemon.pem \       # certificate (and key) identifying this daemon to its peers
+    --peer-ca peer_ca.pem \        # authority whose certificates identify the daemons to each other
+    --peer-listen 192.0.2.21 \     # address the main daemon reaches this one at (default: the environment's)
+    --peer-ssh sub_ecu=sub-ecu \   # SSH destination a peer on 127.0.0.1 is forwarded from
     --ssh-config ~/asd/ssh_config \  # SSH configuration of those forwards (default: the user's)
     --site-file bench.site.yaml \  # architecture, environment, peer bindings and startup launch of a site (default: $AUTOWARE_SYSTEM_DESIGNER_SITE_FILE)
     --startup-system demo_deployment:Demo \  # system launched once the daemon serves, see Startup launch
@@ -642,11 +645,12 @@ the members receive the stop signal as well and whatever outlives the stop timeo
 the other units of its network: `http://192.0.2.11:8781/` from any of them, the port being the
 daemon's unless one is given. What a client of a network listener may call depends on its access:
 
-| Access    | Who                                | Methods                                                              |
-| --------- | ---------------------------------- | -------------------------------------------------------------------- |
-| `monitor` | every client of a network listener | the monitoring methods below                                         |
-| `operate` | a user signed in on the listener   | those, and the operating methods below                               |
-| `control` | a client of the loopback listener  | every method: also builds, replays, RViz, settings and file browsing |
+| Access    | Who                                   | Methods                                                              |
+| --------- | ------------------------------------- | -------------------------------------------------------------------- |
+| `monitor` | every client of a network listener    | the monitoring methods below                                         |
+| `operate` | a user signed in on the listener      | those, and the operating methods below                               |
+| `peer`    | a daemon on a [peer listener](#peers) | those, `jobs.cancel`, and any launch policy                          |
+| `control` | a client of the loopback listener     | every method: also builds, replays, RViz, settings and file browsing |
 
 Monitoring methods read the daemon or follow a launch: `health`, `systems.list`,
 `systems.sources`, `jobs.list`, `jobs.get`, `launch.status`, `launch.follow`, `launch.unfollow`,
@@ -686,7 +690,10 @@ the same listener, so signing in on the daemon that has the others as peers reac
 the peers themselves need no network listener.
 
 A network listener is named in `Host` by its own address and port only, and takes the address of
-one interface, never a wildcard. An address the device does not hold yet is tried again every 5 s
+one interface, never a wildcard. On a device whose daemon also keeps a [peer listener](#peers) at the
+same address, as on a single network carrying both the daemons and the clients, the network listener
+needs a port of its own (`--listen 192.0.2.21:8794`): one at the peer listener's address and port is
+left out with an error, and the peer listener stays. An address the device does not hold yet is tried again every 5 s
 while the daemon serves, and `health` lists the listeners that are up under `listeners`. Without a
 certificate a listener is plain HTTP and offers monitoring alone: whoever reaches the address then
 reads the member logs, the topic rates and the design of the systems unencrypted. Every client of
@@ -727,20 +734,20 @@ the architecture and the environment it runs in takes its place from them:
 autoware-system-designer-studio serve --ee-architecture TypeAlphaBridge --environment ecu_a/host
 ```
 
-| From the architecture | The daemon                                                                                   |
-| --------------------- | -------------------------------------------------------------------------------------------- |
-| Bindings              | serves the compute units bound to its environment, over every system declared for it         |
-| `daemon_port`         | listens on its environment's port                                                            |
-| `main_environment`    | in that environment, has the daemons of the other environments as [peers](#peers)            |
-| Network namespace     | reaches a peer sharing its own on the peer's loopback port, any other through an SSH forward |
-| Addresses             | forwards from the peer environment's address, user, port and keys from the SSH configuration |
+| From the architecture | The daemon                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------ |
+| Bindings              | serves the compute units bound to its environment, over every system declared for it             |
+| `daemon_port`         | listens on its environment's port                                                                |
+| `main_environment`    | in that environment, has the daemons of the other environments as [peers](#peers)                |
+| Network namespace     | reaches a peer sharing its own on the peer's loopback port, any other on its peer listener       |
+| Addresses             | the environment's address on a network that carries `daemon` traffic, where its peer listener is |
 
 The same two names come from the site file (`ee_architecture`, `environment`), which the flags
 replace. `--port`, `--compute-unit`, `--peer` and `--peer-ssh` and the site file's `peers` replace
 what the architecture gives, unit by unit. Without an architecture the daemon serves every onboard
 unit, or the ones `--compute-unit` names; an architecture or environment the exports do not hold
 warns and the daemon runs without one, serving only the units `--compute-unit` names. `health` reports the place under `ee_architecture`
-(`name`, `environment`, `main`, `port`, `compute_units`, `peers`), and
+(`name`, `environment`, `main`, `port`, `compute_units`, `peers`, `peer_listen`), and
 
 ```bash
 autoware-system-designer-studio environment --ee-architecture TypeAlphaBridge --environment ecu_a/host
@@ -761,9 +768,10 @@ autoware-system-designer-studio serve --port 8781 --compute-unit main_ecu \
     --peer sub_ecu_1=http://127.0.0.1:8782 --peer sub_ecu_2=http://127.0.0.1:8783
 ```
 
-A binding names a compute unit and the `http://127.0.0.1:<port>` its daemon answers on; a peer checks
-`Host` like any daemon, so the address is the peer's own loopback port or a forward that keeps the
-port, and never the port of the daemon given the binding. Bindings come from the
+A binding names a compute unit and the address its daemon answers on: `http://127.0.0.1:<port>` for a
+daemon of this network namespace, `https://<address>:<port>` for the peer listener of a daemon on
+another device. A peer checks `Host` like any daemon, so a loopback address is the peer's own port or a
+forward that keeps the port, and never the port of the daemon given the binding. Bindings come from the
 [E/E architecture](#ee-architecture) when the daemon is given one, and from a site file; a site
 file's binding replaces the architecture's, a `--peer` of the same unit both:
 
@@ -771,11 +779,33 @@ file's binding replaces the architecture's, a `--peer` of the same unit both:
 peers:
   sub_ecu_1: http://127.0.0.1:8782
   sub_ecu_2: { url: "http://127.0.0.1:8783", ssh: sub-ecu-2 }
+  sub_ecu_3: https://192.0.2.21:8784
 ```
 
-A peer on another device is reached through an SSH forward the daemon keeps itself. A binding with
-an SSH destination (`ssh` in the site file, or `--peer-ssh <unit>=<destination>`) has a loopback
-URL, and the daemon runs
+A peer on another device is reached on its peer listener, over the network that carries `daemon`
+traffic, with mutual TLS. Every daemon holds a certificate of one peer certificate authority
+(`--peer-cert`, with `--peer-key` unless the file holds both, and `--peer-ca`): the main daemon
+presents its own and accepts the peer's only when the authority signed it and it names the address
+connected to (`subjectAltName`); the peer listener accepts no client without a certificate of the
+authority, and grants it the `peer` access of the [network listener](#network-listener) table,
+naming the caller by the certificate's common name. A daemon whose environment the main daemon
+reaches from another network namespace keeps a peer listener at its environment's address and the
+daemon's port, or at each `--peer-listen ADDRESS[:PORT]`; `health` lists the ones that are up under
+`peer_listeners`. The main daemon reaches it at the environment's `daemon_port`, so a network
+listener on the same address takes another port. Without a peer certificate a daemon keeps no peer listener and its links to
+`https://` peers stay `unreachable`; both are warned about at start. One way to make the certificates:
+
+```bash
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 -subj /CN=peer-ca \
+    -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign -keyout peer_ca.key -out peer_ca.pem
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj /CN=ecu_b -keyout ecu_b.key -out ecu_b.csr
+printf 'subjectAltName=IP:192.0.2.21\nextendedKeyUsage=serverAuth,clientAuth\n' >ecu_b.ext
+openssl x509 -req -in ecu_b.csr -CA peer_ca.pem -CAkey peer_ca.key -CAcreateserial -days 365 -extfile ecu_b.ext -out ecu_b.pem
+```
+
+The key of the authority stays off the devices. A peer on this device's loopback may instead be
+forwarded from an SSH destination the daemon keeps a forward to. A binding with an SSH destination
+(`ssh` in the site file, or `--peer-ssh <unit>=<destination>`) has a loopback URL, and the daemon runs
 
 ```bash
 ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=5 -o ServerAliveCountMax=3 \
@@ -794,18 +824,18 @@ address: it reads the peer's health, systems, sessions and jobs, follows its eve
 reconnects with backoff from 0.5 s up to 10 s. A stream silent for three of the peer's heartbeat
 intervals counts as lost.
 
-| Where           | With peers                                                                                               |
-| --------------- | -------------------------------------------------------------------------------------------------------- |
-| `health`        | `peers`: `[{"units", "url", "state", "error", "version", "mismatch", "ssh", "tunnel"}]`                  |
-| `systems.list`  | A peer's unit is `available`, `running` or `unreachable`, with the peer record under `daemon`            |
-| Unit methods    | `launch.*`, `measure.*` and `monitor.*` naming a peer's unit are forwarded                               |
-| Lists           | `launch.status`, `jobs.list` and `launch.runs` include the answering peers' sessions, launch jobs, runs  |
-| Ids             | A peer's job and run ids read `<unit>/<id>`; `jobs.get`, `jobs.cancel` and `launch.run*` take them       |
-| Events          | `launch`, `member`, `member.log`, `member.activity`, `monitor`, and `job`/`job.log` of launch jobs       |
-| Follows         | Released on the peer once this daemon's last event stream closes; rate follows return after a reconnect  |
-| Modes           | One mode of one system runs at a time across all daemons, by each peer's last reported sessions          |
-| `launch.forget` | `{"compute_unit"}` of an unanswering peer: drops its last reported sessions, answers them as `forgotten` |
-| `build.start`   | Refused for a peer's unit; a unit is built by its own daemon                                             |
+| Where           | With peers                                                                                                |
+| --------------- | --------------------------------------------------------------------------------------------------------- |
+| `health`        | `peers`: `[{"units", "url", "state", "error", "version", "mismatch", "ssh", "tunnel"}]`, `peer_listeners` |
+| `systems.list`  | A peer's unit is `available`, `running` or `unreachable`, with the peer record under `daemon`             |
+| Unit methods    | `launch.*`, `measure.*` and `monitor.*` naming a peer's unit are forwarded                                |
+| Lists           | `launch.status`, `jobs.list` and `launch.runs` include the answering peers' sessions, launch jobs, runs   |
+| Ids             | A peer's job and run ids read `<unit>/<id>`; `jobs.get`, `jobs.cancel` and `launch.run*` take them        |
+| Events          | `launch`, `member`, `member.log`, `member.activity`, `monitor`, and `job`/`job.log` of launch jobs        |
+| Follows         | Released on the peer once this daemon's last event stream closes; rate follows return after a reconnect   |
+| Modes           | One mode of one system runs at a time across all daemons, by each peer's last reported sessions           |
+| `launch.forget` | `{"compute_unit"}` of an unanswering peer: drops its last reported sessions, answers them as `forgotten`  |
+| `build.start`   | Refused for a peer's unit; a unit is built by its own daemon                                              |
 
 Peer `state` is `connecting`, `connected` or `unreachable`. `mismatch` lists where a connected peer
 differs from this daemon: version, method set, units it serves, and the modes, compute units and
@@ -823,6 +853,6 @@ for a peer reached directly.
 
 [`demo/docker_multi_unit`](../demo/docker_multi_unit/README.md) runs one daemon per execution
 environment of the demo system `TypeAlpha` in Docker containers, on the stand-in of each of its
-E/E architectures: containers of one ECU, separate ECUs reached over SSH, and mixes of both. Each
+E/E architectures: containers of one ECU, separate ECUs reached on their peer listeners, and mixes of both. Each
 daemon is given its architecture and environment only, with tests that drive the units through the
 main daemon's API and cut devices off.

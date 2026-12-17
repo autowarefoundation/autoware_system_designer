@@ -30,7 +30,8 @@ standing in for the hardware is derived from it:
 With ASD_HOST_WORKSPACE the workspace is one built on this machine: nothing is built in a container,
 and the containers mount it at its own path and serve from its install tree.
 
-Every daemon is given the architecture and its environment only. The main daemon in a container also
+Every daemon is given the architecture, its environment and a peer certificate of an authority made
+per run, which its peers on other devices know it by. The main daemon in a container also
 serves the network of its device, encrypted, with one user to sign in; with ASD_STARTUP_SYSTEM every
 daemon launches its own units of that system as it starts.
 """
@@ -44,6 +45,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -66,11 +68,15 @@ BUILD_PROJECT = "asd-multi-unit-build"
 ROS_DISTRO = os.environ.get("ASD_ROS_DISTRO") or "humble"
 ROS_DOMAIN_ID = os.environ.get("ASD_ROS_DOMAIN_ID") or "1"
 
-# Mounted read-only into every environment: authorized_keys and the key a daemon reaches its peers with.
+# Mounted read-only into every environment: authorized_keys of this machine's client key, the peer
+# certificate authority and the peer certificate of each environment.
 SITE_DIR = STATE_DIR / "site"
 CLIENT_KEY = STATE_DIR / "id_ed25519"
-PEER_KEY = SITE_DIR / "peer_ed25519"
 KNOWN_HOSTS = STATE_DIR / "known_hosts"
+PEER_CA = SITE_DIR / "peer_ca.pem"
+# The key of the peer certificate authority stays on this machine.
+PEER_CA_KEY = STATE_DIR / "peer_ca.key"
+PEER_DIR = SITE_DIR / "peers"
 # Certificate and key of the main daemon's network listener, made per run for its address.
 LISTENER_CERT = SITE_DIR / "listener.pem"
 # The user of the network listener; a stand-in's, known to whoever reads this file.
@@ -85,8 +91,6 @@ STARTUP = {
 CONTROL_SOCKET = STATE_DIR / "main.sock"
 NATIVE_PID = STATE_DIR / "native.pid"
 NATIVE_LOG = STATE_DIR / "native.log"
-NATIVE_SSH_CONFIG = STATE_DIR / "native_ssh_config"
-NATIVE_KNOWN_HOSTS = STATE_DIR / "native_known_hosts"
 HOST_DEVICE = os.environ.get("ASD_HOST_DEVICE")
 # Traffic of a network the stand-in containers are attached to; sensor networks stay out.
 UNIT_TRAFFIC = {"daemon", "dds"}
@@ -428,7 +432,7 @@ class Architecture:
         return next(unit for unit in self.units if unit.name == name)
 
     def remote(self, unit: Unit) -> bool:
-        """Whether ``unit`` is on another device than the main daemon, behind an SSH forward."""
+        """Whether ``unit`` is on another device than the main daemon, reached on its peer listener."""
         return unit.device != self.main.device
 
     @property
@@ -459,21 +463,59 @@ def _ssh(unit: Unit, *args: str) -> List[str]:
     ]
 
 
+def peer_cert(environment: str) -> Path:
+    """Peer certificate of an environment, with its key in the same file."""
+    return PEER_DIR / f"{environment.replace('/', '__')}.pem"
+
+
+def _openssl(*args: str) -> None:
+    subprocess.run(["openssl", *args], check=True, capture_output=True)
+
+
+def _make_peer_certs(architecture: Architecture) -> None:
+    """A peer certificate authority of this run, and a certificate of it for every environment, naming the
+    environment's address."""
+    PEER_DIR.mkdir(parents=True, exist_ok=True)
+    ec = ("-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes")
+    _openssl(
+        *("req", "-x509", *ec, "-days", "30", "-subj", "/CN=asd-peer-ca"),
+        *("-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign"),
+        *("-keyout", str(PEER_CA_KEY), "-out", str(PEER_CA)),
+    )
+    with tempfile.TemporaryDirectory() as scratch:
+        for env in architecture.environments:
+            key, request, extensions = (Path(scratch) / name for name in ("key.pem", "request.csr", "ext.cnf"))
+            name = env["id"].replace("/", "__")
+            _openssl("req", "-new", *ec, "-subj", f"/CN={name}", "-keyout", str(key), "-out", str(request))
+            extensions.write_text(
+                f"subjectAltName=IP:{env['address'] or '127.0.0.1'}\nextendedKeyUsage=serverAuth,clientAuth\n"
+            )
+            certificate = Path(scratch) / "cert.pem"
+            _openssl(
+                *("x509", "-req", "-in", str(request), "-CA", str(PEER_CA), "-CAkey", str(PEER_CA_KEY)),
+                *("-CAcreateserial", "-CAserial", str(Path(scratch) / "serial"), "-days", "30"),
+                *("-extfile", str(extensions), "-out", str(certificate)),
+            )
+            peer_cert(env["id"]).touch(mode=0o600)
+            peer_cert(env["id"]).write_text(certificate.read_text() + key.read_text())
+
+
 def _make_site(architecture: Architecture) -> None:
     """Keys of this run.
 
-    The host's client key and the key a daemon reaches its peers with; the containers read the
-    public halves as authorized_keys. The certificate of the main daemon's network listener names
-    its address and signs itself.
+    The host's client key, whose public half the containers read as authorized_keys, and the peer
+    certificates of the daemons. The certificate of the main daemon's network listener names its
+    address and signs itself.
     """
     SITE_DIR.mkdir(parents=True, exist_ok=True)
-    for key in (CLIENT_KEY, PEER_KEY):
-        for path in (key, key.with_name(f"{key.name}.pub")):
-            path.unlink(missing_ok=True)
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", key.name, "-f", str(key)], check=True)
+    for path in (CLIENT_KEY, CLIENT_KEY.with_name(f"{CLIENT_KEY.name}.pub")):
+        path.unlink(missing_ok=True)
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", CLIENT_KEY.name, "-f", str(CLIENT_KEY)], check=True
+    )
     KNOWN_HOSTS.unlink(missing_ok=True)
-    public = [key.with_name(f"{key.name}.pub").read_text() for key in (CLIENT_KEY, PEER_KEY)]
-    (SITE_DIR / "authorized_keys").write_text("".join(public))
+    (SITE_DIR / "authorized_keys").write_text(CLIENT_KEY.with_name(f"{CLIENT_KEY.name}.pub").read_text())
+    _make_peer_certs(architecture)
     LISTENER_CERT.unlink(missing_ok=True)
     if architecture.main.address is not None:
         request = ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj", "/CN=asd"]
@@ -539,21 +581,9 @@ def _start_native(architecture: Architecture) -> None:
     root = studio.parents[2]
     argv = [str(studio), "serve", "--install-root", str(root), "--env-script", str(root / "setup.bash")]
     argv += ["--ee-architecture", architecture.name, "--environment", env["id"]]
+    argv += ["--peer-cert", str(peer_cert(env["id"])), "--peer-ca", str(PEER_CA)]
     variables = {"ROS_DOMAIN_ID": ROS_DOMAIN_ID}
-    if architecture.distributed:
-        NATIVE_KNOWN_HOSTS.unlink(missing_ok=True)
-        NATIVE_SSH_CONFIG.write_text(
-            "Host *\n"
-            f"  User {USER}\n"
-            f"  Port {SSHD_PORT}\n"
-            f"  IdentityFile {PEER_KEY}\n"
-            "  IdentitiesOnly yes\n"
-            "  StrictHostKeyChecking accept-new\n"
-            f"  UserKnownHostsFile {NATIVE_KNOWN_HOSTS}\n"
-            "  ConnectTimeout 5\n"
-        )
-        argv += ["--ssh-config", str(NATIVE_SSH_CONFIG)]
-    else:
+    if not architecture.distributed:
         variables["ROS_LOCALHOST_ONLY"] = "1"
     if os.environ.get("ASD_RMW_IMPLEMENTATION"):
         variables["RMW_IMPLEMENTATION"] = os.environ["ASD_RMW_IMPLEMENTATION"]

@@ -41,7 +41,7 @@ LISTENERS = {
 MIN_RATE_HZ = 5.0  # the inputs arrive at 10 Hz or more
 # Processes a launch of the units leaves behind when it does not end cleanly.
 NODES = "autoware_system_designer_demo_nodes|component_container|robot_state_publisher|domain_bridge"
-# An SSH forward gone silent ends within 15 s and is tried again within 15 s.
+# A peer's event stream silent for three of its 15 s heartbeats is lost, and tried again within 10 s.
 LINK_TIMEOUT_S = 90
 # Fast DDS participants frozen past their discovery lease do not always match their peers again.
 REMATCHES_AFTER_FREEZE = os.environ.get("ASD_RMW_IMPLEMENTATION") == "rmw_cyclonedds_cpp"
@@ -106,10 +106,13 @@ def test_main_daemon_serves_its_units_and_has_the_others_as_peers(environment: E
     assert len(peers) == len({environment.service[unit] for unit in others})
     for peer in peers:
         assert peer["mismatch"] == []
+        assert peer["ssh"] is None and peer["tunnel"] is None
         for unit in peer["units"]:
-            # A unit on another device than the main daemon's is behind an SSH forward from that device.
-            assert peer["ssh"] == environment.ssh[unit]
-            assert (peer["tunnel"] is not None) == environment.remote(unit)
+            # A unit on another device than the main daemon's is reached on its peer listener at the device's address.
+            if environment.remote(unit):
+                assert peer["url"] == f"https://{environment.address[unit]}:{environment.bindings.unit(unit).port}"
+            else:
+                assert peer["url"].startswith("http://127.0.0.1:")
     for unit in environment.units:
         assert main.unit_status(unit) == "available"
 
