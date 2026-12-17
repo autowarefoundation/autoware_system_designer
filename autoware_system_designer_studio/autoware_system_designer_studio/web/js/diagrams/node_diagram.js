@@ -106,6 +106,8 @@
   const CANVAS_ID = "__canvas__";
   // Growth of a link's width per decade of its bit rate, in its plain width.
   const LOAD_STEP = 0.8;
+  // Shades of the load scale, one per decade.
+  const LOAD_SHADES = 7;
 
   const topicName = (port) => port.topic || "";
 
@@ -166,6 +168,12 @@
       this.linkLoads = null;
       this.linkPeaks = new Map();
       this.topicLoads = null;
+      // Scale step of the links the load legend draws its samples for, and
+      // the zoom it was drawn at; the legend lies over the canvas, outside
+      // the zoom layer.
+      this.loadLegendStep = 0;
+      this.loadLegendZoom = null;
+      this.loadLegend = null;
 
       // Settles once the first layout is drawn.
       this.ready = this.init();
@@ -1784,9 +1792,10 @@
 
     // ── Link loads ────────────────────────────────────────────────────────────────
 
-    // Draws each link at the width of the bit rate `bitrates` (output key ->
-    // bit/s) gives it, a link without one pale; null restores the plain
-    // widths. `peaks` gives the peak bit rate of the outputs that have one.
+    // Draws each link at the width and shade of the bit rate `bitrates`
+    // (output key -> bit/s) gives it, a link without one pale, with the
+    // legend of both scales over the canvas; null restores the plain widths.
+    // `peaks` gives the peak bit rate of the outputs that have one.
     // Returns the count of links drawn and of those rated.
     setLinkLoads(bitrates, peaks) {
       this.linkLoads = bitrates || null;
@@ -1824,13 +1833,20 @@
       const count = { drawn: 0, rated: 0 };
       const scope = this.currentSvgRoot;
       if (!scope) return count;
+      // Links per scale step; the legend follows the step most are drawn at.
+      const steps = new Map();
       scope.querySelectorAll(".edge-path").forEach((path) => {
-        const base = parseFloat(this.getLayerStyle(stepAttr(path)).edgeW);
+        const step = stepAttr(path);
+        steps.set(step, (steps.get(step) || 0) + 1);
+        const base = parseFloat(this.getLayerStyle(step).edgeW);
         const load = this._linkLoad(this.elementData.get(path.id) || {});
         path.classList.toggle(
           "load-unknown",
           !!this.linkLoads && load === null,
         );
+        const shade = this.linkLoads ? SD.linkLoad.shade(load) : null;
+        for (let index = 0; index < LOAD_SHADES; index += 1)
+          path.classList.toggle(`load-shade-${index}`, shade === index);
         path.setAttribute(
           "stroke-width",
           SD.linkLoad.width(load, base, base * LOAD_STEP),
@@ -1843,7 +1859,45 @@
         title.textContent = `${SD.linkLoad.formatBitrate(load) || "0 "}bit/s`;
         path.appendChild(title);
       });
+      this.loadLegendStep = [...steps].reduce(
+        (most, entry) => (entry[1] > most[1] ? entry : most),
+        [0, 0],
+      )[0];
+      this.loadLegendZoom = null;
+      this._drawLoadLegend();
       return count;
+    }
+
+    // Legend of the load scales in a corner of the canvas, its sample widths
+    // at the zoom the links are seen at; none while loads are off.
+    _drawLoadLegend() {
+      if (!this.linkLoads) {
+        this.loadLegend?.remove();
+        this.loadLegend = null;
+        return;
+      }
+      const zoom = this.transform.k;
+      if (this.loadLegend?.isConnected && this.loadLegendZoom === zoom) return;
+      this.loadLegendZoom = zoom;
+      if (!this.loadLegend) {
+        this.loadLegend = document.createElement("div");
+        this.loadLegend.className = "load-legend-panel";
+      }
+      const base = parseFloat(this.getLayerStyle(this.loadLegendStep).edgeW);
+      const head = document.createElement("div");
+      head.className = "load-legend-head";
+      head.textContent = "Link load";
+      const unknown = SD.linkLoad.legendOf([[0, base * zoom]]);
+      unknown.querySelector(".load-legend-line").style.stroke =
+        SD.linkLoad.shadeColor(null);
+      unknown.querySelector(".load-legend-text").textContent = "not measured";
+      this.loadLegend.replaceChildren(
+        head,
+        SD.linkLoad.legend(base, base * LOAD_STEP, zoom),
+        unknown,
+      );
+      if (!this.loadLegend.isConnected)
+        this.container.appendChild(this.loadLegend);
     }
 
     renderNode(node, parentGroup, depth = 0, originX = 0, originY = 0) {
@@ -2465,6 +2519,7 @@
     onTransform() {
       if (this.activeGlobalTopics.length || this.activeObservations.length)
         this._drawOverlay();
+      if (this.linkLoads) this._drawLoadLegend();
     }
 
     updateTheme() {

@@ -1,5 +1,7 @@
 // Link load: the bit rates a system measurement gives the outputs of a mode,
-// and the log width scale and legends diagrams draw a bit rate with. The load
+// and the log width and shade scales and legends diagrams draw a bit rate
+// with. A shade is the `--load-<n>` colour of the decade nearest the rate,
+// which reads at any zoom. The load
 // feed is a Map of output key (`<node path>|<topic>`, as `LatencySource` keys
 // the outputs of a measurement) to bit/s; a diagram takes it beside the
 // system structure, which stays as exported. On the log scale a diagram gives
@@ -77,14 +79,24 @@
     return Math.min(LEVELS, Math.log10(bitrate / FLOOR));
   }
 
+  // Shade of a bit rate: its level rounded to a decade; null for an unknown rate.
+  function shade(bitrate) {
+    const at = level(bitrate);
+    return at === null ? null : Math.round(at);
+  }
+
+  // Stroke colour of a shade, a pale line for none.
+  const shadeColor = (index) =>
+    index === null ? "var(--border-hover)" : `var(--load-${index})`;
+
   // Stroke width of a bit rate: `base` at the floor, `step` more per decade; `base` for an unknown rate.
   function width(bitrate, base, step) {
     return base + (level(bitrate) || 0) * step;
   }
 
   // Legend of sample lines, each a bit rate with the width it is drawn at, the highest
-  // rate on top.
-  function legendOf(samples) {
+  // rate on top; `shaded` colours each line with the shade of its rate.
+  function legendOf(samples, shaded = false) {
     const rows = [...samples].sort((a, b) => b[0] - a[0]);
     const lineW = 34;
     const heights = rows.map(([, lineWidth]) => Math.max(14, lineWidth + 4));
@@ -108,6 +120,7 @@
       line.setAttribute("y2", y);
       line.setAttribute("stroke-width", lineWidth);
       line.setAttribute("class", "load-legend-line");
+      if (shaded) line.style.stroke = shadeColor(shade(bitrate));
       const label = document.createElementNS(NS, "text");
       label.setAttribute("x", lineW + 8);
       label.setAttribute("y", y + 3.5);
@@ -118,10 +131,15 @@
     return root;
   }
 
-  // Legend of the log width scale: one sample line per decade with its bit rate.
-  function legend(base, step) {
+  // Legend of the log width and shade scales: one sample line per decade with
+  // its bit rate, its width at `zoom` times its drawn width.
+  function legend(base, step, zoom = 1) {
     return legendOf(
-      LEGEND_RATES.map((bitrate) => [bitrate, width(bitrate, base, step)]),
+      LEGEND_RATES.map((bitrate) => [
+        bitrate,
+        width(bitrate, base, step) * zoom,
+      ]),
+      true,
     );
   }
 
@@ -148,6 +166,8 @@
     outputPeaks,
     topicBitrates,
     level,
+    shade,
+    shadeColor,
     width,
     legend,
     legendOf,
