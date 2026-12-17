@@ -23,7 +23,7 @@ import subprocess
 import pytest
 
 from autoware_system_designer_studio import cli
-from autoware_system_designer_studio.serve import auth, server
+from autoware_system_designer_studio.serve import auth, events, server
 from autoware_system_designer_studio.serve.http import CLIENT_HEADER
 
 from .test_serve import PKG, SYSTEM, UNITS, _install_tree, _Running
@@ -303,3 +303,13 @@ def test_a_record_of_the_highest_accepted_cost_is_checked():
     salt, key = b"salt", b"0" * 32
     record = auth.PasswordRecord(auth.MAX_SCRYPT_N, auth.MAX_SCRYPT_R, 1, salt, key)
     assert record.matches("password") is False
+
+
+def test_event_streams_of_one_listener_leave_room_for_the_others():
+    hub = events.EventHub(max_subscribers=2, heartbeat_s=60.0)
+    taken = [hub.subscribe(server.LISTENER_NETWORK) for _ in range(2)]
+    assert all(taken) and hub.subscribe(server.LISTENER_NETWORK) is None
+    assert hub.subscribe(server.LISTENER_LOOPBACK) is not None
+    assert hub.subscribe(server.LISTENER_PEER) is not None
+    hub.unsubscribe(taken[0])
+    assert hub.subscribe(server.LISTENER_NETWORK) is not None

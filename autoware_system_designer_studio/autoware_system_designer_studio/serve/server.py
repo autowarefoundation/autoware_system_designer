@@ -415,7 +415,8 @@ class ServeDaemon:
         self.peer_listen_addresses: list[tuple[str, int]] = []
         self._heartbeat: Optional[asyncio.Task] = None
         self._record_watch: Optional[asyncio.Task] = None
-        self._connections: set[asyncio.Task] = set()
+        # Open connections by the kind of listener they came in on, each kind within its own limit.
+        self._connections: dict[str, set[asyncio.Task]] = {}
         self._started_at = time.time()
         self.port = 0
 
@@ -494,8 +495,9 @@ class ServeDaemon:
         await self.jobs.shutdown()
         await self.launch.close()
         self.hub.close()
-        if self._connections:
-            _, pending = await asyncio.wait(set(self._connections), timeout=SHUTDOWN_GRACE_S)
+        open_connections = set().union(*self._connections.values())
+        if open_connections:
+            _, pending = await asyncio.wait(open_connections, timeout=SHUTDOWN_GRACE_S)
             for task in pending:
                 task.cancel()
         # From Python 3.12 on, wait_closed waits for the open connections.
@@ -981,9 +983,10 @@ class ServeDaemon:
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, listener: str = LISTENER_LOOPBACK
     ) -> None:
         task = asyncio.current_task()
-        self._connections.add(task)
+        connections = self._connections.setdefault(listener, set())
+        connections.add(task)
         try:
-            if len(self._connections) > self._max_connections:
+            if len(connections) > self._max_connections:
                 await write_response(
                     writer, _error_response(api.ApiError(api.UNAVAILABLE, "too many open connections"))
                 )
@@ -996,7 +999,7 @@ class ServeDaemon:
         except Exception:  # noqa: BLE001 - one connection must not take the daemon down
             logger.exception("unhandled error while serving a connection")
         finally:
-            self._connections.discard(task)
+            connections.discard(task)
             writer.close()
 
     async def _serve_one(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, listener: str) -> None:
@@ -1012,7 +1015,7 @@ class ServeDaemon:
             self._check_host(request, caller)
             if request.path == EVENTS_PATH and request.method == "GET":
                 self._check_api_fetch(request, caller)
-                await self._stream_events(reader, writer)
+                await self._stream_events(reader, writer, listener)
                 return
             response = await self._route(request, caller)
         except api.ApiError as exc:
@@ -1185,8 +1188,10 @@ class ServeDaemon:
             logger.exception("API method %s failed", name)
             raise api.ApiError(api.INTERNAL, f"{name} failed: {exc}") from exc
 
-    async def _stream_events(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        subscriber = self.hub.subscribe()
+    async def _stream_events(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, listener: str = LISTENER_LOOPBACK
+    ) -> None:
+        subscriber = self.hub.subscribe(listener)
         if subscriber is None:
             await write_response(writer, _error_response(api.ApiError(api.UNAVAILABLE, "too many event streams")))
             return
