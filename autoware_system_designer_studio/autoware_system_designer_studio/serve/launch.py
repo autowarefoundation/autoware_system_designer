@@ -429,7 +429,7 @@ class LaunchManager:
         args: Optional[Mapping[str, str]] = None,
         policy: str = DEFAULT_POLICY,
         measure: bool = False,
-        respawn: bool = False,
+        respawn: bool = True,
         launch_id: Optional[str] = None,
         debug_level: Optional[str] = None,
     ) -> LaunchSession:
@@ -461,8 +461,7 @@ class LaunchManager:
             argv += ["--arg", f"{name}={value}"]
         if measure:
             argv.append("--measure")
-        if respawn:
-            argv.append("--respawn")
+        argv.append("--respawn" if respawn else "--no-respawn")
         if debug_level:
             argv += ["--debug-level", debug_level]
         try:

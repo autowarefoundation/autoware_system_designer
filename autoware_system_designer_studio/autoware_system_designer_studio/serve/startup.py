@@ -48,7 +48,8 @@ class StartupConfigError(Exception):
 
 @dataclass(frozen=True)
 class StartupSpec:
-    """The launch a daemon starts by itself; ``compute_units`` None means every unit local to it."""
+    """The launch a daemon starts by itself; ``compute_units`` None means every unit local to it.
+    Its processes that exit non-cleanly are respawned unless ``respawn`` is false."""
 
     system: str
     mode: Optional[str] = None
@@ -56,7 +57,7 @@ class StartupSpec:
     args: Mapping[str, str] = field(default_factory=dict)
     compute_units: Optional[tuple[str, ...]] = None
     policy: str = DEFAULT_POLICY
-    respawn: bool = False
+    respawn: bool = True
     debug_level: Optional[str] = None
 
     def to_view(self) -> dict[str, Any]:
@@ -96,7 +97,7 @@ def parse_block(block: Any) -> Optional[StartupSpec]:
     policy = _name(block, "policy") or DEFAULT_POLICY
     if policy not in POLICIES:
         raise StartupConfigError(f"policy must be one of {', '.join(POLICIES)}")
-    respawn = block.get("respawn", False)
+    respawn = block.get("respawn", True)
     if not isinstance(respawn, bool):
         raise StartupConfigError("respawn must be true or false")
     try:
@@ -133,11 +134,11 @@ def with_flags(
     mode: Optional[str],
     deploy: Optional[str],
     args: Sequence[tuple[str, str]],
-    respawn: bool,
+    respawn: Optional[bool],
 ) -> Optional[StartupSpec]:
     """The site file's startup launch with the flags over it; the flags alone name one by their system."""
     if site is None and system is None:
-        if mode is not None or deploy is not None or args or respawn:
+        if mode is not None or deploy is not None or args or respawn is not None:
             raise StartupConfigError("a startup launch needs its system (--startup-system, or the site file's)")
         return None
     spec = StartupSpec(system=system) if site is None else site
@@ -147,7 +148,7 @@ def with_flags(
         mode=mode or spec.mode,
         deploy=deploy or spec.deploy,
         args={**spec.args, **dict(args)},
-        respawn=respawn or spec.respawn,
+        respawn=spec.respawn if respawn is None else respawn,
     )
 
 

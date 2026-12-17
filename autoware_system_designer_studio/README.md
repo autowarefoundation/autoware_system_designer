@@ -508,7 +508,7 @@ the files in it that override a config file of the runtime (`user_config_dir`, `
 `launch.start` runs the designer runtime launcher (`autoware-system-designer-launch`, found on the
 launch environment's PATH or under the install tree's `bin/`) on the mode's system structure as a
 job, one job key per compute unit, with `--compute-unit`, `--deploy`, one `--arg NAME=VALUE` per
-`args` entry, `--measure`, `--respawn` and `--debug-level` as requested (a level at or below the one the
+`args` entry, `--measure`, `--respawn` (default) or `--no-respawn` and `--debug-level` as requested (a level at or below the one the
 mode was built at, which the system record lists per mode as `debug_levels`), and `--control <socket>` on a private socket
 under `$XDG_RUNTIME_DIR`. The daemon connects to the socket once the runtime serves it, forwards the
 runtime's `member`, `member.log` and `member.activity` events and relays `launch.stop|restart|kill`
@@ -599,12 +599,12 @@ startup:
   args: { map_path: /maps/site }
   compute_units: [main_ecu] # default: every compute unit local to the daemon
   policy: guard
-  respawn: false
+  respawn: true # default
   debug_level: local
 ```
 
 `--startup-system`, `--startup-mode`, `--startup-deploy`, `--startup-arg NAME=VALUE` (repeatable)
-and `--startup-respawn` replace the block field by field, an argument by its name, and name a
+and `--startup-respawn` / `--no-startup-respawn` replace the block field by field, an argument by its name, and name a
 startup launch alone when the site file has none. Once the listener is up the daemon starts each
 unit as a `launch.start` request of its own, in declared order, so the units join one launch and
 every rule of [Launch](#launch) holds. The units of its peers are left to their own daemons: each

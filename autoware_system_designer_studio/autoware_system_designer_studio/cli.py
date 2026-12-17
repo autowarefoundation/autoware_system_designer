@@ -192,8 +192,9 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     )
     serve.add_argument(
         "--startup-respawn",
-        action="store_true",
-        help="restart the processes of the startup launch that exit non-cleanly",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="restart the processes of the startup launch that exit non-cleanly (default: the site file's, else on)",
     )
     serve.add_argument(
         "--env-script",

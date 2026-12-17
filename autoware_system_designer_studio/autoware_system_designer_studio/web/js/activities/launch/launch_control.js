@@ -14,11 +14,12 @@
   const METHOD_KEY = "workbench.launchMethod";
   // Launch argument values set per subsystem, as JSON of name -> value.
   const ARGUMENTS_KEY = "workbench.launchArguments";
-  // Launch options by name: the preference holding each.
+  // Launch options by name: the preference holding each, and its value until one is set.
   const OPTION_KEYS = {
     measure: "workbench.launchMeasure",
     respawn: "workbench.launchRespawn",
   };
+  const OPTION_DEFAULTS = { measure: false, respawn: true };
   const METHODS = [
     ["native", "Runtime"],
     ["xml", "XML"],
@@ -118,7 +119,8 @@
     const offered = () => daemon.offers("launch.start");
 
     function option(name) {
-      return SD.storage.get(OPTION_KEYS[name]) === "true";
+      const value = SD.storage.get(OPTION_KEYS[name]);
+      return value === null ? OPTION_DEFAULTS[name] : value === "true";
     }
 
     function setOption(name, value) {

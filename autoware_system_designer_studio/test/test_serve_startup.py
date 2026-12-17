@@ -66,6 +66,7 @@ def test_the_site_file_names_the_startup_launch_and_flags_replace_its_fields(tmp
         compute_units=("main_ecu",),
         policy="open",
     )
+    assert spec.respawn is True
     flagged = cli._parse_args(
         [
             "serve",
@@ -75,10 +76,10 @@ def test_the_site_file_names_the_startup_launch_and_flags_replace_its_fields(tmp
             "vehicle_b",
             "--startup-arg",
             "map_path=/maps/b",
-            "--startup-respawn",
+            "--no-startup-respawn",
         ]
     ).startup_spec
-    assert flagged.deploy == "vehicle_b" and flagged.respawn and flagged.policy == "open"
+    assert flagged.deploy == "vehicle_b" and flagged.respawn is False and flagged.policy == "open"
     assert flagged.args == {"map_path": "/maps/b", "level": "4", "redundant": "true"}
 
 
@@ -122,7 +123,7 @@ def _daemon(tmp_path, spec, **kwargs):
 
 
 def test_a_daemon_launches_its_local_units_once_it_serves(tmp_path, run_dir):  # noqa: F811
-    spec = startup.StartupSpec(system=SYSTEM_ID, args={"behaviour": "ready"}, respawn=True)
+    spec = startup.StartupSpec(system=SYSTEM_ID, args={"behaviour": "ready"}, respawn=False)
     running = _daemon(tmp_path, spec, served_units=["main_ecu"])
     try:
         view = _wait_startup(running)
@@ -131,7 +132,8 @@ def test_a_daemon_launches_its_local_units_once_it_serves(tmp_path, run_dir):  #
         sessions = _sessions(running)
         assert list(sessions) == ["main_ecu"] and sessions["main_ecu"]["mode"] == "Runtime"
         job = running.daemon.jobs.get(view["compute_units"][0]["job"])
-        assert job.spec.params["respawn"] is True and job.spec.params["args"] == {"behaviour": "ready"}
+        assert job.spec.params["respawn"] is False and job.spec.params["args"] == {"behaviour": "ready"}
+        assert "--no-respawn" in job.spec.argv
     finally:
         running.close()
 

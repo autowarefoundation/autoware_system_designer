@@ -397,6 +397,7 @@ def test_launch_runs_the_launcher_and_follows_its_control_channel(launching):
         "--arg",
         "x=1",
         "--measure",
+        "--respawn",
         "--log-dir",
         argv[-1],
     ]

@@ -843,7 +843,7 @@ class ServeDaemon:
             args=launch.parse_args_param(params.get("args")),
             policy=policy,
             measure=api.bool_param(params, "measure"),
-            respawn=api.bool_param(params, "respawn"),
+            respawn=api.bool_param(params, "respawn", True),
             launch_id=params["launch"],
             debug_level=debug_level,
         )

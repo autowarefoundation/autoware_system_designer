@@ -376,8 +376,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--respawn",
-        action="store_true",
-        help="Restart processes that exit non-cleanly.",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Restart processes that exit non-cleanly (default: on; --no-respawn leaves them exited).",
     )
     parser.add_argument(
         "--respawn-delay",
