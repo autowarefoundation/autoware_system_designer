@@ -122,6 +122,49 @@
   stroke: var(--border-hover);
 }
 
+/* Rated link: the shade of its bit rate's decade */
+.edge-path.load-shade-0 {
+  stroke: var(--load-0);
+}
+.edge-path.load-shade-1 {
+  stroke: var(--load-1);
+}
+.edge-path.load-shade-2 {
+  stroke: var(--load-2);
+}
+.edge-path.load-shade-3 {
+  stroke: var(--load-3);
+}
+.edge-path.load-shade-4 {
+  stroke: var(--load-4);
+}
+.edge-path.load-shade-5 {
+  stroke: var(--load-5);
+}
+.edge-path.load-shade-6 {
+  stroke: var(--load-6);
+}
+
+/* Legend of the load scales over the canvas, drawn at the canvas zoom */
+.load-legend-panel {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 6px 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  box-shadow: 0 1px 4px var(--shadow);
+  pointer-events: none;
+  opacity: 0.92;
+}
+
+.load-legend-head {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
 /* Service link: a call from a client and the response of its server */
 .edge-path.service {
   stroke-dasharray: 1 3;

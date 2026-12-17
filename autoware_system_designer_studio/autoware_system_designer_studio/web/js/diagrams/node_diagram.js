@@ -106,6 +106,8 @@
   const CANVAS_ID = "__canvas__";
   // Growth of a link's width per decade of its bit rate, in its plain width.
   const LOAD_STEP = 0.8;
+  // Shades of the load scale, one per decade.
+  const LOAD_SHADES = 7;
 
   const topicName = (port) => port.topic || "";
 
@@ -128,9 +130,8 @@
       this.portAbsPos = new Map();
       // Box id -> its laid-out rectangle in the zoom layer's own space.
       this.boxAbsPos = new Map();
-      // Port id -> the port and id of the entity owning it, and inner port id
-      // -> the boundary output of the entity it feeds, over the whole structure.
-      this.structurePorts = new Map();
+      // Port id -> the id of the entity owning it, and inner port id -> the
+      // boundary output of the entity it feeds, over the whole structure.
       // Port id -> the port, over the tree being drawn.
       this.linkPorts = new Map();
       this.portOwner = new Map();
@@ -167,6 +168,12 @@
       this.linkLoads = null;
       this.linkPeaks = new Map();
       this.topicLoads = null;
+      // Scale step of the links the load legend draws its samples for, and
+      // the zoom it was drawn at; the legend lies over the canvas, outside
+      // the zoom layer.
+      this.loadLegendStep = 0;
+      this.loadLegendZoom = null;
+      this.loadLegend = null;
 
       // Settles once the first layout is drawn.
       this.ready = this.init();
@@ -719,7 +726,6 @@
     // name. Nodes publishing each global topic are indexed by its key.
     _indexDomains(root) {
       this.portDomain.clear();
-      this.structurePorts.clear();
       this.portOwner.clear();
       this.outerPortOf.clear();
       this.globalSources = new Map();
@@ -742,7 +748,6 @@
         [...(instance?.in_ports || []), ...(instance?.out_ports || [])].forEach(
           (port) => {
             if (!port.unique_id || !instance.unique_id) return;
-            this.structurePorts.set(String(port.unique_id), port);
             this.portOwner.set(
               String(port.unique_id),
               String(instance.unique_id),
@@ -1787,9 +1792,10 @@
 
     // ── Link loads ────────────────────────────────────────────────────────────────
 
-    // Draws each link at the width of the bit rate `bitrates` (output key ->
-    // bit/s) gives it, a link without one pale; null restores the plain
-    // widths. `peaks` gives the peak bit rate of the outputs that have one.
+    // Draws each link at the width and shade of the bit rate `bitrates`
+    // (output key -> bit/s) gives it, a link without one pale, with the
+    // legend of both scales over the canvas; null restores the plain widths.
+    // `peaks` gives the peak bit rate of the outputs that have one.
     // Returns the count of links drawn and of those rated.
     setLinkLoads(bitrates, peaks) {
       this.linkLoads = bitrates || null;
@@ -1827,13 +1833,20 @@
       const count = { drawn: 0, rated: 0 };
       const scope = this.currentSvgRoot;
       if (!scope) return count;
+      // Links per scale step; the legend follows the step most are drawn at.
+      const steps = new Map();
       scope.querySelectorAll(".edge-path").forEach((path) => {
-        const base = parseFloat(this.getLayerStyle(stepAttr(path)).edgeW);
+        const step = stepAttr(path);
+        steps.set(step, (steps.get(step) || 0) + 1);
+        const base = parseFloat(this.getLayerStyle(step).edgeW);
         const load = this._linkLoad(this.elementData.get(path.id) || {});
         path.classList.toggle(
           "load-unknown",
           !!this.linkLoads && load === null,
         );
+        const shade = this.linkLoads ? SD.linkLoad.shade(load) : null;
+        for (let index = 0; index < LOAD_SHADES; index += 1)
+          path.classList.toggle(`load-shade-${index}`, shade === index);
         path.setAttribute(
           "stroke-width",
           SD.linkLoad.width(load, base, base * LOAD_STEP),
@@ -1846,7 +1859,45 @@
         title.textContent = `${SD.linkLoad.formatBitrate(load) || "0 "}bit/s`;
         path.appendChild(title);
       });
+      this.loadLegendStep = [...steps].reduce(
+        (most, entry) => (entry[1] > most[1] ? entry : most),
+        [0, 0],
+      )[0];
+      this.loadLegendZoom = null;
+      this._drawLoadLegend();
       return count;
+    }
+
+    // Legend of the load scales in a corner of the canvas, its sample widths
+    // at the zoom the links are seen at; none while loads are off.
+    _drawLoadLegend() {
+      if (!this.linkLoads) {
+        this.loadLegend?.remove();
+        this.loadLegend = null;
+        return;
+      }
+      const zoom = this.transform.k;
+      if (this.loadLegend?.isConnected && this.loadLegendZoom === zoom) return;
+      this.loadLegendZoom = zoom;
+      if (!this.loadLegend) {
+        this.loadLegend = document.createElement("div");
+        this.loadLegend.className = "load-legend-panel";
+      }
+      const base = parseFloat(this.getLayerStyle(this.loadLegendStep).edgeW);
+      const head = document.createElement("div");
+      head.className = "load-legend-head";
+      head.textContent = "Link load";
+      const unknown = SD.linkLoad.legendOf([[0, base * zoom]]);
+      unknown.querySelector(".load-legend-line").style.stroke =
+        SD.linkLoad.shadeColor(null);
+      unknown.querySelector(".load-legend-text").textContent = "not measured";
+      this.loadLegend.replaceChildren(
+        head,
+        SD.linkLoad.legend(base, base * LOAD_STEP, zoom),
+        unknown,
+      );
+      if (!this.loadLegend.isConnected)
+        this.container.appendChild(this.loadLegend);
     }
 
     renderNode(node, parentGroup, depth = 0, originX = 0, originY = 0) {
@@ -2468,6 +2519,7 @@
     onTransform() {
       if (this.activeGlobalTopics.length || this.activeObservations.length)
         this._drawOverlay();
+      if (this.linkLoads) this._drawLoadLegend();
     }
 
     updateTheme() {
@@ -2764,7 +2816,7 @@
               .forEach((sourceId) => {
                 const via = this._observedBridge(memberId, port, sourceId);
                 const target = via ? via.in : portId;
-                const source = this._drawnSourceOf(sourceId, port, target);
+                const source = this._drawnSourceOf(sourceId, target);
                 if (!source) return;
                 this._applyPortHighlight(portId, tone, direction);
                 const key = `${source.key}>${target}>${topic}`;
@@ -2864,11 +2916,11 @@
     }
 
     // Where an observed output shows: its port, else the boundary output of
-    // the entity it feeds, else the gathered global output or the box of the
-    // nearest entity drawn holding its node. A drawn port leaves through the
-    // boundary outputs it feeds of the entities not holding port `targetId`,
-    // the drawn ports it passes listed as its chain.
-    _drawnSourceOf(portId, observerPort, targetId) {
+    // the entity it feeds, else the box of the nearest entity drawn holding
+    // its node. A drawn port leaves through the boundary outputs it feeds of
+    // the entities not holding port `targetId`, the drawn ports it passes
+    // listed as its chain.
+    _drawnSourceOf(portId, targetId) {
       let id = portId;
       const visited = new Set();
       while (id && !this.portAbsPos.has(id) && !visited.has(id)) {
@@ -2892,19 +2944,8 @@
         }
         return { key: id, portId: id, point: this.portAbsPos.get(id), chain };
       }
-      const port = this.structurePorts.get(portId) || {};
-      const domain = this.portDomain.get(portId) || "";
-      const topic = (port.topic || observerPort.topic || []).join("/");
       let owner = this.portOwner.get(portId);
       while (owner) {
-        const gathered = `__global_out_ports__${owner}__${domain}__${topic}`;
-        if (this.portAbsPos.has(gathered))
-          return {
-            key: gathered,
-            portId: gathered,
-            point: this.portAbsPos.get(gathered),
-            chain: [gathered],
-          };
         const box = this.boxAbsPos.get(owner);
         if (box)
           return {

@@ -101,8 +101,8 @@
   }
 
   // Switch of the link loads on a diagram that draws them, shown while the
-  // mode's measurement holds message sizes: the scale of the widths and the
-  // count of the links rated.
+  // mode's measurement holds message sizes; the diagram draws the legend of
+  // its scales.
   function linkLoads(host, store) {
     const toggle = document.createElement("input");
     toggle.type = "checkbox";
@@ -110,12 +110,8 @@
     const check = element("label", "panel-check");
     check.append(toggle, "Loads of the system measurement");
     check.title =
-      "Draws each link at the width of the bit rate the mode's newest system measurement gives it";
-    const scale = element("div", "link-load-scale");
-    scale.appendChild(SD.linkLoad.legend(1, 0.8));
-    const note = element("p", "panel-note");
-    scale.appendChild(note);
-    const group = section("Link loads", check, scale);
+      "Draws each link at the width and shade of the bit rate the mode's newest system measurement gives it";
+    const group = section("Link loads", check);
     group.hidden = true;
     toggle.addEventListener("change", () =>
       store.set("loads", toggle.checked ? "1" : ""),
@@ -126,10 +122,6 @@
     });
     host.onLinkLoads((state) => {
       group.hidden = !state.supported || !state.measured;
-      scale.hidden = !toggle.checked;
-      note.textContent =
-        `${state.rated} of ${state.drawn} links rated: message bytes per second over the measurement's window. ` +
-        "A pale link has no measured rate. Protocol overhead is not measured, so the loads are underestimated.";
     });
     host.setLinkLoads(toggle.checked);
     return group;
