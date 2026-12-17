@@ -51,7 +51,7 @@ from .control_protocol import DEFAULT_POLICY, GUARD_POLICY, POLICIES
 from .debug_level import DEBUG_LEVELS, apply_debug_level
 from .export_tree import manifest_path, read_manifest
 from .rates_record import RATES_FILE
-from .run_log import LAUNCH_LOGS, LOG_BASE, RUN_MANIFEST, write_run_manifest
+from .run_log import LAUNCH_LOGS, LOG_BASE, RUN_MANIFEST, write_run_exit, write_run_manifest
 from .structure import is_launched, load_structure
 
 logger = logging.getLogger("autoware_system_designer")
@@ -560,24 +560,28 @@ def main() -> None:
 
     setup_logging(args.log_level)
 
-    sys.exit(
-        launch_from_json(
-            args.json_file,
-            ecu=args.compute_unit,
-            deploy=args.deploy,
-            arguments=parse_arg_overrides(args.arg),
-            output_dir=args.log_dir,
-            respawn=args.respawn,
-            respawn_delay=args.respawn_delay,
-            max_respawn_attempts=args.max_respawn_attempts,
-            graceful_shutdown_timeout=args.graceful_shutdown_timeout,
-            interactive=args.interactive,
-            measure=measure,
-            control=args.control,
-            control_policy=args.control_policy,
-            tracer=not args.no_tracer,
-            launch_id=args.launch_id,
-            tracer_flags={"sizes": args.trace_sizes, "ages": args.trace_ages},
-            debug_level=args.debug_level,
-        )
+    code = launch_from_json(
+        args.json_file,
+        ecu=args.compute_unit,
+        deploy=args.deploy,
+        arguments=parse_arg_overrides(args.arg),
+        output_dir=args.log_dir,
+        respawn=args.respawn,
+        respawn_delay=args.respawn_delay,
+        max_respawn_attempts=args.max_respawn_attempts,
+        graceful_shutdown_timeout=args.graceful_shutdown_timeout,
+        interactive=args.interactive,
+        measure=measure,
+        control=args.control,
+        control_policy=args.control_policy,
+        tracer=not args.no_tracer,
+        launch_id=args.launch_id,
+        tracer_flags={"sizes": args.trace_sizes, "ages": args.trace_ages},
+        debug_level=args.debug_level,
     )
+    if args.log_dir:
+        try:
+            write_run_exit(Path(args.log_dir), code)
+        except OSError as exc:
+            logger.warning("cannot record the exit code in %s: %s", args.log_dir, exc)
+    sys.exit(code)

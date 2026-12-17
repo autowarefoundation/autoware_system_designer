@@ -209,6 +209,7 @@ Each member gets its own directory under `--log-dir`:
 /tmp/autoware_system_designer_logs/launch/20260521_153012/
 ├── run.json           the run: system, mode, compute unit, deploy, launch, communication domain of the design, structure path, start time, member paths
 ├── rates.jsonl        counters per node and topic over the run (see Live rates)
+├── exit_code          exit code of the launcher, written as it ends when --log-dir names the directory
 ├── trace/             tracer files of the run's processes
 └── <member>/          the member name with every character outside letters, digits, _ - . as _
     ├── cmdline        full argv used to spawn the process

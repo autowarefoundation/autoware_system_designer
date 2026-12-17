@@ -17,7 +17,9 @@
 A run of a compute unit owns one directory under a log base::
 
     <log base>/<YYYYmmdd_HHMMSS>/run.json            manifest of the run
+    <log base>/<YYYYmmdd_HHMMSS>/exit_code           exit code of the launcher, once it has ended
     <log base>/<YYYYmmdd_HHMMSS>/<member>/{out,err}  output of one member
+    <log base>/<YYYYmmdd_HHMMSS>/<member>/pid        pid of the member's process group, last started
 
 Plain Python with no ROS import: the studio reads runs without a sourced workspace.
 """
@@ -36,6 +38,8 @@ LOG_BASE = Path("/tmp/autoware_system_designer_logs")
 LAUNCH_LOGS = "launch"
 REPLAY_LOGS = "replay"
 RUN_MANIFEST = "run.json"
+RUN_EXIT = "exit_code"
+MEMBER_PID = "pid"
 STREAMS = ("out", "err")
 # Tail of a member file: at most this many lines from its last bytes.
 TAIL_LINES = 200
@@ -133,3 +137,32 @@ def read_run_manifest(run_dir: Path) -> Optional[dict[str, Any]]:
     except (OSError, ValueError):
         return None
     return manifest if isinstance(manifest, dict) else None
+
+
+def write_run_exit(run_dir: Path, code: int) -> None:
+    """Records the launcher's exit code in its log directory."""
+    partial = run_dir / (RUN_EXIT + ".tmp")
+    partial.write_text(f"{code}\n")
+    os.replace(partial, run_dir / RUN_EXIT)
+
+
+def read_run_exit(run_dir: Path) -> Optional[int]:
+    """The launcher's exit code; None while it runs or where it ended without recording one."""
+    try:
+        return int((run_dir / RUN_EXIT).read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def member_pids(run_dir: Path) -> dict[str, int]:
+    """Member path -> the pid of the process group last started for it, of the members the manifest lists."""
+    manifest = read_run_manifest(run_dir) or {}
+    pids: dict[str, int] = {}
+    for path in manifest.get("members") or []:
+        if not isinstance(path, str):
+            continue
+        try:
+            pids[path] = int((run_dir / member_dir_name(path) / MEMBER_PID).read_text().strip())
+        except (OSError, ValueError):
+            continue
+    return pids

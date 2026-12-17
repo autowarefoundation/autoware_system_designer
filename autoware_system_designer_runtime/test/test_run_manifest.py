@@ -14,6 +14,7 @@
 
 import json
 
+from autoware_system_designer_runtime import run_log
 from autoware_system_designer_runtime.run_log import (
     RUN_MANIFEST,
     TAIL_BYTES,
@@ -83,3 +84,15 @@ def test_tail_keeps_an_unterminated_last_line_and_drops_one_cut_by_the_window(tm
 
     path.write_bytes(b"x" * TAIL_BYTES + b"\nwhole\npart")
     assert tail_lines(path) == (["whole"], b"part")
+
+
+def test_a_run_records_its_exit_code_and_the_pid_of_each_member(tmp_path):
+    assert run_log.read_run_exit(tmp_path) is None
+    run_log.write_run_exit(tmp_path, 3)
+    assert run_log.read_run_exit(tmp_path) == 3
+    (tmp_path / run_log.RUN_MANIFEST).write_text(json.dumps({"members": ["/a/b", "/c", "/d"]}))
+    (tmp_path / "a_b").mkdir()
+    (tmp_path / "a_b" / run_log.MEMBER_PID).write_text("41\n")
+    (tmp_path / "c").mkdir()
+    (tmp_path / "c" / run_log.MEMBER_PID).write_text("not a pid\n")
+    assert run_log.member_pids(tmp_path) == {"/a/b": 41}
