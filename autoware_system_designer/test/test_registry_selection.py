@@ -15,7 +15,7 @@
 from pathlib import Path
 
 import pytest
-from conftest import write_system
+from conftest import write_node, write_system
 
 from autoware_system_designer.common.exceptions import NodeConfigurationError
 from autoware_system_designer.common.path_utils import canonical_path
@@ -148,6 +148,34 @@ def test_package_qualified_reference_is_not_a_used_duplicate(duplicate_workspace
     registry.get_node("pkg_a/Demo.node")
     assert registry.used_duplicates() == []
     registry.get_node("Demo.node")
+    assert [group.full_name for group in registry.used_duplicates()] == ["Demo.node"]
+
+
+def test_name_declared_by_the_deployment_package_is_not_a_used_duplicate(duplicate_workspace, caplog):
+    registry = _registry(duplicate_workspace, anchor_dir=str(duplicate_workspace["pkg_b"]))
+    registry.deployment_package_name = "pkg_a"
+    with caplog.at_level("WARNING"):
+        node = registry.get_node("Demo")
+    assert str(node.file_path) == str(duplicate_workspace["files"]["node_a"])
+    assert registry.used_duplicates() == []
+    assert "Duplicate entity" not in caplog.text
+
+
+def test_name_declared_twice_by_the_deployment_package_stays_a_used_duplicate(duplicate_workspace):
+    extra = write_node(duplicate_workspace["pkg_a"] / "extra", "Demo", "pkg_a")
+    registry = ConfigRegistry(
+        [*duplicate_workspace["file_paths"], str(extra)],
+        file_package_map={**duplicate_workspace["file_package_map"], str(extra): "pkg_a"},
+    )
+    registry.deployment_package_name = "pkg_a"
+    registry.get_node("Demo")
+    assert [group.full_name for group in registry.used_duplicates()] == ["Demo.node"]
+
+
+def test_name_the_deployment_package_does_not_declare_stays_a_used_duplicate(duplicate_workspace):
+    registry = _registry(duplicate_workspace, anchor_dir=str(duplicate_workspace["pkg_b"]))
+    registry.deployment_package_name = "pkg_c"
+    registry.get_node("Demo")
     assert [group.full_name for group in registry.used_duplicates()] == ["Demo.node"]
 
 

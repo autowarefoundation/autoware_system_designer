@@ -131,19 +131,51 @@ def has_substitution(text: str) -> bool:
     return "$(" in text or "${" in text
 
 
+def blank_substitutions(text: str) -> str:
+    """Text with every outermost substitution replaced by a plain scalar, so its YAML structure
+    is the one around the substitutions; an unclosed substitution runs to the end."""
+    out = []
+    i = 0
+    while i < len(text):
+        if text[i] == "$" and text[i + 1 : i + 2] in ("(", "{"):
+            opening = text[i + 1]
+            closing = ")" if opening == "(" else "}"
+            depth = 0
+            j = i + 1
+            while j < len(text):
+                if text[j] == opening:
+                    depth += 1
+                elif text[j] == closing:
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            out.append("_")
+            i = j + 1
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
 def read_untyped_text(text: str) -> Tuple[Any, Optional[str]]:
     """Value and type of a string without a declared type, as launch reads it.
 
     A bool or number is returned as such, a float also in the exponent notation YAML
     reads as text, and text that YAML reads as itself, as null or as a mapping is a
-    string. Text holding a substitution, or reading as a sequence, has no type until
-    launch.
+    string. Text that is a mapping around its substitutions is a string too, since a
+    parameter is never a map. Other text holding a substitution, or reading as a
+    sequence, has no type until launch.
     """
     if has_substitution(text):
-        return text, None
+        try:
+            node = yaml.compose(blank_substitutions(text), Loader=yaml.SafeLoader)
+        except yaml.YAMLError:
+            return text, None
+        return text, "string" if isinstance(node, yaml.MappingNode) else None
     try:
         parsed = yaml.safe_load(text)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError):
         return text, "string"
     if isinstance(parsed, bool):
         return parsed, "bool"
@@ -182,7 +214,7 @@ def is_launch_text(value: Any, data_type: Optional[str]) -> bool:
         return True
     try:
         return yaml.safe_load(text) != text
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError):
         return True
 
 

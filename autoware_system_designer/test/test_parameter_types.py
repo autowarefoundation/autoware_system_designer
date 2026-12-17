@@ -91,6 +91,14 @@ def test_launch_arg_text():
         ("${input a}", "${input a}", None),
         ("[a, b]", "[a, b]", None),
         ('{a: ""}', '{a: ""}', "string"),
+        ("{a: $(var x)}", "{a: $(var x)}", "string"),
+        ("a: ${input b}", "a: ${input b}", "string"),
+        ("[a, $(var x)]", "[a, $(var x)]", None),
+        ("$(eval \"{'a': 1}['$(var k)']\")", "$(eval \"{'a': 1}['$(var k)']\")", None),
+        ("${input a: b}", "${input a: b}", None),
+        ("{d: 2024-13-01, u: $(var u)}", "{d: 2024-13-01, u: $(var u)}", "string"),
+        ("[2024-02-30, $(var x)]", "[2024-02-30, $(var x)]", None),
+        ("2024-13-01", "2024-13-01", "string"),
     ],
 )
 def test_untyped_text_is_read_as_launch_reads_it(text, value, data_type):
@@ -111,6 +119,7 @@ def test_param_value_filter_marks_text():
     assert render(p={"value": "base_link", "type": "string"}) == '<param value="base_link"/>'
     assert render(p={"value": "{a: 1}", "type": "string"}) == '<param value="{a: 1}" type="str"/>'
     assert render(p={"value": "$(var x)", "type": None}) == '<param value="$(var x)"/>'
+    assert render(p={"value": "{a: $(var x)}", "type": "string"}) == '<param value="{a: $(var x)}" type="str"/>'
     assert render(p={"value": 0.5, "type": "double"}) == '<param value="0.5"/>'
 
 
