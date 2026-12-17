@@ -927,14 +927,14 @@ def test_a_peer_listener_needs_the_peer_certificate(tmp_path, identities, capsys
     assert args.peer_listen == []
 
 
-def test_the_environment_gives_the_peer_listener_of_a_daemon_with_a_peer_certificate(identities, capsys):
+def test_the_environment_gives_the_peer_listener_of_a_daemon_with_a_peer_certificate(identities, caplog):
     binding = SimpleNamespace(peer_listen="192.0.2.21")
     args = cli._parse_args(["serve"])
     tls = _peer_tls(identities, "sub")
     assert cli._peer_listen(args, binding, tls) == [("192.0.2.21", None)]
     assert cli._peer_listen(args, SimpleNamespace(peer_listen=None), tls) == []
     assert cli._peer_listen(args, binding, None) == []
-    assert "no peer listener on 192.0.2.21" in capsys.readouterr().err
+    assert "no peer listener on 192.0.2.21" in caplog.text
     args = cli._parse_args(
         ["serve", "--peer-listen", PEER_ADDRESS, "--peer-cert", str(identities.sub[0])]
         + ["--peer-ca", str(identities.authority)]
@@ -943,7 +943,7 @@ def test_the_environment_gives_the_peer_listener_of_a_daemon_with_a_peer_certifi
 
 
 def test_on_one_network_the_peer_listener_keeps_its_address_and_a_network_listener_takes_another_port(
-    tmp_path, identities, capsys
+    tmp_path, identities, caplog
 ):
     install = _install_tree(tmp_path, compute_units=UNITS)
     tls = _peer_tls(identities, "sub")
@@ -958,7 +958,7 @@ def test_on_one_network_the_peer_listener_keeps_its_address_and_a_network_listen
     try:
         assert clashing.daemon.peer_listen_addresses == [(PEER_ADDRESS, clashing.port)]
         assert clashing.daemon.listen_addresses == []
-        assert f"no network listener on {PEER_ADDRESS}:{clashing.port}" in capsys.readouterr().err
+        assert f"no network listener on {PEER_ADDRESS}:{clashing.port}" in caplog.text
     finally:
         clashing.close()
     apart = _Daemon(
