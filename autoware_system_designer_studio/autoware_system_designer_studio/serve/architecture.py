@@ -20,7 +20,8 @@ execution environment. A daemon told its architecture and environment serves the
 bound to that environment on the environment's daemon port. The daemon of the main environment
 has the daemons of the other environments as peers: on their loopback port when both share a
 network namespace, otherwise at the environment's address, on the peer listener its daemon keeps
-there: over HTTPS with mutual TLS (see peers.PeerTls), or over HTTP with plain peers.
+there: over HTTPS with mutual TLS (see peers.PeerTls), or over HTTP with plain peers, where the
+peer listener accepts connections from the main environment's address alone.
 """
 
 from __future__ import annotations
@@ -50,6 +51,8 @@ class EnvironmentBinding:
     peers: tuple[PeerSpec, ...]
     # Address the peer listener takes: the environment's, when the main daemon reaches it from another network namespace.
     peer_listen: Optional[str] = None
+    # Address the main daemon connects to the peer listener from: the main environment's.
+    main_address: Optional[str] = None
 
     def to_view(self) -> dict[str, Any]:
         return {
@@ -60,6 +63,7 @@ class EnvironmentBinding:
             "compute_units": list(self.units),
             "peers": [{"unit": peer.unit, "url": peer.url, "ssh": peer.ssh} for peer in self.peers],
             "peer_listen": self.peer_listen,
+            "main_address": self.main_address,
         }
 
 
@@ -131,6 +135,7 @@ def resolve(
     units: list[str] = []
     peers: dict[str, PeerSpec] = {}
     peer_listen: Optional[str] = None
+    main_address: Optional[str] = None
     for record in found[name]:
         environments = _environments(record)
         own = environments.get(environment)
@@ -144,6 +149,7 @@ def resolve(
         served = environments.get(record.get("main_environment"))
         if served is not None and served is not own and _units(own) and _remote(own, served):
             peer_listen = _address(name, own)
+            main_address = served.get("address") if isinstance(served.get("address"), str) else None
         if served is not own:
             continue
         main = True
@@ -157,7 +163,9 @@ def resolve(
                 url = f"http://127.0.0.1:{other['daemon_port']}"
             for unit in _units(other):
                 peers[unit] = PeerSpec(unit, url)
-    return EnvironmentBinding(name, environment, main, port, tuple(units), tuple(peers.values()), peer_listen)
+    return EnvironmentBinding(
+        name, environment, main, port, tuple(units), tuple(peers.values()), peer_listen, main_address
+    )
 
 
 def _remote(environment: dict[str, Any], other: dict[str, Any]) -> bool:

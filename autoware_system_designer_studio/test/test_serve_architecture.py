@@ -98,6 +98,9 @@ def test_other_environment_serves_its_units_alone():
 
 def test_an_environment_the_main_daemon_reaches_from_another_namespace_listens_for_it_at_its_address():
     assert architecture.resolve([_system(RECORD)], "Bench", "ecu_b/host").peer_listen == "10.0.1.2"
+    # The main daemon connects from the main environment's address.
+    assert architecture.resolve([_system(RECORD)], "Bench", "ecu_b/host").main_address == "10.0.1.1"
+    assert architecture.resolve([_system(RECORD)], "Bench", "ecu_a/main").main_address is None
     assert architecture.resolve([_system(RECORD)], "Bench", "ecu_a/box").peer_listen == "10.0.1.3"
     # The main daemon's loopback reaches it; an environment without units is no peer.
     assert architecture.resolve([_system(RECORD)], "Bench", "ecu_a/sub").peer_listen is None
@@ -146,6 +149,7 @@ def test_environment_command_prints_the_binding(tmp_path, capsys):
         "compute_units": ["sub_ecu_1"],
         "peers": [],
         "peer_listen": None,
+        "main_address": None,
     }
     with pytest.raises(SystemExit, match="no environment"):
         cli.main(["environment", "--install-root", str(install), "--ee-architecture", "Bench", "--environment", "x/y"])

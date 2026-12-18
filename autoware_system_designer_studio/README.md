@@ -253,6 +253,7 @@ autoware-system-designer-studio serve \
     --peer-ca peer_ca.pem \        # authority whose certificates identify the daemons to each other
     --peer-listen 192.0.2.21 \     # address the main daemon reaches this one at (default: the environment's)
     --peer-plain \                 # peers on other devices over plain HTTP, in place of --peer-cert/--peer-ca, see Peers
+    --peer-main 192.0.2.11 \       # address the main daemon connects from, with --peer-plain (default: the main environment's)
     --peer-ssh sub_ecu=sub-ecu \   # SSH destination a peer on 127.0.0.1 is forwarded from
     --ssh-config ~/asd/ssh_config \  # SSH configuration of those forwards (default: the user's)
     --site-file bench.site.yaml \  # architecture, environment, peer bindings and startup launch of a site (default: $AUTOWARE_SYSTEM_DESIGNER_SITE_FILE)
@@ -729,7 +730,7 @@ replace. `--port`, `--compute-unit`, `--peer` and `--peer-ssh` and the site file
 what the architecture gives, unit by unit. Without an architecture the daemon serves every onboard
 unit, or the ones `--compute-unit` names; an architecture or environment the exports do not hold
 warns and the daemon runs without one, serving only the units `--compute-unit` names. `health` reports the place under `ee_architecture`
-(`name`, `environment`, `main`, `port`, `compute_units`, `peers`, `peer_listen`), and
+(`name`, `environment`, `main`, `port`, `compute_units`, `peers`, `peer_listen`, `main_address`), and
 
 ```bash
 autoware-system-designer-studio environment --ee-architecture TypeAlphaBridge --environment ecu_a/host
@@ -835,10 +836,13 @@ for a peer reached directly.
 
 On a network only the daemons' devices are on, `--peer-plain` on every daemon replaces the
 certificates: the peer listeners serve plain HTTP, and the main daemon reaches the peers of the
-architecture at `http://<address>:<port>`. A peer listener then grants the `peer` access to every
-client of its network, which may launch and stop the daemon's compute units; it checks `Host` and
-`Origin` like any listener. `--peer-plain` goes without `--peer-cert` and `--peer-ca`, is warned
-about at start, and a daemon of the other kind answers no link, which stays `unreachable`.
+architecture at `http://<address>:<port>`. A peer listener then answers requests from the main
+daemon's address alone, the main environment's address in the architecture or each `--peer-main
+ADDRESS`, and refuses any other client as `forbidden`, logging each refused address once; a daemon
+that knows no such address keeps no peer listener and warns at start. The address is the only
+identity: it holds as far as no other device of the network can take the main daemon's address.
+`--peer-plain` goes without `--peer-cert` and `--peer-ca`, and a daemon of the other kind answers
+no link, which stays `unreachable`.
 
 ### Multi-unit environment
 

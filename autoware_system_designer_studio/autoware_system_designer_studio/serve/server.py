@@ -32,8 +32,8 @@ replaying and the daemon's settings stay on the loopback listener, which a user 
 
 A peer listener serves the same routes on the address the main daemon reaches this one at, to
 clients holding a certificate of the peer certificate authority (see peers.PeerTls), or, with plain
-peers, over HTTP to every client of its network: the methods of PEER_METHODS, which the main daemon
-passes on for the compute units of this daemon.
+peers, over HTTP to connections from the main daemon's address alone: the methods of PEER_METHODS,
+which the main daemon passes on for the compute units of this daemon.
 
 Access rules: the listener is bound to 127.0.0.1; every request must name this listener in Host
 (DNS rebinding); API requests flagged cross-site by the browser are refused; POST requires
@@ -253,6 +253,16 @@ def _endpoint(address: str, port: int) -> tuple[str, int]:
         return address, port
 
 
+def _client_address(address: str) -> str:
+    """``address`` in one spelling: an IPv4 address mapped into IPv6 as IPv4, without an IPv6 zone."""
+    try:
+        parsed = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return address
+    mapped = getattr(parsed, "ipv4_mapped", None)
+    return str(mapped or parsed)
+
+
 def _certificate_subject(certificate: Optional[dict[str, Any]]) -> Optional[str]:
     """Common name of a verified client certificate, as ``ssl`` decodes it."""
     for rdn in (certificate or {}).get("subject", ()):
@@ -279,7 +289,8 @@ class ServeDaemon:
     serves the pages, the event stream and MONITOR_METHODS to the clients of its network.
     ``peer_listen`` lists those of the peer listeners, serving PEER_METHODS to the daemons holding a
     certificate of the authority of ``peer_tls``, which also identifies this daemon to its own peers;
-    with ``peer_plain`` instead, over HTTP to every client of their network.
+    with ``peer_plain`` instead, over HTTP to connections from the addresses of ``peer_clients``, the main
+    daemon's.
     ``log_root``, ``config_root`` and ``record_root`` override the roots of the settings file at
     ``settings_path`` (see storage.Storage).
     ``restart_required`` turns true once a build rebuilt this package inside the served install tree:
@@ -309,6 +320,7 @@ class ServeDaemon:
         peer_listen: Iterable[tuple[str, Optional[int]]] = (),
         peer_tls: Optional[peers.PeerTls] = None,
         peer_plain: bool = False,
+        peer_clients: Iterable[str] = (),
         heartbeat_s: float = HEARTBEAT_INTERVAL_S,
         max_connections: int = MAX_CONNECTIONS,
         max_event_subscribers: int = MAX_EVENT_SUBSCRIBERS,
@@ -400,6 +412,11 @@ class ServeDaemon:
             raise ValueError("plain peers take no peer certificate")
         if self._peer_listen and peer_tls is None and not peer_plain:
             raise ValueError("a peer listener needs the peer certificate of this daemon, or plain peers")
+        # Client addresses a plain peer listener accepts.
+        self._peer_clients = frozenset(_client_address(address) for address in peer_clients)
+        if self._peer_listen and peer_plain and not self._peer_clients:
+            raise ValueError("a plain peer listener needs the address of the main daemon")
+        self._refused_peer_clients: set[str] = set()
         self._listen = list(listen)
         self._peer_tls = peer_tls
         self._listen_servers: list[asyncio.AbstractServer] = []
@@ -998,6 +1015,8 @@ class ServeDaemon:
         logger.debug("%s %s", request.method, request.path)
         caller = self._caller(writer, request, listener)
         try:
+            if listener == LISTENER_PEER and self._peer_tls is None and not self._peer_client_allowed(caller.client):
+                raise api.ApiError(api.FORBIDDEN, "the peer listener serves the main daemon")
             self._check_host(request, caller)
             if request.path == EVENTS_PATH and request.method == "GET":
                 self._check_api_fetch(request, caller)
@@ -1007,6 +1026,19 @@ class ServeDaemon:
         except api.ApiError as exc:
             response = _error_response(exc)
         await write_response(writer, response, head_only=request.method == "HEAD")
+
+    def _peer_client_allowed(self, address: str) -> bool:
+        """Whether a request to a plain peer listener comes from the main daemon's address; a refused address is
+        logged once."""
+        client = _client_address(address)
+        if client in self._peer_clients:
+            return True
+        if client not in self._refused_peer_clients:
+            self._refused_peer_clients.add(client)
+            logger.warning(
+                "peer listener refused %s: it accepts the main daemon at %s", client, sorted(self._peer_clients)
+            )
+        return False
 
     @staticmethod
     def _check_host(request: Request, caller: Caller) -> None:
