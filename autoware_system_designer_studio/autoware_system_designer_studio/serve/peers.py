@@ -36,8 +36,10 @@ are listed ``stale``; ``launch.forget`` drops those of a unit.
 A peer on another device is reached directly on the peer listener of its daemon, either at
 ``https://<address>:<port>`` with mutual TLS (see PeerTls): each daemon presents its own certificate
 and accepts the other's when the peer certificate authority signed it; this daemon also checks that
-the peer's certificate names the address it connects to. Or, with plain peers, at
-``http://<address>:<port>`` with no identity at all, for a network only the daemons' devices are on.
+the peer's certificate names the address it connects to, and the peer listener that the main daemon's
+certificate names the address it connects from. Or, with plain peers, at ``http://<address>:<port>``
+with the address as the only identity, for a network only the daemons' devices are on. Either way a
+peer listener answers the main daemon's address alone.
 
 A peer on this device's loopback may instead be forwarded from an SSH destination
 (``--peer-ssh <unit>=<destination>`` or ``ssh`` in the site file): the daemon keeps
@@ -128,7 +130,8 @@ class PeerConfigError(Exception):
 @dataclass(frozen=True)
 class PeerTls:
     """TLS identity of a daemon towards its peers: ``server`` for its peer listener, which requires a
-    certificate of the peer certificate authority from every client, and ``client`` for its links to
+    certificate of the peer certificate authority from every client (the listener then accepts the one
+    naming the main daemon's address), and ``client`` for its links to
     peers, which present this daemon's certificate and check the peer's against the authority and the
     peer's address."""
 

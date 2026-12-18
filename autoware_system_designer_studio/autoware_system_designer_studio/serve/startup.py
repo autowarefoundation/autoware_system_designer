@@ -155,13 +155,14 @@ def with_flags(
 
 
 class StartupLaunch:
-    """One run of a startup launch. ``units`` gives the units of the system local to the daemon,
-    ``start`` handles a ``launch.start`` request, ``running`` gives the view of a unit's running launch."""
+    """One run of a startup launch. ``units`` gives the units of the system local to the daemon and the
+    system's default mode, ``start`` handles a ``launch.start`` request, ``running`` gives the view of a
+    unit's running launch."""
 
     def __init__(
         self,
         spec: StartupSpec,
-        units: Callable[[str], Awaitable[list[str]]],
+        units: Callable[[str], Awaitable[tuple[list[str], Optional[str]]]],
         start: api.Handler,
         running: Callable[[str], Optional[dict[str, Any]]] = lambda unit: None,
     ) -> None:
@@ -177,12 +178,20 @@ class StartupLaunch:
         return {**self.spec.to_view(), "done": self.done, "error": self.error, "compute_units": list(self.units)}
 
     async def run(self) -> None:
+        try:
+            await self._run()
+        except Exception as exc:  # noqa: BLE001 - reported in health.startup; the daemon keeps serving
+            logger.exception("startup launch failed")
+            self._fail(str(exc) or type(exc).__name__)
+
+    async def _run(self) -> None:
         spec = self.spec
         try:
-            local = await self._units(spec.system)
+            local, default_mode = await self._units(spec.system)
         except api.ApiError as exc:
             self._fail(exc.message)
             return
+        mode = spec.mode or default_mode
         wanted = list(spec.compute_units) if spec.compute_units is not None else local
         if not wanted:
             self._fail(f"{spec.system} has no compute unit on this daemon")
@@ -196,8 +205,10 @@ class StartupLaunch:
             running = self._running(unit)
             if running is not None:
                 entry.update(state=STATE_RUNNING, job=running.get("job"))
-                if (running.get("system"), running.get("deploy")) != (spec.system, spec.deploy) or (
-                    spec.mode is not None and running.get("mode") != spec.mode
+                if (running.get("system"), running.get("mode"), running.get("deploy")) != (
+                    spec.system,
+                    mode,
+                    spec.deploy,
                 ):
                     logger.warning(
                         "startup launch: kept %s running %s %s (deploy %s), not the startup launch",
@@ -214,6 +225,10 @@ class StartupLaunch:
                 session = await self._start({key: value for key, value in params.items() if value is not None})
             except api.ApiError as exc:
                 self._fail_unit(entry, exc.message)
+                continue
+            except Exception as exc:  # noqa: BLE001 - one unit failing leaves the others to start
+                logger.exception("startup launch of %s failed", unit)
+                self._fail_unit(entry, str(exc) or type(exc).__name__)
                 continue
             entry.update(state=STATE_STARTED, job=session.get("job"))
             logger.info("startup launch: started %s of %s (job %s)", unit, spec.system, entry["job"])

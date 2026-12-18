@@ -20,8 +20,8 @@ execution environment. A daemon told its architecture and environment serves the
 bound to that environment on the environment's daemon port. The daemon of the main environment
 has the daemons of the other environments as peers: on their loopback port when both share a
 network namespace, otherwise at the environment's address, on the peer listener its daemon keeps
-there: over HTTPS with mutual TLS (see peers.PeerTls), or over HTTP with plain peers, where the
-peer listener accepts connections from the main environment's address alone.
+there: over HTTPS with mutual TLS (see peers.PeerTls), or over HTTP with plain peers. The peer
+listener accepts connections from the main environment's address alone.
 """
 
 from __future__ import annotations

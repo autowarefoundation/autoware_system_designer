@@ -560,28 +560,35 @@ def main() -> None:
 
     setup_logging(args.log_level)
 
-    code = launch_from_json(
-        args.json_file,
-        ecu=args.compute_unit,
-        deploy=args.deploy,
-        arguments=parse_arg_overrides(args.arg),
-        output_dir=args.log_dir,
-        respawn=args.respawn,
-        respawn_delay=args.respawn_delay,
-        max_respawn_attempts=args.max_respawn_attempts,
-        graceful_shutdown_timeout=args.graceful_shutdown_timeout,
-        interactive=args.interactive,
-        measure=measure,
-        control=args.control,
-        control_policy=args.control_policy,
-        tracer=not args.no_tracer,
-        launch_id=args.launch_id,
-        tracer_flags={"sizes": args.trace_sizes, "ages": args.trace_ages},
-        debug_level=args.debug_level,
-    )
-    if args.log_dir:
-        try:
-            write_run_exit(Path(args.log_dir), code)
-        except OSError as exc:
-            logger.warning("cannot record the exit code in %s: %s", args.log_dir, exc)
+    # A launch that raises ends as 1, the status of an uncaught exception.
+    code = 1
+    try:
+        code = launch_from_json(
+            args.json_file,
+            ecu=args.compute_unit,
+            deploy=args.deploy,
+            arguments=parse_arg_overrides(args.arg),
+            output_dir=args.log_dir,
+            respawn=args.respawn,
+            respawn_delay=args.respawn_delay,
+            max_respawn_attempts=args.max_respawn_attempts,
+            graceful_shutdown_timeout=args.graceful_shutdown_timeout,
+            interactive=args.interactive,
+            measure=measure,
+            control=args.control,
+            control_policy=args.control_policy,
+            tracer=not args.no_tracer,
+            launch_id=args.launch_id,
+            tracer_flags={"sizes": args.trace_sizes, "ages": args.trace_ages},
+            debug_level=args.debug_level,
+        )
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else int(exc.code is not None)
+        raise
+    finally:
+        if args.log_dir:
+            try:
+                write_run_exit(Path(args.log_dir), code)
+            except OSError as exc:
+                logger.warning("cannot record the exit code in %s: %s", args.log_dir, exc)
     sys.exit(code)

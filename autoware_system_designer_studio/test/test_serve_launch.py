@@ -1166,7 +1166,7 @@ def test_a_daemon_started_again_adopts_the_launch_the_previous_one_left(tmp_path
     assert status == 200, body
     _wait_session(first, _greeted, "first greeting")
     pid = first.daemon.launch.active_session("main_ecu").job.pid
-    record = launch.socket_dir() / f"{first.port}-main_ecu{launch.RECORD_SUFFIX}"
+    record = launch.socket_dir() / f"{launch.daemon_key(first.port)}-main_ecu{launch.RECORD_SUFFIX}"
     assert json.loads(record.read_text())["pid"] == pid
     first.abandon()
 
@@ -1194,24 +1194,28 @@ def test_a_daemon_stops_the_members_of_a_launch_that_ended_while_no_daemon_ran(t
     member = _member_run(tmp_path / "run")
     ended_launcher = subprocess.Popen(["true"])
     ended_launcher.wait()
-    record = launch.socket_dir() / f"{port}-main_ecu{launch.RECORD_SUFFIX}"
-    record.write_text(
-        json.dumps(
-            {
-                "pid": ended_launcher.pid,
-                "started": launch.process_start(member.pid),
-                "argv": ["launcher"],
-                "params": {"system": f"{PKG}:{SYSTEM}", "mode": "Runtime", "compute_unit": "main_ecu"},
-                "run_dir": str(tmp_path / "run"),
-            }
-        )
+    content = json.dumps(
+        {
+            "pid": ended_launcher.pid,
+            "started": launch.process_start(member.pid),
+            "argv": ["launcher"],
+            "params": {"system": f"{PKG}:{SYSTEM}", "mode": "Runtime", "compute_unit": "main_ecu"},
+            "run_dir": str(tmp_path / "run"),
+        }
     )
+    record = launch.socket_dir() / f"{launch.daemon_key(port)}-main_ecu{launch.RECORD_SUFFIX}"
+    record.write_text(content)
+    # The record of a daemon on the same port in another network namespace.
+    foreign = launch.socket_dir() / f"{port}-0-main_ecu{launch.RECORD_SUFFIX}"
+    foreign.write_text(content)
     running = _Running(install, port=port, served_units=["main_ecu"], heartbeat_s=60)
     try:
         assert _ended(member)
         assert not record.exists() and not running.daemon.launch.sessions
+        assert foreign.exists()
     finally:
         running.close()
+        foreign.unlink(missing_ok=True)
         if member.poll() is None:
             member.kill()
 

@@ -14,6 +14,8 @@
 
 """Startup launch of the serve daemon: its configuration and its run over a fake runtime."""
 
+import asyncio
+import logging
 import time
 
 import pytest
@@ -213,3 +215,52 @@ def test_a_daemon_started_again_keeps_the_running_launch_of_its_startup_units(tm
     finally:
         second.close()
         first.discard()
+
+
+def _run_startup(spec, units, start, running=lambda unit: None):
+    launch = startup.StartupLaunch(spec, units, start, running)
+    asyncio.run(launch.run())
+    return launch
+
+
+def test_an_unexpected_error_fails_the_startup_launch_or_its_unit_and_the_rest_starts():
+    async def broken_units(system):
+        raise RuntimeError("export unreadable")
+
+    launch = _run_startup(startup.StartupSpec(system=SYSTEM_ID), broken_units, None)
+    assert launch.done and launch.error == "export unreadable"
+
+    async def units(system):
+        return ["main_ecu", "sub_ecu"], "Runtime"
+
+    async def start(params):
+        if params["compute_unit"] == "main_ecu":
+            raise OSError("no run directory")
+        return {"job": "launch-1"}
+
+    launch = _run_startup(startup.StartupSpec(system=SYSTEM_ID), units, start)
+    assert launch.done and launch.error is None
+    assert [(unit["state"], unit["error"]) for unit in launch.units] == [
+        ("failed", "no run directory"),
+        ("started", None),
+    ]
+
+
+@pytest.mark.parametrize("mode, kept_as_is", [("Runtime", True), ("Debug", False)])
+def test_a_kept_launch_is_compared_with_the_default_mode_of_a_startup_launch_naming_none(mode, kept_as_is):
+    async def units(system):
+        return ["main_ecu"], "Runtime"
+
+    def running(unit):
+        return {"system": SYSTEM_ID, "mode": mode, "deploy": None, "job": "launch-1"}
+
+    records = []
+    handler = logging.Handler()
+    handler.emit = records.append
+    startup.logger.addHandler(handler)
+    try:
+        launch = _run_startup(startup.StartupSpec(system=SYSTEM_ID), units, None, running)
+    finally:
+        startup.logger.removeHandler(handler)
+    assert launch.units[0]["state"] == "running"
+    assert any(record.levelno == logging.WARNING for record in records) is not kept_as_is

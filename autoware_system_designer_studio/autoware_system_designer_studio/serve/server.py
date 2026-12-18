@@ -30,10 +30,11 @@ A network listener serves the same routes on an address of the device, to the un
 the methods of MONITOR_METHODS, which watch the launches and change nothing. Launching, building,
 replaying and the daemon's settings stay on the loopback listener, which a user reaches over SSH.
 
-A peer listener serves the same routes on the address the main daemon reaches this one at, to
-clients holding a certificate of the peer certificate authority (see peers.PeerTls), or, with plain
-peers, over HTTP to connections from the main daemon's address alone: the methods of PEER_METHODS,
-which the main daemon passes on for the compute units of this daemon.
+A peer listener serves the same routes on the address the main daemon reaches this one at, to the
+main daemon alone: to connections from its address, which with mutual TLS also hold a certificate of
+the peer certificate authority naming that address (see peers.PeerTls), and with plain peers come over
+HTTP. It grants the methods of PEER_METHODS, which the main daemon passes on for the compute units of
+this daemon.
 
 Access rules: the listener is bound to 127.0.0.1; every request must name this listener in Host
 (DNS rebinding); API requests flagged cross-site by the browser are refused; POST requires
@@ -140,7 +141,8 @@ MONITOR_METHODS = frozenset(
 )
 
 # Methods of a peer daemon: the monitoring ones, and those that launch, stop and measure the compute units
-# the main daemon passes on for this daemon, their jobs and runs, with any launch policy.
+# the main daemon passes on for this daemon, their jobs and runs, with any launch policy. A peer listener
+# grants them to the main daemon alone.
 PEER_METHODS = MONITOR_METHODS | {
     "jobs.cancel",
     "launch.start",
@@ -174,6 +176,8 @@ class Caller:
     network: bool = False
     client: str = ""
     user: Optional[str] = None
+    # IP addresses the client certificate names.
+    certified: frozenset[str] = frozenset()
 
 
 MAX_CONNECTIONS = 64
@@ -272,6 +276,12 @@ def _certificate_subject(certificate: Optional[dict[str, Any]]) -> Optional[str]
     return None
 
 
+def _certificate_addresses(certificate: Optional[dict[str, Any]]) -> frozenset[str]:
+    """IP addresses in the subjectAltName of a verified client certificate, each in one spelling."""
+    entries = (certificate or {}).get("subjectAltName", ())
+    return frozenset(_client_address(value.strip()) for key, value in entries if key == "IP Address")
+
+
 def _error_response(error: api.ApiError, request_id: Any = None, *, with_id: bool = False) -> Response:
     body = api.error_body(error, request_id) if with_id else api.error_body(error)
     headers = [("Allow", "GET, HEAD, POST")] if error.code == api.METHOD_NOT_ALLOWED else []
@@ -287,10 +297,10 @@ class ServeDaemon:
     ``startup_spec`` is the launch started on the local units once the daemon serves (see startup).
     ``listen`` lists the (address, port) of the network listeners, a port None being the daemon's: each
     serves the pages, the event stream and MONITOR_METHODS to the clients of its network.
-    ``peer_listen`` lists those of the peer listeners, serving PEER_METHODS to the daemons holding a
-    certificate of the authority of ``peer_tls``, which also identifies this daemon to its own peers;
-    with ``peer_plain`` instead, over HTTP to connections from the addresses of ``peer_clients``, the main
-    daemon's.
+    ``peer_listen`` lists those of the peer listeners, serving PEER_METHODS to the main daemon: connections
+    from the addresses of ``peer_clients``, which hold a certificate of the authority of ``peer_tls`` naming
+    the address, or come over HTTP with ``peer_plain``. ``peer_tls`` also identifies this daemon to its own
+    peers.
     ``log_root``, ``config_root`` and ``record_root`` override the roots of the settings file at
     ``settings_path`` (see storage.Storage).
     ``restart_required`` turns true once a build rebuilt this package inside the served install tree:
@@ -404,7 +414,7 @@ class ServeDaemon:
         self.startup = (
             None
             if startup_spec is None
-            else startup.StartupLaunch(startup_spec, self._local_units, self._launch_start, self._running_launch)
+            else startup.StartupLaunch(startup_spec, self._startup_target, self._launch_start, self._running_launch)
         )
         self._startup_task: Optional[asyncio.Task] = None
         self._listen_task: Optional[asyncio.Task] = None
@@ -414,11 +424,11 @@ class ServeDaemon:
             raise ValueError("plain peers take no peer certificate")
         if self._peer_listen and peer_tls is None and not peer_plain:
             raise ValueError("a peer listener needs the peer certificate of this daemon, or plain peers")
-        # Client addresses a plain peer listener accepts.
+        # Addresses of the main daemon, the one client of a peer listener.
         self._peer_clients = frozenset(_client_address(address) for address in peer_clients)
-        if self._peer_listen and peer_plain and not self._peer_clients:
-            raise ValueError("a plain peer listener needs the address of the main daemon")
-        self._refused_peer_clients: set[str] = set()
+        if self._peer_listen and not self._peer_clients:
+            raise ValueError("a peer listener needs the address of the main daemon")
+        self._refused_peer_clients: set[tuple[str, Optional[str]]] = set()
         self._listen = list(listen)
         self._peer_tls = peer_tls
         self._listen_servers: list[asyncio.AbstractServer] = []
@@ -461,7 +471,7 @@ class ServeDaemon:
         self._record_watch = asyncio.ensure_future(self.records.run())
         self.peers.start()
         self._started_at = time.time()
-        self.launch.key = str(self.port)
+        self.launch.key = launch.daemon_key(self.port)
         await self.launch.adopt(self.find_system)
         if self.startup is not None:
             self._startup_task = asyncio.ensure_future(self.startup.run())
@@ -532,13 +542,15 @@ class ServeDaemon:
         host = f"{peers.url_host(address)}:{port}"
         peer = writer.get_extra_info("peername")
         if listener == LISTENER_PEER:
+            certificate = writer.get_extra_info("peercert")
             return Caller(
                 access=ACCESS_PEER,
                 hosts=frozenset({host}),
                 scheme="http" if self._peer_tls is None else "https",
                 network=True,
                 client=str(peer[0]) if peer else "",
-                user=_certificate_subject(writer.get_extra_info("peercert")),
+                user=_certificate_subject(certificate),
+                certified=_certificate_addresses(certificate),
             )
         return Caller(
             access=ACCESS_MONITOR,
@@ -770,14 +782,16 @@ class ServeDaemon:
         view = system.to_view(self.served_units, {})
         return next((u["status"] for u in view["compute_units"] if u["name"] == compute_unit), None)
 
-    async def _local_units(self, system_id: str) -> list[str]:
-        """Compute units of the system this daemon launches itself, in declared order."""
+    async def _startup_target(self, system_id: str) -> tuple[list[str], Optional[str]]:
+        """Compute units of the system this daemon launches itself, in declared order, and its default mode."""
         system = await self.find_system(system_id)
-        return [
+        units = [
             unit["name"]
             for unit in system.to_view(self.served_units, {})["compute_units"]
             if unit["status"] == exports.UNIT_AVAILABLE and self.peers.link_of(unit["name"]) is None
         ]
+        default_mode = system.manifest.get("default_mode")
+        return units, default_mode if isinstance(default_mode, str) else None
 
     def _running_launch(self, compute_unit: str) -> Optional[dict[str, Any]]:
         """View of the unit's running launch; None while none runs."""
@@ -1026,7 +1040,7 @@ class ServeDaemon:
         logger.debug("%s %s", request.method, request.path)
         caller = self._caller(writer, request, listener)
         try:
-            if listener == LISTENER_PEER and self._peer_tls is None and not self._peer_client_allowed(caller.client):
+            if listener == LISTENER_PEER and not self._peer_client_allowed(caller):
                 raise api.ApiError(api.FORBIDDEN, "the peer listener serves the main daemon")
             self._check_host(request, caller)
             if request.path == EVENTS_PATH and request.method == "GET":
@@ -1038,16 +1052,20 @@ class ServeDaemon:
             response = _error_response(exc)
         await write_response(writer, response, head_only=request.method == "HEAD")
 
-    def _peer_client_allowed(self, address: str) -> bool:
-        """Whether a request to a plain peer listener comes from the main daemon's address; a refused address is
-        logged once."""
-        client = _client_address(address)
-        if client in self._peer_clients:
+    def _peer_client_allowed(self, caller: Caller) -> bool:
+        """Whether a request to a peer listener comes from the main daemon: from its address, with mutual TLS
+        under a certificate naming that address; a refused client is logged once."""
+        client = _client_address(caller.client)
+        if client in self._peer_clients and (self._peer_tls is None or client in caller.certified):
             return True
-        if client not in self._refused_peer_clients:
-            self._refused_peer_clients.add(client)
+        refused = (client, caller.user)
+        if refused not in self._refused_peer_clients:
+            self._refused_peer_clients.add(refused)
             logger.warning(
-                "peer listener refused %s: it accepts the main daemon at %s", client, sorted(self._peer_clients)
+                "peer listener refused %s%s: it accepts the main daemon at %s",
+                client,
+                "" if caller.user is None else f" ({caller.user})",
+                sorted(self._peer_clients),
             )
         return False
 

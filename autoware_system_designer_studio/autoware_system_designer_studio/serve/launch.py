@@ -52,8 +52,8 @@ process's status file until the analysis is done or failed.
 
 A launcher writes its output to ``launcher.log`` in its run directory and does not depend on the
 daemon: it outlives a daemon that ends without stopping it. Its control socket and a record of the
-launch beside it are named by the daemon's key (its port) and the compute unit, so a daemon started
-again on the same port finds them: it adopts each launch whose launcher still runs and stops the
+launch beside it are named by the daemon's key (its port and network namespace, see daemon_key) and the
+compute unit, so a daemon started again on the same port in the same network namespace finds them: it adopts each launch whose launcher still runs and stops the
 members left by each whose launcher has ended. Whenever a launcher ends, the members it leaves running
 are stopped, and a daemon that stops stops its launches.
 
@@ -181,6 +181,15 @@ def find_rviz_config(env: Mapping[str, str]) -> Optional[Path]:
         if candidate.is_file():
             return candidate
     return None
+
+
+def daemon_key(port: int) -> str:
+    """Key of the daemon on ``port``: the port and this network namespace, within which no other daemon holds
+    the port, so daemons sharing the socket directory from other namespaces keep their launches apart."""
+    try:
+        return f"{port}-{os.stat('/proc/self/ns/net').st_ino:x}"
+    except OSError:
+        return str(port)
 
 
 def socket_dir() -> Path:
@@ -782,7 +791,10 @@ class LaunchManager:
             assert session.job is not None
             self._jobs.cancel(session.job.id)
         if active:
-            await asyncio.wait([asyncio.ensure_future(s.job.done.wait()) for s in active], timeout=LAUNCH_STOP_S)
+            waits = [asyncio.ensure_future(s.job.done.wait()) for s in active]
+            _, pending = await asyncio.wait(waits, timeout=LAUNCH_STOP_S)
+            for wait in pending:
+                wait.cancel()
         leftovers = [s.leftovers for s in self.sessions.values() if s.leftovers is not None and not s.leftovers.done()]
         if leftovers:
             await asyncio.wait(leftovers, timeout=MEMBER_STOP_S + 1.0)

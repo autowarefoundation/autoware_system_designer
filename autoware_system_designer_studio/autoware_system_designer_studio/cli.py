@@ -160,10 +160,10 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
         default=[],
         type=_listen,
         metavar="ADDRESS[:PORT]",
-        help="address of this device the main daemon reaches this one at, served to the daemons holding a "
-        "certificate of --peer-ca, or to the main daemon's address with --peer-plain (repeatable; default "
-        "port: the daemon's; default: the environment's address when the main daemon is in another network "
-        "namespace)",
+        help="address of this device the main daemon reaches this one at, served to the main daemon's address "
+        "(see --peer-main) with a certificate of --peer-ca naming it, or over HTTP with --peer-plain (repeatable; "
+        "default port: the daemon's; default: the environment's address when the main daemon is in another "
+        "network namespace)",
     )
     serve.add_argument(
         "--peer-cert",
@@ -177,8 +177,7 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     serve.add_argument(
         "--peer-plain",
         action="store_true",
-        help="daemons on other devices reach each other over HTTP on their peer listeners, with no certificate; "
-        "a peer listener accepts connections from the main daemon's address alone (see --peer-main)",
+        help="daemons on other devices reach each other over HTTP on their peer listeners, with no certificate",
     )
     serve.add_argument(
         "--peer-main",
@@ -186,8 +185,8 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
         default=[],
         type=_ip_address,
         metavar="ADDRESS",
-        help="address the main daemon connects to the peer listeners from, with --peer-plain (repeatable; "
-        "default: the main environment's address)",
+        help="address the main daemon connects to the peer listeners from, the only client they accept "
+        "(repeatable; default: the main environment's address)",
     )
     serve.add_argument(
         "--startup-system",
@@ -289,8 +288,8 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
             serve.error("--peer-cert and --peer-ca go together")
         if args.peer_plain and args.peer_cert is not None:
             serve.error("--peer-plain takes no --peer-cert or --peer-ca")
-        if args.peer_main and not args.peer_plain:
-            serve.error("--peer-main goes with --peer-plain")
+        if args.peer_main and args.peer_cert is None and not args.peer_plain:
+            serve.error("--peer-main needs --peer-cert and --peer-ca, or --peer-plain")
         if args.peer_listen and args.peer_cert is None and not args.peer_plain:
             serve.error("--peer-listen needs --peer-cert and --peer-ca, or --peer-plain")
         try:
@@ -453,7 +452,7 @@ def _run_serve(args: argparse.Namespace) -> None:
 
 
 def _peer_clients(args: argparse.Namespace, binding: Optional[architecture.EnvironmentBinding]) -> list[str]:
-    """Addresses a plain peer listener accepts: --peer-main's, else the main environment's."""
+    """Addresses a peer listener accepts: --peer-main's, else the main environment's."""
     if args.peer_main:
         return list(args.peer_main)
     return [] if binding is None or binding.main_address is None else [binding.main_address]
@@ -466,21 +465,21 @@ def _peer_listen(
     peer_clients: Sequence[str] = (),
 ) -> list[tuple[str, Optional[int]]]:
     """Peer listeners of the daemon: --peer-listen's, else the one its environment takes; a daemon without a peer
-    certificate, or with plain peers but no main daemon address, keeps none."""
+    certificate or plain peers, or without the main daemon's address, keeps none."""
     listeners = list(args.peer_listen)
     if not listeners and binding is not None and binding.peer_listen is not None:
         listeners = [(binding.peer_listen, None)]
     if not listeners:
         return []
     where = ", ".join(address for address, _ in listeners)
-    if args.peer_plain and not peer_clients:
-        logger.warning(f"no peer listener on {where}: plain peers need the main daemon's address (--peer-main)")
-        return []
     if peer_tls is None and not args.peer_plain:
         logger.warning(
             f"no peer listener on {where}: it needs --peer-cert and --peer-ca, or --peer-plain, "
             "so the main daemon cannot reach this one"
         )
+        return []
+    if not peer_clients:
+        logger.warning(f"no peer listener on {where}: it needs the main daemon's address (--peer-main)")
         return []
     return listeners
 

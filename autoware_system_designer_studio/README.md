@@ -253,7 +253,7 @@ autoware-system-designer-studio serve \
     --peer-ca peer_ca.pem \        # authority whose certificates identify the daemons to each other
     --peer-listen 192.0.2.21 \     # address the main daemon reaches this one at (default: the environment's)
     --peer-plain \                 # peers on other devices over plain HTTP, in place of --peer-cert/--peer-ca, see Peers
-    --peer-main 192.0.2.11 \       # address the main daemon connects from, with --peer-plain (default: the main environment's)
+    --peer-main 192.0.2.11 \       # address the main daemon connects from, the peer listener's only client (default: the main environment's)
     --peer-ssh sub_ecu=sub-ecu \   # SSH destination a peer on 127.0.0.1 is forwarded from
     --ssh-config ~/asd/ssh_config \  # SSH configuration of those forwards (default: the user's)
     --site-file bench.site.yaml \  # architecture, environment, peer bindings and startup launch of a site (default: $AUTOWARE_SYSTEM_DESIGNER_SITE_FILE)
@@ -617,9 +617,10 @@ keeps serving. A startup launch runs once per daemon start; its sessions are sto
 launched again like any other, and end with a daemon that stops.
 
 A launcher does not depend on the daemon that started it: its socket and a record of its launch
-(`<daemon port>-<compute unit>.launch.json` beside the socket) are named by the daemon's port, so a
-daemon started again on that port after it ended without stopping its launches (a crash, a kill)
-adopts each launch whose launcher still runs. An adopted session is the same session to every
+(`<daemon port>-<network namespace>-<compute unit>.launch.json` beside the socket) are named by the
+daemon's port and network namespace, so a daemon started again on that port in that namespace after
+it ended without stopping its launches (a crash, a kill) adopts each launch whose launcher still
+runs, and daemons of other namespaces sharing the socket directory leave them alone. An adopted session is the same session to every
 client: its job (`adopted` in the job view) follows `launcher.log` from near its end, signals the
 launcher's process group and takes its exit code from the run directory's `exit_code`. The
 startup launch keeps a unit whose launch it adopted, reported with `state` `running`. When a
@@ -660,11 +661,11 @@ the daemon.
 monitoring by the other units of its network: `http://192.0.2.11:8781/` from any of them, the port
 being the daemon's unless one is given. What a client may call depends on the listener it reaches:
 
-| Access    | Who                                   | Methods                                                              |
-| --------- | ------------------------------------- | -------------------------------------------------------------------- |
-| `monitor` | every client of a network listener    | the monitoring methods below                                         |
-| `peer`    | a client of a [peer listener](#peers) | those, the operating methods below, `jobs.cancel` and any policy     |
-| `control` | a client of the loopback listener     | every method: also builds, replays, RViz, settings and file browsing |
+| Access    | Who                                          | Methods                                                              |
+| --------- | -------------------------------------------- | -------------------------------------------------------------------- |
+| `monitor` | every client of a network listener           | the monitoring methods below                                         |
+| `peer`    | the main daemon on a [peer listener](#peers) | those, the operating methods below, `jobs.cancel` and any policy     |
+| `control` | a client of the loopback listener            | every method: also builds, replays, RViz, settings and file browsing |
 
 Monitoring methods read the daemon or follow a launch: `health`, `systems.list`,
 `systems.sources`, `jobs.list`, `jobs.get`, `launch.status`, `launch.follow`, `launch.unfollow`,
@@ -784,9 +785,13 @@ A peer on another device is reached on its peer listener, over the network that 
 traffic, with mutual TLS. Every daemon holds a certificate of one peer certificate authority
 (`--peer-cert`, with `--peer-key` unless the file holds both, and `--peer-ca`): the main daemon
 presents its own and accepts the peer's only when the authority signed it and it names the address
-connected to (`subjectAltName`); the peer listener accepts no client without a certificate of the
-authority, and grants it the `peer` access of the [network listener](#network-listener) table,
-naming the caller by the certificate's common name. A daemon whose environment the main daemon
+connected to (`subjectAltName`). The peer listener accepts no client without a certificate of the
+authority, and answers the main daemon alone: a connection from the main environment's address in the
+architecture, or from each `--peer-main ADDRESS`, under a certificate that names that address. It
+grants the main daemon the `peer` access of the [network listener](#network-listener) table, naming
+it by the certificate's common name, and refuses any other client as `forbidden`, logging each
+refused client once; a daemon that knows no main daemon address keeps no peer listener and warns at
+start. A daemon whose environment the main daemon
 reaches from another network namespace keeps a peer listener at its environment's address and the
 daemon's port, or at each `--peer-listen ADDRESS[:PORT]`; `health` lists the ones that are up under
 `peer_listeners`. The main daemon reaches it at the environment's `daemon_port`, so a network
@@ -851,11 +856,9 @@ for a peer reached directly.
 
 On a network only the daemons' devices are on, `--peer-plain` on every daemon replaces the
 certificates: the peer listeners serve plain HTTP, and the main daemon reaches the peers of the
-architecture at `http://<address>:<port>`. A peer listener then answers requests from the main
-daemon's address alone, the main environment's address in the architecture or each `--peer-main
-ADDRESS`, and refuses any other client as `forbidden`, logging each refused address once; a daemon
-that knows no such address keeps no peer listener and warns at start. The address is the only
-identity: it holds as far as no other device of the network can take the main daemon's address.
+architecture at `http://<address>:<port>`. A peer listener answers the main daemon's address alone,
+as with certificates, and the address is then the only identity: it holds as far as no other device
+of the network can take the main daemon's address.
 `--peer-plain` goes without `--peer-cert` and `--peer-ca`, and a daemon of the other kind answers
 no link, which stays `unreachable`.
 
