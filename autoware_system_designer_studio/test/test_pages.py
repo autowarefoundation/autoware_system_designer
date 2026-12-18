@@ -516,6 +516,23 @@ def test_config_maps_each_deploy_to_the_e_e_architecture_it_names(tmp_path):
     assert json.loads(text.partition("deployArchitectures: ")[2].partition(",\n")[0]) == {"bridge": "Bridge"}
 
 
+def test_config_lists_the_system_arguments_each_deploy_leaves_unbound(tmp_path):
+    _, system = _system(tmp_path)
+    system.manifest["argument_names"] = ["vehicle_id", "bag_dir"]
+    system.manifest["deploy_variants"] = [
+        {"name": "car_a", "arguments": [{"name": "vehicle_id", "value": "car_a"}]},
+        {"name": "car_b", "arguments": [{"name": "vehicle_id", "value": "car_b"}, {"name": "bag_dir", "value": "/b"}]},
+    ]
+    text = Site([system]).render(f"{SITE}/config.js")
+    assert json.loads(text.partition("unboundArguments: ")[2].partition(",\n")[0]) == {
+        "car_a": ["bag_dir"],
+        "car_b": [],
+    }
+    system.manifest["deploy_variants"] = []
+    text = Site([system]).render(f"{SITE}/config.js")
+    assert json.loads(text.partition("unboundArguments: ")[2].partition(",\n")[0]) == {"": ["vehicle_id", "bag_dir"]}
+
+
 def test_compute_units_carry_the_communication_domain_of_a_unit(tmp_path):
     _, system = _system(tmp_path)
     system.manifest["compute_units"] = [

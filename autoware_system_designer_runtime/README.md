@@ -78,7 +78,7 @@ autoware-system-designer-launch SYSTEM.json \
     --log-dir /tmp/run1 \               # per-node logs land in /tmp/run1/<member>/
     --launch-id 20260521_153012-ab12 \  # launch this run belongs to, recorded in run.json
     --debug-level local \               # off | local | full, at or below the level the mode was built at
-    --respawn \                         # restart any node that exits abnormally (non-zero)
+    --no-respawn \                      # leave a node that exits abnormally (non-zero) exited; default: respawn
     --respawn-delay 1.0 \
     --max-respawn-attempts 5 \
     --graceful-shutdown-timeout 10 \    # seconds SIGINT→SIGKILL grace
@@ -209,6 +209,7 @@ Each member gets its own directory under `--log-dir`:
 /tmp/autoware_system_designer_logs/launch/20260521_153012/
 ├── run.json           the run: system, mode, compute unit, deploy, launch, communication domain of the design, structure path, start time, member paths
 ├── rates.jsonl        counters per node and topic over the run (see Live rates)
+├── exit_code          exit code of the launcher, written as it ends when --log-dir names the directory
 ├── trace/             tracer files of the run's processes
 └── <member>/          the member name with every character outside letters, digits, _ - . as _
     ├── cmdline        full argv used to spawn the process

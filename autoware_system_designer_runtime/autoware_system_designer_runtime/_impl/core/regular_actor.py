@@ -29,7 +29,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Mapping, Optional, Sequence
 
-from ...run_log import member_dir_name
+from ...run_log import MEMBER_PID, member_dir_name
 from . import events as ev
 from .aio import first_completed
 from .config import ActorConfig
@@ -158,7 +158,7 @@ class RegularNodeActor:
             return
 
         pid = self._proc.pid
-        (node_dir / "pid").write_text(f"{pid}\n")
+        (node_dir / MEMBER_PID).write_text(f"{pid}\n")
         self._state = NodeRunning(pid=pid)
         await self._emit(ev.Started(name=self.name, pid=pid))
 

@@ -82,7 +82,8 @@ def test_unbound_argument_names_the_variants(tmp_path):
     """Launching with a dangling $(var) would spawn nodes on bogus paths; it fails first and says how to bind."""
     structure_path = _export_tree(tmp_path, VARIANTS)
 
-    with pytest.raises(RuntimeError, match=r"vehicle_id.*--deploy <car_a\|car_b>"):
+    # car_b leaves config_dir unbound.
+    with pytest.raises(RuntimeError, match=r"vehicle_id.*--deploy <car_a>\."):
         bind_deploy_arguments(STRUCTURE, str(structure_path), deploy=None, overrides={})
 
 
@@ -155,3 +156,25 @@ def test_subsystem_arguments_start_from_their_defaults(tmp_path):
     assert bound["data"]["parameters"][0]["value"] == "/cal/default/lidar.csv"
     bound = bind_deploy_arguments(structure, str(json_path), deploy=None, overrides={"vehicle_id": "car_a"})
     assert bound["data"]["parameters"][0]["value"] == "/cal/car_a/lidar.csv"
+
+
+def test_compute_unit_needs_only_its_own_arguments(tmp_path):
+    """A launched node of another compute unit leaves its arguments unbound; the launched unit's must be bound."""
+    structure_path = _export_tree(tmp_path, VARIANTS)
+
+    def node(unit, value):
+        return {
+            "entity_type": "node",
+            "launched": True,
+            "compute_unit": unit,
+            "parameters": [{"name": "p", "value": value}],
+        }
+
+    structure = {"data": {"children": [node("main", "$(var vehicle_id)"), node("logging", "$(var bag_dir)/x")]}}
+
+    bound = bind_deploy_arguments(structure, str(structure_path), deploy="car_b", overrides={}, ecu="main")
+    assert bound["data"]["children"][0]["parameters"][0]["value"] == "car_b"
+    with pytest.raises(RuntimeError, match=r"compute unit logging of .*bag_dir; bind them with --arg bag_dir=VALUE"):
+        bind_deploy_arguments(structure, str(structure_path), deploy="car_b", overrides={}, ecu="logging")
+    with pytest.raises(RuntimeError, match=r"Unbound system argument\(s\) in .*: bag_dir"):
+        bind_deploy_arguments(structure, str(structure_path), deploy="car_b", overrides={})

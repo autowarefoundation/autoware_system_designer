@@ -80,15 +80,17 @@ class Daemon:
 
     def __init__(self, port: int):
         self.port = port
+        self.url = f"http://127.0.0.1:{port}/"
+        self.opener = urllib.request.build_opener()
 
     def rpc(self, method: str, timeout: float = 20.0, **params) -> dict:
         request = urllib.request.Request(
-            f"http://127.0.0.1:{self.port}/api/rpc",
+            f"{self.url}api/rpc",
             data=json.dumps({"id": 1, "method": method, "params": params}).encode(),
             headers={"Content-Type": "application/json", "X-System-Designer-Client": "multi-unit-test"},
         )
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with self.opener.open(request, timeout=timeout) as response:
                 reply = json.load(response)
         except urllib.error.HTTPError as exc:
             reply = json.load(exc)
@@ -130,6 +132,14 @@ class Daemon:
         return 0.0
 
 
+class NetworkClient(Daemon):
+    """Request client of the main daemon's network listener, from this machine as a unit of its network."""
+
+    def __init__(self, url: str, port: int):
+        super().__init__(port)
+        self.url = url
+
+
 def wait_for(condition: Callable[[], bool], timeout: float, what: str, period: float = 0.5) -> None:
     deadline = time.monotonic() + timeout
     while not condition():
@@ -152,18 +162,23 @@ class Environment:
         self.address = {unit.name: unit.address for unit in bindings.units}
         self.device = {unit.name: unit.device for unit in bindings.units}
         self.netns = {unit.name: unit.netns for unit in bindings.units}
-        # SSH destination of the units on another device than the main daemon's, None for the others.
-        self.ssh = {unit.name: unit.address if bindings.remote(unit) else None for unit in bindings.units}
+        # Whether a unit is on another device than the main daemon's, reached on its peer listener.
+        self.remote_units = {unit.name: bindings.remote(unit) for unit in bindings.units}
         self.main_units = [unit.name for unit in bindings.units if unit.main]
         self.main = Daemon(bindings.main.port)
+
+    def network_client(self) -> Optional[NetworkClient]:
+        """A new client of the main daemon's network listener; None when the daemon has none."""
+        url = self.bindings.network_url
+        return None if url is None else NetworkClient(url, self.bindings.main.port)
 
     def peer(self, unit: str) -> dict:
         """The main daemon's record of the peer serving ``unit``."""
         return next(peer for peer in self.main.rpc("health")["peers"] if unit in peer["units"])
 
     def remote(self, unit: str) -> bool:
-        """Whether ``unit`` is on another device than the main daemon, behind an SSH forward."""
-        return self.ssh[unit] is not None
+        """Whether ``unit`` is on another device than the main daemon, reached on its peer listener."""
+        return self.remote_units[unit]
 
     def units_on(self, device: str) -> list:
         return [unit for unit in self.units if self.device[unit] == device]

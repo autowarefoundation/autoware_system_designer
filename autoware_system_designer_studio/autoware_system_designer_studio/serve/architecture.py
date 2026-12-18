@@ -19,7 +19,9 @@ Exports carry the E/E architectures their system is declared for, resolved to on
 execution environment. A daemon told its architecture and environment serves the compute units
 bound to that environment on the environment's daemon port. The daemon of the main environment
 has the daemons of the other environments as peers: on their loopback port when both share a
-network namespace, through an SSH forward from the environment's address otherwise.
+network namespace, otherwise at the environment's address, on the peer listener its daemon keeps
+there: over HTTPS with mutual TLS (see peers.PeerTls), or over HTTP with plain peers. The peer
+listener accepts connections from the main environment's address alone.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Optional
 
 from ..exports import SystemExport
-from .peers import PeerSpec
+from .peers import PeerSpec, url_host
 
 ENTITY_SUFFIX = ".ee_architecture"
 
@@ -47,6 +49,10 @@ class EnvironmentBinding:
     port: Optional[int]
     units: tuple[str, ...]
     peers: tuple[PeerSpec, ...]
+    # Address the peer listener takes: the environment's, when the main daemon reaches it from another network namespace.
+    peer_listen: Optional[str] = None
+    # Address the main daemon connects to the peer listener from: the main environment's.
+    main_address: Optional[str] = None
 
     def to_view(self) -> dict[str, Any]:
         return {
@@ -56,6 +62,8 @@ class EnvironmentBinding:
             "port": self.port,
             "compute_units": list(self.units),
             "peers": [{"unit": peer.unit, "url": peer.url, "ssh": peer.ssh} for peer in self.peers],
+            "peer_listen": self.peer_listen,
+            "main_address": self.main_address,
         }
 
 
@@ -111,8 +119,11 @@ def describe(systems: Iterable[SystemExport], architecture: str) -> dict[str, An
     }
 
 
-def resolve(systems: Iterable[SystemExport], architecture: str, environment: str) -> EnvironmentBinding:
-    """Binding of ``environment`` in ``architecture``, over every system declared for it."""
+def resolve(
+    systems: Iterable[SystemExport], architecture: str, environment: str, *, plain_peers: bool = False
+) -> EnvironmentBinding:
+    """Binding of ``environment`` in ``architecture``, over every system declared for it; with ``plain_peers``
+    the peers in other network namespaces are reached over HTTP."""
     name = architecture_name(architecture)
     found = architectures(systems)
     if name not in found:
@@ -123,6 +134,8 @@ def resolve(systems: Iterable[SystemExport], architecture: str, environment: str
     main = False
     units: list[str] = []
     peers: dict[str, PeerSpec] = {}
+    peer_listen: Optional[str] = None
+    main_address: Optional[str] = None
     for record in found[name]:
         environments = _environments(record)
         own = environments.get(environment)
@@ -133,16 +146,36 @@ def resolve(systems: Iterable[SystemExport], architecture: str, environment: str
         if isinstance(own.get("daemon_port"), int):
             port = own["daemon_port"]
         units += [unit for unit in _units(own) if unit not in units]
-        if record.get("main_environment") != environment:
+        served = environments.get(record.get("main_environment"))
+        if served is not None and served is not own and _units(own) and _remote(own, served):
+            peer_listen = _address(name, own)
+            main_address = served.get("address") if isinstance(served.get("address"), str) else None
+        if served is not own:
             continue
         main = True
         for other in environments.values():
             if other is own or not _units(other) or not isinstance(other.get("daemon_port"), int):
                 continue
-            remote = other.get("network_namespace") != own.get("network_namespace")
-            address = other.get("address")
-            if remote and not isinstance(address, str):
-                raise ArchitectureError(f"environment {other['id']!r} of E/E architecture {name!r} has no address")
+            if _remote(other, own):
+                scheme = "http" if plain_peers else "https"
+                url = f"{scheme}://{url_host(_address(name, other))}:{other['daemon_port']}"
+            else:
+                url = f"http://127.0.0.1:{other['daemon_port']}"
             for unit in _units(other):
-                peers[unit] = PeerSpec(unit, f"http://127.0.0.1:{other['daemon_port']}", address if remote else None)
-    return EnvironmentBinding(name, environment, main, port, tuple(units), tuple(peers.values()))
+                peers[unit] = PeerSpec(unit, url)
+    return EnvironmentBinding(
+        name, environment, main, port, tuple(units), tuple(peers.values()), peer_listen, main_address
+    )
+
+
+def _remote(environment: dict[str, Any], other: dict[str, Any]) -> bool:
+    return environment.get("network_namespace") != other.get("network_namespace")
+
+
+def _address(architecture: str, environment: dict[str, Any]) -> str:
+    address = environment.get("address")
+    if not isinstance(address, str):
+        raise ArchitectureError(
+            f"environment {environment['id']!r} of E/E architecture {architecture!r} has no address"
+        )
+    return address

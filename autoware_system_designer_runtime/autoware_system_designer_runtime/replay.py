@@ -405,7 +405,9 @@ def _prepare(json_path: str, options: ReplayOptions) -> _Plan:
         config = ReplayConfig.load(options.config)
         config.driver.update(options.driver)
         payload = load_structure(json_path)
-        payload = bind_deploy_arguments(payload, json_path, deploy=options.deploy, overrides=options.arguments)
+        payload = bind_deploy_arguments(
+            payload, json_path, deploy=options.deploy, overrides=options.arguments, ecu=options.ecu
+        )
         add_external_containers(payload["data"], _external_containers(json_path, options))
         patterns = list(options.scope) + [p for p in config.scope if p not in options.scope]
         scope = select_scope(payload["data"], patterns, ecu=options.ecu)

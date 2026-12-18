@@ -51,7 +51,8 @@
       return;
     }
     const version = health.version ? ` ${health.version}` : "";
-    item("status-source", `Daemon${version} · pid ${health.pid}`);
+    const access = health.access === "monitor" ? " · monitoring only" : "";
+    item("status-source", `Daemon${version} · pid ${health.pid}${access}`);
     item(
       "status-workspace",
       health.workspace ? `Workspace ${health.workspace}` : "No build workspace",

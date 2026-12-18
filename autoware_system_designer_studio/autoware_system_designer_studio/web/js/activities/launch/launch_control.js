@@ -14,11 +14,12 @@
   const METHOD_KEY = "workbench.launchMethod";
   // Launch argument values set per subsystem, as JSON of name -> value.
   const ARGUMENTS_KEY = "workbench.launchArguments";
-  // Launch options by name: the preference holding each.
+  // Launch options by name: the preference holding each, and its value until one is set.
   const OPTION_KEYS = {
     measure: "workbench.launchMeasure",
     respawn: "workbench.launchRespawn",
   };
+  const OPTION_DEFAULTS = { measure: false, respawn: true };
   const METHODS = [
     ["native", "Runtime"],
     ["xml", "XML"],
@@ -85,8 +86,13 @@
     const { unitActions, unitHolder, holderLabel, peerLabel, peerTitle } =
       launch;
     const { argumentOverrides, commandWithArguments } = launch;
-    // Launch arguments a subsystem declares; a system declares none.
-    const declaredArguments = config.subsystem?.arguments || [];
+    // Launch arguments a subsystem declares; of a system, those the shown deploy leaves unbound.
+    const declaredArguments = () =>
+      config.subsystem
+        ? config.subsystem.arguments || []
+        : (config.unboundArguments?.[store.get("deploy")] || []).map(
+            (name) => ({ name, default: null, description: "" }),
+          );
     const argumentsKey = `${ARGUMENTS_KEY}.${config.systemId}`;
     let argumentValues = {};
     try {
@@ -118,7 +124,8 @@
     const offered = () => daemon.offers("launch.start");
 
     function option(name) {
-      return SD.storage.get(OPTION_KEYS[name]) === "true";
+      const value = SD.storage.get(OPTION_KEYS[name]);
+      return value === null ? OPTION_DEFAULTS[name] : value === "true";
     }
 
     function setOption(name, value) {
@@ -126,12 +133,17 @@
     }
 
     const launchArguments = () =>
-      argumentOverrides(declaredArguments, argumentValues);
+      argumentOverrides(declaredArguments(), argumentValues);
     const argumentValue = (name) => launchArguments()[name] || "";
 
     function setArgument(name, value) {
-      argumentValues = { ...launchArguments(), [name]: value.trim() };
-      SD.storage.set(argumentsKey, JSON.stringify(launchArguments()));
+      // Values are kept per name across deploys; each launch takes those its deploy declares.
+      argumentValues = Object.fromEntries(
+        Object.entries({ ...argumentValues, [name]: value.trim() }).filter(
+          ([, text]) => typeof text === "string" && text !== "",
+        ),
+      );
+      SD.storage.set(argumentsKey, JSON.stringify(argumentValues));
       changed();
     }
 

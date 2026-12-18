@@ -51,8 +51,8 @@ from .control_protocol import DEFAULT_POLICY, GUARD_POLICY, POLICIES
 from .debug_level import DEBUG_LEVELS, apply_debug_level
 from .export_tree import manifest_path, read_manifest
 from .rates_record import RATES_FILE
-from .run_log import LAUNCH_LOGS, LOG_BASE, RUN_MANIFEST, write_run_manifest
-from .structure import load_structure
+from .run_log import LAUNCH_LOGS, LOG_BASE, RUN_MANIFEST, write_run_exit, write_run_manifest
+from .structure import is_launched, load_structure
 
 logger = logging.getLogger("autoware_system_designer")
 
@@ -98,14 +98,45 @@ def deploy_arguments(json_path: str, *, deploy: Optional[str], overrides: Mappin
     return _deploy_arguments(read_manifest(Path(json_path)) or {}, deploy, overrides)
 
 
+def _referenced_argument_names(entity: Mapping[str, Any], ecu: Optional[str]) -> set[str]:
+    """Arguments still unbound in *entity* and below, the launched nodes of other compute units left out."""
+    if ecu is not None and is_launched(entity) and entity.get("compute_unit") != ecu:
+        return set()
+    names = unresolved_var_names({key: value for key, value in entity.items() if key != "children"})
+    for child in entity.get("children", []):
+        if isinstance(child, Mapping):
+            names |= _referenced_argument_names(child, ecu)
+    return names
+
+
+def _binding_hint(manifest: Mapping[str, Any], missing: set[str]) -> str:
+    """How to bind *missing*: the deploy variants binding all of them, else ``--arg``."""
+    variants = []
+    for variant in manifest.get("deploy_variants", []):
+        if not isinstance(variant, dict) or not variant.get("name"):
+            continue
+        items = variant.get("arguments", variant.get("variables", []))
+        bound = {item.get("name") for item in items if isinstance(item, dict)}
+        if missing <= bound:
+            variants.append(variant["name"])
+    if variants:
+        return f"--deploy <{'|'.join(variants)}>"
+    return " ".join(f"--arg {name}=VALUE" for name in sorted(missing))
+
+
 def bind_deploy_arguments(
     data: Any,
     json_path: str,
     *,
     deploy: Optional[str],
     overrides: Mapping[str, str],
+    ecu: Optional[str] = None,
 ) -> Any:
-    """Resolve the system arguments a structure leaves as ``$(var ...)``; every one must be bound."""
+    """Resolve the system arguments a structure leaves as ``$(var ...)``.
+
+    Every argument the launched part references must be bound: the whole structure, or one compute unit
+    when *ecu* is given.
+    """
     manifest = read_manifest(Path(json_path))
     if deploy is not None and manifest is None:
         raise RuntimeError(f"--deploy {deploy!r} needs the export manifest {manifest_path(Path(json_path))}, not found")
@@ -113,12 +144,17 @@ def bind_deploy_arguments(
     if arguments:
         logger.info("deploy arguments: %s", ", ".join(f"{k}={v}" for k, v in sorted(arguments.items())))
     resolved = bind_variables(data, arguments)
-    missing = unresolved_var_names(resolved)
+    tree = resolved.get("data") if isinstance(resolved, Mapping) else None
+    if isinstance(tree, Mapping):
+        rest = {key: value for key, value in resolved.items() if key != "data"}
+        missing = unresolved_var_names(rest) | _referenced_argument_names(tree, ecu)
+    else:
+        missing = unresolved_var_names(resolved)
     if missing:
-        variants = [v.get("name") for v in (manifest or {}).get("deploy_variants", []) if isinstance(v, dict)]
-        hint = f"--deploy <{'|'.join(n for n in variants if n)}>" if variants else "--arg NAME=VALUE"
+        scope = f"compute unit {ecu} of " if ecu is not None else ""
         raise RuntimeError(
-            f"Unbound system argument(s) in {json_path}: {', '.join(sorted(missing))}; bind them with {hint}."
+            f"Unbound system argument(s) in {scope}{json_path}: {', '.join(sorted(missing))}; "
+            f"bind them with {_binding_hint(manifest or {}, missing)}."
         )
     return resolved
 
@@ -185,7 +221,7 @@ def launch_from_json(
     debug_level: Optional[str] = None,
 ) -> int:
     data = load_structure(json_path)
-    data = bind_deploy_arguments(data, json_path, deploy=deploy, overrides=arguments or {})
+    data = bind_deploy_arguments(data, json_path, deploy=deploy, overrides=arguments or {}, ecu=ecu)
     bind_launching_side(data["data"], json_path, deploy=deploy, overrides=arguments or {})
 
     # The runtime's own endpoints read the process environment, the members inherit it.
@@ -376,8 +412,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--respawn",
-        action="store_true",
-        help="Restart processes that exit non-cleanly.",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Restart processes that exit non-cleanly (default: on; --no-respawn leaves them exited).",
     )
     parser.add_argument(
         "--respawn-delay",
@@ -523,8 +560,10 @@ def main() -> None:
 
     setup_logging(args.log_level)
 
-    sys.exit(
-        launch_from_json(
+    # A launch that raises ends as 1, the status of an uncaught exception.
+    code = 1
+    try:
+        code = launch_from_json(
             args.json_file,
             ecu=args.compute_unit,
             deploy=args.deploy,
@@ -543,4 +582,13 @@ def main() -> None:
             tracer_flags={"sizes": args.trace_sizes, "ages": args.trace_ages},
             debug_level=args.debug_level,
         )
-    )
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else int(exc.code is not None)
+        raise
+    finally:
+        if args.log_dir:
+            try:
+                write_run_exit(Path(args.log_dir), code)
+            except OSError as exc:
+                logger.warning("cannot record the exit code in %s: %s", args.log_dir, exc)
+    sys.exit(code)

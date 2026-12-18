@@ -30,7 +30,10 @@ standing in for the hardware is derived from it:
 With ASD_HOST_WORKSPACE the workspace is one built on this machine: nothing is built in a container,
 and the containers mount it at its own path and serve from its install tree.
 
-Every daemon is given the architecture and its environment only.
+Every daemon is given the architecture, its environment and a peer certificate of an authority made
+per run, which its peers on other devices know it by. The main daemon in a container also
+serves the network of its device for monitoring; with ASD_STARTUP_SYSTEM every daemon launches its
+own units of that system as it starts.
 """
 
 from __future__ import annotations
@@ -42,6 +45,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -64,16 +68,24 @@ BUILD_PROJECT = "asd-multi-unit-build"
 ROS_DISTRO = os.environ.get("ASD_ROS_DISTRO") or "humble"
 ROS_DOMAIN_ID = os.environ.get("ASD_ROS_DOMAIN_ID") or "1"
 
-# Mounted read-only into every environment: authorized_keys and the key a daemon reaches its peers with.
+# Mounted read-only into every environment: authorized_keys of this machine's client key, the peer
+# certificate authority and the peer certificate of each environment.
 SITE_DIR = STATE_DIR / "site"
 CLIENT_KEY = STATE_DIR / "id_ed25519"
-PEER_KEY = SITE_DIR / "peer_ed25519"
 KNOWN_HOSTS = STATE_DIR / "known_hosts"
+PEER_CA = SITE_DIR / "peer_ca.pem"
+# The key of the peer certificate authority stays on this machine.
+PEER_CA_KEY = STATE_DIR / "peer_ca.key"
+PEER_DIR = SITE_DIR / "peers"
+# Startup launch of every daemon: the system, and the mode and deploy variant when named.
+STARTUP = {
+    name: os.environ[name]
+    for name in ("ASD_STARTUP_SYSTEM", "ASD_STARTUP_MODE", "ASD_STARTUP_DEPLOY")
+    if os.environ.get(name)
+}
 CONTROL_SOCKET = STATE_DIR / "main.sock"
 NATIVE_PID = STATE_DIR / "native.pid"
 NATIVE_LOG = STATE_DIR / "native.log"
-NATIVE_SSH_CONFIG = STATE_DIR / "native_ssh_config"
-NATIVE_KNOWN_HOSTS = STATE_DIR / "native_known_hosts"
 HOST_DEVICE = os.environ.get("ASD_HOST_DEVICE")
 # Traffic of a network the stand-in containers are attached to; sensor networks stay out.
 UNIT_TRAFFIC = {"daemon", "dds"}
@@ -281,6 +293,8 @@ class Architecture:
             if place.main:
                 self.main: Unit = place
             self.units += [replace(place, name=unit) for unit in env["compute_units"]]
+        if self.main.address is not None:
+            self.services[self.main.service]["environment"].update(ASD_LISTEN=self.main.address)
 
     @staticmethod
     def _exported(name: str) -> dict:
@@ -297,7 +311,7 @@ class Architecture:
         port = env["daemon_port"]
         gpus = {"gpus": "all"} if GPU in env["provides"] and PASS_GPUS else {}
         workspace = {}
-        variables = {"ASD_EE_ARCHITECTURE": self.name, "ASD_ENVIRONMENT": env["id"]}
+        variables = {"ASD_EE_ARCHITECTURE": self.name, "ASD_ENVIRONMENT": env["id"], **STARTUP}
         if HOST_WORKSPACE is not None:
             workspace = {"volumes": [f"{HOST_WORKSPACE}:{HOST_WORKSPACE}:ro"]}
             variables["ASD_INSTALL_ROOT"] = str(HOST_WORKSPACE / "install")
@@ -411,12 +425,19 @@ class Architecture:
         return next(unit for unit in self.units if unit.name == name)
 
     def remote(self, unit: Unit) -> bool:
-        """Whether ``unit`` is on another device than the main daemon, behind an SSH forward."""
+        """Whether ``unit`` is on another device than the main daemon, reached on its peer listener."""
         return unit.device != self.main.device
 
     @property
     def url(self) -> str:
         return f"http://127.0.0.1:{self.main.port}/"
+
+    @property
+    def network_url(self) -> Optional[str]:
+        """URL of the main daemon's network listener; None for a main daemon on this machine's network."""
+        if self.main.address is None:
+            return None
+        return f"http://{self.main.address}:{self.main.port}/"
 
 
 def _ssh(unit: Unit, *args: str) -> List[str]:
@@ -435,20 +456,58 @@ def _ssh(unit: Unit, *args: str) -> List[str]:
     ]
 
 
-def _make_site() -> None:
+def peer_cert(environment: str) -> Path:
+    """Peer certificate of an environment, with its key in the same file."""
+    return PEER_DIR / f"{environment.replace('/', '__')}.pem"
+
+
+def _openssl(*args: str) -> None:
+    subprocess.run(["openssl", *args], check=True, capture_output=True)
+
+
+def _make_peer_certs(architecture: Architecture) -> None:
+    """A peer certificate authority of this run, and a certificate of it for every environment, naming the
+    environment's address."""
+    PEER_DIR.mkdir(parents=True, exist_ok=True)
+    ec = ("-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes")
+    _openssl(
+        *("req", "-x509", *ec, "-days", "30", "-subj", "/CN=asd-peer-ca"),
+        *("-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign"),
+        *("-keyout", str(PEER_CA_KEY), "-out", str(PEER_CA)),
+    )
+    with tempfile.TemporaryDirectory() as scratch:
+        for env in architecture.environments:
+            key, request, extensions = (Path(scratch) / name for name in ("key.pem", "request.csr", "ext.cnf"))
+            name = env["id"].replace("/", "__")
+            _openssl("req", "-new", *ec, "-subj", f"/CN={name}", "-keyout", str(key), "-out", str(request))
+            extensions.write_text(
+                f"subjectAltName=IP:{env['address'] or '127.0.0.1'}\nextendedKeyUsage=serverAuth,clientAuth\n"
+            )
+            certificate = Path(scratch) / "cert.pem"
+            _openssl(
+                *("x509", "-req", "-in", str(request), "-CA", str(PEER_CA), "-CAkey", str(PEER_CA_KEY)),
+                *("-CAcreateserial", "-CAserial", str(Path(scratch) / "serial"), "-days", "30"),
+                *("-extfile", str(extensions), "-out", str(certificate)),
+            )
+            peer_cert(env["id"]).touch(mode=0o600)
+            peer_cert(env["id"]).write_text(certificate.read_text() + key.read_text())
+
+
+def _make_site(architecture: Architecture) -> None:
     """Keys of this run.
 
-    The host's client key and the key a daemon reaches its peers with; the containers read the
-    public halves as authorized_keys.
+    The host's client key, whose public half the containers read as authorized_keys, and the peer
+    certificates of the daemons.
     """
     SITE_DIR.mkdir(parents=True, exist_ok=True)
-    for key in (CLIENT_KEY, PEER_KEY):
-        for path in (key, key.with_name(f"{key.name}.pub")):
-            path.unlink(missing_ok=True)
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", key.name, "-f", str(key)], check=True)
+    for path in (CLIENT_KEY, CLIENT_KEY.with_name(f"{CLIENT_KEY.name}.pub")):
+        path.unlink(missing_ok=True)
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", CLIENT_KEY.name, "-f", str(CLIENT_KEY)], check=True
+    )
     KNOWN_HOSTS.unlink(missing_ok=True)
-    public = [key.with_name(f"{key.name}.pub").read_text() for key in (CLIENT_KEY, PEER_KEY)]
-    (SITE_DIR / "authorized_keys").write_text("".join(public))
+    (SITE_DIR / "authorized_keys").write_text(CLIENT_KEY.with_name(f"{CLIENT_KEY.name}.pub").read_text())
+    _make_peer_certs(architecture)
 
 
 def _close_tunnel() -> None:
@@ -507,21 +566,9 @@ def _start_native(architecture: Architecture) -> None:
     root = studio.parents[2]
     argv = [str(studio), "serve", "--install-root", str(root), "--env-script", str(root / "setup.bash")]
     argv += ["--ee-architecture", architecture.name, "--environment", env["id"]]
+    argv += ["--peer-cert", str(peer_cert(env["id"])), "--peer-ca", str(PEER_CA)]
     variables = {"ROS_DOMAIN_ID": ROS_DOMAIN_ID}
-    if architecture.distributed:
-        NATIVE_KNOWN_HOSTS.unlink(missing_ok=True)
-        NATIVE_SSH_CONFIG.write_text(
-            "Host *\n"
-            f"  User {USER}\n"
-            f"  Port {SSHD_PORT}\n"
-            f"  IdentityFile {PEER_KEY}\n"
-            "  IdentitiesOnly yes\n"
-            "  StrictHostKeyChecking accept-new\n"
-            f"  UserKnownHostsFile {NATIVE_KNOWN_HOSTS}\n"
-            "  ConnectTimeout 5\n"
-        )
-        argv += ["--ssh-config", str(NATIVE_SSH_CONFIG)]
-    else:
+    if not architecture.distributed:
         variables["ROS_LOCALHOST_ONLY"] = "1"
     if os.environ.get("ASD_RMW_IMPLEMENTATION"):
         variables["RMW_IMPLEMENTATION"] = os.environ["ASD_RMW_IMPLEMENTATION"]
@@ -547,7 +594,7 @@ def up(name: str) -> int:
     _stop_native()
     build()
     architecture = Architecture(name)
-    _make_site()
+    _make_site(architecture)
     if architecture.services:
         started = architecture.compose("up", "--wait")
         if started.returncode != 0:
@@ -556,6 +603,8 @@ def up(name: str) -> int:
         _start_native(architecture)
     _open_tunnel(architecture)
     print(architecture.url)
+    if architecture.network_url is not None:
+        print(f"{architecture.network_url} (monitoring)")
     return 0
 
 
@@ -597,7 +646,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         ("down", "stop and remove the containers (--volumes drops their volumes)"),
         ("compose", "docker compose on the derived project (config, ps, logs, pause, exec, ...)"),
         ("units", "environment, service, daemon port, address, network namespace and role of each unit"),
-        ("url", "URL of the daemon that serves every unit"),
+        ("url", "URL of the daemon that serves every unit, and of its network listener"),
         ("ssh", "shell in a service with an sshd: ssh ARCHITECTURE SERVICE [CMD...]"),
     ):
         command = commands.add_parser(name, help=summary)
@@ -619,7 +668,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         elif args.command == "units":
             show_units(Architecture(args.architecture))
         elif args.command == "url":
-            print(Architecture(args.architecture).url)
+            shown = Architecture(args.architecture)
+            print("\n".join(url for url in (shown.url, shown.network_url) if url))
         elif args.command == "ssh":
             if not args.args:
                 parser.error("ssh needs a service")

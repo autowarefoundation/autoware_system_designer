@@ -41,7 +41,7 @@ LISTENERS = {
 MIN_RATE_HZ = 5.0  # the inputs arrive at 10 Hz or more
 # Processes a launch of the units leaves behind when it does not end cleanly.
 NODES = "autoware_system_designer_demo_nodes|component_container|robot_state_publisher|domain_bridge"
-# An SSH forward gone silent ends within 15 s and is tried again within 15 s.
+# A peer's event stream silent for three of its 15 s heartbeats is lost, and tried again within 10 s.
 LINK_TIMEOUT_S = 90
 # Fast DDS participants frozen past their discovery lease do not always match their peers again.
 REMATCHES_AFTER_FREEZE = os.environ.get("ASD_RMW_IMPLEMENTATION") == "rmw_cyclonedds_cpp"
@@ -106,10 +106,13 @@ def test_main_daemon_serves_its_units_and_has_the_others_as_peers(environment: E
     assert len(peers) == len({environment.service[unit] for unit in others})
     for peer in peers:
         assert peer["mismatch"] == []
+        assert peer["ssh"] is None and peer["tunnel"] is None
         for unit in peer["units"]:
-            # A unit on another device than the main daemon's is behind an SSH forward from that device.
-            assert peer["ssh"] == environment.ssh[unit]
-            assert (peer["tunnel"] is not None) == environment.remote(unit)
+            # A unit on another device than the main daemon's is reached on its peer listener at the device's address.
+            if environment.remote(unit):
+                assert peer["url"] == f"https://{environment.address[unit]}:{environment.bindings.unit(unit).port}"
+            else:
+                assert peer["url"].startswith("http://127.0.0.1:")
     for unit in environment.units:
         assert main.unit_status(unit) == "available"
 
@@ -247,3 +250,32 @@ def test_past_runs_listed_per_unit(launched: Environment) -> None:
         assert run["run"].startswith(f"{run['compute_unit']}/") == (run["compute_unit"] not in launched.main_units)
         members = main.rpc("launch.run", run=run["run"])["members"]
         assert members and main.rpc("launch.run_tail", run=run["run"], member=members[0]["slug"])["run"]
+
+
+def test_a_client_of_the_network_watches_the_units_it_cannot_launch(launched: Environment) -> None:
+    environment = launched  # every unit shut down by the tests before
+    client = environment.network_client()
+    if client is None:
+        pytest.skip(f"the main daemon of {environment.architecture} is on this machine's network")
+    # A unit of another daemon where there is one: the main daemon passes the request on to its peer.
+    unit = sorted(environment.units, key=lambda unit: unit in environment.main_units)[0]
+    start = {"system": SYSTEM, "compute_unit": unit, "mode": "runtime", "deploy": environment.main.deploy()}
+
+    health = client.rpc("health")
+    assert health["access"] == "monitor" and health["user"] is None
+    assert "launch.start" not in health["methods"] and "build.start" not in health["methods"]
+    assert client.unit_status(unit) == "available"
+    for method, params in (("launch.start", start), ("build.start", {"system": SYSTEM})):
+        with pytest.raises(RpcError) as refused:
+            client.rpc(method, **params)
+        assert refused.value.code == "forbidden"
+
+    environment.main.rpc("launch.start", **start)
+    wait_for(lambda: client.unit_status(unit) == "running", 60, f"{unit} running")
+    wait_for(lambda: client.session(unit)["connected"], 30, f"launch of {unit} connected")
+    with pytest.raises(RpcError) as refused:
+        client.shutdown(unit)
+    assert refused.value.code == "forbidden"
+
+    environment.main.shutdown(unit)
+    wait_for(lambda: client.unit_status(unit) == "available", 30, f"{unit} available again")

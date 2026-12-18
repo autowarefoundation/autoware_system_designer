@@ -70,17 +70,41 @@ def test_main_environment_serves_the_others_as_peers():
     assert list(binding.peers) == [
         # Same network namespace: the peer's loopback port is this daemon's loopback port.
         PeerSpec("sub_ecu_1", "http://127.0.0.1:8782"),
-        # Its own network on the same device, and another device: forwarded from the address.
-        PeerSpec("sub_ecu_2", "http://127.0.0.1:8783", "10.0.1.3"),
-        PeerSpec("sub_ecu_3", "http://127.0.0.1:8784", "10.0.1.2"),
+        # Its own network on the same device, and another device: the peer listener at the address.
+        PeerSpec("sub_ecu_2", "https://10.0.1.3:8783"),
+        PeerSpec("sub_ecu_3", "https://10.0.1.2:8784"),
     ]
     peers.validate_specs(binding.peers)
-    assert binding.to_view()["peers"][1] == {"unit": "sub_ecu_2", "url": "http://127.0.0.1:8783", "ssh": "10.0.1.3"}
+    assert binding.to_view()["peers"][1] == {"unit": "sub_ecu_2", "url": "https://10.0.1.3:8783", "ssh": None}
+    assert binding.peer_listen is None
+
+
+def test_plain_peers_are_reached_over_http_at_their_address():
+    binding = architecture.resolve([_system(RECORD)], "Bench", "ecu_a/main", plain_peers=True)
+    assert [spec.url for spec in binding.peers] == [
+        "http://127.0.0.1:8782",
+        "http://10.0.1.3:8783",
+        "http://10.0.1.2:8784",
+    ]
+    peers.validate_specs(binding.peers, plain=True)
+    with pytest.raises(peers.PeerConfigError, match="plain peers"):
+        peers.validate_specs(binding.peers)
 
 
 def test_other_environment_serves_its_units_alone():
     binding = architecture.resolve([_system(RECORD)], "Bench", "ecu_b/host")
     assert (binding.main, binding.port, binding.units, binding.peers) == (False, 8784, ("sub_ecu_3",), ())
+
+
+def test_an_environment_the_main_daemon_reaches_from_another_namespace_listens_for_it_at_its_address():
+    assert architecture.resolve([_system(RECORD)], "Bench", "ecu_b/host").peer_listen == "10.0.1.2"
+    # The main daemon connects from the main environment's address.
+    assert architecture.resolve([_system(RECORD)], "Bench", "ecu_b/host").main_address == "10.0.1.1"
+    assert architecture.resolve([_system(RECORD)], "Bench", "ecu_a/main").main_address is None
+    assert architecture.resolve([_system(RECORD)], "Bench", "ecu_a/box").peer_listen == "10.0.1.3"
+    # The main daemon's loopback reaches it; an environment without units is no peer.
+    assert architecture.resolve([_system(RECORD)], "Bench", "ecu_a/sub").peer_listen is None
+    assert architecture.resolve([_system(RECORD)], "Bench", "ecu_b/idle").peer_listen is None
 
 
 def test_units_of_every_system_declared_for_the_architecture():
@@ -124,6 +148,8 @@ def test_environment_command_prints_the_binding(tmp_path, capsys):
         "port": 8782,
         "compute_units": ["sub_ecu_1"],
         "peers": [],
+        "peer_listen": None,
+        "main_address": None,
     }
     with pytest.raises(SystemExit, match="no environment"):
         cli.main(["environment", "--install-root", str(install), "--ee-architecture", "Bench", "--environment", "x/y"])
@@ -143,7 +169,7 @@ def test_serve_takes_the_environment_from_flags_or_the_site_file(tmp_path, monke
     # The site file's binding and the flag's destination replace the architecture's, unit by unit.
     assert cli._peer_specs(args, binding.peers, binding.units, binding.port) == [
         PeerSpec("sub_ecu_1", "http://127.0.0.1:8782", "ecu-a-sub"),
-        PeerSpec("sub_ecu_2", "http://127.0.0.1:8783", "10.0.1.3"),
+        PeerSpec("sub_ecu_2", "https://10.0.1.3:8783"),
         PeerSpec("sub_ecu_3", "http://127.0.0.1:9000"),
     ]
 

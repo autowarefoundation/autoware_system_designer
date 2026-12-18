@@ -71,12 +71,13 @@ class Subscriber:
 
 
 class EventHub:
-    """Daemon-wide event sequence and its subscribers, bounded in count."""
+    """Daemon-wide event sequence and its subscribers, bounded in count per kind of subscriber."""
 
     def __init__(self, max_subscribers: int, heartbeat_s: float) -> None:
         self._max_subscribers = max_subscribers
         self._heartbeat_s = heartbeat_s
         self._subscribers: set[Subscriber] = set()
+        self._kinds: dict[Subscriber, str] = {}
         self._seq = 0
 
     @property
@@ -87,15 +88,17 @@ class EventHub:
     def last_seq(self) -> int:
         return self._seq
 
-    def subscribe(self) -> Optional[Subscriber]:
-        if len(self._subscribers) >= self._max_subscribers:
+    def subscribe(self, kind: str = "") -> Optional[Subscriber]:
+        if sum(1 for subscriber in self._subscribers if self._kinds.get(subscriber) == kind) >= self._max_subscribers:
             return None
         subscriber = Subscriber()
         self._subscribers.add(subscriber)
+        self._kinds[subscriber] = kind
         return subscriber
 
     def unsubscribe(self, subscriber: Subscriber) -> None:
         self._subscribers.discard(subscriber)
+        self._kinds.pop(subscriber, None)
 
     def next_event(self, topic: str, data: dict[str, Any]) -> Event:
         self._seq += 1
@@ -107,6 +110,7 @@ class EventHub:
             if not subscriber.offer(event):
                 logger.warning("event subscriber fell %d events behind; dropped", SUBSCRIBER_QUEUE_SIZE)
                 self._subscribers.discard(subscriber)
+                self._kinds.pop(subscriber, None)
                 subscriber.end()
         return event
 
@@ -115,6 +119,7 @@ class EventHub:
         for subscriber in list(self._subscribers):
             subscriber.end()
         self._subscribers.clear()
+        self._kinds.clear()
 
     async def run_heartbeat(self) -> None:
         while True:

@@ -14,12 +14,17 @@
 
 """Launch sessions of the serve daemon, driven over a fake runtime's control socket."""
 
+import asyncio
+import http.client
 import json
 import logging
 import os
 import shutil
+import socket
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -27,6 +32,7 @@ import pytest
 
 from autoware_system_designer_runtime import run_log
 from autoware_system_designer_studio.serve import api, architecture, jobs, launch, runs
+from autoware_system_designer_studio.serve.server import CLIENT_HEADER, ServeDaemon
 
 from .test_serve import PKG, SYSTEM, UNITS, _await_job_output, _install_tree, _Running
 from .test_serve_jobs import _wait_job
@@ -175,6 +181,9 @@ async def main():
 
 
 asyncio.run(main())
+if "--log-dir" in args:
+    with open(os.path.join(args[args.index("--log-dir") + 1], "exit_code"), "w") as f:
+        f.write("0\\n")
 """
 
 
@@ -397,6 +406,7 @@ def test_launch_runs_the_launcher_and_follows_its_control_channel(launching):
         "--arg",
         "x=1",
         "--measure",
+        "--respawn",
         "--log-dir",
         argv[-1],
     ]
@@ -1112,3 +1122,176 @@ def test_launch_warns_of_a_deploy_built_for_another_architecture(tmp_path, run_d
         running.rpc({"method": "launch.shutdown", "params": {"compute_unit": "main_ecu"}})
     finally:
         running.close()
+
+
+# -- supervision across daemons --------------------------------------------------
+
+
+def _member_run(run_dir, path="/demo/member"):
+    """A run directory whose one member runs in a process group of its own, as a launcher leaves it."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / run_log.RUN_MANIFEST).write_text(json.dumps({"members": [path]}))
+    member = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    member_dir = run_dir / run_log.member_dir_name(path)
+    member_dir.mkdir()
+    (member_dir / run_log.MEMBER_PID).write_text(f"{member.pid}\n")
+    return member
+
+
+def _ended(process, timeout=10.0):
+    try:
+        process.wait(timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+        return False
+    return True
+
+
+def test_the_members_an_ended_launcher_left_are_stopped_and_older_processes_kept(tmp_path):
+    member = _member_run(tmp_path / "run")
+    started = launch.process_start(member.pid)
+    try:
+        asyncio.run(launch.stop_members(tmp_path / "run", started + 1))
+        assert member.poll() is None
+        asyncio.run(launch.stop_members(tmp_path / "run", started))
+        assert _ended(member)
+    finally:
+        if member.poll() is None:
+            member.kill()
+
+
+def test_a_daemon_started_again_adopts_the_launch_the_previous_one_left(tmp_path, run_dir):
+    install = _install_tree(tmp_path, compute_units=UNITS)
+    env = _launch_env(_fake_launcher(tmp_path))
+    first = _Running(install, served_units=["main_ecu"], launch_env=env, heartbeat_s=60)
+    status, body = _start(first)
+    assert status == 200, body
+    _wait_session(first, _greeted, "first greeting")
+    pid = first.daemon.launch.active_session("main_ecu").job.pid
+    record = launch.socket_dir() / f"{launch.daemon_key(first.port)}-main_ecu{launch.RECORD_SUFFIX}"
+    assert json.loads(record.read_text())["pid"] == pid
+    first.abandon()
+
+    second = _Running(install, port=first.port, served_units=["main_ecu"], launch_env=env, heartbeat_s=60)
+    try:
+        session = second.daemon.launch.active_session("main_ecu")
+        assert session.job.adopted and session.job.pid == pid and session.launch_id == body["result"]["launch"]
+        _wait_session(second, _greeted, "greeting of the adopted launch")
+        assert any(line.startswith("argv: ") for line in session.job.log.since(0)[1])
+        second.rpc({"method": "launch.shutdown", "params": {"compute_unit": "main_ecu"}})
+        result = _wait_job(second, session.job.id)
+        assert (result["job"]["state"], result["job"]["exit_code"]) == (jobs.STATE_SUCCEEDED, 0)
+        assert not record.exists()
+    finally:
+        second.close()
+        first.discard()
+
+
+def test_a_launch_request_is_served_once_the_launches_of_the_previous_daemon_are_adopted(
+    tmp_path, run_dir, monkeypatch
+):
+    install = _install_tree(tmp_path, compute_units=UNITS)
+    env = _launch_env(_fake_launcher(tmp_path))
+    first = _Running(install, served_units=["main_ecu"], launch_env=env, heartbeat_s=60)
+    status, body = _start(first)
+    assert status == 200, body
+    _wait_session(first, _greeted, "first greeting")
+    pid = first.daemon.launch.active_session("main_ecu").job.pid
+    first.abandon()
+
+    adopting = threading.Event()
+    find_system = ServeDaemon.find_system
+
+    async def slow_find_system(daemon, system_id):
+        if not adopting.is_set():
+            adopting.set()
+            await asyncio.sleep(0.3)
+        return await find_system(daemon, system_id)
+
+    monkeypatch.setattr(ServeDaemon, "find_system", slow_find_system)
+    answers, refused = [], []
+
+    def request():
+        assert adopting.wait(5)
+        params = {"system": f"{PKG}:{SYSTEM}", "compute_unit": "main_ecu"}
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            conn = http.client.HTTPConnection("127.0.0.1", first.port, timeout=5)
+            try:
+                conn.request(
+                    "POST",
+                    "/api/rpc",
+                    json.dumps({"id": 1, "method": "launch.start", "params": params}),
+                    {"Content-Type": "application/json", CLIENT_HEADER: "test"},
+                )
+            except ConnectionRefusedError:
+                refused.append(True)
+                time.sleep(0.01)
+                continue
+            answers.append(json.loads(conn.getresponse().read()))
+            conn.close()
+            return
+
+    client = threading.Thread(target=request)
+    client.start()
+    second = _Running(install, port=first.port, served_units=["main_ecu"], launch_env=env, heartbeat_s=60)
+    try:
+        client.join(10)
+        assert refused and answers and answers[0]["error"]["code"] == api.CONFLICT, answers
+        session = second.daemon.launch.active_session("main_ecu")
+        assert session.job.adopted and session.job.pid == pid
+        assert [job["pid"] for job in second.rpc({"method": "jobs.list"})[1]["result"]["jobs"]] == [pid]
+        second.rpc({"method": "launch.shutdown", "params": {"compute_unit": "main_ecu"}})
+        _wait_job(second, session.job.id)
+    finally:
+        second.close()
+        first.discard()
+
+
+def test_a_daemon_stops_the_members_of_a_launch_that_ended_while_no_daemon_ran(tmp_path, run_dir):
+    install = _install_tree(tmp_path, compute_units=UNITS)
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    member = _member_run(tmp_path / "run")
+    ended_launcher = subprocess.Popen(["true"])
+    ended_launcher.wait()
+    content = json.dumps(
+        {
+            "pid": ended_launcher.pid,
+            "started": launch.process_start(member.pid),
+            "argv": ["launcher"],
+            "params": {"system": f"{PKG}:{SYSTEM}", "mode": "Runtime", "compute_unit": "main_ecu"},
+            "run_dir": str(tmp_path / "run"),
+        }
+    )
+    record = launch.socket_dir() / f"{launch.daemon_key(port)}-main_ecu{launch.RECORD_SUFFIX}"
+    record.write_text(content)
+    # The record of a daemon on the same port in another network namespace.
+    foreign = launch.socket_dir() / f"{port}-0-main_ecu{launch.RECORD_SUFFIX}"
+    foreign.write_text(content)
+    running = _Running(install, port=port, served_units=["main_ecu"], heartbeat_s=60)
+    try:
+        assert _ended(member)
+        assert not record.exists() and not running.daemon.launch.sessions
+        assert foreign.exists()
+    finally:
+        running.close()
+        foreign.unlink(missing_ok=True)
+        if member.poll() is None:
+            member.kill()
+
+
+def test_a_stopping_daemon_stops_its_launches(tmp_path, run_dir):
+    install = _install_tree(tmp_path, compute_units=UNITS)
+    running = _Running(
+        install, served_units=["main_ecu"], launch_env=_launch_env(_fake_launcher(tmp_path)), heartbeat_s=60
+    )
+    status, _ = _start(running, behaviour="nosocket")
+    assert status == 200
+    session = running.daemon.launch.active_session("main_ecu")
+    running.close(timeout=launch.LAUNCH_STOP_S + 5)
+    assert not session.active and session.job.state == jobs.STATE_CANCELLED
+    assert not launch.process_start(session.job.pid)

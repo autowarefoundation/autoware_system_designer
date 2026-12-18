@@ -16,6 +16,7 @@
 
 import asyncio
 import os
+import subprocess
 import sys
 import time
 
@@ -93,6 +94,51 @@ def test_job_captures_merged_output_and_exit_code():
     assert states == [jobs.STATE_RUNNING, jobs.STATE_FAILED]
     logged = [line for topic, data in hub.published if topic == jobs.TOPIC_JOB_LOG for line in data["lines"]]
     assert sorted(logged) == ["err", "out"]
+
+
+def test_a_job_with_a_log_file_writes_its_output_there_and_follows_it(tmp_path):
+    async def scenario():
+        runner = jobs.JobRunner(_Recorder())
+        return await _run(runner, _spec("print('one'); print('two')", log_path=tmp_path / "out.log"))
+
+    job = asyncio.run(scenario())
+    assert (job.state, job.exit_code) == (jobs.STATE_SUCCEEDED, 0)
+    assert job.log.since(0)[1] == ["one", "two"]
+    assert (tmp_path / "out.log").read_text() == "one\ntwo\n"
+
+
+def test_an_adopted_process_is_followed_from_near_the_end_of_its_log_and_signalled_as_a_group(tmp_path):
+    log = tmp_path / "out.log"
+    log.write_bytes(b"x" * (jobs.ADOPTED_LOG_BYTES + 10) + b"\nlast before\n")
+    code = (
+        "import signal, sys, time\n"
+        "signal.signal(signal.SIGINT, lambda *_: sys.exit(0))\n"
+        "print('after', flush=True)\n"
+        "while True:\n"
+        "    time.sleep(0.05)\n"
+    )
+    with open(log, "ab") as output:
+        process = subprocess.Popen(_python(code), stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+
+    async def scenario():
+        runner = jobs.JobRunner(_Recorder())
+        spec = jobs.JobSpec(key="k", kind="test", title="t", argv=[], cwd=tmp_path, log_path=log)
+        job = runner.adopt(spec, process.pid, read_exit=lambda: 7)
+        with pytest.raises(api.ApiError):
+            runner.adopt(spec, process.pid)
+        deadline = time.monotonic() + 10
+        while "after" not in job.log.since(0)[1] and time.monotonic() < deadline:
+            await asyncio.sleep(0.05)
+        runner.cancel(job.id)
+        await asyncio.wait_for(job.done.wait(), 10)
+        return job
+
+    try:
+        job = asyncio.run(scenario())
+    finally:
+        process.wait(10)
+    assert job.log.since(0)[1] == ["last before", "after"]
+    assert (job.state, job.exit_code, job.to_view()["adopted"]) == (jobs.STATE_CANCELLED, 7, True)
 
 
 def test_line_hook_that_changes_the_detail_publishes_the_job():

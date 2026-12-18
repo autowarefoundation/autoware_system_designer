@@ -15,15 +15,23 @@
 """Several daemons in one process, one per compute unit: the main one serves the others' units through them."""
 
 import asyncio
+import http.client
 import json
+import logging
+import shutil
 import socket
+import ssl
+import subprocess
 import threading
 import time
+from contextlib import contextmanager
+from types import SimpleNamespace
 
 import pytest
 
 from autoware_system_designer_studio import cli
-from autoware_system_designer_studio.serve import api, jobs, launch, peers, runs
+from autoware_system_designer_studio.serve import api, jobs, launch, peers, runs, server
+from autoware_system_designer_studio.serve.http import CLIENT_HEADER
 from autoware_system_designer_studio.serve.server import ServeDaemon
 
 from .test_serve import PKG, SYSTEM, UNITS, _await_job_output, _install_tree, _Running
@@ -106,6 +114,9 @@ def quick_reconnects(monkeypatch):
 class _Units:
     """A main daemon serving ``main_ecu`` and a peer serving ``sub_ecu``, over one install tree."""
 
+    # Whether the main daemon reaches the peer: construction waits for the link.
+    connects = True
+
     def __init__(self, tmp_path, *, sub_heartbeat_s=60):
         self.install = _install_tree(tmp_path, compute_units=UNITS)
         structures = self.install / PKG / "share" / PKG / "exports" / SYSTEM / "system_structure"
@@ -120,9 +131,16 @@ class _Units:
             launch_env=self.env,
             heartbeat_s=60,
             log_root=tmp_path / "logs_main",
-            peer_specs=[peers.PeerSpec("sub_ecu", self.sub.url)],
+            **self.main_options(),
         )
-        self.wait_peer(peers.PEER_CONNECTED)
+        try:
+            self.wait_peer(peers.PEER_CONNECTED if self.connects else peers.PEER_UNREACHABLE)
+        except BaseException:
+            self.close()
+            raise
+
+    def main_options(self):
+        return {"peer_specs": [peers.PeerSpec("sub_ecu", self.sub.url)]}
 
     def start_sub(self, port=0, **kwargs):
         options = {"served_units": ["sub_ecu"], "launch_env": self.env, "heartbeat_s": self.sub_heartbeat_s}
@@ -155,10 +173,11 @@ def units(tmp_path, run_dir):  # noqa: F811 - the fixture of the same name
 def test_a_peer_binding_names_a_unit_and_an_http_address():
     assert peers.parse_peer("sub_ecu=http://127.0.0.1:8782/") == peers.PeerSpec("sub_ecu", "http://127.0.0.1:8782")
     assert peers.parse_peer("sub_ecu=http://[::1]:8782").url == "http://[::1]:8782"
+    assert peers.parse_peer("sub_ecu=https://192.0.2.21:8784").url == "https://192.0.2.21:8784"
     for text in (
         "sub_ecu",
         "=http://127.0.0.1:1",
-        "sub_ecu=https://127.0.0.1:1",
+        "sub_ecu=ftp://127.0.0.1:1",
         "sub_ecu=http://127.0.0.1",
         "sub_ecu=http://127.0.0.1:1/api",
         "sub_ecu=http://user@127.0.0.1:1",
@@ -206,12 +225,20 @@ def test_a_unit_is_local_or_bound_to_a_peer_not_both(tmp_path, capsys):
 def test_a_peer_answers_on_this_loopback_at_another_port(tmp_path, capsys):
     with pytest.raises(peers.PeerConfigError, match="127.0.0.1"):
         peers.validate_specs([peers.PeerSpec("a", "http://10.0.0.2:8782")])
+    # A peer on another device answers on its peer listener, directly.
+    peers.validate_specs([peers.PeerSpec("a", "https://10.0.0.2:8782")])
+    with pytest.raises(peers.PeerConfigError, match="directly"):
+        peers.validate_specs([peers.PeerSpec("a", "https://10.0.0.2:8782", "ecu-a")])
     with pytest.raises(SystemExit):
         cli._parse_args(["serve", "--port", "8781", "--peer", "a=http://localhost:8781"])
     assert "own port 8781" in capsys.readouterr().err
     with pytest.raises(peers.PeerConfigError, match="own port"):
         ServeDaemon(tmp_path, port=8781, peer_specs=[peers.PeerSpec("a", "http://127.0.0.1:8781", "ecu-a")])
     peers.validate_specs([peers.PeerSpec("a", "http://127.0.0.1:8782")], port=8781)
+    # Plain peers: a peer on another device answers HTTP on its peer listener, directly.
+    peers.validate_specs([peers.PeerSpec("a", "http://10.0.0.2:8781")], port=8781, plain=True)
+    with pytest.raises(peers.PeerConfigError, match="directly"):
+        peers.validate_specs([peers.PeerSpec("a", "http://10.0.0.2:8782", "ecu-a")], plain=True)
 
 
 def test_units_naming_one_address_share_a_link(tmp_path):
@@ -718,3 +745,382 @@ def test_tunnel_reads_the_ssh_configuration_it_is_given(tmp_path):
     assert argv[1:3] == ["-F", str(config)]
     assert argv[-2:] == ["--", "sub-ecu"]
     assert "-F" not in peers.PeerTunnel("http://127.0.0.1:8783", "sub-ecu", None).argv()
+
+
+# -- peer listener ----------------------------------------------------------------
+
+# A second loopback address stands in for the address of another device, a third for one its certificate does not name.
+PEER_ADDRESS = "127.0.0.2"
+OTHER_ADDRESS = "127.0.0.3"
+
+
+def _openssl(*args, cwd):
+    subprocess.run(["openssl", *args], check=True, capture_output=True, cwd=cwd)
+
+
+def _authority(directory, name):
+    _openssl(
+        *("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1"),
+        *("-subj", f"/CN={name}", "-keyout", f"{name}.key", "-out", f"{name}.pem"),
+        *("-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign"),
+        cwd=directory,
+    )
+    return directory / f"{name}.pem"
+
+
+def _issued(directory, authority, name, address):
+    """Certificate of a daemon named ``name`` at ``address``, signed by ``authority``; its key beside it."""
+    (directory / f"{name}.ext").write_text(
+        f"subjectAltName=IP:{address}\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+        "extendedKeyUsage=serverAuth,clientAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n"
+    )
+    _openssl(
+        *("req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"),
+        *("-subj", f"/CN={name}", "-keyout", f"{name}.key", "-out", f"{name}.csr"),
+        cwd=directory,
+    )
+    _openssl(
+        *("x509", "-req", "-in", f"{name}.csr", "-CA", authority.name, "-CAkey", authority.with_suffix(".key").name),
+        *("-CAcreateserial", "-days", "1", "-extfile", f"{name}.ext", "-out", f"{name}.pem"),
+        cwd=directory,
+    )
+    return directory / f"{name}.pem", directory / f"{name}.key"
+
+
+@pytest.fixture(scope="module")
+def identities(tmp_path_factory):
+    """Peer certificates of one authority, for the main daemon and a peer at PEER_ADDRESS, and a stranger's of another."""
+    if shutil.which("openssl") is None:
+        pytest.skip("openssl is not installed")
+    directory = tmp_path_factory.mktemp("peer_tls")
+    authority = _authority(directory, "peer-ca")
+    other = _authority(directory, "other-ca")
+    return SimpleNamespace(
+        authority=authority,
+        main=_issued(directory, authority, "main", "127.0.0.1"),
+        sub=_issued(directory, authority, "sub", PEER_ADDRESS),
+        stranger=_issued(directory, other, "stranger", "127.0.0.1"),
+    )
+
+
+def _peer_tls(identities, name):
+    cert, key = getattr(identities, name)
+    return peers.PeerTls.load(cert, key, identities.authority)
+
+
+class _RemoteUnits(_Units):
+    """The main daemon reaching the peer at its peer listener on ``address``, with mutual TLS."""
+
+    def __init__(self, tmp_path, identities, *, address=PEER_ADDRESS, main_tls=True):
+        self.identities = identities
+        self.address = address
+        self.main_tls = main_tls
+        self.connects = main_tls and address == PEER_ADDRESS
+        super().__init__(tmp_path)
+
+    def start_sub(self, port=0, **kwargs):
+        tls = _peer_tls(self.identities, "sub")
+        options = {"peer_listen": [(self.address, 0)], "peer_tls": tls, "peer_clients": ["127.0.0.1"]}
+        return super().start_sub(port, **options, **kwargs)
+
+    @property
+    def sub_url(self):
+        _, port = self.sub.daemon.peer_listen_addresses[0]
+        return f"https://{self.address}:{port}"
+
+    def main_options(self):
+        tls = _peer_tls(self.identities, "main") if self.main_tls else None
+        return {"peer_specs": [peers.PeerSpec("sub_ecu", self.sub_url)], "peer_tls": tls}
+
+
+def test_a_peer_on_another_device_is_reached_at_its_peer_listener(tmp_path, run_dir, identities):  # noqa: F811
+    units = _RemoteUnits(tmp_path, identities)
+    try:
+        assert units.main.peer()["url"] == units.sub_url and units.main.peer()["ssh"] is None
+        # The peer answers with the methods of the peer access, which is all the link compares.
+        assert units.main.peer()["mismatch"] == []
+        session = units.launch_sub()
+        assert session["compute_unit"] == "sub_ecu"
+        _until(lambda: units.main.call("launch.status")["sessions"], "relayed session")
+        units.main.call("launch.shutdown", compute_unit="sub_ecu")
+        _until(
+            lambda: all(view["state"] == "exited" for view in units.sub.call("launch.status")["sessions"]),
+            "peer launch ended",
+        )
+        health = units.sub.call("health")
+        assert health["peer_listeners"] == [f"{PEER_ADDRESS}:{units.sub.daemon.peer_listen_addresses[0][1]}"]
+    finally:
+        units.close()
+
+
+def test_a_main_daemon_without_a_peer_certificate_leaves_a_peer_listener_unreachable(
+    tmp_path, run_dir, identities  # noqa: F811
+):
+    units = _RemoteUnits(tmp_path, identities, main_tls=False)
+    try:
+        assert "needs a peer certificate" in units.main.peer()["error"]
+    finally:
+        units.close()
+
+
+def test_a_peer_whose_certificate_names_another_address_is_refused(tmp_path, run_dir, identities):  # noqa: F811
+    units = _RemoteUnits(tmp_path, identities, address=OTHER_ADDRESS)
+    try:
+        assert "certificate" in units.main.peer()["error"].lower()
+    finally:
+        units.close()
+
+
+def _listener_call(port, context, method, params=None, source="127.0.0.1"):
+    """Answer of a peer listener at PEER_ADDRESS to a request made with ``context`` from ``source``; None when the TLS
+    handshake fails."""
+    conn = http.client.HTTPSConnection(PEER_ADDRESS, port, timeout=5, context=context, source_address=(source, 0))
+    body = json.dumps({"id": 1, "method": method, "params": params or {}})
+    headers = {"Content-Type": "application/json", CLIENT_HEADER: "test"}
+    try:
+        conn.request("POST", "/api/rpc", body=body, headers=headers)
+        response = conn.getresponse()
+        return response.status, json.loads(response.read())
+    except (ssl.SSLError, ConnectionError):
+        return None
+    finally:
+        conn.close()
+
+
+def _client_context(identities, name=None):
+    context = ssl.create_default_context(cafile=str(identities.authority))
+    if name is not None:
+        context.load_cert_chain(*getattr(identities, name))
+    return context
+
+
+def test_a_peer_listener_serves_the_main_daemon_what_it_passes_on(tmp_path, run_dir, identities):  # noqa: F811
+    install = _install_tree(tmp_path, compute_units=UNITS)
+    sub = _Daemon(
+        install,
+        served_units=["sub_ecu"],
+        heartbeat_s=60,
+        peer_listen=[(PEER_ADDRESS, 0)],
+        peer_tls=_peer_tls(identities, "sub"),
+        peer_clients=["127.0.0.1"],
+    )
+    try:
+        _, port = sub.daemon.peer_listen_addresses[0]
+        status, body = _listener_call(port, _client_context(identities, "main"), "health")
+        assert status == 200 and body["result"]["access"] == "peer" and body["result"]["user"] == "main"
+        assert "launch.start" in body["result"]["methods"] and "jobs.cancel" in body["result"]["methods"]
+        assert set(body["result"]["methods"]) <= server.PEER_METHODS
+        for method in ("build.start", "settings.set", "fs.list", "rviz.start"):
+            status, body = _listener_call(port, _client_context(identities, "main"), method)
+            assert status == 403, method
+        # No certificate, or one of another authority: no TLS session at all.
+        assert _listener_call(port, _client_context(identities), "health") is None
+        assert _listener_call(port, _client_context(identities, "stranger"), "health") is None
+        # Another daemon of the authority, at the main daemon's address or its own: refused, a monitoring method included.
+        for source in ("127.0.0.1", PEER_ADDRESS):
+            status, body = _listener_call(port, _client_context(identities, "sub"), "health", source=source)
+            assert status == 403 and "main daemon" in body["error"]["message"], source
+        # The main daemon's certificate from another address.
+        status, body = _listener_call(port, _client_context(identities, "main"), "health", source=OTHER_ADDRESS)
+        assert status == 403 and "main daemon" in body["error"]["message"]
+    finally:
+        sub.close()
+
+
+def test_a_peer_listener_needs_the_peer_certificate(tmp_path, identities, capsys):
+    with pytest.raises(ValueError, match="peer certificate"):
+        ServeDaemon(tmp_path, port=0, peer_listen=[(PEER_ADDRESS, 0)])
+    with pytest.raises(ValueError, match="address of the main daemon"):
+        ServeDaemon(tmp_path, port=0, peer_listen=[(PEER_ADDRESS, 0)], peer_tls=_peer_tls(identities, "sub"))
+    for argv in (
+        ["--peer-listen", PEER_ADDRESS],
+        ["--peer-cert", str(identities.sub[0])],
+        ["--peer-key", str(identities.sub[1])],
+    ):
+        with pytest.raises(SystemExit):
+            cli._parse_args(["serve", *argv])
+    args = cli._parse_args(["serve", "--peer-cert", str(identities.sub[0]), "--peer-ca", str(identities.authority)])
+    assert args.peer_listen == []
+
+
+@contextmanager
+def _logged(caplog, name):
+    """Capture the records of one logger while the block runs."""
+    # Module loggers do not propagate under ROS launch logging; the capture handler sits on the logger itself.
+    logger = logging.getLogger(name)
+    logger.addHandler(caplog.handler)
+    try:
+        yield
+    finally:
+        logger.removeHandler(caplog.handler)
+
+
+def test_the_environment_gives_the_peer_listener_of_a_daemon_with_a_peer_certificate(identities, caplog):
+    binding = SimpleNamespace(peer_listen="192.0.2.21", main_address="192.0.2.11")
+    args = cli._parse_args(["serve"])
+    tls = _peer_tls(identities, "sub")
+    main = cli._peer_clients(args, binding)
+    assert main == ["192.0.2.11"]
+    assert cli._peer_listen(args, binding, tls, main) == [("192.0.2.21", None)]
+    assert cli._peer_listen(args, SimpleNamespace(peer_listen=None), tls, main) == []
+    with _logged(caplog, cli.logger.name):
+        assert cli._peer_listen(args, binding, None, main) == []
+        assert cli._peer_listen(args, binding, tls, []) == []
+    assert "no peer listener on 192.0.2.21" in caplog.text
+    assert "it needs the main daemon's address" in caplog.text
+    args = cli._parse_args(
+        ["serve", "--peer-listen", PEER_ADDRESS, "--peer-cert", str(identities.sub[0])]
+        + ["--peer-ca", str(identities.authority), "--peer-main", "192.0.2.12"]
+    )
+    assert cli._peer_clients(args, binding) == ["192.0.2.12"]
+    assert cli._peer_listen(args, binding, tls, ["192.0.2.12"]) == [(PEER_ADDRESS, None)]
+
+
+def test_on_one_network_the_peer_listener_keeps_its_address_and_a_network_listener_takes_another_port(
+    tmp_path, identities, caplog
+):
+    install = _install_tree(tmp_path, compute_units=UNITS)
+    tls = _peer_tls(identities, "sub")
+    with _logged(caplog, server.logger.name):
+        clashing = _Daemon(
+            install,
+            served_units=["sub_ecu"],
+            heartbeat_s=60,
+            listen=[(PEER_ADDRESS, None)],
+            peer_listen=[(PEER_ADDRESS, None)],
+            peer_tls=tls,
+            peer_clients=["127.0.0.1"],
+        )
+    try:
+        assert clashing.daemon.peer_listen_addresses == [(PEER_ADDRESS, clashing.port)]
+        assert clashing.daemon.listen_addresses == []
+        assert f"no network listener on {PEER_ADDRESS}:{clashing.port}" in caplog.text
+    finally:
+        clashing.close()
+    apart = _Daemon(
+        install,
+        served_units=["sub_ecu"],
+        heartbeat_s=60,
+        listen=[(PEER_ADDRESS, 0)],
+        peer_listen=[(PEER_ADDRESS, None)],
+        peer_tls=tls,
+        peer_clients=["127.0.0.1"],
+    )
+    try:
+        assert apart.daemon.peer_listen_addresses == [(PEER_ADDRESS, apart.port)]
+        ((address, port),) = apart.daemon.listen_addresses
+        assert address == PEER_ADDRESS and port != apart.port
+    finally:
+        apart.close()
+
+
+# -- plain peers ----------------------------------------------------------------
+
+
+class _PlainUnits(_Units):
+    """The main daemon, connecting from 127.0.0.1, reaching the peer at its plain peer listener on PEER_ADDRESS."""
+
+    def __init__(self, tmp_path, *, main_address="127.0.0.1"):
+        self.main_address = main_address
+        self.connects = main_address == "127.0.0.1"
+        super().__init__(tmp_path)
+
+    def start_sub(self, port=0, **kwargs):
+        options = {"peer_listen": [(PEER_ADDRESS, 0)], "peer_plain": True, "peer_clients": [self.main_address]}
+        return super().start_sub(port, **options, **kwargs)
+
+    @property
+    def sub_url(self):
+        _, port = self.sub.daemon.peer_listen_addresses[0]
+        return f"http://{PEER_ADDRESS}:{port}"
+
+    def main_options(self):
+        return {"peer_specs": [peers.PeerSpec("sub_ecu", self.sub_url)], "peer_plain": True}
+
+
+def test_a_plain_peer_on_another_device_is_reached_at_its_peer_listener(tmp_path, run_dir):  # noqa: F811
+    units = _PlainUnits(tmp_path)
+    try:
+        assert units.main.peer()["url"] == units.sub_url and units.main.peer()["mismatch"] == []
+        session = units.launch_sub()
+        assert session["compute_unit"] == "sub_ecu"
+        _until(lambda: units.main.call("launch.status")["sessions"], "relayed session")
+        units.main.call("launch.shutdown", compute_unit="sub_ecu")
+        _until(
+            lambda: all(view["state"] == "exited" for view in units.sub.call("launch.status")["sessions"]),
+            "peer launch ended",
+        )
+    finally:
+        units.close()
+
+
+def test_a_plain_peer_listener_refuses_the_main_daemon_at_another_address(tmp_path, run_dir):  # noqa: F811
+    units = _PlainUnits(tmp_path, main_address=OTHER_ADDRESS)
+    try:
+        assert "the peer listener serves the main daemon" in units.main.peer()["error"]
+    finally:
+        units.close()
+
+
+def _plain_call(port, method, source="127.0.0.1"):
+    conn = http.client.HTTPConnection(PEER_ADDRESS, port, timeout=5, source_address=(source, 0))
+    body = json.dumps({"id": 1, "method": method, "params": {}})
+    try:
+        conn.request("POST", "/api/rpc", body=body, headers={"Content-Type": "application/json", CLIENT_HEADER: "test"})
+        response = conn.getresponse()
+        return response.status, json.loads(response.read())
+    finally:
+        conn.close()
+
+
+def test_a_plain_peer_listener_serves_its_network_what_a_main_daemon_passes_on(tmp_path):
+    install = _install_tree(tmp_path, compute_units=UNITS)
+    sub = _Daemon(
+        install,
+        served_units=["sub_ecu"],
+        heartbeat_s=60,
+        peer_listen=[(PEER_ADDRESS, 0)],
+        peer_plain=True,
+        peer_clients=["127.0.0.1"],
+    )
+    try:
+        _, port = sub.daemon.peer_listen_addresses[0]
+        status, body = _plain_call(port, "health")
+        assert status == 200 and body["result"]["access"] == "peer" and body["result"]["user"] is None
+        assert "launch.start" in body["result"]["methods"]
+        assert set(body["result"]["methods"]) <= server.PEER_METHODS
+        for method in ("build.start", "settings.set", "fs.list", "rviz.start"):
+            assert _plain_call(port, method)[0] == 403, method
+        # Any other address of the network, a monitoring method included.
+        status, body = _plain_call(port, "health", source=OTHER_ADDRESS)
+        assert status == 403 and "main daemon" in body["error"]["message"]
+    finally:
+        sub.close()
+
+
+def test_plain_peers_take_no_peer_certificate(tmp_path, identities, caplog):
+    with pytest.raises(ValueError, match="plain peers"):
+        ServeDaemon(tmp_path, port=0, peer_plain=True, peer_tls=_peer_tls(identities, "sub"))
+    with pytest.raises(ValueError, match="address of the main daemon"):
+        ServeDaemon(tmp_path, port=0, peer_listen=[(PEER_ADDRESS, 0)], peer_plain=True)
+    with pytest.raises(SystemExit):
+        cli._parse_args(["serve", "--peer-main", "192.0.2.11"])
+    with pytest.raises(SystemExit):
+        cli._parse_args(
+            ["serve", "--peer-plain", "--peer-cert", str(identities.sub[0]), "--peer-ca", str(identities.authority)]
+        )
+    args = cli._parse_args(["serve", "--peer-plain", "--peer-listen", PEER_ADDRESS])
+    assert args.peer_listen == [(PEER_ADDRESS, None)]
+    args = cli._parse_args(["serve", "--peer-plain", "--peer", "sub_ecu=http://192.0.2.21:8782"])
+    assert args.peer_specs == [peers.PeerSpec("sub_ecu", "http://192.0.2.21:8782")]
+    # The main daemon's address: --peer-main's, else the main environment's; without one, no peer listener.
+    binding = SimpleNamespace(peer_listen="192.0.2.21", main_address="192.0.2.11")
+    args = cli._parse_args(["serve", "--peer-plain"])
+    assert cli._peer_clients(args, binding) == ["192.0.2.11"]
+    assert cli._peer_listen(args, binding, None, ["192.0.2.11"]) == [("192.0.2.21", None)]
+    args = cli._parse_args(["serve", "--peer-plain", "--peer-main", "192.0.2.12"])
+    assert cli._peer_clients(args, binding) == ["192.0.2.12"]
+    with _logged(caplog, cli.logger.name):
+        args = cli._parse_args(["serve", "--peer-plain"])
+        assert cli._peer_listen(args, SimpleNamespace(peer_listen="192.0.2.21", main_address=None), None, []) == []
+    assert "it needs the main daemon's address" in caplog.text

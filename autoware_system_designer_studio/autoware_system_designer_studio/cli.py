@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import ipaddress
 import json
 import logging
 import re
@@ -28,7 +29,7 @@ from typing import Mapping, Optional, Sequence
 
 from .exports import discover_systems, resolve_install_root
 from .pack import PackError, pack
-from .serve import architecture, peers
+from .serve import architecture, peers, startup
 from .serve.build import resolve_workspace
 from .serve.launch import LaunchEnvError, capture_env
 from .serve.server import BIND_HOST, HEARTBEAT_INTERVAL_S, ServeDaemon
@@ -45,6 +46,33 @@ def _unit_name(value: str) -> str:
     if not _UNIT_NAME.match(value):
         raise argparse.ArgumentTypeError(f"invalid compute unit name {value!r} (expected {_UNIT_NAME.pattern})")
     return value
+
+
+def _ip_address(value: str) -> str:
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid address {value!r}") from None
+
+
+def _listen(value: str) -> tuple[str, Optional[int]]:
+    """(address, port) of a --listen ADDRESS[:PORT]; the port is None when left to the daemon's."""
+    host, port = value, None
+    if value.startswith("["):
+        host, _, rest = value[1:].partition("]")
+        port = rest[1:] if rest.startswith(":") else None
+    elif value.count(":") == 1:
+        host, _, port = value.partition(":")
+    try:
+        address = ipaddress.ip_address(host)
+        number = None if port is None else int(port)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid listen address {value!r} (expected ADDRESS[:PORT])") from None
+    if address.is_unspecified:
+        raise argparse.ArgumentTypeError("a network listener needs the address of one interface")
+    if number is not None and not 0 <= number <= 65535:
+        raise argparse.ArgumentTypeError("the port must be within 0..65535")
+    return str(address), number
 
 
 def _add_common(parser: argparse.ArgumentParser) -> None:
@@ -93,8 +121,10 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
         action="append",
         default=[],
         metavar="UNIT=URL",
-        help="daemon serving another compute unit, as <unit>=http://127.0.0.1:<port> (repeatable; "
-        "replaces the site file's binding of the unit)",
+        help="daemon serving another compute unit, as <unit>=http://127.0.0.1:<port>, or "
+        "<unit>=https://<address>:<port> for the peer listener of a daemon on another device "
+        "(<unit>=http://<address>:<port> with --peer-plain) "
+        "(repeatable; replaces the site file's binding of the unit)",
     )
     serve.add_argument(
         "--peer-ssh",
@@ -102,7 +132,7 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
         action="append",
         default=[],
         metavar="UNIT=DESTINATION",
-        help="SSH destination the unit's peer is forwarded from, for a peer on another device (repeatable)",
+        help="SSH destination the unit's peer on 127.0.0.1 is forwarded from (repeatable)",
     )
     serve.add_argument(
         "--ssh-config",
@@ -112,8 +142,72 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     serve.add_argument(
         "--site-file",
         type=Path,
-        help="YAML file naming 'ee_architecture' and 'environment' of this daemon and binding compute units to "
-        f"peer daemons under 'peers' (default: ${peers.SITE_FILE_ENV})",
+        help="YAML file naming 'ee_architecture' and 'environment' of this daemon, binding compute units to "
+        f"peer daemons under 'peers' and naming its startup launch under 'startup' (default: ${peers.SITE_FILE_ENV})",
+    )
+    serve.add_argument(
+        "--listen",
+        action="append",
+        default=[],
+        type=_listen,
+        metavar="ADDRESS[:PORT]",
+        help="address of this device the studio is also served on, for monitoring by the units of its network "
+        "(repeatable; default port: the daemon's)",
+    )
+    serve.add_argument(
+        "--peer-listen",
+        action="append",
+        default=[],
+        type=_listen,
+        metavar="ADDRESS[:PORT]",
+        help="address of this device the main daemon reaches this one at, served to the main daemon's address "
+        "(see --peer-main) with a certificate of --peer-ca naming it, or over HTTP with --peer-plain (repeatable; "
+        "default port: the daemon's; default: the environment's address when the main daemon is in another "
+        "network namespace)",
+    )
+    serve.add_argument(
+        "--peer-cert",
+        type=Path,
+        help="certificate chain of this daemon towards its peers, on its peer listeners and its links to them",
+    )
+    serve.add_argument("--peer-key", type=Path, help="private key of --peer-cert (default: held by the same file)")
+    serve.add_argument(
+        "--peer-ca", type=Path, help="certificate authority whose certificates identify the daemons to each other"
+    )
+    serve.add_argument(
+        "--peer-plain",
+        action="store_true",
+        help="daemons on other devices reach each other over HTTP on their peer listeners, with no certificate",
+    )
+    serve.add_argument(
+        "--peer-main",
+        action="append",
+        default=[],
+        type=_ip_address,
+        metavar="ADDRESS",
+        help="address the main daemon connects to the peer listeners from, the only client they accept "
+        "(repeatable; default: the main environment's address)",
+    )
+    serve.add_argument(
+        "--startup-system",
+        metavar="PACKAGE:SYSTEM",
+        help="system launched on this daemon's compute units once it serves (default: the site file's startup launch)",
+    )
+    serve.add_argument("--startup-mode", metavar="MODE", help="mode of the startup launch (default: the system's)")
+    serve.add_argument("--startup-deploy", metavar="VARIANT", help="deploy variant of the startup launch")
+    serve.add_argument(
+        "--startup-arg",
+        dest="startup_args",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="system argument of the startup launch (repeatable)",
+    )
+    serve.add_argument(
+        "--startup-respawn",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="restart the processes of the startup launch that exit non-cleanly (default: the site file's, else on)",
     )
     serve.add_argument(
         "--env-script",
@@ -170,6 +264,9 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     )
     _add_common(environment)
     _add_environment(environment)
+    environment.add_argument(
+        "--peer-plain", action="store_true", help="peers in other network namespaces are reached over HTTP"
+    )
 
     args = parser.parse_args(argv)
     if args.command == "serve" and (args.ee_architecture is None) != (args.environment is None):
@@ -185,6 +282,16 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
             serve.error(f"--ssh-config {args.ssh_config} is not a file")
         if args.heartbeat_interval <= 0:
             serve.error("--heartbeat-interval must be positive")
+        if args.peer_key is not None and args.peer_cert is None:
+            serve.error("--peer-key goes with --peer-cert")
+        if (args.peer_cert is None) != (args.peer_ca is None):
+            serve.error("--peer-cert and --peer-ca go together")
+        if args.peer_plain and args.peer_cert is not None:
+            serve.error("--peer-plain takes no --peer-cert or --peer-ca")
+        if args.peer_main and args.peer_cert is None and not args.peer_plain:
+            serve.error("--peer-main needs --peer-cert and --peer-ca, or --peer-plain")
+        if args.peer_listen and args.peer_cert is None and not args.peer_plain:
+            serve.error("--peer-listen needs --peer-cert and --peer-ca, or --peer-plain")
         try:
             site_file = peers.site_file_path(args.site_file)
             args.site_peers = [] if site_file is None else peers.load_site_file(site_file)
@@ -197,9 +304,28 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
             # With an architecture the bindings are complete once the exports are read.
             if args.ee_architecture is None:
                 args.peer_specs = _peer_specs(args, (), args.compute_units or (), _port(args, None))
-        except peers.PeerConfigError as exc:
+            args.startup_spec = _startup_spec(args, site_file)
+        except (peers.PeerConfigError, startup.StartupConfigError) as exc:
             serve.error(str(exc))
     return args
+
+
+def _startup_spec(args: argparse.Namespace, site_file: Optional[Path]) -> Optional[startup.StartupSpec]:
+    """Startup launch of the daemon: the site file's, with the --startup-* flags over it."""
+    site = None
+    if site_file is not None:
+        try:
+            site = startup.parse_block(peers.read_site_file(site_file).get(startup.SITE_STARTUP_KEY))
+        except startup.StartupConfigError as exc:
+            raise startup.StartupConfigError(f"site file {site_file}: {startup.SITE_STARTUP_KEY}: {exc}") from exc
+    return startup.with_flags(
+        site,
+        system=args.startup_system,
+        mode=args.startup_mode,
+        deploy=args.startup_deploy,
+        args=[startup.parse_arg(text) for text in args.startup_args],
+        respawn=args.startup_respawn,
+    )
 
 
 def _port(args: argparse.Namespace, binding: Optional[architecture.EnvironmentBinding]) -> int:
@@ -216,7 +342,7 @@ def _peer_specs(
     derived = [spec for spec in derived if spec.unit not in local_units]
     specs = peers.merge_specs(derived, args.site_peers, args.flag_peers)
     specs = peers.with_ssh(specs, args.flag_peer_ssh)
-    peers.validate_specs(specs, local_units, port)
+    peers.validate_specs(specs, local_units, port, plain=args.peer_plain)
     return specs
 
 
@@ -239,7 +365,7 @@ def _environment_binding(args: argparse.Namespace, install_root: Path) -> Option
     if args.ee_architecture is None:
         return None
     systems, _ = discover_systems(install_root)
-    return architecture.resolve(systems, args.ee_architecture, args.environment)
+    return architecture.resolve(systems, args.ee_architecture, args.environment, plain_peers=args.peer_plain)
 
 
 async def _serve(daemon: ServeDaemon) -> None:
@@ -304,13 +430,58 @@ def _run_serve(args: argparse.Namespace) -> None:
     except LaunchEnvError as exc:
         sys.exit(str(exc))
     try:
-        daemon = _daemon(args, install_root, launch_env, binding, port, served_units, peer_specs)
+        peer_tls = None if args.peer_cert is None else peers.PeerTls.load(args.peer_cert, args.peer_key, args.peer_ca)
+    except peers.PeerConfigError as exc:
+        sys.exit(str(exc))
+    peer_clients = _peer_clients(args, binding)
+    peer_listen = _peer_listen(args, binding, peer_tls, peer_clients)
+    if peer_tls is None:
+        direct = sorted({spec.url for spec in peer_specs if spec.url.startswith("https://")})
+        if direct:
+            logger.warning(f"peer(s) at {', '.join(direct)} stay unreachable: they need --peer-cert and --peer-ca")
+    try:
+        daemon = _daemon(
+            args, install_root, launch_env, binding, port, served_units, peer_specs, peer_listen, peer_tls, peer_clients
+        )
     except ValueError as exc:
         sys.exit(f"studio settings: {exc}")
     try:
         asyncio.run(_serve(daemon))
     except OSError as exc:
         sys.exit(f"cannot serve on {BIND_HOST}:{port}: {exc}")
+
+
+def _peer_clients(args: argparse.Namespace, binding: Optional[architecture.EnvironmentBinding]) -> list[str]:
+    """Addresses a peer listener accepts: --peer-main's, else the main environment's."""
+    if args.peer_main:
+        return list(args.peer_main)
+    return [] if binding is None or binding.main_address is None else [binding.main_address]
+
+
+def _peer_listen(
+    args: argparse.Namespace,
+    binding: Optional[architecture.EnvironmentBinding],
+    peer_tls: Optional[peers.PeerTls],
+    peer_clients: Sequence[str] = (),
+) -> list[tuple[str, Optional[int]]]:
+    """Peer listeners of the daemon: --peer-listen's, else the one its environment takes; a daemon without a peer
+    certificate or plain peers, or without the main daemon's address, keeps none."""
+    listeners = list(args.peer_listen)
+    if not listeners and binding is not None and binding.peer_listen is not None:
+        listeners = [(binding.peer_listen, None)]
+    if not listeners:
+        return []
+    where = ", ".join(address for address, _ in listeners)
+    if peer_tls is None and not args.peer_plain:
+        logger.warning(
+            f"no peer listener on {where}: it needs --peer-cert and --peer-ca, or --peer-plain, "
+            "so the main daemon cannot reach this one"
+        )
+        return []
+    if not peer_clients:
+        logger.warning(f"no peer listener on {where}: it needs the main daemon's address (--peer-main)")
+        return []
+    return listeners
 
 
 def _run_environment(args: argparse.Namespace) -> None:
@@ -334,6 +505,9 @@ def _daemon(
     port: int,
     served_units: Optional[Sequence[str]],
     peer_specs: Sequence[peers.PeerSpec],
+    peer_listen: Sequence[tuple[str, Optional[int]]] = (),
+    peer_tls: Optional[peers.PeerTls] = None,
+    peer_clients: Sequence[str] = (),
 ) -> ServeDaemon:
     return ServeDaemon(
         install_root,
@@ -350,6 +524,12 @@ def _daemon(
         env_script=args.env_script,
         rviz_config=args.rviz_config,
         peer_specs=peer_specs,
+        startup_spec=args.startup_spec,
+        listen=args.listen,
+        peer_listen=peer_listen,
+        peer_tls=peer_tls,
+        peer_plain=args.peer_plain,
+        peer_clients=peer_clients,
         heartbeat_s=args.heartbeat_interval,
     )
 

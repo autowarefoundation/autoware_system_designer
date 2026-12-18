@@ -26,6 +26,16 @@ Compute units bound to a peer daemon (see peers) are served through it: requests
 or a job or run id of it (``<unit>/<id>``), are forwarded, lists are merged with the peers' and the
 peers' events are relayed, so a client talks to this daemon alone.
 
+A network listener serves the same routes on an address of the device, to the units of its network:
+the methods of MONITOR_METHODS, which watch the launches and change nothing. Launching, building,
+replaying and the daemon's settings stay on the loopback listener, which a user reaches over SSH.
+
+A peer listener serves the same routes on the address the main daemon reaches this one at, to the
+main daemon alone: to connections from its address, which with mutual TLS also hold a certificate of
+the peer certificate authority naming that address (see peers.PeerTls), and with plain peers come over
+HTTP. It grants the methods of PEER_METHODS, which the main daemon passes on for the compute units of
+this daemon.
+
 Access rules: the listener is bound to 127.0.0.1; every request must name this listener in Host
 (DNS rebinding); API requests flagged cross-site by the browser are refused; POST requires
 ``Content-Type: application/json`` and the ``X-System-Designer-Client`` header, which a cross-origin
@@ -35,12 +45,15 @@ page cannot send without a preflight this daemon never grants.
 from __future__ import annotations
 
 import asyncio
+import functools
 import html
+import ipaddress
 import json
 import logging
 import mimetypes
 import os
 import time
+from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
@@ -64,6 +77,7 @@ from . import (
     replay,
     runs,
     sources,
+    startup,
     storage,
 )
 from .events import TOPIC_DAEMON, TOPIC_SYSTEMS_CHANGED
@@ -95,6 +109,76 @@ INDEX_PATH = "/"
 # Queries of the systems index naming the address that served nothing, and marking a running build.
 MISSING_QUERY = "missing"
 BUILDING_QUERY = "building"
+
+# What a caller is granted: every method on the loopback listener, the monitoring ones on a network
+# listener and the peer ones on a peer listener.
+ACCESS_CONTROL = "control"
+ACCESS_PEER = peers.PEER_ACCESS
+ACCESS_MONITOR = "monitor"
+# Methods that read the daemon's state or follow a launch's output, rates and resource use.
+MONITOR_METHODS = frozenset(
+    {
+        "health",
+        "systems.list",
+        "systems.sources",
+        "jobs.list",
+        "jobs.get",
+        "launch.status",
+        "launch.follow",
+        "launch.unfollow",
+        "launch.runs",
+        "launch.run",
+        "launch.run_tail",
+        "launch.run_rates",
+        "measure.status",
+        "monitor.follow",
+        "monitor.unfollow",
+        "monitor.sample",
+        "resources.follow",
+        "resources.unfollow",
+        "resources.sample",
+    }
+)
+
+# Methods of a peer daemon: the monitoring ones, and those that launch, stop and measure the compute units
+# the main daemon passes on for this daemon, their jobs and runs, with any launch policy. A peer listener
+# grants them to the main daemon alone.
+PEER_METHODS = MONITOR_METHODS | {
+    "jobs.cancel",
+    "launch.start",
+    "launch.stop",
+    "launch.restart",
+    "launch.kill",
+    "launch.shutdown",
+    "launch.forget",
+    "measure.start",
+    "measure.stop",
+    "monitor.options",
+}
+
+# Kinds of listener a connection comes in on.
+LISTENER_LOOPBACK = "loopback"
+LISTENER_NETWORK = "network"
+LISTENER_PEER = "peer"
+
+# Seconds between the tries of a network listener whose address is not there.
+LISTEN_RETRY_S = 5.0
+
+
+@dataclass(frozen=True)
+class Caller:
+    """Who a request comes from: the listener it reached and its access there; a peer daemon is named
+    by the subject of its certificate."""
+
+    access: str = ACCESS_CONTROL
+    hosts: frozenset[str] = frozenset()
+    scheme: str = "http"
+    network: bool = False
+    client: str = ""
+    user: Optional[str] = None
+    # IP addresses the client certificate names.
+    certified: frozenset[str] = frozenset()
+
 
 MAX_CONNECTIONS = 64
 MAX_EVENT_SUBSCRIBERS = 16
@@ -165,6 +249,39 @@ def _is_page(site_path: str) -> bool:
     return site_path.endswith(".html")
 
 
+def _endpoint(address: str, port: int) -> tuple[str, int]:
+    """(address, port) of a listener, the address in its one written form."""
+    try:
+        return str(ipaddress.ip_address(address)), port
+    except ValueError:
+        return address, port
+
+
+def _client_address(address: str) -> str:
+    """``address`` in one spelling: an IPv4 address mapped into IPv6 as IPv4, without an IPv6 zone."""
+    try:
+        parsed = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return address
+    mapped = getattr(parsed, "ipv4_mapped", None)
+    return str(mapped or parsed)
+
+
+def _certificate_subject(certificate: Optional[dict[str, Any]]) -> Optional[str]:
+    """Common name of a verified client certificate, as ``ssl`` decodes it."""
+    for rdn in (certificate or {}).get("subject", ()):
+        for key, value in rdn:
+            if key == "commonName":
+                return value
+    return None
+
+
+def _certificate_addresses(certificate: Optional[dict[str, Any]]) -> frozenset[str]:
+    """IP addresses in the subjectAltName of a verified client certificate, each in one spelling."""
+    entries = (certificate or {}).get("subjectAltName", ())
+    return frozenset(_client_address(value.strip()) for key, value in entries if key == "IP Address")
+
+
 def _error_response(error: api.ApiError, request_id: Any = None, *, with_id: bool = False) -> Response:
     body = api.error_body(error, request_id) if with_id else api.error_body(error)
     headers = [("Allow", "GET, HEAD, POST")] if error.code == api.METHOD_NOT_ALLOWED else []
@@ -177,6 +294,13 @@ class ServeDaemon:
     ``environment`` is the daemon's place in an E/E architecture, None when it was given none.
     ``workspace`` is the colcon workspace builds run in, None when this daemon does not build.
     ``launch_env`` is the environment launch jobs run in (this process's when None; see launch.capture_env).
+    ``startup_spec`` is the launch started on the local units once the daemon serves (see startup).
+    ``listen`` lists the (address, port) of the network listeners, a port None being the daemon's: each
+    serves the pages, the event stream and MONITOR_METHODS to the clients of its network.
+    ``peer_listen`` lists those of the peer listeners, serving PEER_METHODS to the main daemon: connections
+    from the addresses of ``peer_clients``, which hold a certificate of the authority of ``peer_tls`` naming
+    the address, or come over HTTP with ``peer_plain``. ``peer_tls`` also identifies this daemon to its own
+    peers.
     ``log_root``, ``config_root`` and ``record_root`` override the roots of the settings file at
     ``settings_path`` (see storage.Storage).
     ``restart_required`` turns true once a build rebuilt this package inside the served install tree:
@@ -201,6 +325,12 @@ class ServeDaemon:
         env_script: Optional[Path] = None,
         rviz_config: Optional[Path] = None,
         peer_specs: Iterable[peers.PeerSpec] = (),
+        startup_spec: Optional[startup.StartupSpec] = None,
+        listen: Iterable[tuple[str, Optional[int]]] = (),
+        peer_listen: Iterable[tuple[str, Optional[int]]] = (),
+        peer_tls: Optional[peers.PeerTls] = None,
+        peer_plain: bool = False,
+        peer_clients: Iterable[str] = (),
         heartbeat_s: float = HEARTBEAT_INTERVAL_S,
         max_connections: int = MAX_CONNECTIONS,
         max_event_subscribers: int = MAX_EVENT_SUBSCRIBERS,
@@ -221,7 +351,15 @@ class ServeDaemon:
         self.hub = events.EventHub(max_event_subscribers, heartbeat_s)
         self.jobs = jobs.JobRunner(self.hub)
         self.peers = peers.PeerRegistry(
-            peer_specs, self.hub, self._describe, self.jobs, self.served_units or (), port, ssh_config
+            peer_specs,
+            self.hub,
+            self._describe,
+            self.jobs,
+            self.served_units or (),
+            port,
+            ssh_config,
+            peer_tls,
+            plain=peer_plain,
         )
         self.methods = api.MethodRegistry()
         self.methods.register("health", self._health, get_path="health")
@@ -273,10 +411,34 @@ class ServeDaemon:
             storage=self.storage,
         )
         self.records = record_watch.RecordWatcher(self.hub, self.storage.records)
+        self.startup = (
+            None
+            if startup_spec is None
+            else startup.StartupLaunch(startup_spec, self._startup_target, self._launch_start, self._running_launch)
+        )
+        self._startup_task: Optional[asyncio.Task] = None
+        self._listen_task: Optional[asyncio.Task] = None
         self._server: Optional[asyncio.AbstractServer] = None
+        self._peer_listen = list(peer_listen)
+        if peer_plain and peer_tls is not None:
+            raise ValueError("plain peers take no peer certificate")
+        if self._peer_listen and peer_tls is None and not peer_plain:
+            raise ValueError("a peer listener needs the peer certificate of this daemon, or plain peers")
+        # Addresses of the main daemon, the one client of a peer listener.
+        self._peer_clients = frozenset(_client_address(address) for address in peer_clients)
+        if self._peer_listen and not self._peer_clients:
+            raise ValueError("a peer listener needs the address of the main daemon")
+        self._refused_peer_clients: set[tuple[str, Optional[str]]] = set()
+        self._listen = list(listen)
+        self._peer_tls = peer_tls
+        self._listen_servers: list[asyncio.AbstractServer] = []
+        # (address, port) each network listener, and each peer listener, is bound to.
+        self.listen_addresses: list[tuple[str, int]] = []
+        self.peer_listen_addresses: list[tuple[str, int]] = []
         self._heartbeat: Optional[asyncio.Task] = None
         self._record_watch: Optional[asyncio.Task] = None
-        self._connections: set[asyncio.Task] = set()
+        # Open connections by the kind of listener they came in on, each kind within its own limit.
+        self._connections: dict[str, set[asyncio.Task]] = {}
         self._started_at = time.time()
         self.port = 0
 
@@ -285,36 +447,127 @@ class ServeDaemon:
     async def start(self) -> int:
         # The reader limit bounds the request head.
         self._server = await asyncio.start_server(
-            self._on_connection, BIND_HOST, self._requested_port, limit=MAX_HEADER_BYTES
+            self._on_connection, BIND_HOST, self._requested_port, limit=MAX_HEADER_BYTES, start_serving=False
         )
         self.port = self._server.sockets[0].getsockname()[1]
+        # The launches of a previous daemon are adopted before any listener serves a request.
+        self.launch.key = launch.daemon_key(self.port)
+        await self.launch.adopt(self.find_system)
+        await self._server.start_serving()
+        network = [(address, self.port if port is None else port) for address, port in self._listen]
+        peer = [(address, self.port if port is None else port) for address, port in self._peer_listen]
+        # A network listener at a peer listener's address and port is left out: the peer listener carries the
+        # control of this daemon's units by the main daemon.
+        taken = {_endpoint(*target) for target in peer}
+        for address, port in network:
+            if _endpoint(address, port) in taken:
+                logger.error(
+                    "no network listener on %s:%s: it is the peer listener's; give --listen another port", address, port
+                )
+        waiting = [
+            *((LISTENER_NETWORK, *target) for target in network if _endpoint(*target) not in taken),
+            *((LISTENER_PEER, *target) for target in peer),
+        ]
+        waiting = await self._bind_listeners(waiting, warn=True)
+        if waiting:
+            self._listen_task = asyncio.ensure_future(self._retry_listeners(waiting))
         self._heartbeat = asyncio.ensure_future(self.hub.run_heartbeat())
         self._record_watch = asyncio.ensure_future(self.records.run())
         self.peers.start()
         self._started_at = time.time()
+        if self.startup is not None:
+            self._startup_task = asyncio.ensure_future(self.startup.run())
         return self.port
 
+    async def _bind_listeners(self, targets: list[tuple[str, str, int]], *, warn: bool) -> list[tuple[str, str, int]]:
+        """Binds the (kind, address, port) listeners of ``targets``; returns the ones whose address the
+        device does not hold."""
+        waiting = []
+        for target in targets:
+            kind, address, port = target
+            peer = kind == LISTENER_PEER
+            try:
+                server = await asyncio.start_server(
+                    functools.partial(self._on_connection, listener=kind),
+                    address,
+                    port,
+                    limit=MAX_HEADER_BYTES,
+                    ssl=self._peer_tls.server if peer and self._peer_tls is not None else None,
+                )
+            except OSError as exc:
+                if warn:
+                    logger.warning("%s listener %s:%s is not up, trying again: %s", kind, address, port, exc)
+                waiting.append(target)
+                continue
+            self._listen_servers.append(server)
+            bound = self.peer_listen_addresses if peer else self.listen_addresses
+            bound.append(server.sockets[0].getsockname()[:2])
+            logger.info("serving %s on %s:%s", "the peers" if peer else "the network", *bound[-1])
+        return waiting
+
+    async def _retry_listeners(self, waiting: list[tuple[str, str, int]]) -> None:
+        while waiting:
+            await asyncio.sleep(LISTEN_RETRY_S)
+            waiting = await self._bind_listeners(waiting, warn=False)
+
     async def stop(self) -> None:
-        if self._server is not None:
-            self._server.close()
-        for task in (self._heartbeat, self._record_watch):
+        for server in (self._server, *self._listen_servers):
+            if server is not None:
+                server.close()
+        for task in (self._heartbeat, self._record_watch, self._startup_task, self._listen_task):
             if task is not None:
                 task.cancel()
         await self.peers.stop()
+        await self.launch.stop_all()
         await self.jobs.shutdown()
         await self.launch.close()
         self.hub.close()
-        if self._connections:
-            _, pending = await asyncio.wait(set(self._connections), timeout=SHUTDOWN_GRACE_S)
+        open_connections = set().union(*self._connections.values())
+        if open_connections:
+            _, pending = await asyncio.wait(open_connections, timeout=SHUTDOWN_GRACE_S)
             for task in pending:
                 task.cancel()
         # From Python 3.12 on, wait_closed waits for the open connections.
-        if self._server is not None:
-            await self._server.wait_closed()
+        for server in (self._server, *self._listen_servers):
+            if server is not None:
+                await server.wait_closed()
 
     @property
     def allowed_hosts(self) -> frozenset[str]:
         return frozenset(f"{name}:{self.port}" for name in LOOPBACK_HOST_NAMES)
+
+    def _caller(self, writer: asyncio.StreamWriter, request: Request, listener: str) -> Caller:
+        """Caller of a request; a network or peer listener is named by its own address alone."""
+        if listener == LISTENER_LOOPBACK:
+            return Caller(hosts=self.allowed_hosts)
+        address, port = writer.get_extra_info("sockname")[:2]
+        host = f"{peers.url_host(address)}:{port}"
+        peer = writer.get_extra_info("peername")
+        if listener == LISTENER_PEER:
+            certificate = writer.get_extra_info("peercert")
+            return Caller(
+                access=ACCESS_PEER,
+                hosts=frozenset({host}),
+                scheme="http" if self._peer_tls is None else "https",
+                network=True,
+                client=str(peer[0]) if peer else "",
+                user=_certificate_subject(certificate),
+                certified=_certificate_addresses(certificate),
+            )
+        return Caller(
+            access=ACCESS_MONITOR,
+            hosts=frozenset({host}),
+            network=True,
+            client=str(peer[0]) if peer else "",
+        )
+
+    def _granted(self, caller: Caller) -> frozenset[str]:
+        """Methods the caller may call."""
+        if caller.access == ACCESS_CONTROL:
+            return frozenset(self.methods.names())
+        if caller.access == ACCESS_PEER:
+            return PEER_METHODS
+        return MONITOR_METHODS
 
     # -- peers -------------------------------------------------------------
 
@@ -346,10 +599,17 @@ class ServeDaemon:
         return routed
 
     async def _describe(self) -> dict[str, Any]:
-        """What a peer is compared with: this daemon's version, methods and exported systems."""
+        """What a peer is compared with: this daemon's version, methods, those of the peer access, and exported
+        systems."""
         systems, _ = await asyncio.to_thread(exports.discover_systems, self.install_root)
         views = await asyncio.to_thread(lambda: [system.to_view(self.served_units, {}) for system in systems])
-        return {"version": _package_version(), "methods": self.methods.names(), "systems": views}
+        methods = self.methods.names()
+        return {
+            "version": _package_version(),
+            "methods": methods,
+            "peer_methods": sorted(PEER_METHODS.intersection(methods)),
+            "systems": views,
+        }
 
     def _mode_conflict(self, system_id: str, mode: str) -> None:
         """Refuses a launch while another system or another mode of the system starts, or while a peer's
@@ -402,6 +662,9 @@ class ServeDaemon:
             "heartbeat_s": self.heartbeat_s,
             "peers": self.peers.views(),
             "launch": self.launch.info(),
+            "startup": None if self.startup is None else self.startup.to_view(),
+            "listeners": [f"{address}:{port}" for address, port in self.listen_addresses],
+            "peer_listeners": [f"{address}:{port}" for address, port in self.peer_listen_addresses],
             "event_subscribers": self.hub.subscriber_count,
             "methods": self.methods.names(),
         }
@@ -521,6 +784,23 @@ class ServeDaemon:
         view = system.to_view(self.served_units, {})
         return next((u["status"] for u in view["compute_units"] if u["name"] == compute_unit), None)
 
+    async def _startup_target(self, system_id: str) -> tuple[list[str], Optional[str]]:
+        """Compute units of the system this daemon launches itself, in declared order, and its default mode."""
+        system = await self.find_system(system_id)
+        units = [
+            unit["name"]
+            for unit in system.to_view(self.served_units, {})["compute_units"]
+            if unit["status"] == exports.UNIT_AVAILABLE and self.peers.link_of(unit["name"]) is None
+        ]
+        default_mode = system.manifest.get("default_mode")
+        return units, default_mode if isinstance(default_mode, str) else None
+
+    def _running_launch(self, compute_unit: str) -> Optional[dict[str, Any]]:
+        """View of the unit's running launch; None while none runs."""
+        running = [session for session in self.launch.sessions.values() if session.active]
+        session = next((s for s in running if s.compute_unit == compute_unit), None)
+        return None if session is None else session.to_view()
+
     async def _launch_start(self, params: dict[str, Any]) -> dict[str, Any]:
         system = await self.find_system(api.str_param(params, "system", required=True))
         compute_unit = api.str_param(params, "compute_unit", required=True)
@@ -595,7 +875,7 @@ class ServeDaemon:
             args=launch.parse_args_param(params.get("args")),
             policy=policy,
             measure=api.bool_param(params, "measure"),
-            respawn=api.bool_param(params, "respawn"),
+            respawn=api.bool_param(params, "respawn", True),
             launch_id=params["launch"],
             debug_level=debug_level,
         )
@@ -729,16 +1009,19 @@ class ServeDaemon:
 
     # -- connection handling -----------------------------------------------
 
-    async def _on_connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def _on_connection(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, listener: str = LISTENER_LOOPBACK
+    ) -> None:
         task = asyncio.current_task()
-        self._connections.add(task)
+        connections = self._connections.setdefault(listener, set())
+        connections.add(task)
         try:
-            if len(self._connections) > self._max_connections:
+            if len(connections) > self._max_connections:
                 await write_response(
                     writer, _error_response(api.ApiError(api.UNAVAILABLE, "too many open connections"))
                 )
                 return
-            await self._serve_one(reader, writer)
+            await self._serve_one(reader, writer, listener)
         except (ConnectionError, asyncio.TimeoutError, asyncio.IncompleteReadError):
             pass
         except asyncio.CancelledError:
@@ -746,10 +1029,10 @@ class ServeDaemon:
         except Exception:  # noqa: BLE001 - one connection must not take the daemon down
             logger.exception("unhandled error while serving a connection")
         finally:
-            self._connections.discard(task)
+            connections.discard(task)
             writer.close()
 
-    async def _serve_one(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def _serve_one(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, listener: str) -> None:
         try:
             request = await read_request(reader)
         except HttpError as exc:
@@ -757,41 +1040,63 @@ class ServeDaemon:
             await write_response(writer, Response.json(exc.status, api.error_body(error)))
             return
         logger.debug("%s %s", request.method, request.path)
+        caller = self._caller(writer, request, listener)
         try:
-            self._check_host(request)
+            if listener == LISTENER_PEER and not self._peer_client_allowed(caller):
+                raise api.ApiError(api.FORBIDDEN, "the peer listener serves the main daemon")
+            self._check_host(request, caller)
             if request.path == EVENTS_PATH and request.method == "GET":
-                self._check_api_fetch(request)
-                await self._stream_events(reader, writer)
+                self._check_api_fetch(request, caller)
+                await self._stream_events(reader, writer, listener)
                 return
-            response = await self._route(request)
+            response = await self._route(request, caller)
         except api.ApiError as exc:
             response = _error_response(exc)
         await write_response(writer, response, head_only=request.method == "HEAD")
 
-    def _check_host(self, request: Request) -> None:
-        if request.header("host") not in self.allowed_hosts:
+    def _peer_client_allowed(self, caller: Caller) -> bool:
+        """Whether a request to a peer listener comes from the main daemon: from its address, with mutual TLS
+        under a certificate naming that address; a refused client is logged once."""
+        client = _client_address(caller.client)
+        if client in self._peer_clients and (self._peer_tls is None or client in caller.certified):
+            return True
+        refused = (client, caller.user)
+        if refused not in self._refused_peer_clients:
+            self._refused_peer_clients.add(refused)
+            logger.warning(
+                "peer listener refused %s%s: it accepts the main daemon at %s",
+                client,
+                "" if caller.user is None else f" ({caller.user})",
+                sorted(self._peer_clients),
+            )
+        return False
+
+    @staticmethod
+    def _check_host(request: Request, caller: Caller) -> None:
+        if request.header("host") not in caller.hosts:
             raise api.ApiError(api.FORBIDDEN, "Host header does not name this daemon")
 
-    def _check_api_fetch(self, request: Request) -> None:
+    @staticmethod
+    def _check_api_fetch(request: Request, caller: Caller) -> None:
         if request.header("sec-fetch-site") in ("cross-site", "same-site"):
             raise api.ApiError(api.FORBIDDEN, "cross-site API requests are refused")
         origin = request.header("origin")
-        if origin and origin not in {f"http://{host}" for host in self.allowed_hosts}:
+        if origin and origin not in {f"{caller.scheme}://{host}" for host in caller.hosts}:
             raise api.ApiError(api.FORBIDDEN, f"origin {origin!r} is not allowed")
 
-    async def _route(self, request: Request) -> Response:
+    async def _route(self, request: Request, caller: Caller) -> Response:
         if request.path.startswith(API_PREFIX):
-            self._check_api_fetch(request)
+            self._check_api_fetch(request, caller)
             if request.path == RPC_PATH:
                 if request.method != "POST":
                     raise api.ApiError(api.METHOD_NOT_ALLOWED, f"{RPC_PATH} accepts POST")
-                return await self._rpc(request)
+                return await self._rpc(request, caller)
             name = self.methods.method_for_get(request.path[len(API_PREFIX) :])
             if name is None:
                 raise api.ApiError(api.NOT_FOUND, f"no API endpoint at {request.path}")
             if request.method not in ("GET", "HEAD"):
                 raise api.ApiError(api.METHOD_NOT_ALLOWED, f"{request.path} accepts GET")
-            return Response.json(HTTPStatus.OK, api.ok_body(await self._call(name, {})))
+            return Response.json(HTTPStatus.OK, api.ok_body(await self._call(name, {}, caller)))
 
         if request.method not in ("GET", "HEAD"):
             raise api.ApiError(api.METHOD_NOT_ALLOWED, "static files accept GET")
@@ -860,7 +1165,7 @@ class ServeDaemon:
         body = await asyncio.to_thread(path.read_bytes)
         return Response(HTTPStatus.OK, [("Content-Type", _content_type(path)), ("Cache-Control", "no-cache")], body)
 
-    async def _rpc(self, request: Request) -> Response:
+    async def _rpc(self, request: Request, caller: Caller) -> Response:
         media_type = request.header("content-type").split(";", 1)[0].strip().lower()
         if media_type != "application/json":
             raise api.ApiError(api.UNSUPPORTED_MEDIA_TYPE, "requests must be application/json")
@@ -869,22 +1174,38 @@ class ServeDaemon:
         request_id: api.RequestId = None
         try:
             request_id, method, params = api.parse_rpc(request.body)
-            result = await self._call(method, params)
+            result = await self._call(method, params, caller)
         except api.ApiError as exc:
             return _error_response(exc, request_id, with_id=True)
         return Response.json(HTTPStatus.OK, api.ok_body(result, request_id))
 
-    async def _call(self, name: str, params: dict[str, Any]) -> Any:
+    async def _call(self, name: str, params: dict[str, Any], caller: Caller = Caller()) -> Any:
+        """Result of a method for ``caller``; health names its access, its peer and the methods it is granted."""
+        granted = self._granted(caller)
+        if caller.network and name in self.methods.names() and name not in granted:
+            raise api.ApiError(api.FORBIDDEN, f"{name} needs the loopback listener")
+        if caller.access == ACCESS_PEER and name not in MONITOR_METHODS:
+            logger.info("%s from %s calls %s", caller.user or "peer", caller.client, name)
         try:
-            return await self.methods.call(name, params)
+            result = await self.methods.call(name, params)
+            if name == "health":
+                result = {
+                    **result,
+                    "access": caller.access,
+                    "user": caller.user,
+                    "methods": sorted(granted.intersection(result["methods"])),
+                }
+            return result
         except api.ApiError:
             raise
         except Exception as exc:  # noqa: BLE001 - reported to the caller as an internal error
             logger.exception("API method %s failed", name)
             raise api.ApiError(api.INTERNAL, f"{name} failed: {exc}") from exc
 
-    async def _stream_events(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        subscriber = self.hub.subscribe()
+    async def _stream_events(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, listener: str = LISTENER_LOOPBACK
+    ) -> None:
+        subscriber = self.hub.subscribe(listener)
         if subscriber is None:
             await write_response(writer, _error_response(api.ApiError(api.UNAVAILABLE, "too many event streams")))
             return
