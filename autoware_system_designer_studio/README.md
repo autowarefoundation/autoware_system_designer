@@ -252,6 +252,7 @@ autoware-system-designer-studio serve \
     --peer-cert daemon.pem \       # certificate (and key) identifying this daemon to its peers
     --peer-ca peer_ca.pem \        # authority whose certificates identify the daemons to each other
     --peer-listen 192.0.2.21 \     # address the main daemon reaches this one at (default: the environment's)
+    --peer-plain \                 # peers on other devices over plain HTTP, in place of --peer-cert/--peer-ca, see Peers
     --peer-ssh sub_ecu=sub-ecu \   # SSH destination a peer on 127.0.0.1 is forwarded from
     --ssh-config ~/asd/ssh_config \  # SSH configuration of those forwards (default: the user's)
     --site-file bench.site.yaml \  # architecture, environment, peer bindings and startup launch of a site (default: $AUTOWARE_SYSTEM_DESIGNER_SITE_FILE)
@@ -646,7 +647,7 @@ being the daemon's unless one is given. What a client may call depends on the li
 | Access    | Who                                   | Methods                                                              |
 | --------- | ------------------------------------- | -------------------------------------------------------------------- |
 | `monitor` | every client of a network listener    | the monitoring methods below                                         |
-| `peer`    | a daemon on a [peer listener](#peers) | those, the operating methods below, `jobs.cancel` and any policy     |
+| `peer`    | a client of a [peer listener](#peers) | those, the operating methods below, `jobs.cancel` and any policy     |
 | `control` | a client of the loopback listener     | every method: also builds, replays, RViz, settings and file browsing |
 
 Monitoring methods read the daemon or follow a launch: `health`, `systems.list`,
@@ -720,6 +721,7 @@ autoware-system-designer-studio serve --ee-architecture TypeAlphaBridge --enviro
 | `daemon_port`         | listens on its environment's port                                                                |
 | `main_environment`    | in that environment, has the daemons of the other environments as [peers](#peers)                |
 | Network namespace     | reaches a peer sharing its own on the peer's loopback port, any other on its peer listener       |
+| `--peer-plain`        | reaches the peer listeners at `http://` in place of `https://`                                   |
 | Addresses             | the environment's address on a network that carries `daemon` traffic, where its peer listener is |
 
 The same two names come from the site file (`ee_architecture`, `environment`), which the flags
@@ -750,7 +752,7 @@ autoware-system-designer-studio serve --port 8781 --compute-unit main_ecu \
 
 A binding names a compute unit and the address its daemon answers on: `http://127.0.0.1:<port>` for a
 daemon of this network namespace, `https://<address>:<port>` for the peer listener of a daemon on
-another device. A peer checks `Host` like any daemon, so a loopback address is the peer's own port or a
+another device, `http://<address>:<port>` for it with [plain peers](#plain-peers). A peer checks `Host` like any daemon, so a loopback address is the peer's own port or a
 forward that keeps the port, and never the port of the daemon given the binding. Bindings come from the
 [E/E architecture](#ee-architecture) when the daemon is given one, and from a site file; a site
 file's binding replaces the architecture's, a `--peer` of the same unit both:
@@ -828,6 +830,15 @@ unit itself may still be running. The mode rule holds for launches made through 
 has the others as peers: a peer knows only its own units, so a client of a peer alone is not held
 to it. `ssh` is the peer's SSH destination and `tunnel` the id of its current tunnel job, both null
 for a peer reached directly.
+
+#### Plain peers
+
+On a network only the daemons' devices are on, `--peer-plain` on every daemon replaces the
+certificates: the peer listeners serve plain HTTP, and the main daemon reaches the peers of the
+architecture at `http://<address>:<port>`. A peer listener then grants the `peer` access to every
+client of its network, which may launch and stop the daemon's compute units; it checks `Host` and
+`Origin` like any listener. `--peer-plain` goes without `--peer-cert` and `--peer-ca`, is warned
+about at start, and a daemon of the other kind answers no link, which stays `unreachable`.
 
 ### Multi-unit environment
 

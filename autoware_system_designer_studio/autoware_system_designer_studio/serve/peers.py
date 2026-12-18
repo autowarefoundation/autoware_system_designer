@@ -33,10 +33,11 @@ after a reconnect. Tracer switches asked for through this daemon (``monitor.opti
 The sessions a peer last reported hold their system to their mode while it does not answer, and
 are listed ``stale``; ``launch.forget`` drops those of a unit.
 
-A peer on another device is reached directly at ``https://<address>:<port>``, on the peer listener
-of its daemon, with mutual TLS (see PeerTls): each daemon presents its own certificate and accepts
-the other's when the peer certificate authority signed it; this daemon also checks that the peer's
-certificate names the address it connects to.
+A peer on another device is reached directly on the peer listener of its daemon, either at
+``https://<address>:<port>`` with mutual TLS (see PeerTls): each daemon presents its own certificate
+and accepts the other's when the peer certificate authority signed it; this daemon also checks that
+the peer's certificate names the address it connects to. Or, with plain peers, at
+``http://<address>:<port>`` with no identity at all, for a network only the daemons' devices are on.
 
 A peer on this device's loopback may instead be forwarded from an SSH destination
 (``--peer-ssh <unit>=<destination>`` or ``ssh`` in the site file): the daemon keeps
@@ -51,6 +52,7 @@ Site file (YAML)::
       sub_ecu_1: http://127.0.0.1:8782
       sub_ecu_2: {url: "http://127.0.0.1:8783", ssh: sub-ecu-2}
       sub_ecu_3: https://192.0.2.13:8784
+      sub_ecu_4: http://192.0.2.14:8785   # plain peers only
 """
 
 from __future__ import annotations
@@ -218,10 +220,12 @@ def with_ssh(specs: Iterable[PeerSpec], bindings: Iterable[tuple[str, str]]) -> 
     return list(by_unit.values())
 
 
-def validate_specs(specs: Iterable[PeerSpec], local_units: Iterable[str] = (), port: int = 0) -> None:
+def validate_specs(
+    specs: Iterable[PeerSpec], local_units: Iterable[str] = (), port: int = 0, *, plain: bool = False
+) -> None:
     """A unit is local or bound to a peer, never both; a peer answers over HTTP on this device's loopback,
-    on another port than this daemon's ``port``, or over HTTPS on its peer listener; one address has one
-    way to it.
+    on another port than this daemon's ``port``, or on its peer listener: over HTTPS, or over HTTP with
+    ``plain`` peers; one address has one way to it.
     """
     specs = list(specs)
     both = sorted(set(local_units) & {spec.unit for spec in specs})
@@ -235,10 +239,14 @@ def validate_specs(specs: Iterable[PeerSpec], local_units: Iterable[str] = (), p
                 raise PeerConfigError(f"peer of {spec.unit!r} at {spec.url} is reached directly, not over SSH")
             continue
         if address.hostname not in LOOPBACK_HOST_NAMES:
-            raise PeerConfigError(
-                f"peer of {spec.unit!r} at http:// must be on 127.0.0.1: a daemon answers HTTP on loopback "
-                "only; one on another device is reached at https:// on its peer listener"
-            )
+            if not plain:
+                raise PeerConfigError(
+                    f"peer of {spec.unit!r} at http:// must be on 127.0.0.1: one on another device is reached "
+                    "at https:// on its peer listener, or at http:// with plain peers"
+                )
+            if spec.ssh is not None:
+                raise PeerConfigError(f"peer of {spec.unit!r} at {spec.url} is reached directly, not over SSH")
+            continue
         if port and address.port == port:
             raise PeerConfigError(f"peer of {spec.unit!r} is at this daemon's own port {port}")
         if ssh_by_url.setdefault(spec.url, spec.ssh) != spec.ssh:
@@ -901,9 +909,10 @@ class PeerRegistry:
         port: int = 0,
         ssh_config: Optional[Path] = None,
         tls: Optional[PeerTls] = None,
+        plain: bool = False,
     ) -> None:
         specs = merge_specs(specs)
-        validate_specs(specs, local_units, port)
+        validate_specs(specs, local_units, port, plain=plain)
         units_by_url: dict[str, list[str]] = {}
         for spec in specs:
             units_by_url.setdefault(spec.url, []).append(spec.unit)

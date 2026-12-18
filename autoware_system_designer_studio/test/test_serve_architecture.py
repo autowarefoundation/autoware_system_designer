@@ -79,6 +79,18 @@ def test_main_environment_serves_the_others_as_peers():
     assert binding.peer_listen is None
 
 
+def test_plain_peers_are_reached_over_http_at_their_address():
+    binding = architecture.resolve([_system(RECORD)], "Bench", "ecu_a/main", plain_peers=True)
+    assert [spec.url for spec in binding.peers] == [
+        "http://127.0.0.1:8782",
+        "http://10.0.1.3:8783",
+        "http://10.0.1.2:8784",
+    ]
+    peers.validate_specs(binding.peers, plain=True)
+    with pytest.raises(peers.PeerConfigError, match="plain peers"):
+        peers.validate_specs(binding.peers)
+
+
 def test_other_environment_serves_its_units_alone():
     binding = architecture.resolve([_system(RECORD)], "Bench", "ecu_b/host")
     assert (binding.main, binding.port, binding.units, binding.peers) == (False, 8784, ("sub_ecu_3",), ())

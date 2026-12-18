@@ -31,8 +31,9 @@ the methods of MONITOR_METHODS, which watch the launches and change nothing. Lau
 replaying and the daemon's settings stay on the loopback listener, which a user reaches over SSH.
 
 A peer listener serves the same routes on the address the main daemon reaches this one at, to
-clients holding a certificate of the peer certificate authority (see peers.PeerTls): the methods of
-PEER_METHODS, which the main daemon passes on for the compute units of this daemon.
+clients holding a certificate of the peer certificate authority (see peers.PeerTls), or, with plain
+peers, over HTTP to every client of its network: the methods of PEER_METHODS, which the main daemon
+passes on for the compute units of this daemon.
 
 Access rules: the listener is bound to 127.0.0.1; every request must name this listener in Host
 (DNS rebinding); API requests flagged cross-site by the browser are refused; POST requires
@@ -277,7 +278,8 @@ class ServeDaemon:
     ``listen`` lists the (address, port) of the network listeners, a port None being the daemon's: each
     serves the pages, the event stream and MONITOR_METHODS to the clients of its network.
     ``peer_listen`` lists those of the peer listeners, serving PEER_METHODS to the daemons holding a
-    certificate of the authority of ``peer_tls``, which also identifies this daemon to its own peers.
+    certificate of the authority of ``peer_tls``, which also identifies this daemon to its own peers;
+    with ``peer_plain`` instead, over HTTP to every client of their network.
     ``log_root``, ``config_root`` and ``record_root`` override the roots of the settings file at
     ``settings_path`` (see storage.Storage).
     ``restart_required`` turns true once a build rebuilt this package inside the served install tree:
@@ -306,6 +308,7 @@ class ServeDaemon:
         listen: Iterable[tuple[str, Optional[int]]] = (),
         peer_listen: Iterable[tuple[str, Optional[int]]] = (),
         peer_tls: Optional[peers.PeerTls] = None,
+        peer_plain: bool = False,
         heartbeat_s: float = HEARTBEAT_INTERVAL_S,
         max_connections: int = MAX_CONNECTIONS,
         max_event_subscribers: int = MAX_EVENT_SUBSCRIBERS,
@@ -326,7 +329,15 @@ class ServeDaemon:
         self.hub = events.EventHub(max_event_subscribers, heartbeat_s)
         self.jobs = jobs.JobRunner(self.hub)
         self.peers = peers.PeerRegistry(
-            peer_specs, self.hub, self._describe, self.jobs, self.served_units or (), port, ssh_config, peer_tls
+            peer_specs,
+            self.hub,
+            self._describe,
+            self.jobs,
+            self.served_units or (),
+            port,
+            ssh_config,
+            peer_tls,
+            plain=peer_plain,
         )
         self.methods = api.MethodRegistry()
         self.methods.register("health", self._health, get_path="health")
@@ -385,8 +396,10 @@ class ServeDaemon:
         self._listen_task: Optional[asyncio.Task] = None
         self._server: Optional[asyncio.AbstractServer] = None
         self._peer_listen = list(peer_listen)
-        if self._peer_listen and peer_tls is None:
-            raise ValueError("a peer listener needs the peer certificate of this daemon")
+        if peer_plain and peer_tls is not None:
+            raise ValueError("plain peers take no peer certificate")
+        if self._peer_listen and peer_tls is None and not peer_plain:
+            raise ValueError("a peer listener needs the peer certificate of this daemon, or plain peers")
         self._listen = list(listen)
         self._peer_tls = peer_tls
         self._listen_servers: list[asyncio.AbstractServer] = []
@@ -446,7 +459,7 @@ class ServeDaemon:
                     address,
                     port,
                     limit=MAX_HEADER_BYTES,
-                    ssl=self._peer_tls.server if peer else None,
+                    ssl=self._peer_tls.server if peer and self._peer_tls is not None else None,
                 )
             except OSError as exc:
                 if warn:
@@ -500,7 +513,7 @@ class ServeDaemon:
             return Caller(
                 access=ACCESS_PEER,
                 hosts=frozenset({host}),
-                scheme="https",
+                scheme="http" if self._peer_tls is None else "https",
                 network=True,
                 client=str(peer[0]) if peer else "",
                 user=_certificate_subject(writer.get_extra_info("peercert")),
@@ -1108,8 +1121,8 @@ class ServeDaemon:
         granted = self._granted(caller)
         if caller.network and name in self.methods.names() and name not in granted:
             raise api.ApiError(api.FORBIDDEN, f"{name} needs the loopback listener")
-        if caller.user is not None and name not in MONITOR_METHODS:
-            logger.info("%s from %s calls %s", caller.user, caller.client, name)
+        if caller.access == ACCESS_PEER and name not in MONITOR_METHODS:
+            logger.info("%s from %s calls %s", caller.user or "peer", caller.client, name)
         try:
             result = await self.methods.call(name, params)
             if name == "health":

@@ -116,6 +116,7 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
         metavar="UNIT=URL",
         help="daemon serving another compute unit, as <unit>=http://127.0.0.1:<port>, or "
         "<unit>=https://<address>:<port> for the peer listener of a daemon on another device "
+        "(<unit>=http://<address>:<port> with --peer-plain) "
         "(repeatable; replaces the site file's binding of the unit)",
     )
     serve.add_argument(
@@ -153,8 +154,9 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
         type=_listen,
         metavar="ADDRESS[:PORT]",
         help="address of this device the main daemon reaches this one at, served to the daemons holding a "
-        "certificate of --peer-ca (repeatable; default port: the daemon's; default: the environment's address "
-        "when the main daemon is in another network namespace)",
+        "certificate of --peer-ca, or to every client of its network with --peer-plain (repeatable; default "
+        "port: the daemon's; default: the environment's address when the main daemon is in another network "
+        "namespace)",
     )
     serve.add_argument(
         "--peer-cert",
@@ -164,6 +166,12 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     serve.add_argument("--peer-key", type=Path, help="private key of --peer-cert (default: held by the same file)")
     serve.add_argument(
         "--peer-ca", type=Path, help="certificate authority whose certificates identify the daemons to each other"
+    )
+    serve.add_argument(
+        "--peer-plain",
+        action="store_true",
+        help="daemons on other devices reach each other over HTTP on their peer listeners, with no certificate: "
+        "for a network only the daemons' devices are on, since every client of it may launch and stop units",
     )
     serve.add_argument(
         "--startup-system",
@@ -241,6 +249,9 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     )
     _add_common(environment)
     _add_environment(environment)
+    environment.add_argument(
+        "--peer-plain", action="store_true", help="peers in other network namespaces are reached over HTTP"
+    )
 
     args = parser.parse_args(argv)
     if args.command == "serve" and (args.ee_architecture is None) != (args.environment is None):
@@ -260,8 +271,10 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
             serve.error("--peer-key goes with --peer-cert")
         if (args.peer_cert is None) != (args.peer_ca is None):
             serve.error("--peer-cert and --peer-ca go together")
-        if args.peer_listen and args.peer_cert is None:
-            serve.error("--peer-listen needs --peer-cert and --peer-ca: peers connect with mutual TLS only")
+        if args.peer_plain and args.peer_cert is not None:
+            serve.error("--peer-plain takes no --peer-cert or --peer-ca")
+        if args.peer_listen and args.peer_cert is None and not args.peer_plain:
+            serve.error("--peer-listen needs --peer-cert and --peer-ca, or --peer-plain")
         try:
             site_file = peers.site_file_path(args.site_file)
             args.site_peers = [] if site_file is None else peers.load_site_file(site_file)
@@ -312,7 +325,7 @@ def _peer_specs(
     derived = [spec for spec in derived if spec.unit not in local_units]
     specs = peers.merge_specs(derived, args.site_peers, args.flag_peers)
     specs = peers.with_ssh(specs, args.flag_peer_ssh)
-    peers.validate_specs(specs, local_units, port)
+    peers.validate_specs(specs, local_units, port, plain=args.peer_plain)
     return specs
 
 
@@ -335,7 +348,7 @@ def _environment_binding(args: argparse.Namespace, install_root: Path) -> Option
     if args.ee_architecture is None:
         return None
     systems, _ = discover_systems(install_root)
-    return architecture.resolve(systems, args.ee_architecture, args.environment)
+    return architecture.resolve(systems, args.ee_architecture, args.environment, plain_peers=args.peer_plain)
 
 
 async def _serve(daemon: ServeDaemon) -> None:
@@ -408,6 +421,8 @@ def _run_serve(args: argparse.Namespace) -> None:
         direct = sorted({spec.url for spec in peer_specs if spec.url.startswith("https://")})
         if direct:
             logger.warning(f"peer(s) at {', '.join(direct)} stay unreachable: they need --peer-cert and --peer-ca")
+    if args.peer_plain:
+        logger.warning("plain peers: every client of the peer listeners' network may launch and stop compute units")
     try:
         daemon = _daemon(args, install_root, launch_env, binding, port, served_units, peer_specs, peer_listen, peer_tls)
     except ValueError as exc:
@@ -422,14 +437,14 @@ def _peer_listen(
     args: argparse.Namespace, binding: Optional[architecture.EnvironmentBinding], peer_tls: Optional[peers.PeerTls]
 ) -> list[tuple[str, Optional[int]]]:
     """Peer listeners of the daemon: --peer-listen's, else the one its environment takes, which a daemon without a
-    peer certificate leaves out."""
+    peer certificate or plain peers leaves out."""
     if args.peer_listen:
         return list(args.peer_listen)
     if binding is None or binding.peer_listen is None:
         return []
-    if peer_tls is None:
+    if peer_tls is None and not args.peer_plain:
         logger.warning(
-            f"no peer listener on {binding.peer_listen}: it needs --peer-cert and --peer-ca, "
+            f"no peer listener on {binding.peer_listen}: it needs --peer-cert and --peer-ca, or --peer-plain, "
             "so the main daemon cannot reach this one"
         )
         return []
@@ -479,6 +494,7 @@ def _daemon(
         listen=args.listen,
         peer_listen=peer_listen,
         peer_tls=peer_tls,
+        peer_plain=args.peer_plain,
         heartbeat_s=args.heartbeat_interval,
     )
 

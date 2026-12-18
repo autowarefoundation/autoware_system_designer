@@ -20,7 +20,7 @@ execution environment. A daemon told its architecture and environment serves the
 bound to that environment on the environment's daemon port. The daemon of the main environment
 has the daemons of the other environments as peers: on their loopback port when both share a
 network namespace, otherwise at the environment's address, on the peer listener its daemon keeps
-there (see peers.PeerTls).
+there: over HTTPS with mutual TLS (see peers.PeerTls), or over HTTP with plain peers.
 """
 
 from __future__ import annotations
@@ -115,8 +115,11 @@ def describe(systems: Iterable[SystemExport], architecture: str) -> dict[str, An
     }
 
 
-def resolve(systems: Iterable[SystemExport], architecture: str, environment: str) -> EnvironmentBinding:
-    """Binding of ``environment`` in ``architecture``, over every system declared for it."""
+def resolve(
+    systems: Iterable[SystemExport], architecture: str, environment: str, *, plain_peers: bool = False
+) -> EnvironmentBinding:
+    """Binding of ``environment`` in ``architecture``, over every system declared for it; with ``plain_peers``
+    the peers in other network namespaces are reached over HTTP."""
     name = architecture_name(architecture)
     found = architectures(systems)
     if name not in found:
@@ -148,7 +151,8 @@ def resolve(systems: Iterable[SystemExport], architecture: str, environment: str
             if other is own or not _units(other) or not isinstance(other.get("daemon_port"), int):
                 continue
             if _remote(other, own):
-                url = f"https://{url_host(_address(name, other))}:{other['daemon_port']}"
+                scheme = "http" if plain_peers else "https"
+                url = f"{scheme}://{url_host(_address(name, other))}:{other['daemon_port']}"
             else:
                 url = f"http://127.0.0.1:{other['daemon_port']}"
             for unit in _units(other):
