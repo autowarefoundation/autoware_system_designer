@@ -179,6 +179,29 @@ def test_name_the_deployment_package_does_not_declare_stays_a_used_duplicate(dup
     assert [group.full_name for group in registry.used_duplicates()] == ["Demo.node"]
 
 
+def test_bare_reference_from_a_declaring_package_names_its_own_definition(duplicate_workspace, caplog):
+    registry = _registry(duplicate_workspace, anchor_dir=str(duplicate_workspace["pkg_b"]))
+    with caplog.at_level("WARNING"):
+        node = registry.get_node("Demo", "pkg_a")
+    assert str(node.file_path) == str(duplicate_workspace["files"]["node_a"])
+    assert registry.used_duplicates() == []
+    assert "Duplicate entity" not in caplog.text
+
+
+def test_deployment_package_definition_beats_the_referring_package(duplicate_workspace):
+    registry = _registry(duplicate_workspace)
+    registry.deployment_package_name = "pkg_b"
+    node = registry.get_node("Demo", "pkg_a")
+    assert str(node.file_path) == str(duplicate_workspace["files"]["node_b"])
+
+
+def test_bare_reference_from_an_undeclaring_package_stays_a_used_duplicate(duplicate_workspace):
+    registry = _registry(duplicate_workspace, anchor_dir=str(duplicate_workspace["pkg_b"]))
+    node = registry.get_node("Demo", "pkg_c")
+    assert str(node.file_path) == str(duplicate_workspace["files"]["node_b"])
+    assert [group.full_name for group in registry.used_duplicates()] == ["Demo.node"]
+
+
 def test_package_qualified_reference_to_undeclaring_package_fails(duplicate_workspace):
     registry = _registry(duplicate_workspace)
     with pytest.raises(NodeConfigurationError, match="pkg_a"):

@@ -39,7 +39,10 @@ def apply_parameter_set(
                     f"Invalid parameter set type: {entity_type}, at {owner_instance.configuration.file_path}"
                 )
 
-            cfg_param_set = config_registry.get_parameter_set(param_set_name)
+            owner_config = owner_instance.configuration
+            cfg_param_set = config_registry.get_parameter_set(
+                param_set_name, owner_config.package if owner_config is not None else None
+            )
 
             def in_scope(node_path: str) -> bool:
                 """Whether a node path lies under the instance the set is applied to."""

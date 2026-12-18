@@ -84,7 +84,10 @@ def _narrowed_parameter_set(
     component with no entry is left out.
     """
     qualified_name, _ = entity_name_decode(reference)
-    config = config_registry.get_parameter_set(qualified_name)
+    system_config = system_instance.configuration
+    config = config_registry.get_parameter_set(
+        qualified_name, system_config.package if system_config is not None else None
+    )
     entries = [entry for entry in config.parameters or [] if isinstance(entry, dict)]
     kept = [entry for entry in entries if _entry_reaches(component, entry.get("node"), check_namespace)]
     observations = _delivered_observations(component, config, qualified_name, check_namespace)
