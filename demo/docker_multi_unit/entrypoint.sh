@@ -19,6 +19,8 @@ source "/opt/ros/${ROS_DISTRO}/setup.bash"
 source /opt/build_depends/setup.bash
 
 build() {
+  # The install tree holds only the packages of this build; the build tree keeps the build incremental.
+  rm -rf "${OUT}/install"
   # shellcheck disable=SC2086
   colcon --log-base "${OUT}/log" build \
     --base-paths /ws/src \
