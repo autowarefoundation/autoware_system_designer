@@ -27,9 +27,8 @@ or a job or run id of it (``<unit>/<id>``), are forwarded, lists are merged with
 peers' events are relayed, so a client talks to this daemon alone.
 
 A network listener serves the same routes on an address of the device, to the units of its network:
-the methods of MONITOR_METHODS to every client, which watches the launches and changes nothing, and
-those of OPERATE_METHODS to a user signed in on it (see auth), who launches and stops the compute
-units. Building, replaying and the daemon's settings stay on the loopback listener.
+the methods of MONITOR_METHODS, which watch the launches and change nothing. Launching, building,
+replaying and the daemon's settings stay on the loopback listener, which a user reaches over SSH.
 
 A peer listener serves the same routes on the address the main daemon reaches this one at, to
 clients holding a certificate of the peer certificate authority (see peers.PeerTls): the methods of
@@ -51,7 +50,6 @@ import json
 import logging
 import mimetypes
 import os
-import ssl
 import time
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -67,7 +65,6 @@ from ..pages.render import ICON_FILE, INDEX_PAGE, SYSTEMS_DIR, Site, system_page
 from . import (
     api,
     architecture,
-    auth,
     browse,
     build,
     events,
@@ -111,18 +108,11 @@ INDEX_PATH = "/"
 MISSING_QUERY = "missing"
 BUILDING_QUERY = "building"
 
-# What a caller is granted: every method on the loopback listener; on a network listener the
-# monitoring ones, and the operating ones once signed in.
+# What a caller is granted: every method on the loopback listener, the monitoring ones on a network
+# listener and the peer ones on a peer listener.
 ACCESS_CONTROL = "control"
 ACCESS_PEER = peers.PEER_ACCESS
-ACCESS_OPERATE = "operate"
 ACCESS_MONITOR = "monitor"
-METHOD_LOGIN = "auth.login"
-METHOD_LOGOUT = "auth.logout"
-# Answered by a network listener itself: they set and drop the session cookie of its client.
-SIGN_IN_METHODS = frozenset({METHOD_LOGIN, METHOD_LOGOUT})
-# Seconds a refused sign-in is answered after.
-LOGIN_FAILURE_DELAY_S = 1.0
 # Methods that read the daemon's state or follow a launch's output, rates and resource use.
 MONITOR_METHODS = frozenset(
     {
@@ -148,8 +138,10 @@ MONITOR_METHODS = frozenset(
     }
 )
 
-# Methods of a signed-in user: the monitoring ones, and those that launch, stop and measure compute units.
-OPERATE_METHODS = MONITOR_METHODS | {
+# Methods of a peer daemon: the monitoring ones, and those that launch, stop and measure the compute units
+# the main daemon passes on for this daemon, their jobs and runs, with any launch policy.
+PEER_METHODS = MONITOR_METHODS | {
+    "jobs.cancel",
     "launch.start",
     "launch.stop",
     "launch.restart",
@@ -160,10 +152,6 @@ OPERATE_METHODS = MONITOR_METHODS | {
     "measure.stop",
     "monitor.options",
 }
-
-# Methods of a peer daemon: those it passes on for this daemon's compute units, their jobs and runs,
-# with any launch policy.
-PEER_METHODS = OPERATE_METHODS | {"jobs.cancel"}
 
 # Kinds of listener a connection comes in on.
 LISTENER_LOOPBACK = "loopback"
@@ -176,8 +164,8 @@ LISTEN_RETRY_S = 5.0
 
 @dataclass(frozen=True)
 class Caller:
-    """Who a request comes from: the listener it reached, its access there and, signed in, its user;
-    a peer daemon is named by the subject of its certificate."""
+    """Who a request comes from: the listener it reached and its access there; a peer daemon is named
+    by the subject of its certificate."""
 
     access: str = ACCESS_CONTROL
     hosts: frozenset[str] = frozenset()
@@ -185,7 +173,6 @@ class Caller:
     network: bool = False
     client: str = ""
     user: Optional[str] = None
-    token: Optional[str] = None
 
 
 MAX_CONNECTIONS = 64
@@ -288,8 +275,7 @@ class ServeDaemon:
     ``launch_env`` is the environment launch jobs run in (this process's when None; see launch.capture_env).
     ``startup_spec`` is the launch started on the local units once the daemon serves (see startup).
     ``listen`` lists the (address, port) of the network listeners, a port None being the daemon's: each
-    serves the pages, the event stream and MONITOR_METHODS to the clients of its network. ``tls`` encrypts
-    them, and with ``users`` (see auth) a user signs in on one for OPERATE_METHODS.
+    serves the pages, the event stream and MONITOR_METHODS to the clients of its network.
     ``peer_listen`` lists those of the peer listeners, serving PEER_METHODS to the daemons holding a
     certificate of the authority of ``peer_tls``, which also identifies this daemon to its own peers.
     ``log_root``, ``config_root`` and ``record_root`` override the roots of the settings file at
@@ -318,8 +304,6 @@ class ServeDaemon:
         peer_specs: Iterable[peers.PeerSpec] = (),
         startup_spec: Optional[startup.StartupSpec] = None,
         listen: Iterable[tuple[str, Optional[int]]] = (),
-        tls: Optional[ssl.SSLContext] = None,
-        users: Optional[Mapping[str, auth.PasswordRecord]] = None,
         peer_listen: Iterable[tuple[str, Optional[int]]] = (),
         peer_tls: Optional[peers.PeerTls] = None,
         heartbeat_s: float = HEARTBEAT_INTERVAL_S,
@@ -400,15 +384,11 @@ class ServeDaemon:
         self._startup_task: Optional[asyncio.Task] = None
         self._listen_task: Optional[asyncio.Task] = None
         self._server: Optional[asyncio.AbstractServer] = None
-        if users is not None and tls is None:
-            raise ValueError("sign-in needs encrypted network listeners")
         self._peer_listen = list(peer_listen)
         if self._peer_listen and peer_tls is None:
             raise ValueError("a peer listener needs the peer certificate of this daemon")
         self._listen = list(listen)
-        self._tls = tls
         self._peer_tls = peer_tls
-        self.sessions = None if users is None else auth.Sessions(users)
         self._listen_servers: list[asyncio.AbstractServer] = []
         # (address, port) each network listener, and each peer listener, is bound to.
         self.listen_addresses: list[tuple[str, int]] = []
@@ -466,7 +446,7 @@ class ServeDaemon:
                     address,
                     port,
                     limit=MAX_HEADER_BYTES,
-                    ssl=self._peer_tls.server if peer else self._tls,
+                    ssl=self._peer_tls.server if peer else None,
                 )
             except OSError as exc:
                 if warn:
@@ -525,16 +505,11 @@ class ServeDaemon:
                 client=str(peer[0]) if peer else "",
                 user=_certificate_subject(writer.get_extra_info("peercert")),
             )
-        token = auth.cookie_token(request.header("cookie")) if self.sessions is not None else None
-        user = self.sessions.user_of(token) if token else None
         return Caller(
-            access=ACCESS_MONITOR if user is None else ACCESS_OPERATE,
+            access=ACCESS_MONITOR,
             hosts=frozenset({host}),
-            scheme="http" if self._tls is None else "https",
             network=True,
             client=str(peer[0]) if peer else "",
-            user=user,
-            token=token,
         )
 
     def _granted(self, caller: Caller) -> frozenset[str]:
@@ -543,9 +518,7 @@ class ServeDaemon:
             return frozenset(self.methods.names())
         if caller.access == ACCESS_PEER:
             return PEER_METHODS
-        if caller.access == ACCESS_OPERATE:
-            return OPERATE_METHODS | {METHOD_LOGOUT}
-        return MONITOR_METHODS | ({METHOD_LOGIN} if self.sessions is not None else frozenset())
+        return MONITOR_METHODS
 
     # -- peers -------------------------------------------------------------
 
@@ -1125,50 +1098,16 @@ class ServeDaemon:
         request_id: api.RequestId = None
         try:
             request_id, method, params = api.parse_rpc(request.body)
-            headers: list[tuple[str, str]] = []
-            signs_in = caller.network and caller.access != ACCESS_PEER
-            if signs_in and method == METHOD_LOGIN:
-                result, cookie = await self._sign_in(params, caller)
-                headers.append(cookie)
-            elif signs_in and method == METHOD_LOGOUT:
-                if self.sessions is not None:
-                    self.sessions.sign_out(caller.token)
-                result = {"user": None}
-                headers.append(auth.session_cookie(None))
-            else:
-                result = await self._call(method, params, caller)
+            result = await self._call(method, params, caller)
         except api.ApiError as exc:
             return _error_response(exc, request_id, with_id=True)
-        return Response.json(HTTPStatus.OK, api.ok_body(result, request_id), headers)
-
-    async def _sign_in(self, params: dict[str, Any], caller: Caller) -> tuple[dict[str, Any], tuple[str, str]]:
-        """Opens a session of the named user on the caller's listener; its cookie is the second value."""
-        if self.sessions is None:
-            raise api.ApiError(api.UNAVAILABLE, "this listener has no users to sign in")
-        user = api.str_param(params, "user", required=True)
-        password = api.str_param(params, "password", required=True)
-        if self.sessions.blocked(caller.client):
-            raise api.ApiError(api.UNAVAILABLE, "too many refused sign-ins; try again later")
-        token = await asyncio.to_thread(self.sessions.sign_in, caller.client, user, password)
-        if token is None:
-            logger.warning("sign-in refused for %r from %s", user[: auth.MAX_NAME_CHARS], caller.client)
-            await asyncio.sleep(LOGIN_FAILURE_DELAY_S)
-            raise api.ApiError(api.FORBIDDEN, "unknown user or wrong password")
-        logger.info("%s signed in from %s", user, caller.client)
-        return {"user": user}, auth.session_cookie(token)
+        return Response.json(HTTPStatus.OK, api.ok_body(result, request_id))
 
     async def _call(self, name: str, params: dict[str, Any], caller: Caller = Caller()) -> Any:
-        """Result of a method for ``caller``; health names its access, its user and the methods it is granted."""
+        """Result of a method for ``caller``; health names its access, its peer and the methods it is granted."""
         granted = self._granted(caller)
         if caller.network and name in self.methods.names() and name not in granted:
-            needs = (
-                "a signed-in user"
-                if name in OPERATE_METHODS and caller.access != ACCESS_PEER
-                else "the loopback listener"
-            )
-            raise api.ApiError(api.FORBIDDEN, f"{name} needs {needs}")
-        if caller.access in (ACCESS_OPERATE, ACCESS_MONITOR) and params.get("policy") not in (None, DEFAULT_POLICY):
-            raise api.ApiError(api.FORBIDDEN, f"policy {params['policy']!r} needs the loopback listener")
+            raise api.ApiError(api.FORBIDDEN, f"{name} needs the loopback listener")
         if caller.user is not None and name not in MONITOR_METHODS:
             logger.info("%s from %s calls %s", caller.user, caller.client, name)
         try:
@@ -1178,8 +1117,7 @@ class ServeDaemon:
                     **result,
                     "access": caller.access,
                     "user": caller.user,
-                    "sign_in": caller.access in (ACCESS_OPERATE, ACCESS_MONITOR) and self.sessions is not None,
-                    "methods": sorted(granted.intersection(result["methods"]) | granted.intersection(SIGN_IN_METHODS)),
+                    "methods": sorted(granted.intersection(result["methods"])),
                 }
             return result
         except api.ApiError:

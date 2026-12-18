@@ -32,8 +32,8 @@ and the containers mount it at its own path and serve from its install tree.
 
 Every daemon is given the architecture, its environment and a peer certificate of an authority made
 per run, which its peers on other devices know it by. The main daemon in a container also
-serves the network of its device, encrypted, with one user to sign in; with ASD_STARTUP_SYSTEM every
-daemon launches its own units of that system as it starts.
+serves the network of its device for monitoring; with ASD_STARTUP_SYSTEM every daemon launches its
+own units of that system as it starts.
 """
 
 from __future__ import annotations
@@ -77,11 +77,6 @@ PEER_CA = SITE_DIR / "peer_ca.pem"
 # The key of the peer certificate authority stays on this machine.
 PEER_CA_KEY = STATE_DIR / "peer_ca.key"
 PEER_DIR = SITE_DIR / "peers"
-# Certificate and key of the main daemon's network listener, made per run for its address.
-LISTENER_CERT = SITE_DIR / "listener.pem"
-# The user of the network listener; a stand-in's, known to whoever reads this file.
-OPERATOR = os.environ.get("ASD_OPERATOR") or "operator"
-OPERATOR_PASSWORD = os.environ.get("ASD_OPERATOR_PASSWORD") or "operator"
 # Startup launch of every daemon: the system, and the mode and deploy variant when named.
 STARTUP = {
     name: os.environ[name]
@@ -299,9 +294,7 @@ class Architecture:
                 self.main: Unit = place
             self.units += [replace(place, name=unit) for unit in env["compute_units"]]
         if self.main.address is not None:
-            self.services[self.main.service]["environment"].update(
-                ASD_LISTEN=self.main.address, ASD_OPERATOR=OPERATOR, ASD_OPERATOR_PASSWORD=OPERATOR_PASSWORD
-            )
+            self.services[self.main.service]["environment"].update(ASD_LISTEN=self.main.address)
 
     @staticmethod
     def _exported(name: str) -> dict:
@@ -444,7 +437,7 @@ class Architecture:
         """URL of the main daemon's network listener; None for a main daemon on this machine's network."""
         if self.main.address is None:
             return None
-        return f"https://{self.main.address}:{self.main.port}/"
+        return f"http://{self.main.address}:{self.main.port}/"
 
 
 def _ssh(unit: Unit, *args: str) -> List[str]:
@@ -504,8 +497,7 @@ def _make_site(architecture: Architecture) -> None:
     """Keys of this run.
 
     The host's client key, whose public half the containers read as authorized_keys, and the peer
-    certificates of the daemons. The certificate of the main daemon's network listener names its
-    address and signs itself.
+    certificates of the daemons.
     """
     SITE_DIR.mkdir(parents=True, exist_ok=True)
     for path in (CLIENT_KEY, CLIENT_KEY.with_name(f"{CLIENT_KEY.name}.pub")):
@@ -516,13 +508,6 @@ def _make_site(architecture: Architecture) -> None:
     KNOWN_HOSTS.unlink(missing_ok=True)
     (SITE_DIR / "authorized_keys").write_text(CLIENT_KEY.with_name(f"{CLIENT_KEY.name}.pub").read_text())
     _make_peer_certs(architecture)
-    LISTENER_CERT.unlink(missing_ok=True)
-    if architecture.main.address is not None:
-        request = ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj", "/CN=asd"]
-        request += ["-addext", f"subjectAltName=IP:{architecture.main.address}"]
-        subprocess.run(
-            [*request, "-keyout", str(LISTENER_CERT), "-out", str(LISTENER_CERT)], check=True, capture_output=True
-        )
 
 
 def _close_tunnel() -> None:
@@ -619,7 +604,7 @@ def up(name: str) -> int:
     _open_tunnel(architecture)
     print(architecture.url)
     if architecture.network_url is not None:
-        print(f"{architecture.network_url} (sign in: {OPERATOR} / {OPERATOR_PASSWORD})")
+        print(f"{architecture.network_url} (monitoring)")
     return 0
 
 

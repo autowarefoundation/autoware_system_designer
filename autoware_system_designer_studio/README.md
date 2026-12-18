@@ -256,9 +256,7 @@ autoware-system-designer-studio serve \
     --ssh-config ~/asd/ssh_config \  # SSH configuration of those forwards (default: the user's)
     --site-file bench.site.yaml \  # architecture, environment, peer bindings and startup launch of a site (default: $AUTOWARE_SYSTEM_DESIGNER_SITE_FILE)
     --startup-system demo_deployment:Demo \  # system launched once the daemon serves, see Startup launch
-    --listen 192.0.2.11 \         # address of the device the studio is also served on, see Network listener
-    --tls-cert listener.pem \     # certificate (and key) the network listeners are encrypted with
-    --users-file users.yaml \     # users who sign in on a network listener to launch and stop compute units
+    --listen 192.0.2.11 \         # address of the device the studio is also served on for monitoring, see Network listener
     --env-script install/setup.bash \  # sourced once into the environment launch jobs run in
     --rviz-config autoware.rviz    # opened by rviz.start (default: autoware_launch's autoware.rviz)
 ```
@@ -642,14 +640,13 @@ the members receive the stop signal as well and whatever outlives the stop timeo
 ### Network listener
 
 `--listen ADDRESS[:PORT]` (repeatable) serves the studio on an address of the device as well, for
-the other units of its network: `http://192.0.2.11:8781/` from any of them, the port being the
-daemon's unless one is given. What a client of a network listener may call depends on its access:
+monitoring by the other units of its network: `http://192.0.2.11:8781/` from any of them, the port
+being the daemon's unless one is given. What a client may call depends on the listener it reaches:
 
 | Access    | Who                                   | Methods                                                              |
 | --------- | ------------------------------------- | -------------------------------------------------------------------- |
 | `monitor` | every client of a network listener    | the monitoring methods below                                         |
-| `operate` | a user signed in on the listener      | those, and the operating methods below                               |
-| `peer`    | a daemon on a [peer listener](#peers) | those, `jobs.cancel`, and any launch policy                          |
+| `peer`    | a daemon on a [peer listener](#peers) | those, the operating methods below, `jobs.cancel` and any policy     |
 | `control` | a client of the loopback listener     | every method: also builds, replays, RViz, settings and file browsing |
 
 Monitoring methods read the daemon or follow a launch: `health`, `systems.list`,
@@ -659,46 +656,29 @@ Monitoring methods read the daemon or follow a launch: `health`, `systems.list`,
 `resources.sample`. Operating methods launch, stop and measure compute units: `launch.start`,
 `launch.stop`, `launch.restart`, `launch.kill`, `launch.shutdown`, `launch.forget`,
 `measure.start`, `measure.stop`, `monitor.options`. A method outside the caller's access answers
-`forbidden`. `health` answers each caller with its `access`, its `user`, whether its listener
-offers `sign_in`, and the methods it is granted; the workbench offers what its page is granted and
-names the access in the status bar.
+`forbidden`. `health` answers each caller with its `access`, the certificate subject of a peer as
+its `user`, and the methods it is granted; the workbench offers what its page is granted and names
+monitoring access in the status bar.
 
-Users sign in on an encrypted listener. `--tls-cert` (with `--tls-key`, unless the file holds both)
-makes every network listener speak HTTPS, and `--users-file` names the users:
-
-```yaml
-users:
-  operator: scrypt$16384$8$1$<salt>$<key>
-```
+The daemon authenticates no user. Whoever launches and stops compute units reaches the loopback
+listener over SSH, with a forward that keeps the daemon's port:
 
 ```bash
-autoware-system-designer-studio password    # asks for a password, prints its record
+ssh -N -L 8781:127.0.0.1:8781 user@192.0.2.11   # then open http://127.0.0.1:8781/
 ```
 
-| Method        | Params             | Result                                          |
-| ------------- | ------------------ | ----------------------------------------------- |
-| `auth.login`  | `user`, `password` | `{"user"}`, with the session cookie of the user |
-| `auth.logout` | -                  | `{"user": null}`, the session ended             |
-
-The status bar of a page from such a listener carries "Sign in", and "Sign out" for a signed-in
-user. A session is a random token in a cookie of the listener (`HttpOnly`, `Secure`,
-`SameSite=Strict`); it ends when signed out, unused for 30 min, after 12 h, and with the daemon. A
-refused sign-in is answered after 1 s, and five of them from one client address within 5 min
-refuse that address until they are older. Every operating call of a user is logged with the user
-and the client address. The compute units of [peers](#peers) are monitored and operated through
-the same listener, so signing in on the daemon that has the others as peers reaches every unit;
-the peers themselves need no network listener.
+The compute units of [peers](#peers) are monitored and operated through the daemon that has the
+others as peers, so one forward to it reaches every unit.
 
 A network listener is named in `Host` by its own address and port only, and takes the address of
 one interface, never a wildcard. On a device whose daemon also keeps a [peer listener](#peers) at the
 same address, as on a single network carrying both the daemons and the clients, the network listener
 needs a port of its own (`--listen 192.0.2.21:8794`): one at the peer listener's address and port is
 left out with an error, and the peer listener stays. An address the device does not hold yet is tried again every 5 s
-while the daemon serves, and `health` lists the listeners that are up under `listeners`. Without a
-certificate a listener is plain HTTP and offers monitoring alone: whoever reaches the address then
-reads the member logs, the topic rates and the design of the systems unencrypted. Every client of
-a network listener can hold event streams up to the daemon's limit. A launch from a network
-listener runs under the `guard` policy; another policy is asked for on the loopback listener.
+while the daemon serves, and `health` lists the listeners that are up under `listeners`. A network
+listener is plain HTTP: whoever reaches the address reads the member logs, the topic rates and the
+design of the systems unencrypted. Every client of a network listener can hold event streams up to
+the daemon's limit.
 
 ### Live monitoring
 

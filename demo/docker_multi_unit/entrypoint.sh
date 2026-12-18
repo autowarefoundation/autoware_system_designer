@@ -89,15 +89,6 @@ serve() {
   fi
   if [[ -n "${ASD_LISTEN:-}" ]]; then
     options+=(--listen "${ASD_LISTEN}")
-    # Sign-in of the one user of the stand-in, on the certificate of this run.
-    if [[ -f "${SITE}/listener.pem" && -n "${ASD_OPERATOR:-}" ]]; then
-      (
-        umask 077
-        printf 'users:\n  %s: %s\n' "${ASD_OPERATOR}" \
-          "$(printf '%s\n' "${ASD_OPERATOR_PASSWORD}" | "${studio}" password)" >/run/asd/users.yaml
-      )
-      options+=(--tls-cert "${SITE}/listener.pem" --users-file /run/asd/users.yaml)
-    fi
   fi
   if [[ -n "${ASD_STARTUP_SYSTEM:-}" ]]; then
     options+=(--startup-system "${ASD_STARTUP_SYSTEM}")

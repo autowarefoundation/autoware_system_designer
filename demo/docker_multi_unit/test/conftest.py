@@ -16,11 +16,9 @@
 
 from __future__ import annotations
 
-import http.cookiejar
 import json
 import os
 import shutil
-import ssl
 import subprocess
 import sys
 import time
@@ -69,11 +67,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list) -> None:
 def pytest_collection_finish(session: pytest.Session) -> None:
     last = session.items[-1] if session.items else None
     session.config.last_architecture = getattr(last, "callspec", None) and last.callspec.params.get("environment")
-
-
-def run_operator() -> str:
-    """The user of the stand-in's network listener."""
-    return run.OPERATOR
 
 
 class RpcError(Exception):
@@ -140,22 +133,11 @@ class Daemon:
 
 
 class NetworkClient(Daemon):
-    """Request client of the main daemon's network listener, from this machine as a unit of its network.
-
-    It trusts the certificate of the run and keeps the session cookie of a sign-in.
-    """
+    """Request client of the main daemon's network listener, from this machine as a unit of its network."""
 
     def __init__(self, url: str, port: int):
         super().__init__(port)
         self.url = url
-        context = ssl.create_default_context(cafile=str(run.LISTENER_CERT))
-        self.opener = urllib.request.build_opener(
-            urllib.request.HTTPSHandler(context=context),
-            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
-        )
-
-    def sign_in(self, password: str = run.OPERATOR_PASSWORD) -> dict:
-        return self.rpc("auth.login", user=run.OPERATOR, password=password)
 
 
 def wait_for(condition: Callable[[], bool], timeout: float, what: str, period: float = 0.5) -> None:
