@@ -17,12 +17,14 @@
 import asyncio
 import http.client
 import json
+import logging
 import shutil
 import socket
 import ssl
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -927,13 +929,26 @@ def test_a_peer_listener_needs_the_peer_certificate(tmp_path, identities, capsys
     assert args.peer_listen == []
 
 
+@contextmanager
+def _logged(caplog, name):
+    """Capture the records of one logger while the block runs."""
+    # Module loggers do not propagate under ROS launch logging; the capture handler sits on the logger itself.
+    logger = logging.getLogger(name)
+    logger.addHandler(caplog.handler)
+    try:
+        yield
+    finally:
+        logger.removeHandler(caplog.handler)
+
+
 def test_the_environment_gives_the_peer_listener_of_a_daemon_with_a_peer_certificate(identities, caplog):
     binding = SimpleNamespace(peer_listen="192.0.2.21")
     args = cli._parse_args(["serve"])
     tls = _peer_tls(identities, "sub")
     assert cli._peer_listen(args, binding, tls) == [("192.0.2.21", None)]
     assert cli._peer_listen(args, SimpleNamespace(peer_listen=None), tls) == []
-    assert cli._peer_listen(args, binding, None) == []
+    with _logged(caplog, cli.logger.name):
+        assert cli._peer_listen(args, binding, None) == []
     assert "no peer listener on 192.0.2.21" in caplog.text
     args = cli._parse_args(
         ["serve", "--peer-listen", PEER_ADDRESS, "--peer-cert", str(identities.sub[0])]
@@ -947,14 +962,15 @@ def test_on_one_network_the_peer_listener_keeps_its_address_and_a_network_listen
 ):
     install = _install_tree(tmp_path, compute_units=UNITS)
     tls = _peer_tls(identities, "sub")
-    clashing = _Daemon(
-        install,
-        served_units=["sub_ecu"],
-        heartbeat_s=60,
-        listen=[(PEER_ADDRESS, None)],
-        peer_listen=[(PEER_ADDRESS, None)],
-        peer_tls=tls,
-    )
+    with _logged(caplog, server.logger.name):
+        clashing = _Daemon(
+            install,
+            served_units=["sub_ecu"],
+            heartbeat_s=60,
+            listen=[(PEER_ADDRESS, None)],
+            peer_listen=[(PEER_ADDRESS, None)],
+            peer_tls=tls,
+        )
     try:
         assert clashing.daemon.peer_listen_addresses == [(PEER_ADDRESS, clashing.port)]
         assert clashing.daemon.listen_addresses == []
