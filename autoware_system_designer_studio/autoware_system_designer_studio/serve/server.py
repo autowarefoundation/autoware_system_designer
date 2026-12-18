@@ -447,9 +447,13 @@ class ServeDaemon:
     async def start(self) -> int:
         # The reader limit bounds the request head.
         self._server = await asyncio.start_server(
-            self._on_connection, BIND_HOST, self._requested_port, limit=MAX_HEADER_BYTES
+            self._on_connection, BIND_HOST, self._requested_port, limit=MAX_HEADER_BYTES, start_serving=False
         )
         self.port = self._server.sockets[0].getsockname()[1]
+        # The launches of a previous daemon are adopted before any listener serves a request.
+        self.launch.key = launch.daemon_key(self.port)
+        await self.launch.adopt(self.find_system)
+        await self._server.start_serving()
         network = [(address, self.port if port is None else port) for address, port in self._listen]
         peer = [(address, self.port if port is None else port) for address, port in self._peer_listen]
         # A network listener at a peer listener's address and port is left out: the peer listener carries the
@@ -471,8 +475,6 @@ class ServeDaemon:
         self._record_watch = asyncio.ensure_future(self.records.run())
         self.peers.start()
         self._started_at = time.time()
-        self.launch.key = launch.daemon_key(self.port)
-        await self.launch.adopt(self.find_system)
         if self.startup is not None:
             self._startup_task = asyncio.ensure_future(self.startup.run())
         return self.port
