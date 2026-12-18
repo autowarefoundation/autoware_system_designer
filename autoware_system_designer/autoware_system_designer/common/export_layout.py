@@ -21,6 +21,8 @@ from autoware_system_designer.common.path_utils import validate_path_segment
 
 # Artifacts manifest; sits beside the per-mode directories so no mode name can claim it.
 ARTIFACTS_FILENAME = "deployment.json"
+# Packages of each compute unit per mode.
+UNIT_PACKAGES_FILENAME = "unit_packages.json"
 
 
 @dataclass(frozen=True)
@@ -89,3 +91,7 @@ class ExportLayout:
     @property
     def artifacts_manifest(self) -> str:
         return os.path.join(self.exports_dir, ARTIFACTS_FILENAME)
+
+    @property
+    def unit_packages_file(self) -> str:
+        return os.path.join(self.exports_dir, UNIT_PACKAGES_FILENAME)
