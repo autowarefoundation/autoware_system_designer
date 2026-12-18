@@ -165,6 +165,12 @@ def apply_peripheral_parameters(instance: "Instance", config_registry: "ConfigRe
                 )
 
 
+def _referrer_package(instance: "Instance") -> Optional[str]:
+    """Package of the design declaring the instance."""
+    parent = instance.parent
+    return parent.configuration.package if parent is not None and parent.configuration is not None else None
+
+
 def set_module_instances(
     instance: "Instance",
     entity_id: str,
@@ -173,7 +179,7 @@ def set_module_instances(
 ) -> None:
     """Set instances for module entity type."""
     logger.info(f"Setting module entity {entity_id} for instance {instance.path}")
-    instance.configuration = config_registry.get_module(entity_name)
+    instance.configuration = config_registry.get_module(entity_name, _referrer_package(instance))
     instance.source_file = (
         str(instance.configuration.file_path) if instance.configuration.file_path is not None else None
     )
@@ -200,7 +206,7 @@ def set_node_instances(
 ) -> None:
     """Set instances for node entity type."""
     logger.info(f"Setting node entity {entity_id} for instance {instance.path}")
-    instance.configuration = config_registry.get_node(entity_name)
+    instance.configuration = config_registry.get_node(entity_name, _referrer_package(instance))
     instance.source_file = (
         str(instance.configuration.file_path) if instance.configuration.file_path is not None else None
     )

@@ -123,8 +123,8 @@ class SelectionPolicy:
 class EntityGroup:
     """Every config declaring one full_name, in load order. Selection is memoized on first use.
 
-    A bare reference shares one ranked selection; a package-qualified reference picks within
-    that package, memoized per package.
+    A bare reference shares one ranked selection; a package-qualified reference, or a bare one from
+    a package declaring the name, picks within that package, memoized per package.
     """
 
     full_name: str
@@ -352,6 +352,18 @@ class ConfigRegistry:
         package = self.deployment_package_name
         return bool(package) and sum(candidate.package == package for candidate in group.candidates) == 1
 
+    def _referrer_scope(self, group: EntityGroup, referrer_package: Optional[str]) -> Optional[str]:
+        """Package a bare reference from *referrer_package* names: the referrer's own, when it declares the
+        name once and the deployment package does not declare it."""
+        if not referrer_package or not group.is_duplicated:
+            return None
+        deployment = self.deployment_package_name
+        if deployment and any(candidate.package == deployment for candidate in group.candidates):
+            return None
+        if sum(candidate.package == referrer_package for candidate in group.candidates) != 1:
+            return None
+        return referrer_package
+
     def _log_duplicate_scan(self) -> None:
         """Workspace-wide collision summary; the deployment-relevant subset is reported on use."""
         if not logger.isEnabledFor(logging.DEBUG):
@@ -395,10 +407,13 @@ class ConfigRegistry:
         config_type: str,
         error_cls: Type[Exception],
         resolver_cls: Optional[Type[VariantResolver]] = None,
-        recursive_getter: Optional[Callable[[str], Config]] = None,
+        recursive_getter: Optional[Callable[..., Config]] = None,
+        referrer_package: Optional[str] = None,
     ) -> Config:
         """
         Generic method to get an entity and resolve base/variant if applicable.
+
+        *referrer_package* is the package of the design holding the reference.
         """
         group = self._find_group(name, config_type)
 
@@ -407,6 +422,8 @@ class ConfigRegistry:
             raise error_cls(f"{config_type.capitalize()} '{name}' not found. Available {config_type}s: {available}")
 
         package, _ = split_package_qualifier(name)
+        if package is None:
+            package = self._referrer_scope(group, referrer_package)
         try:
             entity, first_use = group.resolve(self.selection_policy, package)
         except ValidationError as e:
@@ -430,7 +447,7 @@ class ConfigRegistry:
                 return resolved_entity
 
             # Resolve parent (recursive)
-            parent = recursive_getter(base_target)
+            parent = recursive_getter(base_target, entity.package)
 
             # Create a deep copy of the parent to serve as the base for this entity
             # This ensures we don't modify the parent object
@@ -454,13 +471,13 @@ class ConfigRegistry:
         return entity
 
     # Enhanced methods for type-safe entity access
-    def get_node(self, name: str) -> NodeConfig:
+    def get_node(self, name: str, referrer_package: Optional[str] = None) -> NodeConfig:
         """Get a node entity by name."""
         return self._get_entity_with_base(
-            name, ConfigType.NODE, NodeConfigurationError, NodeVariantResolver, self.get_node
+            name, ConfigType.NODE, NodeConfigurationError, NodeVariantResolver, self.get_node, referrer_package
         )
 
-    def get_module(self, name: str) -> ModuleConfig:
+    def get_module(self, name: str, referrer_package: Optional[str] = None) -> ModuleConfig:
         """Get a module entity by name."""
         return self._get_entity_with_base(
             name,
@@ -468,13 +485,16 @@ class ConfigRegistry:
             ModuleConfigurationError,
             ModuleVariantResolver,
             self.get_module,
+            referrer_package,
         )
 
-    def get_parameter_set(self, name: str) -> ParameterSetConfig:
+    def get_parameter_set(self, name: str, referrer_package: Optional[str] = None) -> ParameterSetConfig:
         """Get a parameter set entity by name."""
-        return self._get_entity_with_base(name, ConfigType.PARAMETER_SET, ParameterConfigurationError)
+        return self._get_entity_with_base(
+            name, ConfigType.PARAMETER_SET, ParameterConfigurationError, referrer_package=referrer_package
+        )
 
-    def get_system(self, name: str) -> SystemConfig:
+    def get_system(self, name: str, referrer_package: Optional[str] = None) -> SystemConfig:
         """Get an system entity by name. Resolves base/variant if applicable."""
         return self._get_entity_with_base(
             name,
@@ -482,9 +502,10 @@ class ConfigRegistry:
             ValidationError,  # System uses ValidationError in original code, keeping it
             SystemVariantResolver,
             self.get_system,
+            referrer_package,
         )
 
-    def get_ee_architecture(self, name: str) -> EeArchitectureConfig:
+    def get_ee_architecture(self, name: str, referrer_package: Optional[str] = None) -> EeArchitectureConfig:
         """Get an E/E architecture entity by name. Resolves base/variant if applicable."""
         return self._get_entity_with_base(
             name,
@@ -492,6 +513,7 @@ class ConfigRegistry:
             ValidationError,
             EeArchitectureVariantResolver,
             self.get_ee_architecture,
+            referrer_package,
         )
 
     def get_device(self, name: str) -> DeviceConfig:
