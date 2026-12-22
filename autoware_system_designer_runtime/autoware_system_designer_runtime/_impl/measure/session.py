@@ -60,7 +60,6 @@ from .stamp_chains import trace_stamp_chains
 from .timelines import trace_timelines
 from .trace_reader import read_trace_dir, trace_dir_progress
 from .tracer import (  # noqa: F401 - re-exported
-    TRACE_CAPACITY_ENV,
     TRACE_DIR_ENV,
     TRACER_LIB_ENV,
     TRACER_PACKAGE,

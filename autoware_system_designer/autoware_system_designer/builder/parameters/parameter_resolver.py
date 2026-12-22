@@ -235,7 +235,6 @@ class ParameterResolver:
         self.env_pattern = ENV_PATTERN
         self.var_pattern = VAR_PATTERN
         self.pkgshare_pattern = re.compile(r"\$\(find-pkg-share\s+([^)]+)\)")
-        # eval_pattern removed in favor of manual parsing to support balanced parentheses
 
     def copy(self) -> "ParameterResolver":
         """Create a shallow copy of the resolver with independent variable map.

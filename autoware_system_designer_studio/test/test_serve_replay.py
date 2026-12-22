@@ -14,7 +14,6 @@
 
 """The serve daemon reads a bag's topics and runs a replay as a job, with a fake replay command."""
 
-import json
 import os
 import stat
 import sys

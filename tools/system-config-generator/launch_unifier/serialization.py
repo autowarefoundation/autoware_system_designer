@@ -20,8 +20,6 @@ from rclpy.logging import get_logger
 
 logger = get_logger("launch2json")
 
-from typing import Text
-
 
 def _persist_parameters(final_attributes, output_dir: pathlib.Path | None) -> list:
     """Return the ordered parameter entries with temporary parameter files written to output_dir.

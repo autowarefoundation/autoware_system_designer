@@ -118,7 +118,6 @@
     constructor(container, options = {}) {
       super(container, options);
 
-      this.rootData = null;
       this.graph = new EventGraph();
 
       this.vertices = new Map(); // vertexId → drawn record
@@ -167,7 +166,6 @@
 
     async loadAndRender() {
       const data = await this.loadModeData(this.options.mode);
-      this.rootData = data;
       this.graph.build(data);
       await this.layoutAndRender();
     }

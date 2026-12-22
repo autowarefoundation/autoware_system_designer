@@ -23,8 +23,6 @@ from typing import Optional
 
 class BlockReason(str, Enum):
     NOT_STARTED = "not_started"
-    STOPPED = "stopped"
-    FAILED = "failed"
     SHUTDOWN = "shutdown"
 
 

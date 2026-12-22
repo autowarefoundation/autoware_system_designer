@@ -27,8 +27,6 @@ from autoware_system_designer.schema.system_checks import (
     domain_bridge_issues,
 )
 
-JsonPointer = str
-
 
 def _jp_escape(token: str) -> str:
     return token.replace("~", "~0").replace("/", "~1")

@@ -196,7 +196,6 @@ class Event:
                     self.timeout = 0.0
                     self.is_set = True
             elif config_key == "on_input" or config_key == "once":
-                self.condition_value = config_value
                 # search the event in the on_input_list
                 is_found = False
                 for event in on_input_list:
@@ -211,7 +210,6 @@ class Event:
                 if not is_found:
                     raise ValueError(f"Input event not found: {config_value}")
             elif config_key == "on_trigger":
-                self.condition_value = config_value
                 # search the event in the process_list
                 is_found = False
                 for event in process_list:

@@ -40,9 +40,6 @@ SAMPLE_HORIZON_NS = 2_000_000_000
 class ChainSummary:
     source: str  # <node_path>:timer:<period_ms>
     target: str  # <node_path>:<topic>
-    source_node: str
-    target_node: str
-    target_topic: str
     hops: int
     terminal: bool
     summary: Summary
@@ -114,14 +111,10 @@ def trace_chains(analysis: Analysis) -> list[ChainSummary]:
         summary = summarize(values)
         if summary is None:
             continue
-        target_node, _, topic = target.partition(":")
         chains.append(
             ChainSummary(
                 source=source,
                 target=target,
-                source_node=source.split(":timer:")[0],
-                target_node=target_node,
-                target_topic=topic,
                 hops=hops[(source, target)],
                 terminal=terminal[(source, target)],
                 summary=summary,

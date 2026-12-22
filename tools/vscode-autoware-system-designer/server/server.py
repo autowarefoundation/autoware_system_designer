@@ -2,7 +2,6 @@
 
 """Entry point for the Autoware System Designer Language Server."""
 
-import os
 import sys
 from pathlib import Path
 
