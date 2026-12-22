@@ -16,9 +16,11 @@ import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from autoware_system_designer.model.config import (
+    REFERENCE_FIELDS,
     CommunicationDomain,
     Component,
     ComputeUnit,
+    Config,
     DomainBridge,
     EeArchitectureConfig,
     ModuleConfig,
@@ -26,11 +28,30 @@ from autoware_system_designer.model.config import (
     RemapEntry,
     SystemConfig,
     debug_level_value,
+    declaring_package,
+    entry_keys,
+    set_declaring_package,
 )
 from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
 from autoware_system_designer.registry.connection_resolver import filter_connections_by_removed_entities
 
 logger = logging.getLogger(__name__)
+
+
+def inherit_reference_packages(variant: Config, parent: Config, override_config: Dict[str, Any]) -> None:
+    """Record the package declaring each reference entry and mode block *variant* takes from *parent*; the
+    entries *override_config* replaces are the variant's own."""
+    variant.reference_packages = {}
+    for field_name in REFERENCE_FIELDS:
+        replaced = set(entry_keys(override_config.get(field_name), field_name))
+        for key in entry_keys(getattr(parent, field_name, None), field_name):
+            if key not in replaced:
+                set_declaring_package(variant, field_name, key, declaring_package(parent, field_name, key))
+    for mode_name in getattr(parent, "mode_configs", None) or {}:
+        if mode_name not in override_config:
+            set_declaring_package(
+                variant, "mode_configs", mode_name, declaring_package(parent, "mode_configs", mode_name)
+            )
 
 
 class VariantResolver:

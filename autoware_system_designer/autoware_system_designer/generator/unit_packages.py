@@ -16,19 +16,28 @@
 
 ``run`` packages hold what the launch of a unit executes: node executables, component plugins and
 launch files. ``data`` packages hold files its launch reads: parameter files and resources named by
-package. ``design`` packages hold the design files the mode is built from, over every unit. A
-deploy names the packages its argument values point into.
+package. ``design`` packages hold the design files the mode is built from, over every unit, base
+designs of variants included. A deploy names the packages its argument values point into, and the
+packages a launch names through its arguments, such as ``$(find-pkg-share $(var model)_description)``.
 """
 
+import logging
 import re
-from typing import Any, Dict, Iterable, Iterator, List, Set
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Set
 
+from autoware_system_designer.common.substitutions import VAR_PATTERN
 from autoware_system_designer.generator.subsystem_parameters import PackagePaths
 from autoware_system_designer.structure.json_io import launched_nodes
 
 _PACKAGE_NAME = r"[A-Za-z][A-Za-z0-9_]*"
-_PACKAGE_REFERENCE = re.compile(rf"\$\(find-pkg-(?:share|prefix) ({_PACKAGE_NAME})\)|package://({_PACKAGE_NAME})")
+_PACKAGE_REFERENCE = re.compile(rf"\$\(find-pkg-(?:share|prefix)\s+({_PACKAGE_NAME})\s*\)|package://({_PACKAGE_NAME})")
+# A package reference whose name holds a launch argument.
+_ARGUMENT_PACKAGE_REFERENCE = re.compile(
+    r"\$\(find-pkg-(?:share|prefix)\s+[^()\s]*\$\(var\s|package://[^/\s]*\$\(var\s"
+)
 _DESIGN_FILE_KEYS = ("source_file", "file_path")
+
+logger = logging.getLogger(__name__)
 
 
 def _strings(value: Any) -> Iterator[str]:
@@ -48,6 +57,33 @@ def referenced_packages(value: Any, package_paths: PackagePaths) -> Set[str]:
     for text in _strings(package_paths.portable(value)):
         for match in _PACKAGE_REFERENCE.finditer(text):
             packages.add(match.group(1) or match.group(2))
+    return packages
+
+
+def _launcher_strings(payloads: Iterable[Dict[str, Any]]) -> Iterator[str]:
+    """Strings of the launchers of the launched nodes of each payload."""
+    for data in payloads:
+        for node in launched_nodes(data):
+            if node.get("compute_unit") and not node.get("design_only"):
+                yield from _strings(node.get("launcher") or {})
+
+
+def deploy_packages(arguments: List[Any], payloads: Iterable[Dict[str, Any]], package_paths: PackagePaths) -> Set[str]:
+    """Packages a deploy reads: the ones its argument values point into, and the ones a launch names
+    through an argument the deploy sets."""
+    packages = referenced_packages(arguments, package_paths)
+    values = {
+        str(argument["name"]): str(argument["value"])
+        for argument in arguments
+        if isinstance(argument, dict) and argument.get("name") is not None and argument.get("value") is not None
+    }
+    for text in set(_launcher_strings(payloads)):
+        if not _ARGUMENT_PACKAGE_REFERENCE.search(text):
+            continue
+        substituted = VAR_PATTERN.sub(lambda match: values.get(match.group(1), match.group(0)), text)
+        if _ARGUMENT_PACKAGE_REFERENCE.search(substituted):
+            logger.warning(f"Package of '{text}' is not listed: the deploy sets no value for its launch argument")
+        packages |= referenced_packages(substituted, package_paths) - referenced_packages(text, package_paths)
     return packages
 
 
@@ -86,6 +122,15 @@ def _design_files(value: Any) -> Iterator[str]:
             yield from _design_files(item)
 
 
-def design_packages(payloads: Iterable[Any], file_package_map: Dict[str, str]) -> List[str]:
-    """Packages owning the design files the given structure payloads were built from."""
-    return sorted({file_package_map[path] for path in _design_files(list(payloads)) if path in file_package_map})
+def design_packages(
+    payloads: Iterable[Any],
+    file_package_map: Dict[str, str],
+    base_files: Callable[[str], List[str]] = lambda _path: [],
+) -> List[str]:
+    """Packages owning the design files the given structure payloads were built from, and the base files
+    *base_files* gives for each."""
+    files = set()
+    for path in _design_files(list(payloads)):
+        files.add(path)
+        files.update(base_files(path))
+    return sorted({file_package_map[path] for path in files if path in file_package_map})

@@ -155,6 +155,8 @@ class DeploymentBuilder:
 
         target = parse_build_target(input_path)
         self._target = target
+        if config_registry.deployment_package_name is None and target.file_path is not None:
+            config_registry.deployment_package_name = self._containing_package(target.file_path)
 
         # Ranking inputs must be final before the first memoizing lookup.
         self._finalize_selection_policy(target.system_name, config_registry, file_package_map)
@@ -287,6 +289,16 @@ class DeploymentBuilder:
         files = sorted(str(path) for suffix in EXPERIMENTAL_FILE_SUFFIXES for path in Path(root).rglob(f"*{suffix}"))
         logger.debug(f"E/E design files of package '{root}': {files}")
         return files
+
+    def _containing_package(self, file_path: str) -> Optional[str]:
+        """Registered package whose directory holds a file, the innermost one; None when none does."""
+        file_path = canonical_path(file_path)
+        containing = [
+            (name, Path(canonical_path(path)))
+            for name, path in self.config_registry.package_paths.items()
+            if path and is_within(file_path, canonical_path(path))
+        ]
+        return max(containing, key=lambda item: len(item[1].parts))[0] if containing else None
 
     def _deployment_package_root(self) -> str:
         """Package directory of the deployments table: the registered package containing it, else the nearest

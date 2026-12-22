@@ -35,7 +35,7 @@ from autoware_system_designer.generator.ros2_launcher.domain_bridge_config impor
 from autoware_system_designer.generator.ros2_launcher.generate_module_launcher import generate_module_launch_file
 from autoware_system_designer.generator.subsystem_launcher import generate_subsystem_launcher
 from autoware_system_designer.generator.subsystem_parameters import PackagePaths
-from autoware_system_designer.generator.unit_packages import design_packages, referenced_packages, unit_packages
+from autoware_system_designer.generator.unit_packages import deploy_packages, design_packages, unit_packages
 from autoware_system_designer.model.export_schema import SCHEMA_VERSION
 from autoware_system_designer.structure.json_io import (
     compute_unit_domain_ids,
@@ -116,14 +116,18 @@ def export_unit_packages(artifacts: BuildArtifacts) -> str:
     """
     package_paths = _package_paths(artifacts)
     launcher_dir = artifacts.layout.launcher_dir_in_package
+    registry = artifacts.config_registry
+    base_files = registry.base_files if registry is not None else (lambda _path: [])
     modes: Dict[str, Any] = {}
+    mode_data: List[Dict[str, Any]] = []
     for mode_key, data, metadata in _iter_mode_payloads(artifacts):
+        mode_data.append(data)
         units = unit_packages(data, package_paths)
         for unit in launcher_compute_units(data, metadata) if artifacts.kind == KIND_SYSTEM else []:
             units.setdefault(unit, {"run": [], "data": []})
             units[unit]["launch_file"] = f"{launcher_dir}/{mode_key}/{unit}/{unit.lower()}.launch.xml"
         modes[mode_key] = {
-            "design": design_packages([data, metadata], artifacts.file_package_map),
+            "design": design_packages([data, metadata], artifacts.file_package_map, base_files),
             "compute_units": dict(sorted(units.items())),
         }
     payload = {
@@ -134,7 +138,7 @@ def export_unit_packages(artifacts: BuildArtifacts) -> str:
         "default_mode": artifacts.default_mode,
         "modes": modes,
         "deploys": {
-            variant["name"]: sorted(referenced_packages(variant.get("arguments", []), package_paths))
+            variant["name"]: sorted(deploy_packages(variant.get("arguments", []), mode_data, package_paths))
             for variant in artifacts.deploy_variants
             if variant.get("name")
         },

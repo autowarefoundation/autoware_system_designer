@@ -73,7 +73,7 @@ A sub format file is a build input of `autoware_system_designer_build_deploy`, r
 
 A deployments table instantiates one system for each listed environment or vehicle. It defines:
 
-- **Base**: The system to deploy.
+- **Base**: The system to deploy, declared by the package of the table.
 - **Deploy List**: The deployments, each with a name and the values of the system arguments.
 
 ```yaml
@@ -264,9 +264,9 @@ A deployment build writes `exports/<system>/unit_packages.json`, the packages ea
 
 - `run`: packages the launch of the unit executes (node executables, component plugins, container executables, wrapped launch files).
 - `data`: packages the launch of the unit reads files from, named by a path under the package, `$(find-pkg-share <package>)` or `package://<package>`.
-- `design`: packages holding the design files the mode is built from. Their sources are read when the deployment package is built, on every compute unit.
+- `design`: packages holding the design files the mode is built from, the base designs of variants included. Their sources are read when the deployment package is built, on every compute unit.
 - `launch_file`: launch file of the unit, relative to the share directory of the deployment package; a unit that is not launched has none.
-- `deploys`: packages the argument values of each deploy point into.
+- `deploys`: packages the argument values of each deploy point into, and packages a launch names through an argument the deploy sets, such as `$(find-pkg-share $(var vehicle_model)_description)`.
 
 The packages to build for one unit are its `run` and `data` packages, the packages of its deploy and the deployment package, each with its dependencies (`colcon build --packages-up-to`).
 

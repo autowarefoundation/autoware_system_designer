@@ -50,6 +50,7 @@ from autoware_system_designer.registry.variant_resolver import (
     NodeVariantResolver,
     SystemVariantResolver,
     VariantResolver,
+    inherit_reference_packages,
 )
 from autoware_system_designer.schema.format_version import check_format_version
 
@@ -229,6 +230,8 @@ class ConfigRegistry:
         self._canonical_package_paths: Optional[Dict[str, str]] = None
         # Variant configs merged onto their base, by identity of the variant's own config.
         self._resolved_variants: Dict[int, Config] = {}
+        # Design files of the base chain of each resolved variant, by the variant's design file, nearest first.
+        self._base_files: Dict[str, List[str]] = {}
         # Name of the package currently being built/exported (deployment package).
         self.deployment_package_name: Optional[str] = None
 
@@ -328,6 +331,10 @@ class ConfigRegistry:
                 if error is e:
                     raise
                 raise error from e
+
+    def base_files(self, file_path: str) -> List[str]:
+        """Design files a resolved variant is merged onto, nearest base first; empty for any other file."""
+        return list(self._base_files.get(file_path, []))
 
     def iter_used_configs(self) -> Iterator[Config]:
         """The memoized selection of every group this deployment resolved."""
@@ -464,6 +471,11 @@ class ConfigRegistry:
             # Apply overrides from this entity's config
             resolver = resolver_cls()
             resolver.resolve(resolved_entity, entity.config)
+            inherit_reference_packages(resolved_entity, parent, entity.config.get("override") or {})
+            self._base_files[str(entity.file_path)] = [
+                str(parent.file_path),
+                *self._base_files.get(str(parent.file_path), []),
+            ]
 
             self._resolved_variants[id(entity)] = resolved_entity
             return resolved_entity

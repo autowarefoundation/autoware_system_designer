@@ -89,6 +89,41 @@ def component_parameter_sets(component: Dict[str, Any]) -> List[str]:
     return [sets] if isinstance(sets, str) else list(sets)
 
 
+# Entry lists that reference entities, with the field keying their entries; None keys an entry by itself.
+REFERENCE_FIELDS: Dict[str, Optional[str]] = {"instances": "name", "components": "name", "parameter_sets": None}
+
+
+def reference_key(entry: Any, key_field: Optional[str]) -> Any:
+    """Key of an entry of a reference list."""
+    if key_field is None:
+        return entry if isinstance(entry, str) else None
+    return entry.get(key_field) if isinstance(entry, dict) else getattr(entry, key_field, None)
+
+
+def entry_keys(entries: Any, field_name: str) -> List[Any]:
+    """Keys of the entries of a reference list."""
+    if field_name == "parameter_sets":
+        entries = component_parameter_sets({"parameter_sets": entries})
+    key_field = REFERENCE_FIELDS[field_name]
+    return [key for key in (reference_key(entry, key_field) for entry in entries or []) if key is not None]
+
+
+def declaring_package(config: Any, field_name: str, key: Any) -> Optional[str]:
+    """Package of the design declaring an entry of a config: the package its bare references resolve in."""
+    if config is None:
+        return None
+    return config.reference_packages.get(field_name, {}).get(key, config.package)
+
+
+def set_declaring_package(config: Any, field_name: str, key: Any, package: Optional[str]) -> None:
+    """Record the package declaring an entry of a config."""
+    packages = config.reference_packages.setdefault(field_name, {})
+    if package is None or package == config.package:
+        packages.pop(key, None)
+    else:
+        packages[key] = package
+
+
 def debug_level_value(raw: Any) -> Any:
     """Debug level as written; YAML 1.1 reads a bare `off` as false."""
     return "off" if raw is False else raw
@@ -313,6 +348,9 @@ class Config:
     source_map: Optional[Dict[str, Dict[str, int]]] = None
     package: Optional[str] = None
     sub_type: Optional[str] = None
+    # Package of the design declaring an entry that references an entity, by field and entry key, for entries a
+    # variant or a mode takes from another package; any other entry is declared by `package`.
+    reference_packages: Dict[str, Dict[Any, str]] = field(default_factory=dict)
 
     def __post_init__(self):
         """Ensure file_path is a Path object."""

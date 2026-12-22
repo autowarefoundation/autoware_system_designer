@@ -20,7 +20,13 @@ from typing import List, Tuple
 
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.source_location import format_source, source_from_config
-from autoware_system_designer.model.config import SystemConfig
+from autoware_system_designer.model.config import (
+    REFERENCE_FIELDS,
+    SystemConfig,
+    declaring_package,
+    entry_keys,
+    set_declaring_package,
+)
 from autoware_system_designer.registry.variant_resolver import SystemVariantResolver
 
 logger = logging.getLogger(__name__)
@@ -72,6 +78,11 @@ def apply_mode_configuration(base_system_config: SystemConfig, mode_name: str) -
             "remove": mode_config.get("remove", {}),
         },
     )
+    # Entries of the mode block are declared by the design holding the block.
+    mode_package = declaring_package(base_system_config, "mode_configs", mode_name)
+    for field_name in REFERENCE_FIELDS:
+        for key in entry_keys((mode_config.get("override") or {}).get(field_name), field_name):
+            set_declaring_package(modified_config, field_name, key, mode_package)
 
     return modified_config
 

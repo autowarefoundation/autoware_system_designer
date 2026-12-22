@@ -750,7 +750,7 @@ The sub formats are build inputs of `autoware_system_designer_build_deploy`. A s
 
 Instantiates one system for each listed environment or vehicle.
 
-- `base`: The system to deploy (e.g., `TypeAlpha.system`).
+- `base`: The system to deploy (e.g., `TypeAlpha.system`), declared by the package of the table.
 - `ee_architectures`: (Optional, experimental) E/E architectures the system is deployed on (Section 4.5).
 - `deploy_list`: List of deployments.
   - `name`: Deployment name.
