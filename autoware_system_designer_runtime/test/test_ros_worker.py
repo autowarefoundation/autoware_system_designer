@@ -106,6 +106,7 @@ def test_the_wait_for_a_container_takes_a_late_answer_and_repeats_a_lost_request
     [
         ("Could not find requested resource in ament index", True),
         ("Failed to find class with the requested plugin name.", True),
+        ("Failed to load library: libdemo.so: undefined symbol", True),
         ("Component constructor threw an exception: no device", False),
     ],
 )

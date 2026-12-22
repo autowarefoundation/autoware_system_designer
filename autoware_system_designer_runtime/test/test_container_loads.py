@@ -52,12 +52,12 @@ class _Worker:
         return len(self.loads)
 
 
-def _run(tmp_path, worker, drive, **config):
+def _run(tmp_path, worker, drive, *, script="import time; time.sleep(60)", **config):
     """Run a container of the components a and b until ``drive(coord, seen)`` ends; return the exit code
     and the events."""
     options = {"respawn_enabled": True, "respawn_delay": 0.01, "load_retry_delay": 0.01, **config}
     builder = CoordinatorBuilder(default_config=ActorConfig(output_dir=tmp_path, **options))
-    entry = builder.add_node(NodeSpec(name="/c", cmd=[sys.executable, "-c", "import time; time.sleep(60)"]))
+    entry = builder.add_node(NodeSpec(name="/c", cmd=[sys.executable, "-c", script]))
     specs = [
         ComposableSpec(
             name=f"/c/{name}",
@@ -207,6 +207,88 @@ def test_a_container_stopped_on_request_fails_no_load(tmp_path, action):
 
     code, seen = _run(tmp_path, worker, drive)
     assert code == 0 and not _of(seen, ev.LoadFailed)
+
+
+def test_a_container_crash_fails_only_the_component_it_was_loading(tmp_path):
+    worker = _Worker(a=["hang"], b=["hang"])
+
+    async def drive(coord, seen):
+        await _until(lambda: len(worker.loads) == 2)
+        _crash(seen)
+        await _until(lambda: len(_of(seen, ev.LoadSucceeded)) == 2)
+
+    code, seen = _run(tmp_path, worker, drive)
+    assert code == 0 and [e.name for e in _of(seen, ev.LoadFailed)] == ["/c/a"] and _of(seen, ev.Unloaded, "/c/b")
+
+
+@pytest.mark.parametrize("outcome", ["hang", RuntimeError("no device")])
+def test_a_clean_exit_of_the_container_gives_up_an_unfinished_load(tmp_path, outcome):
+    async def drive(coord, seen):
+        await coord.shutdown_event.wait()
+
+    script = "import time; time.sleep(0.5)"
+    code, seen = _run(tmp_path, _Worker(a=[outcome]), drive, script=script, load_retry_delay=60)
+    failure = _of(seen, ev.LoadFailed, "/c/a")[-1]
+    assert code == 1 and failure.delay is None and "exited with code 0" in failure.error
+
+
+def test_a_clean_exit_of_the_container_after_its_loads_is_no_failure(tmp_path):
+    async def drive(coord, seen):
+        await _until(lambda: len(_of(seen, ev.Unloaded)) == 2)
+
+    code, seen = _run(tmp_path, _Worker(), drive, script="import time; time.sleep(0.5)")
+    assert code == 0 and not _of(seen, ev.LoadFailed)
+
+
+def test_a_container_restarted_after_a_kill_respawns_again(tmp_path):
+    worker = _Worker()
+
+    async def drive(coord, seen):
+        await _until(lambda: len(_of(seen, ev.LoadSucceeded)) == 2)
+        await coord.handle("/c").kill()
+        await _until(lambda: _of(seen, ev.Exited, "/c"))
+        assert not _of(seen, ev.Respawning)
+        worker.outcomes["a"] = ["hang"]
+        await coord.handle("/c").restart()
+        await _until(lambda: worker.loads.count("a") == 2)
+        _crash(seen)
+        await _until(lambda: len(_of(seen, ev.LoadSucceeded, "/c/a")) == 2)
+
+    code, seen = _run(tmp_path, worker, drive)
+    assert code == 0 and [e.delay for e in _of(seen, ev.LoadFailed)] == [0.01]
+
+
+def test_a_crash_during_a_load_with_respawn_turned_off_gives_the_load_up(tmp_path):
+    worker = _Worker(a=["hang"])
+
+    async def drive(coord, seen):
+        await _until(lambda: "a" in worker.loads)
+        await coord.handle("/c").set_respawn(False)
+        await _until(coord._entries["/c"].control_q.empty)
+        await asyncio.sleep(0.05)
+        _crash(seen)
+        await coord.shutdown_event.wait()
+
+    code, seen = _run(tmp_path, worker, drive)
+    assert code == 1 and [e.delay for e in _of(seen, ev.LoadFailed)] == [None]
+
+
+@pytest.mark.parametrize("command", ["stop", "respawn off"])
+def test_a_respawn_called_off_clears_the_failed_load(tmp_path, command):
+    worker = _Worker(a=["hang"])
+
+    async def drive(coord, seen):
+        await _until(lambda: "a" in worker.loads)
+        _crash(seen)
+        await _until(lambda: _of(seen, ev.Respawning, "/c") and _of(seen, ev.LoadFailed, "/c/a"))
+        handle = coord.handle("/c")
+        await (handle.stop() if command == "stop" else handle.set_respawn(False))
+        await _until(lambda: _of(seen, ev.Unloaded, "/c/a"))
+        await handle.restart()
+        await _until(lambda: _of(seen, ev.LoadSucceeded, "/c/a"))
+
+    code, seen = _run(tmp_path, worker, drive, respawn_delay=60)
+    assert code == 0 and len(_of(seen, ev.LoadFailed)) == 1
 
 
 def test_a_component_still_failed_at_the_end_fails_the_run(tmp_path):

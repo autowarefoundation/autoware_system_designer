@@ -41,6 +41,7 @@ PROBE_INTERVAL_MAX_S = 5.0
 MISSING_COMPONENT_ERRORS = (
     "Could not find requested resource in ament index",
     "Invalid resource entry",
+    "Failed to load library",
     "Failed to find class with the requested plugin name",
 )
 
