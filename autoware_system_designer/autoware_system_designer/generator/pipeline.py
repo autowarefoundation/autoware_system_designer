@@ -116,8 +116,6 @@ def export_unit_packages(artifacts: BuildArtifacts) -> str:
     """
     package_paths = _package_paths(artifacts)
     launcher_dir = artifacts.layout.launcher_dir_in_package
-    registry = artifacts.config_registry
-    base_files = registry.base_files if registry is not None else (lambda _path: [])
     modes: Dict[str, Any] = {}
     mode_data: List[Dict[str, Any]] = []
     for mode_key, data, metadata in _iter_mode_payloads(artifacts):
@@ -127,7 +125,9 @@ def export_unit_packages(artifacts: BuildArtifacts) -> str:
             units.setdefault(unit, {"run": [], "data": []})
             units[unit]["launch_file"] = f"{launcher_dir}/{mode_key}/{unit}/{unit.lower()}.launch.xml"
         modes[mode_key] = {
-            "design": design_packages([data, metadata], artifacts.file_package_map, base_files),
+            "design": design_packages(
+                [data, metadata], artifacts.file_package_map, artifacts.read_files.get(mode_key, []), package_paths
+            ),
             "compute_units": dict(sorted(units.items())),
         }
     payload = {

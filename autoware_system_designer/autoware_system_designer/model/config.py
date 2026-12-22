@@ -89,22 +89,20 @@ def component_parameter_sets(component: Dict[str, Any]) -> List[str]:
     return [sets] if isinstance(sets, str) else list(sets)
 
 
-# Entry lists that reference entities, with the field keying their entries; None keys an entry by itself.
+# Entry lists that reference entities, with the field keying their entries; None keys an entry by its position.
 REFERENCE_FIELDS: Dict[str, Optional[str]] = {"instances": "name", "components": "name", "parameter_sets": None}
 
 
-def reference_key(entry: Any, key_field: Optional[str]) -> Any:
+def reference_key(entry: Any, key_field: str) -> Any:
     """Key of an entry of a reference list."""
-    if key_field is None:
-        return entry if isinstance(entry, str) else None
     return entry.get(key_field) if isinstance(entry, dict) else getattr(entry, key_field, None)
 
 
 def entry_keys(entries: Any, field_name: str) -> List[Any]:
     """Keys of the entries of a reference list."""
-    if field_name == "parameter_sets":
-        entries = component_parameter_sets({"parameter_sets": entries})
     key_field = REFERENCE_FIELDS[field_name]
+    if key_field is None:
+        return list(range(len(component_parameter_sets({field_name: entries}))))
     return [key for key in (reference_key(entry, key_field) for entry in entries or []) if key is not None]
 
 

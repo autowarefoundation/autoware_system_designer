@@ -85,6 +85,8 @@ class BuildArtifacts:
     workspace_root: Optional[str] = field(default=None, metadata={"exclude": True})
     # Build-time diagnostics; absent when artifacts are loaded from a manifest.
     config_registry: Any = field(default=None, metadata={"exclude": True})
+    # Design files and system-level parameter files the build of each mode read.
+    read_files: Dict[str, List[str]] = field(default_factory=dict, metadata={"exclude": True})
     system_structure_snapshots: Dict[str, Dict[str, Any]] = field(default_factory=dict, metadata={"exclude": True})
 
     @property

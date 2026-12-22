@@ -501,14 +501,18 @@ class ParameterResolver:
             else:
                 logger.debug(f"System variable '{k}' overridden by non-empty deployment variable")
 
-    def load_system_variable_files(self, variable_files: List[Dict[str, str]]):
+    def load_system_variable_files(self, variable_files: List[Dict[str, str]]) -> List[str]:
         """Load variables from system variable files.
 
         Args:
             variable_files: List of dicts with 'name' (prefix) and 'value' (file path)
+
+        Returns:
+            Paths of the files read
         """
+        read_files: List[str] = []
         if not variable_files:
-            return
+            return read_files
 
         variables_to_add = {}
 
@@ -536,6 +540,7 @@ class ParameterResolver:
 
             try:
                 data = yaml_parser.load_config(resolved_path)
+                read_files.append(resolved_path)
                 if not data:
                     continue
 
@@ -553,3 +558,4 @@ class ParameterResolver:
             if k not in self.variable_map or not self.variable_map[k]:
                 self.variable_map[k] = v
                 logger.debug(f"Added/Updated system variable file parameter default: {k}={v}")
+        return read_files

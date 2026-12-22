@@ -84,6 +84,8 @@ class ModeBuildResult:
     undefined_variables: Dict[str, List[str]] = field(default_factory=dict)
     # Values holding $(command ...), by source location.
     command_uses: Dict[str, str] = field(default_factory=dict)
+    # Design files and system-level parameter files the build read.
+    read_files: List[str] = field(default_factory=list)
 
 
 class DeploymentBuilder:
@@ -430,6 +432,8 @@ class DeploymentBuilder:
         mode_suffix = f"_{mode_name}" if mode_name else ""
         instance = DeploymentInstance(f"{artifacts.name}{mode_suffix}")
         result.instance = instance
+        self.config_registry.start_recording_files()
+        self.config_registry.record_file(str(system_config.file_path))
         instance.set_system(
             result.system_config,
             self.config_registry,
@@ -437,6 +441,7 @@ class DeploymentBuilder:
             snapshot_callback=self._create_snapshot_callback(result.mode_key, instance, artifacts, result.snapshots),
             domain_bridge_config_dir=self._domain_bridge_config_dir(artifacts, result.mode_key),
         )
+        result.read_files = self.config_registry.recorded_files()
         result.structure = self._export_mode_structure(result.mode_key, instance, artifacts)
         # A subsystem is launched through its entry launch file; it has no unit launchers.
         if artifacts.kind != KIND_SUBSYSTEM:
@@ -515,6 +520,7 @@ class DeploymentBuilder:
         else:
             self._derive_component_subsystems(mode_key, result.system_config, instance, artifacts, result.launch_units)
         artifacts.mode_keys.append(mode_key)
+        artifacts.read_files[mode_key] = result.read_files
         artifacts.launch_units[mode_key] = result.launch_units
         artifacts.debug_levels[mode_key] = instance.debug_level
 

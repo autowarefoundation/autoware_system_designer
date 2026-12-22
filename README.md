@@ -263,8 +263,8 @@ A deployment build writes `exports/<system>/unit_packages.json`, the packages ea
 ```
 
 - `run`: packages the launch of the unit executes (node executables, component plugins, container executables, wrapped launch files).
-- `data`: packages the launch of the unit reads files from, named by a path under the package, `$(find-pkg-share <package>)` or `package://<package>`.
-- `design`: packages holding the design files the mode is built from, the base designs of variants included. Their sources are read when the deployment package is built, on every compute unit.
+- `data`: packages the launch of the unit reads files from, named by a path under the package, `$(find-pkg-share <package>)` or `package://<package>`, and packages of the parameter files whose values the build writes into the launch.
+- `design`: packages holding the design files the mode is built from, the base designs of variants included, and the global parameter and variable files of the system. Their sources are read when the deployment package is built, on every compute unit.
 - `launch_file`: launch file of the unit, relative to the share directory of the deployment package; a unit that is not launched has none.
 - `deploys`: packages the argument values of each deploy point into, and packages a launch names through an argument the deploy sets, such as `$(find-pkg-share $(var vehicle_model)_description)`.
 

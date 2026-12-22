@@ -115,7 +115,7 @@ def set_system_instances(instance: "Instance", config_registry: "ConfigRegistry"
         logger.info(f"Applying {count} system-level parameter set(s)")
 
         # Apply to self (root), disabling namespace check to allow global parameters
-        for reference in component_parameter_sets({"parameter_sets": parameter_sets_to_apply}):
+        for position, reference in enumerate(component_parameter_sets({"parameter_sets": parameter_sets_to_apply})):
             apply_parameter_set(
                 instance,
                 instance,
@@ -124,7 +124,7 @@ def set_system_instances(instance: "Instance", config_registry: "ConfigRegistry"
                 check_namespace=False,
                 file_parameter_type=ParameterType.MODE_FILE,
                 direct_parameter_type=ParameterType.MODE,
-                referrer_package=declaring_package(instance.configuration, "parameter_sets", reference),
+                referrer_package=declaring_package(instance.configuration, "parameter_sets", position),
             )
 
     # Second pass: apply parameter sets after all instances are created

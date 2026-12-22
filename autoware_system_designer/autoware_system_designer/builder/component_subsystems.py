@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import copy
 import logging
-from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Container, Dict, Iterator, List, Optional, Tuple
 
 from autoware_system_designer.builder.parameters.debug_switch import debug_read
 from autoware_system_designer.builder.parameters.parameter_resolver import ParameterResolver
@@ -82,6 +82,16 @@ def _subsystem_reference(
     if referrer_package in (None, deployment_package):
         return reference
     return f"{resolved_package}/{reference}"
+
+
+def _unused_name(name: str, used: Container[str]) -> str:
+    """*name*, numbered when it is used: sets of one name may come from several packages."""
+    if name not in used:
+        return name
+    number = 2
+    while f"{name}_{number}" in used:
+        number += 1
+    return f"{name}_{number}"
 
 
 def _narrowed_parameter_set(
@@ -237,12 +247,14 @@ def component_subsystem_files(
         component_package = declaring_package(system_config, "components", name)
         applied = [(reference, True, component_package) for reference in cfg_component.parameter_sets]
         applied += [
-            (reference, False, declaring_package(system_config, "parameter_sets", reference))
-            for reference in component_parameter_sets({"parameter_sets": system_config.parameter_sets})
+            (reference, False, declaring_package(system_config, "parameter_sets", position))
+            for position, reference in enumerate(
+                component_parameter_sets({"parameter_sets": system_config.parameter_sets})
+            )
         ]
         for reference, check_namespace, referrer_package in applied:
             set_name, _ = entity_name_decode(split_package_qualifier(reference)[1])
-            narrowed_name = f"{set_name}_{name}_{mode_key}"
+            narrowed_name = _unused_name(f"{set_name}_{name}_{mode_key}", result.parameter_sets)
             named, data = _narrowed_parameter_set(
                 system_instance,
                 component,

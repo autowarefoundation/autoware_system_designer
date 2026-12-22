@@ -19,7 +19,7 @@ import json
 from pipeline_harness import run_pipeline, stage_case
 
 from autoware_system_designer.generator.subsystem_parameters import PackagePaths
-from autoware_system_designer.generator.unit_packages import design_packages, unit_packages
+from autoware_system_designer.generator.unit_packages import design_packages, referenced_packages, unit_packages
 
 
 def _node(unit, package, launched=True, **launcher):
@@ -63,10 +63,26 @@ def test_data_packages_are_named_by_path_substitution_or_resource_url():
     assert units == {"main_ecu": {"run": ["filter_pkg"], "data": ["calibration_pkg", "config_pkg", "model_pkg"]}}
 
 
-def test_design_packages_own_the_design_files_of_the_structure():
+def test_url_naming_its_package_through_an_argument_names_no_package():
+    url = "package://robot_$(var id)_description/x"
+    assert referenced_packages(url, PackagePaths([])) == set()
+    assert referenced_packages("package://robot_a_description", PackagePaths([])) == {"robot_a_description"}
+
+
+def test_parameter_files_expanded_at_build_time_name_data_packages():
+    data = _node("main_ecu", "filter_pkg")
+    data["parameter_files"] = [{"name": "tuning", "path": "/ws/src/tuning_pkg/config/filter.param.yaml"}]
+    units = unit_packages(data, PackagePaths([("/ws/src/tuning_pkg", "tuning_pkg")]))
+    assert units["main_ecu"]["data"] == ["tuning_pkg"]
+
+
+def test_design_packages_own_the_design_files_of_the_structure_and_the_files_read():
     data = {"source_file": "/ws/a/A.system.yaml", "children": [{"source_file": "/ws/b/B.node.yaml"}]}
     file_package_map = {"/ws/a/A.system.yaml": "a_pkg", "/ws/b/B.node.yaml": "b_pkg", "/ws/c/C.node.yaml": "c_pkg"}
-    assert design_packages([data], file_package_map) == ["a_pkg", "b_pkg"]
+    package_paths = PackagePaths([("/ws/d", "d_pkg")])
+    assert design_packages([data], file_package_map, [], package_paths) == ["a_pkg", "b_pkg"]
+    read = ["/ws/c/C.node.yaml", "/ws/d/config/global.param.yaml"]
+    assert design_packages([data], file_package_map, read, package_paths) == ["a_pkg", "b_pkg", "c_pkg", "d_pkg"]
 
 
 def test_export_lists_units_of_each_mode_with_their_launch_file(tmp_path):

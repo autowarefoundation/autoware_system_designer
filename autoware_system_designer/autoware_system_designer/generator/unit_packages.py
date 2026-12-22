@@ -23,14 +23,16 @@ packages a launch names through its arguments, such as ``$(find-pkg-share $(var 
 
 import logging
 import re
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Set
+from typing import Any, Dict, Iterable, Iterator, List, Set
 
 from autoware_system_designer.common.substitutions import VAR_PATTERN
 from autoware_system_designer.generator.subsystem_parameters import PackagePaths
 from autoware_system_designer.structure.json_io import launched_nodes
 
 _PACKAGE_NAME = r"[A-Za-z][A-Za-z0-9_]*"
-_PACKAGE_REFERENCE = re.compile(rf"\$\(find-pkg-(?:share|prefix)\s+({_PACKAGE_NAME})\s*\)|package://({_PACKAGE_NAME})")
+_PACKAGE_REFERENCE = re.compile(
+    rf"\$\(find-pkg-(?:share|prefix)\s+({_PACKAGE_NAME})\s*\)|package://({_PACKAGE_NAME})(?=/|$)"
+)
 # A package reference whose name holds a launch argument.
 _ARGUMENT_PACKAGE_REFERENCE = re.compile(
     r"\$\(find-pkg-(?:share|prefix)\s+[^()\s]*\$\(var\s|package://[^/\s]*\$\(var\s"
@@ -103,7 +105,8 @@ def unit_packages(data: Dict[str, Any], package_paths: PackagePaths) -> Dict[str
         if not unit or node.get("design_only"):
             continue
         run.setdefault(unit, set()).update(_run_packages(node))
-        referenced.setdefault(unit, set()).update(referenced_packages(node.get("launcher") or {}, package_paths))
+        read = [node.get("launcher") or {}, [file.get("path") for file in node.get("parameter_files") or []]]
+        referenced.setdefault(unit, set()).update(referenced_packages(read, package_paths))
     return {
         unit: {"run": sorted(packages), "data": sorted(referenced[unit] - packages)}
         for unit, packages in sorted(run.items())
@@ -125,12 +128,13 @@ def _design_files(value: Any) -> Iterator[str]:
 def design_packages(
     payloads: Iterable[Any],
     file_package_map: Dict[str, str],
-    base_files: Callable[[str], List[str]] = lambda _path: [],
+    read_files: Iterable[str],
+    package_paths: PackagePaths,
 ) -> List[str]:
-    """Packages owning the design files the given structure payloads were built from, and the base files
-    *base_files* gives for each."""
-    files = set()
-    for path in _design_files(list(payloads)):
-        files.add(path)
-        files.update(base_files(path))
-    return sorted({file_package_map[path] for path in files if path in file_package_map})
+    """Packages owning the design files the given structure payloads were built from, and the files the
+    build of the mode read."""
+    files = {*_design_files(list(payloads)), *read_files}
+    packages = {file_package_map[path] for path in files if path in file_package_map}
+    return sorted(
+        packages | referenced_packages([path for path in files if path not in file_package_map], package_paths)
+    )
