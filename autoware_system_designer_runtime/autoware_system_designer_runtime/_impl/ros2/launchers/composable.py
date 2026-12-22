@@ -203,7 +203,7 @@ def container_component_spec(component: Mapping, container_target_fqn: str) -> C
 
 
 class ComposableNodeActor:
-    """Loads one composable node into the runs of its container. With respawn enabled a failed load is
+    """Loads one composable node into the ``runs`` of its container. While they respawn, a failed load is
     tried again, in the same run or in the next one; the failures count until a load succeeds or the
     container is stopped on request."""
 
@@ -211,12 +211,14 @@ class ComposableNodeActor:
         self,
         spec: ComposableSpec,
         *,
+        runs: ProcessRuns,
         ros_worker: "RosWorker",
         config: ActorConfig,
         state_tx: asyncio.Queue,
         load_call_warn_s: float = 30.0,
     ) -> None:
         self._spec = spec
+        self._runs = runs
         self._ros_worker = ros_worker
         self._config = config
         self._state_tx = state_tx
@@ -287,7 +289,7 @@ class ComposableNodeActor:
         if run.exit_code is not None:
             if loading:
                 exc = RuntimeError(f"the container exited with code {run.exit_code} during the load")
-                await self.fail(exc, retry=run.respawns and self._retriable(exc))
+                await self.fail(exc, retry=run.respawns and self._retries_left())
             elif self._failures and not run.respawns:
                 exc = RuntimeError(f"the container exited with code {run.exit_code} before the next attempt")
                 await self.fail(exc, retry=False)
@@ -306,10 +308,13 @@ class ComposableNodeActor:
         await self._emit(ev.Terminated(name=self.name))
 
     def _retriable(self, exc: Exception) -> bool:
-        """Whether another attempt follows the failed one."""
-        max_retries = self._config.max_respawn_attempts
-        if not self._config.respawn_enabled or isinstance(exc, (RosWorkerCrashed, ComponentMissing)):
+        """Whether another attempt follows the one that failed in a live container."""
+        if not self._runs.respawn_enabled or isinstance(exc, (RosWorkerCrashed, ComponentMissing)):
             return False
+        return self._retries_left()
+
+    def _retries_left(self) -> bool:
+        max_retries = self._config.max_respawn_attempts
         return max_retries is None or self._failures < max_retries
 
     async def _load(self) -> int:
@@ -356,7 +361,8 @@ class ContainerLoader:
     ) -> None:
         self._container_fqn = container_fqn
         self._components = [
-            ComposableNodeActor(spec, ros_worker=ros_worker, config=config, state_tx=state_tx) for spec in specs
+            ComposableNodeActor(spec, runs=runs, ros_worker=ros_worker, config=config, state_tx=state_tx)
+            for spec in specs
         ]
         self._runs = runs
         self._ros_worker = ros_worker

@@ -258,19 +258,63 @@ def test_a_container_restarted_after_a_kill_respawns_again(tmp_path):
     assert code == 0 and [e.delay for e in _of(seen, ev.LoadFailed)] == [0.01]
 
 
+async def _set_respawn(coord, enabled):
+    await coord.handle("/c").set_respawn(enabled)
+    await _until(lambda: coord._entries["/c"].spec.runs.respawn_enabled == enabled)
+
+
 def test_a_crash_during_a_load_with_respawn_turned_off_gives_the_load_up(tmp_path):
     worker = _Worker(a=["hang"])
 
     async def drive(coord, seen):
         await _until(lambda: "a" in worker.loads)
-        await coord.handle("/c").set_respawn(False)
-        await _until(coord._entries["/c"].control_q.empty)
-        await asyncio.sleep(0.05)
+        await _set_respawn(coord, False)
         _crash(seen)
         await coord.shutdown_event.wait()
 
     code, seen = _run(tmp_path, worker, drive)
     assert code == 1 and [e.delay for e in _of(seen, ev.LoadFailed)] == [None]
+
+
+def test_a_crash_during_a_load_with_respawn_turned_on_is_retried(tmp_path):
+    worker = _Worker(a=["hang"])
+
+    async def drive(coord, seen):
+        await _until(lambda: "a" in worker.loads)
+        await _set_respawn(coord, True)
+        _crash(seen)
+        await _until(lambda: _of(seen, ev.LoadSucceeded, "/c/a"))
+
+    code, seen = _run(tmp_path, worker, drive, respawn_enabled=False)
+    assert code == 0 and [e.delay for e in _of(seen, ev.LoadFailed)] == [0.01]
+
+
+def test_a_load_that_fails_with_respawn_turned_off_is_given_up(tmp_path):
+    worker = _Worker(a=[RuntimeError("no device")] * 2)
+
+    async def drive(coord, seen):
+        await _until(lambda: _of(seen, ev.LoadFailed))
+        await _set_respawn(coord, False)
+        await coord.shutdown_event.wait()
+
+    code, seen = _run(tmp_path, worker, drive, load_retry_delay=0.5)
+    assert code == 1 and [e.delay for e in _of(seen, ev.LoadFailed)] == [0.5, None]
+
+
+def test_respawn_turned_off_while_the_container_is_stopped_holds_after_its_restart(tmp_path):
+    async def drive(coord, seen):
+        await _until(lambda: len(_of(seen, ev.LoadSucceeded)) == 2)
+        await coord.handle("/c").kill()
+        await _until(lambda: _of(seen, ev.Exited, "/c"))
+        await coord.handle("/c").set_respawn(False)
+        await coord.handle("/c").restart()
+        await _until(lambda: len(_of(seen, ev.LoadSucceeded)) == 4)
+        _crash(seen)
+        await _until(lambda: len(_of(seen, ev.Exited, "/c")) == 2)
+        await asyncio.sleep(0.1)
+
+    _, seen = _run(tmp_path, _Worker(), drive)
+    assert not _of(seen, ev.Respawning) and len(_of(seen, ev.Started, "/c")) == 2
 
 
 @pytest.mark.parametrize("command", ["stop", "respawn off"])

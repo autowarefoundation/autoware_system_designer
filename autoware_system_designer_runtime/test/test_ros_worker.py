@@ -108,6 +108,7 @@ def test_the_wait_for_a_container_takes_a_late_answer_and_repeats_a_lost_request
         ("Failed to find class with the requested plugin name.", True),
         ("Failed to load library: libdemo.so: undefined symbol", True),
         ("Component constructor threw an exception: no device", False),
+        ("Component constructor threw an exception: Failed to load library libplugin.so.", False),
     ],
 )
 def test_a_rejected_load_tells_a_missing_component_from_a_failing_one(monkeypatch, message, missing):

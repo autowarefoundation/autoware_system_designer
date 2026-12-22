@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 WAIT_POLL_S = 1.0
 # Longest interval between the requests that probe a container for an answer.
 PROBE_INTERVAL_MAX_S = 5.0
-# LoadNode errors of rclcpp_components that every further attempt would meet again.
+# Starts of the LoadNode errors of rclcpp_components that every further attempt would meet again.
 MISSING_COMPONENT_ERRORS = (
     "Could not find requested resource in ament index",
     "Invalid resource entry",
@@ -330,7 +330,7 @@ class RosWorker:
 
         if not response.success:
             message = response.error_message or "(no error message)"
-            missing = any(error in message for error in MISSING_COMPONENT_ERRORS)
+            missing = message.startswith(MISSING_COMPONENT_ERRORS)
             raise (ComponentMissing if missing else RuntimeError)(f"LoadNode rejected: {message}")
 
         return int(response.unique_id)

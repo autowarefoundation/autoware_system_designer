@@ -177,7 +177,7 @@ class StartupLaunch:
         self.done = False
         self.error: Optional[str] = None
         self.units: list[dict[str, Any]] = []
-        self._launched: dict[str, tuple[str, str]] = {}  # compute unit -> system id and mode of its launch
+        self._launched: dict[str, tuple[str, str]] = {}  # compute unit -> system id and mode it is launched with
 
     def to_view(self) -> dict[str, Any]:
         units = [self._unit_view(entry) for entry in self.units]
@@ -191,7 +191,7 @@ class StartupLaunch:
             return {**entry, "exit_code": None, "failed_members": []}
         view = {**entry, **{key: outcome[key] for key in ("job", "exit_code", "failed_members")}}
         if outcome["job"] != entry["job"]:
-            view["state"] = STATE_STARTED
+            view.update(state=STATE_STARTED, error=None)
         if not outcome["active"]:
             view["state"] = STATE_ENDED
             code = outcome["exit_code"]
@@ -246,6 +246,7 @@ class StartupLaunch:
                     logger.info("startup launch: kept the running launch of %s (job %s)", unit, entry["job"])
                 continue
             params = {**spec.to_view(), "compute_unit": unit}
+            self._launched[unit] = (spec.system, mode)
             try:
                 session = await self._start({key: value for key, value in params.items() if value is not None})
             except api.ApiError as exc:
@@ -256,7 +257,6 @@ class StartupLaunch:
                 self._fail_unit(entry, str(exc) or type(exc).__name__)
                 continue
             entry.update(state=STATE_STARTED, job=session.get("job"))
-            self._launched[unit] = (spec.system, mode)
             logger.info("startup launch: started %s of %s (job %s)", unit, spec.system, entry["job"])
         self.done = True
 
