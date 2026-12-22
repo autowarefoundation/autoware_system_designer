@@ -196,15 +196,22 @@ class EntityGroup:
         return self._selected, True
 
     def resolve_base(self, policy: SelectionPolicy, variant: Config) -> Optional[Config]:
-        """Best candidate for the base of *variant*, an original definition when there is one; None when
-        *variant* is the only candidate."""
+        """Definition the bare base of *variant* names; None when *variant* is the only candidate.
+
+        Original definitions precede variants; among them, the preferred package, then the package of
+        *variant*, then the nearest one."""
         others = [candidate for candidate in self.candidates if candidate is not variant]
         others = [candidate for candidate in others if candidate.sub_type != ConfigSubType.VARIANT] or others
         if not others:
             return None
+        for package in filter(None, (policy.preferred_package, variant.package)):
+            declared = [candidate for candidate in others if candidate.package == package]
+            if declared:
+                others = declared
+                break
         best = min(others, key=policy.rank)
         self._bases.append(best)
-        if len(others) > 1 and sum(candidate.package == policy.preferred_package for candidate in others) != 1:
+        if len(others) > 1:
             self.ambiguous_base = True
         return best
 
@@ -457,21 +464,18 @@ class ConfigRegistry:
             raise error_cls(f"{config_type.capitalize()} '{name}' not found. Available {config_type}s: {available}")
 
         qualifier, _ = split_package_qualifier(name)
-        package = qualifier or self._referrer_scope(group, referrer_package)
         try:
-            entity = group.choose(self.selection_policy, package)
-            if entity is variant or (variant is not None and package is None):
-                # The name of a variant, given as its own base, means another definition.
-                base = None if qualifier else group.resolve_base(self.selection_policy, variant)
-                if base is None:
-                    raise ValidationError(f"The base of {variant.full_name} is the variant itself")
-                entity = base
-                if group.ambiguous_base:
+            if variant is not None and qualifier is None:
+                entity = group.resolve_base(self.selection_policy, variant)
+                if entity is not None and group.ambiguous_base:
                     self._report_duplicate(group, entity)
             else:
+                package = qualifier or self._referrer_scope(group, referrer_package)
                 entity, first_use = group.resolve(self.selection_policy, package)
                 if first_use and group.is_duplicated and package is None and not self.declared_by_deployment(group):
                     self._report_duplicate(group, entity)
+            if variant is not None and (entity is None or entity is variant):
+                raise ValidationError(f"The base of {variant.full_name} is the variant itself")
         except ValidationError as e:
             raise error_cls(str(e)) from e
         self.record_file(str(entity.file_path))

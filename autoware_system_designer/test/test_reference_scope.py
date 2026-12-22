@@ -296,6 +296,33 @@ def test_base_is_the_original_when_a_nearer_package_declares_a_variant_of_its_na
     assert _node_packages(run.structure("default")) == {"/cam": "base_pkg"}
 
 
+@pytest.mark.parametrize("variant_package", ["kit_a", "robot_pkg"])
+def test_base_is_the_original_when_a_package_in_scope_declares_a_variant_of_its_name(tmp_path, variant_package):
+    ws = tmp_path / "ws"
+    _write(ws / "base_pkg/deep/Sensor.node.yaml", _node("Sensor", "base_pkg"))
+    _write(ws / variant_package / "Sensor.node.yaml", f"{_FORMAT}\nname: Sensor.node\nbase: Sensor.node\n")
+    _write(ws / "kit_a/Sensor_fast.node.yaml", f"{_FORMAT}\nname: Sensor_fast.node\nbase: Sensor.node\n")
+    components = "components:\n  - name: cam\n    entity: Sensor_fast.node\n    compute_unit: main_ecu\n"
+    _write(ws / "robot_pkg/Robot.system.yaml", _system("Robot", components + "connections: []\n"))
+
+    run = run_pipeline(ws, "robot_pkg/Robot.system.yaml", tmp_path, strict=True)
+    assert _node_packages(run.structure("default")) == {"/cam": "base_pkg"}
+
+
+def test_base_is_the_original_of_the_package_of_the_variant(tmp_path):
+    """A variant of the name in the deployment package does not hide it."""
+    ws = tmp_path / "ws"
+    _write(ws / "base_pkg/Sensor.node.yaml", _node("Sensor", "base_pkg"))
+    _write(ws / "kit_a/deep/Sensor.node.yaml", _node("Sensor", "kit_a"))
+    _write(ws / "kit_a/deep/Sensor_fast.node.yaml", f"{_FORMAT}\nname: Sensor_fast.node\nbase: Sensor.node\n")
+    _write(ws / "robot_pkg/Sensor.node.yaml", f"{_FORMAT}\nname: Sensor.node\nbase: base_pkg/Sensor.node\n")
+    components = "components:\n  - name: cam\n    entity: Sensor_fast.node\n    compute_unit: main_ecu\n"
+    _write(ws / "robot_pkg/Robot.system.yaml", _system("Robot", components + "connections: []\n"))
+
+    run = run_pipeline(ws, "robot_pkg/Robot.system.yaml", tmp_path, strict=True)
+    assert _node_packages(run.structure("default")) == {"/cam": "kit_a"}
+
+
 def test_variant_runs_and_builds_the_package_of_its_base(tmp_path):
     """The parameter files a variant adds are files of that package too."""
     ws = tmp_path / "ws"

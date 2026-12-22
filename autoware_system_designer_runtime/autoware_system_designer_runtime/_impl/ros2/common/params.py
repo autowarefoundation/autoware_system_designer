@@ -155,25 +155,27 @@ def walk_parameters(node: Any, prefix: str = "") -> Iterator[tuple[str, Any]]:
         yield prefix, node
 
 
+def _section_pattern(key: str) -> str:
+    """Regular expression of the node names a section key applies to, by the rclcpp rules: `*` is one
+    name segment, `**` any number of them, and the leading slash is optional."""
+    wildcards = {"*": r"/\w+", "**": r"(?:/\w+)*"}
+    return "".join(wildcards.get(segment, "/" + re.escape(segment)) for segment in key.removeprefix("/").split("/"))
+
+
 def matching_sections(fqn: str, candidate_keys: Iterable[str]) -> list[str]:
-    """Section keys of a parameter file that apply to a node, the most specific last."""
-    keys = list(candidate_keys)
-    matches: list[tuple] = []
+    """Section keys of a parameter file that apply to a node, the most specific last.
 
-    for key in keys:
-        if key == "/**":
-            matches.append((0, key))
-            continue
-        if key == fqn:
-            matches.append((3, key))
-            continue
-        if key.endswith("/**"):
-            base = key[:-3] or "/"
-            if base == "/" or fqn.startswith(base.rstrip("/") + "/"):
-                matches.append((1 + base.count("/"), key))
+    A key naming more segments of the node is more specific, and the full name is the most specific.
+    """
 
-    matches.sort(key=lambda t: t[0])
-    return [k for _, k in matches]
+    def specificity(key: str) -> tuple[bool, int, bool]:
+        segments = key.removeprefix("/").split("/")
+        named = [segment for segment in segments if segment not in ("*", "**")]
+        return named == segments, len(named), key != "/**"
+
+    keys = [key for key in candidate_keys if isinstance(key, str)]
+    matches = [key for key in keys if key == "/**" or re.fullmatch(_section_pattern(key), fqn)]
+    return sorted(matches, key=specificity)
 
 
 def _section_values(document: Mapping[str, Any], keys: Iterable[str]) -> dict[str, Any]:

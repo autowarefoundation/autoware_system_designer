@@ -17,6 +17,7 @@ import yaml
 
 from autoware_system_designer_runtime._impl.ros2.common.params import (
     _ros_args,
+    matching_sections,
     parameter_layers,
     params_dict,
     resolve_value,
@@ -99,6 +100,21 @@ def test_an_expanded_value_replaces_the_substitution_in_its_file(tmp_path):
     ]
 
 
+def test_sections_of_a_node_follow_the_rclcpp_wildcards():
+    applying = ["/**", "/**/me", "/*/*/me", "/ns/**", "/**/sub/*", "/ns/**/me", "/ns/sub/me/**", "/ns/sub/me"]
+    others = ["/*/me", "/ns/*", "/ns", "/other/**", "/ns/su/me", "me"]
+    assert matching_sections("/ns/sub/me", [*reversed(applying), *others]) == [
+        "/**",
+        "/**/sub/*",
+        "/ns/**",
+        "/*/*/me",
+        "/**/me",
+        "/ns/**/me",
+        "/ns/sub/me/**",
+        "/ns/sub/me",
+    ]
+
+
 _SHARED = "/**:\n  ros__parameters:\n    path: $(var d)/a\n"
 
 
@@ -124,6 +140,11 @@ def _substituted_spec(tmp_path, *texts, launch_time=()):
         ("/other:\n  ros__parameters:\n    path: /x\n", "/data/a"),
         ("/ns/me:\n  ros__parameters:\n    path: /mine\n", "/mine"),
         ("/ns/**:\n  ros__parameters:\n    path: /mine\n", "/mine"),
+        ("/**/me:\n  ros__parameters:\n    path: /mine\n", "/mine"),
+        ("/*/me:\n  ros__parameters:\n    path: /mine\n", "/mine"),
+        ("/ns/*:\n  ros__parameters:\n    path: /mine\n", "/mine"),
+        ("ns/me:\n  ros__parameters:\n    path: /mine\n", "/mine"),
+        ("/*:\n  ros__parameters:\n    path: /x\n", "/data/a"),
     ],
 )
 @pytest.mark.parametrize("shared_first", [True, False])

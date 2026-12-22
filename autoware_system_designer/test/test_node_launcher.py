@@ -160,3 +160,31 @@ def test_variant_without_a_known_base_is_skipped(tmp_path, generate, capfd):
     assert generate([str(path) for path in designs], str(tmp_path / "launch"), str(tmp_path / "ws")) == 0
     assert [path.name for path in (tmp_path / "launch").iterdir()] == ["probe.launch.xml"]
     assert "The base of Probe_fast.node is not found: Absent.node" in "".join(capfd.readouterr())
+
+
+@pytest.mark.parametrize("original_in_workspace", [True, False])
+def test_variant_of_a_name_its_package_also_extends_launches_the_original(tmp_path, generate, original_in_workspace):
+    src = tmp_path / "ws" / "src"
+    if original_in_workspace:
+        _package_design(src / "nl_pkg", "Probe", _NODE.format(launch_extra=""))
+    fast = _VARIANT.format(base="Probe.node")
+    designs = [
+        _package_design(src / "variant_pkg", "Probe_fast", fast),
+        _package_design(src / "variant_pkg", "Probe", fast.replace("name: Probe_fast", "name: Probe")),
+    ]
+
+    assert generate([str(path) for path in designs], str(tmp_path / "launch"), str(tmp_path / "ws")) == 0
+    nodes = {path.name: ET.parse(path).getroot().find("node") for path in (tmp_path / "launch").glob("*.xml")}
+    launched = {name: (node.get("pkg"), node.get("exec")) for name, node in nodes.items()}
+    names = ["probe.launch.xml", "probe_fast.launch.xml"] if original_in_workspace else []
+    assert launched == dict.fromkeys(names, ("nl_pkg", "probe_node"))
+
+
+def test_variant_of_a_variant_has_no_launcher_and_fails(tmp_path, generate, capfd):
+    package_dir = tmp_path / "ws/src/nl_pkg"
+    _package_design(package_dir, "Probe", _NODE.format(launch_extra=""))
+    _package_design(package_dir, "Probe_fast", _VARIANT.format(base="Probe.node"))
+    chained_text = _VARIANT.format(base="Probe_fast.node").replace("name: Probe_fast.node", "name: Probe_faster.node")
+    chained = _package_design(package_dir, "Probe_faster", chained_text)
+    assert generate([str(chained)], str(tmp_path / "launch"), str(tmp_path / "ws")) == 1
+    assert "The base of Probe_faster.node is itself a variant: Probe_fast.node" in "".join(capfd.readouterr())
