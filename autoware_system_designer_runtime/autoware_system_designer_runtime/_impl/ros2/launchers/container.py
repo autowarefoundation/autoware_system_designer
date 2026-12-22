@@ -35,6 +35,15 @@ logger = logging.getLogger(__name__)
 
 # Poll period of the LoadNode service and response waits; bounds how late a shutdown is noticed.
 WAIT_POLL_S = 1.0
+# Longest interval between the requests that probe a container for an answer.
+PROBE_INTERVAL_MAX_S = 5.0
+# Starts of the LoadNode errors of rclcpp_components that every further attempt would meet again.
+MISSING_COMPONENT_ERRORS = (
+    "Could not find requested resource in ament index",
+    "Invalid resource entry",
+    "Failed to load library",
+    "Failed to find class with the requested plugin name",
+)
 
 
 def container_cmdline(spec: Mapping) -> list[str]:
@@ -47,6 +56,14 @@ def container_cmdline(spec: Mapping) -> list[str]:
         remaps=[],
     )
     return cmd
+
+
+class RosWorkerCrashed(RuntimeError):
+    """The rclpy thread is gone for the rest of the process."""
+
+
+class ComponentMissing(RuntimeError):
+    """The package or the plugin of a component is not installed."""
 
 
 class RosWorker:
@@ -216,6 +233,47 @@ class RosWorker:
     # LoadNode dispatch
     # ------------------------------------------------------------------
 
+    async def wait_for_container(self, container_fqn: str, *, warn_s: float = 30.0) -> None:
+        """Return once the container answers a call.
+
+        The services of a dead container stay discovered until its participant expires, and a request
+        sent to them is lost; only an answer tells that LoadNode requests reach a live container.
+        Requests are repeated at growing intervals and the answer of any of them counts, however late.
+        The wait is unbounded: past *warn_s* it logs once and goes on.
+        """
+        from composition_interfaces.srv import ListNodes
+
+        # The container and this node discover each other's services in creation order, load_node first:
+        # an answer of list_nodes covers load_node.
+        self._load_client(container_fqn)
+        client = self._list_client(container_fqn)
+        loop = asyncio.get_running_loop()
+        started = next_request = loop.time()
+        interval = WAIT_POLL_S
+        warned = False
+        requests: "dict[asyncio.Future, object]" = {}
+        try:
+            while True:
+                self._check_alive("waiting for a container")
+                if loop.time() >= next_request and await loop.run_in_executor(
+                    None, client.wait_for_service, WAIT_POLL_S
+                ):
+                    rcl_future, answer = self._call(client, ListNodes.Request())
+                    requests[answer] = rcl_future
+                    next_request = loop.time() + interval
+                    interval = min(2 * interval, PROBE_INTERVAL_MAX_S)
+                if requests:
+                    done, _ = await asyncio.wait(requests, timeout=WAIT_POLL_S, return_when=asyncio.FIRST_COMPLETED)
+                    if done:
+                        done.pop().result()
+                        return
+                if not warned and loop.time() - started >= warn_s:
+                    warned = True
+                    logger.warning("container %s does not answer after %gs; still waiting", container_fqn, warn_s)
+        finally:
+            for rcl_future in requests.values():
+                rcl_future.cancel()
+
     async def load_node(
         self,
         *,
@@ -228,12 +286,16 @@ class RosWorker:
         parameters: list,
         extra_arguments: list,
         log_level: int = 0,
-        service_wait_warn_s: float = 30.0,
         load_call_warn_s: float = 30.0,
     ) -> int:
-        if self._crashed.is_set():
-            raise RuntimeError("ros worker has crashed")
-        from composition_interfaces.srv import LoadNode
+        """Load a component into a container that answers (see :meth:`wait_for_container`).
+
+        The container is asked for its nodes while the answer is missing. A component it lists counts as
+        loaded. The request counts as lost, and the load fails, when two listings lack the component, the
+        second one requested after the first was answered.
+        """
+        self._check_alive("loading a component")
+        from composition_interfaces.srv import ListNodes, LoadNode
 
         req = LoadNode.Request()
         req.package_name = package
@@ -245,76 +307,100 @@ class RosWorker:
         req.parameters = parameters
         req.extra_arguments = extra_arguments
 
-        client = self._client_for(container_fqn)
-        target = f"{node_namespace.rstrip('/')}/{node_name}"
+        full_node_name = f"{node_namespace.rstrip('/')}/{node_name}"
+        rcl_future, answer = self._call(self._load_client(container_fqn), req)
+        calls = [rcl_future]
+        listings: "dict[asyncio.Future, float]" = {}  # unanswered list_nodes requests and their send times
+        unlisted_at: Optional[float] = None  # first listing without the component
 
-        # Both waits are unbounded, as in launch_ros: past the warn threshold they log once and keep
-        # waiting; only shutdown (task cancellation) or a crashed ros worker ends them.
+        # Unbounded while the container answers nothing, as in launch_ros: past the warn threshold it logs
+        # once and keeps waiting until cancellation (shutdown, end of the container) or a crashed ros worker.
         loop = asyncio.get_running_loop()
         started = loop.time()
+        next_listing = started + PROBE_INTERVAL_MAX_S
         warned = False
-        while not await loop.run_in_executor(None, client.wait_for_service, WAIT_POLL_S):
-            if self._crashed.is_set():
-                raise RuntimeError("ros worker crashed while waiting for service")
-            if not warned and loop.time() - started >= service_wait_warn_s:
-                warned = True
-                logger.warning(
-                    "service %s/_container/load_node not available after %gs for %s; still waiting",
-                    container_fqn,
-                    service_wait_warn_s,
-                    target,
+        try:
+            while True:
+                done, _ = await asyncio.wait(
+                    {answer, *listings}, timeout=WAIT_POLL_S, return_when=asyncio.FIRST_COMPLETED
                 )
+                if answer.done():
+                    break
+                self._check_alive("waiting for a LoadNode response")
+                for listing in done:
+                    sent_at = listings.pop(listing)
+                    loaded = listing.result()
+                    if full_node_name in loaded.full_node_names:
+                        logger.warning("LoadNode answer for %s lost; %s lists it", full_node_name, container_fqn)
+                        return int(loaded.unique_ids[list(loaded.full_node_names).index(full_node_name)])
+                    if unlisted_at is None:
+                        unlisted_at = loop.time()
+                    elif sent_at > unlisted_at:
+                        raise RuntimeError(f"LoadNode request lost: {container_fqn} answers without {full_node_name}")
+                if loop.time() >= next_listing:
+                    rcl_future, listing = self._call(self._list_client(container_fqn), ListNodes.Request())
+                    calls.append(rcl_future)
+                    listings[listing] = loop.time()
+                    next_listing = loop.time() + PROBE_INTERVAL_MAX_S
+                if not warned and loop.time() - started >= load_call_warn_s:
+                    warned = True
+                    logger.warning(
+                        "LoadNode call for %s into %s not answered after %gs; still waiting",
+                        full_node_name,
+                        container_fqn,
+                        load_call_warn_s,
+                    )
+        finally:
+            for call in calls:
+                call.cancel()
+        response = answer.result()
 
-        rcl_future = client.call_async(req)
-        aio_future: "asyncio.Future" = loop.create_future()
+        if not response.success:
+            message = response.error_message or "(no error message)"
+            missing = message.startswith(MISSING_COMPONENT_ERRORS)
+            raise (ComponentMissing if missing else RuntimeError)(f"LoadNode rejected: {message}")
+
+        return int(response.unique_id)
+
+    def _check_alive(self, doing: str) -> None:
+        if self._crashed.is_set():
+            raise RosWorkerCrashed(f"ros worker crashed while {doing}")
+
+    @staticmethod
+    def _call(client, request) -> "tuple[object, asyncio.Future]":
+        """The rclpy future of a service call and the asyncio future of its response."""
+        loop = asyncio.get_running_loop()
+        answer: "asyncio.Future" = loop.create_future()
 
         def _on_done(f) -> None:
             try:
                 result = f.result()
             except Exception as e:  # noqa: BLE001
-                loop.call_soon_threadsafe(resolve, aio_future, None, e)
+                loop.call_soon_threadsafe(resolve, answer, None, e)
                 return
-            loop.call_soon_threadsafe(resolve, aio_future, result, None)
+            loop.call_soon_threadsafe(resolve, answer, result, None)
 
+        rcl_future = client.call_async(request)
         rcl_future.add_done_callback(_on_done)
+        return rcl_future, answer
 
-        started = loop.time()
-        warned = False
-        try:
-            while True:
-                done, _ = await asyncio.wait({aio_future}, timeout=WAIT_POLL_S)
-                if done:
-                    break
-                if self._crashed.is_set():
-                    raise RuntimeError("ros worker crashed while waiting for LoadNode response")
-                if not warned and loop.time() - started >= load_call_warn_s:
-                    warned = True
-                    logger.warning(
-                        "LoadNode call for %s into %s not answered after %gs; still waiting",
-                        target,
-                        container_fqn,
-                        load_call_warn_s,
-                    )
-        except BaseException:
-            rcl_future.cancel()
-            raise
-        response = aio_future.result()
-
-        if not response.success:
-            raise RuntimeError(f"LoadNode rejected: {response.error_message or '(no error message)'}")
-
-        return int(response.unique_id)
-
-    def _client_for(self, container_fqn: str):
+    def _load_client(self, container_fqn: str):
         from composition_interfaces.srv import LoadNode
 
-        service_name = f"{container_fqn.rstrip('/')}/_container/load_node"
+        return self._client_for(LoadNode, f"{container_fqn.rstrip('/')}/_container/load_node")
+
+    def _list_client(self, container_fqn: str):
+        from composition_interfaces.srv import ListNodes
+
+        return self._client_for(ListNodes, f"{container_fqn.rstrip('/')}/_container/list_nodes")
+
+    def _client_for(self, srv_type, service_name: str):
         with self._clients_lock:
             client = self._clients.get(service_name)
             if client is None:
                 if self._node is None:
                     raise RuntimeError("ros worker not running")
-                client = self._node.create_client(LoadNode, service_name)
+                client = self._node.create_client(srv_type, service_name)
                 self._clients[service_name] = client
             return client
 

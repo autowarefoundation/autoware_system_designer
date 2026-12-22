@@ -414,7 +414,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--respawn",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Restart processes that exit non-cleanly (default: on; --no-respawn leaves them exited).",
+        help="Restart processes that exit non-cleanly and retry failed component loads (default: on; "
+        "--no-respawn leaves the processes exited and ends the run at a failed load).",
     )
     parser.add_argument(
         "--respawn-delay",
@@ -426,7 +427,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--max-respawn-attempts",
         type=int,
         default=None,
-        help="Cap on consecutive respawn attempts (default: unlimited).",
+        help="Cap on consecutive respawn attempts and on the retries of a component load (default: unlimited).",
     )
     parser.add_argument(
         "--graceful-shutdown-timeout",

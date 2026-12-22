@@ -47,6 +47,61 @@ from .state import (
 logger = logging.getLogger(__name__)
 
 
+class ProcessRun:
+    """One run of a supervised process, from its spawn to its exit or the start of its stop.
+    ``exit_code`` is None for a run ended on request. A run that ``respawns`` is ``settled`` once the next
+    run starts or the respawn is ``called_off``."""
+
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+        self.ended = asyncio.Event()
+        self.exit_code: Optional[int] = None
+        self.respawns = False
+        self.settled = asyncio.Event()
+        self.called_off = False
+
+
+class ProcessRuns:
+    """The runs of a supervised process, one at a time, for those who follow its restarts.
+    ``respawn_enabled`` is the present respawn setting of the process."""
+
+    def __init__(self) -> None:
+        self.respawn_enabled = False
+        self._current: Optional[ProcessRun] = None
+        self._respawning: Optional[ProcessRun] = None  # ended, its respawn is due
+        self._started = asyncio.Event()
+
+    def start(self, pid: int) -> None:
+        self._settle()
+        self._current = ProcessRun(pid)
+        self._started.set()
+
+    def end(self, exit_code: Optional[int] = None, *, respawns: bool = False) -> None:
+        if self._current is not None:
+            self._current.exit_code = exit_code
+            self._current.respawns = respawns
+            self._current.ended.set()
+            self._respawning = self._current if respawns else None
+            self._current = None
+            self._started.clear()
+
+    def call_off(self) -> None:
+        """The process stays stopped; no-op unless its respawn is due."""
+        self._settle(called_off=True)
+
+    def _settle(self, *, called_off: bool = False) -> None:
+        if self._respawning is not None:
+            self._respawning.called_off = called_off
+            self._respawning.settled.set()
+            self._respawning = None
+
+    async def current(self) -> ProcessRun:
+        """The live run, once there is one."""
+        while self._current is None:
+            await self._started.wait()
+        return self._current
+
+
 @dataclass
 class NodeSpec:
     """Static description of a regular node (or container) for the actor."""
@@ -55,9 +110,8 @@ class NodeSpec:
     cmd: Sequence[str]
     # Full environment of the spawned process; None inherits the runtime's.
     env: Optional[Mapping[str, str]] = field(default=None, repr=False)
-    # Resolved with the PID the first time the process enters Running;
-    # awaited by composable actors before submitting LoadNode.
-    on_first_running: Optional["asyncio.Future[int]"] = field(default=None, repr=False)
+    # Followed by the loader of a container's components.
+    runs: ProcessRuns = field(default_factory=ProcessRuns, repr=False)
 
 
 class RegularNodeActor:
@@ -78,8 +132,8 @@ class RegularNodeActor:
         self._shutdown = shutdown
         self._state = NodePending()
         self._proc: Optional[asyncio.subprocess.Process] = None
-        self._respawn_enabled = config.respawn_enabled
-        self._first_running_signaled = False
+        self._spec.runs.respawn_enabled = config.respawn_enabled
+        self._killed = False  # a killed process stays stopped until a restart
         self._respawn_count: int = 0
 
     @property
@@ -89,6 +143,11 @@ class RegularNodeActor:
     @property
     def state(self):
         return self._state
+
+    def _respawns(self, exit_code: int) -> bool:
+        """Whether the exited process is respawned: abnormal exits only, a clean exit (code 0) stays stopped."""
+        enabled = self._spec.runs.respawn_enabled and not self._killed
+        return enabled and exit_code != 0 and not self._shutdown.is_set()
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -124,12 +183,14 @@ class RegularNodeActor:
             self._transition_stopped(None)
             return
 
-        # Drain stale Stop commands that arrived while we were not Running.
+        # Drain the commands that arrived while we were not Running.
         while not self._control_rx.empty():
             cmd = self._control_rx.get_nowait()
             if isinstance(cmd, ev.Stop):
                 self._transition_stopped(None)
                 return
+            if isinstance(cmd, ev.ToggleRespawn):
+                self._toggle_respawn(cmd.enabled)
             # All other commands (Restart, KillSignal, …) are irrelevant before spawn.
 
         node_dir = self._config.output_dir / member_dir_name(self.name)
@@ -150,7 +211,7 @@ class RegularNodeActor:
             return
         except OSError as e:
             logger.error("[%s] spawn failed: %s", self.name, e)
-            if not self._respawn_enabled:
+            if not self._spec.runs.respawn_enabled:
                 await self._emit(ev.Failed(name=self.name, error=f"spawn failed: {e}"))
                 self._state = NodeFailed(error=str(e))
             else:
@@ -160,12 +221,9 @@ class RegularNodeActor:
         pid = self._proc.pid
         (node_dir / MEMBER_PID).write_text(f"{pid}\n")
         self._state = NodeRunning(pid=pid)
+        self._killed = False
         await self._emit(ev.Started(name=self.name, pid=pid))
-
-        if not self._first_running_signaled and self._spec.on_first_running is not None:
-            self._first_running_signaled = True
-            if not self._spec.on_first_running.done():
-                self._spec.on_first_running.set_result(pid)
+        self._spec.runs.start(pid)
 
     async def _handle_running(self) -> None:
         assert self._proc is not None
@@ -177,6 +235,7 @@ class RegularNodeActor:
 
         if wait_task in done:
             exit_code = wait_task.result()
+            self._spec.runs.end(exit_code, respawns=self._respawns(exit_code))
             # Requeue a simultaneous control command; don't discard it on process exit.
             if ctrl_task in done:
                 try:
@@ -185,8 +244,7 @@ class RegularNodeActor:
                     pass
             await self._reap_group()
             await self._emit(ev.Exited(name=self.name, exit_code=exit_code))
-            # Respawn covers abnormal exits only; a clean exit (code 0) stays stopped.
-            if self._respawn_enabled and exit_code != 0 and not self._shutdown.is_set():
+            if self._respawns(exit_code):
                 await self._transition_respawning(exit_code)
             else:
                 self._transition_stopped(exit_code)
@@ -226,6 +284,8 @@ class RegularNodeActor:
         if isinstance(cmd, ev.Restart):
             self._respawn_count = 0
             self._state = NodePending()
+        elif isinstance(cmd, ev.ToggleRespawn):
+            self._toggle_respawn(cmd.enabled)
         # Stop, KillSignal, etc. are no-ops without a live process.
 
     async def _handle_respawning(self) -> None:
@@ -252,8 +312,8 @@ class RegularNodeActor:
                 self._transition_stopped(self._state.exit_code)
                 return
             if isinstance(cmd, ev.ToggleRespawn):
-                self._respawn_enabled = cmd.enabled
-                if not self._respawn_enabled:
+                self._toggle_respawn(cmd.enabled)
+                if not cmd.enabled:
                     self._transition_stopped(self._state.exit_code)
                     return
             # Other commands (Restart, KillSignal, …) are irrelevant without a live process.
@@ -272,9 +332,10 @@ class RegularNodeActor:
             self._respawn_count = 0  # user-initiated restart resets the counter
             await self._stop_proc(then_respawn=True)
         elif isinstance(cmd, ev.ToggleRespawn):
-            self._respawn_enabled = cmd.enabled
+            self._toggle_respawn(cmd.enabled)
         elif isinstance(cmd, ev.KillSignal):
-            self._respawn_enabled = False
+            self._killed = True
+            self._spec.runs.end()
             self._send_signal(cmd.signum)
         else:
             logger.debug("[%s] ignoring control %r in Running", self.name, cmd)
@@ -297,10 +358,10 @@ class RegularNodeActor:
                     continue
                 cmd = ctrl_task.result()
                 if isinstance(cmd, ev.KillSignal):
-                    self._respawn_enabled = False
+                    self._killed = True
                     self._send_signal(cmd.signum)
                 elif isinstance(cmd, ev.ToggleRespawn):
-                    self._respawn_enabled = cmd.enabled
+                    self._toggle_respawn(cmd.enabled)
                 else:
                     kept.append(cmd)
             reap_task.result()
@@ -308,6 +369,10 @@ class RegularNodeActor:
             reap_task.cancel()
             for cmd in kept:
                 self._control_rx.put_nowait(cmd)
+
+    def _toggle_respawn(self, enabled: bool) -> None:
+        self._spec.runs.respawn_enabled = enabled
+        self._killed = False
 
     def _send_signal(self, signum: int) -> None:
         if self._proc is None:
@@ -323,6 +388,7 @@ class RegularNodeActor:
         if self._proc is None:
             self._transition_stopped(None)
             return
+        self._spec.runs.end()
         exit_code = await graceful_kill(
             self._proc,
             name=self.name,
@@ -342,6 +408,7 @@ class RegularNodeActor:
         if self._shutdown.is_set():
             self._state = NodeDone(exit_code=exit_code)
         else:
+            self._spec.runs.call_off()
             self._state = NodeStopped(exit_code=exit_code)
 
     async def _transition_respawning(self, exit_code: Optional[int]) -> None:

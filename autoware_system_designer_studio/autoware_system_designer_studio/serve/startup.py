@@ -40,6 +40,7 @@ STATE_PENDING = "pending"
 STATE_STARTED = "started"
 STATE_RUNNING = "running"
 STATE_FAILED = "failed"
+STATE_ENDED = "ended"
 
 _FIELDS = ("system", "mode", "deploy", "args", "compute_units", "policy", "respawn", "debug_level")
 
@@ -157,7 +158,8 @@ def with_flags(
 class StartupLaunch:
     """One run of a startup launch. ``units`` gives the units of the system local to the daemon and the
     system's default mode, ``start`` handles a ``launch.start`` request, ``running`` gives the view of a
-    unit's running launch."""
+    unit's running launch, ``outcome`` what became of the last launch of a unit, system and mode (``job``,
+    ``active``, ``exit_code``, ``failed_members``)."""
 
     def __init__(
         self,
@@ -165,17 +167,39 @@ class StartupLaunch:
         units: Callable[[str], Awaitable[tuple[list[str], Optional[str]]]],
         start: api.Handler,
         running: Callable[[str], Optional[dict[str, Any]]] = lambda unit: None,
+        outcome: Callable[[str, str, str], Optional[dict[str, Any]]] = lambda unit, system, mode: None,
     ) -> None:
         self.spec = spec
         self._units = units
         self._start = start
         self._running = running
+        self._outcome = outcome
         self.done = False
         self.error: Optional[str] = None
         self.units: list[dict[str, Any]] = []
+        self._launched: dict[str, tuple[str, str]] = {}  # compute unit -> system id and mode it is launched with
 
     def to_view(self) -> dict[str, Any]:
-        return {**self.spec.to_view(), "done": self.done, "error": self.error, "compute_units": list(self.units)}
+        units = [self._unit_view(entry) for entry in self.units]
+        return {**self.spec.to_view(), "done": self.done, "error": self.error, "compute_units": units}
+
+    def _unit_view(self, entry: dict[str, Any]) -> dict[str, Any]:
+        """The unit's entry with the present state of its launch, or of the one that took its place."""
+        launched = self._launched.get(entry["compute_unit"])
+        outcome = None if launched is None else self._outcome(entry["compute_unit"], *launched)
+        if outcome is None:
+            return {**entry, "exit_code": None, "failed_members": []}
+        view = {**entry, **{key: outcome[key] for key in ("job", "exit_code", "failed_members")}}
+        if outcome["job"] != entry["job"]:
+            view.update(state=STATE_STARTED, error=None)
+        if not outcome["active"]:
+            view["state"] = STATE_ENDED
+            code = outcome["exit_code"]
+            if code is None:
+                view["error"] = "the launch ended without an exit code"
+            elif code != 0:
+                view["error"] = f"the launch ended with exit code {code}"
+        return view
 
     async def run(self) -> None:
         try:
@@ -205,6 +229,7 @@ class StartupLaunch:
             running = self._running(unit)
             if running is not None:
                 entry.update(state=STATE_RUNNING, job=running.get("job"))
+                self._launched[unit] = (running.get("system"), running.get("mode"))
                 if (running.get("system"), running.get("mode"), running.get("deploy")) != (
                     spec.system,
                     mode,
@@ -221,6 +246,7 @@ class StartupLaunch:
                     logger.info("startup launch: kept the running launch of %s (job %s)", unit, entry["job"])
                 continue
             params = {**spec.to_view(), "compute_unit": unit}
+            self._launched[unit] = (spec.system, mode)
             try:
                 session = await self._start({key: value for key, value in params.items() if value is not None})
             except api.ApiError as exc:

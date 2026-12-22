@@ -96,8 +96,19 @@ class LoadSucceeded:
 
 @dataclass
 class LoadFailed:
+    """``delay`` is the time until the next attempt, None when the load is given up."""
+
     name: str
     error: str
+    attempt: int = 1
+    delay: Optional[float] = None
+
+
+@dataclass
+class Unloaded:
+    """The container run that held the component, or was loading it, has ended."""
+
+    name: str
 
 
 @dataclass

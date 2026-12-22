@@ -185,6 +185,10 @@ def test_a_loaded_composable_keeps_its_state_when_its_task_ends():
     states.on_event(ev.LoadFailed(name="/c/other", error="no plugin"))
     states.on_event(ev.Terminated(name="/c/other"))
     assert states.get("/c/other").state == "failed"
+    states.on_event(ev.LoadFailed(name="/c/other", error="no device", attempt=2, delay=5.0))
+    assert states.get("/c/other").detail == {"error": "no device", "attempt": 2, "delay": 5.0}
+    states.on_event(ev.Unloaded(name="/c/filter"))
+    assert states.get("/c/filter").state == "pending"
 
 
 # ---- commands --------------------------------------------------------------

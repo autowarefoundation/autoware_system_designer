@@ -613,9 +613,11 @@ daemon of a site carries its own startup launch and needs no other daemon to sta
 
 `health` reports the startup launch under `startup`: its fields, `done`, `error` (the system is not
 exported, or has no unit on the daemon) and per unit `compute_unit`, `state` (`pending`, `started`,
-`failed`), `job` and `error`. A unit that cannot be started is logged and reported, and the daemon
-keeps serving. A startup launch runs once per daemon start; its sessions are stopped, restarted and
-launched again like any other, and end with a daemon that stops.
+`failed`, `ended`), `job`, `error`, `exit_code` (of an ended launch) and `failed_members`, the `path`
+and `error` of each member that failed to start or load. A unit that cannot be started is logged and
+reported, and the daemon keeps serving. A startup launch runs once per daemon start; its sessions are
+stopped, restarted and launched again like any other, and end with a daemon that stops. A unit whose
+system and mode are launched again reports that launch.
 
 A launcher does not depend on the daemon that started it: its socket and a record of its launch
 (`<daemon port>-<network namespace>-<compute unit>.launch.json` beside the socket) are named by the

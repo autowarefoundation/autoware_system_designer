@@ -14,7 +14,8 @@
 
 """Composable-node launcher: spec, actor, and parameter helpers.
 
-ComposableNodeActor lifecycle: Blocked → Unloaded → Loading → Loaded|Failed.
+A ContainerLoader follows the runs of a container and has a ComposableNodeActor load each component
+into every run: Blocked → Loading → Loaded|Failed, then Unloaded when the run ends.
 
 Parameter helpers convert YAML param files into rcl_interfaces/Parameter
 messages for the LoadNode service (composition_interfaces has no params_file
@@ -33,6 +34,8 @@ import yaml
 
 from ...core import events as ev
 from ...core.aio import cancel_and_wait, first_completed
+from ...core.config import ActorConfig
+from ...core.regular_actor import ProcessRun, ProcessRuns
 from ...core.state import (
     BlockReason,
     ComposableBlocked,
@@ -43,6 +46,7 @@ from ...core.state import (
 )
 from ..common.namespace import join_fqn, parent_namespace, unique_node_name
 from ..common.params import ParameterLayer, matching_sections, parameter_layers, remap_pairs, walk_parameters
+from .container import ComponentMissing, RosWorkerCrashed
 
 if TYPE_CHECKING:
     from .container import RosWorker
@@ -199,27 +203,34 @@ def container_component_spec(component: Mapping, container_target_fqn: str) -> C
 
 
 class ComposableNodeActor:
-    """Loads one composable node into its container (single-shot, no retry)."""
+    """Loads one composable node into the ``runs`` of its container. While they respawn, a failed load is
+    tried again, in the same run or in the next one; the failures count until a load succeeds or the
+    container is stopped on request."""
 
     def __init__(
         self,
         spec: ComposableSpec,
         *,
+        runs: ProcessRuns,
         ros_worker: "RosWorker",
-        container_ready: "asyncio.Future[int]",
+        config: ActorConfig,
         state_tx: asyncio.Queue,
-        shutdown: asyncio.Event,
-        service_wait_warn_s: float = 30.0,
         load_call_warn_s: float = 30.0,
     ) -> None:
         self._spec = spec
+        self._runs = runs
         self._ros_worker = ros_worker
-        self._container_ready = container_ready
+        self._config = config
         self._state_tx = state_tx
-        self._shutdown = shutdown
-        self._service_wait_warn_s = service_wait_warn_s
         self._load_call_warn_s = load_call_warn_s
         self._state: Any = ComposableBlocked(reason=BlockReason.NOT_STARTED)
+        self._failures = 0
+        self._retry_at = 0.0  # monotonic seconds
+        self._in_flight = False  # a request is unanswered
+
+    @property
+    def in_flight(self) -> bool:
+        return self._in_flight
 
     @property
     def name(self) -> str:
@@ -229,35 +240,29 @@ class ComposableNodeActor:
     def state(self):
         return self._state
 
-    async def run(self) -> None:
-        try:
-            await self._wait_for_container()
-            if self._shutdown.is_set():
-                self._state = ComposableBlocked(reason=BlockReason.SHUTDOWN)
-                return
+    async def begin(self) -> None:
+        """The container runs; the load follows once it answers. A failed component stays failed meanwhile."""
+        if self._failures:
+            return
+        self._state = ComposableLoading(started_at=time.monotonic())
+        await self._emit(ev.LoadStarted(name=self.name))
 
-            self._state = ComposableUnloaded()
-            await self._emit(ev.LoadStarted(name=self.name))
-            self._state = ComposableLoading(started_at=time.monotonic())
-
-            load_task = asyncio.ensure_future(self._load())
-            shutdown_task = asyncio.create_task(self._shutdown.wait())
-            done = await first_completed(load_task, shutdown_task)
-
-            if load_task not in done:
-                await cancel_and_wait(load_task)
-                self._state = ComposableBlocked(reason=BlockReason.SHUTDOWN)
-                return
-
+    async def load(self, turn: asyncio.Lock) -> None:
+        """Load the component; ``turn`` is held while a request to the container is unanswered."""
+        while True:
+            if self._failures:
+                await asyncio.sleep(self._retry_at - time.monotonic())
             try:
-                unique_id = load_task.result()
+                async with turn:
+                    self._in_flight = True
+                    unique_id = await self._load()
             except Exception as e:  # noqa: BLE001
-                msg = f"{type(e).__name__}: {e}"
-                logger.warning("[%s] load failed: %s", self.name, msg)
-                self._state = ComposableFailed(error=msg)
-                await self._emit(ev.LoadFailed(name=self.name, error=msg))
+                self._in_flight = False
+                if await self.fail(e, retry=self._retriable(e)):
+                    continue
                 return
-
+            self._in_flight = False
+            self._failures = 0
             self._state = ComposableLoaded(unique_id=unique_id)
             await self._emit(
                 ev.LoadSucceeded(
@@ -266,19 +271,53 @@ class ComposableNodeActor:
                     unique_id=unique_id,
                 )
             )
-        finally:
-            await self._emit(ev.Terminated(name=self.name))
+            return
 
-    async def _wait_for_container(self) -> None:
-        shutdown_task = asyncio.create_task(self._shutdown.wait())
-        try:
-            await asyncio.wait(
-                {shutdown_task, asyncio.ensure_future(self._container_ready)},
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-        finally:
-            if not shutdown_task.done():
-                shutdown_task.cancel()
+    async def fail(self, exc: Exception, *, retry: bool) -> bool:
+        """Report a failed load; True when another attempt follows."""
+        error = f"{type(exc).__name__}: {exc}"
+        self._failures += 1
+        delay = self._config.load_retry_delay if retry else None
+        if delay is not None:
+            self._retry_at = time.monotonic() + delay
+        self._state = ComposableFailed(error=error)
+        await self._emit(ev.LoadFailed(name=self.name, error=error, attempt=self._failures, delay=delay))
+        return delay is not None
+
+    async def unload(self, run: ProcessRun, *, loading: bool) -> None:
+        """The container run ended, and the node with it. The exit of the container while it was ``loading``
+        the component is a failed load; a failed load is given up with a container that stays down."""
+        self._in_flight = False
+        if run.exit_code is not None:
+            if loading:
+                exc = RuntimeError(f"the container exited with code {run.exit_code} during the load")
+                await self.fail(exc, retry=run.respawns and self._retries_left())
+            elif self._failures and not run.respawns:
+                exc = RuntimeError(f"the container exited with code {run.exit_code} before the next attempt")
+                await self.fail(exc, retry=False)
+            if self._failures:
+                return
+        await self.release()
+
+    async def release(self) -> None:
+        """The container is down and holds no failure against the component."""
+        self._failures = 0
+        self._state = ComposableUnloaded()
+        await self._emit(ev.Unloaded(name=self.name))
+
+    async def end(self) -> None:
+        self._state = ComposableBlocked(reason=BlockReason.SHUTDOWN)
+        await self._emit(ev.Terminated(name=self.name))
+
+    def _retriable(self, exc: Exception) -> bool:
+        """Whether another attempt follows the one that failed in a live container."""
+        if not self._runs.respawn_enabled or isinstance(exc, (RosWorkerCrashed, ComponentMissing)):
+            return False
+        return self._retries_left()
+
+    def _retries_left(self) -> bool:
+        max_retries = self._config.max_respawn_attempts
+        return max_retries is None or self._failures < max_retries
 
     async def _load(self) -> int:
         target_fqn = join_fqn(self._spec.namespace, self._spec.node_name)
@@ -300,10 +339,81 @@ class ComposableNodeActor:
             parameters=param_msgs,
             extra_arguments=extra_msgs,
             log_level=self._spec.log_level or 0,
-            service_wait_warn_s=self._service_wait_warn_s,
             load_call_warn_s=self._load_call_warn_s,
         )
         return unique_id
 
     async def _emit(self, event) -> None:
         await ev.emit_event(self._state_tx, self.name, event)
+
+
+class ContainerLoader:
+    """Loads the components of one container into each of its runs, until shutdown."""
+
+    def __init__(
+        self,
+        container_fqn: str,
+        specs: Sequence[ComposableSpec],
+        *,
+        runs: ProcessRuns,
+        ros_worker: "RosWorker",
+        config: ActorConfig,
+        state_tx: asyncio.Queue,
+        shutdown: asyncio.Event,
+    ) -> None:
+        self._container_fqn = container_fqn
+        self._components = [
+            ComposableNodeActor(spec, runs=runs, ros_worker=ros_worker, config=config, state_tx=state_tx)
+            for spec in specs
+        ]
+        self._runs = runs
+        self._ros_worker = ros_worker
+        self._shutdown = shutdown
+
+    async def run(self) -> None:
+        follow = asyncio.ensure_future(self._follow_runs())
+        shutdown = asyncio.ensure_future(self._shutdown.wait())
+        try:
+            done = await first_completed(follow, shutdown)
+            await cancel_and_wait(follow)
+            if follow in done:
+                follow.result()
+        finally:
+            for component in self._components:
+                await component.end()
+
+    async def _follow_runs(self) -> None:
+        while True:
+            run = await self._runs.current()
+            loads = asyncio.ensure_future(self._load_all())
+            try:
+                await run.ended.wait()
+            finally:
+                await cancel_and_wait(loads)
+            if self._shutdown.is_set():
+                return
+            loading = self._loading()
+            for component in self._components:
+                await component.unload(run, loading=component is loading)
+            if run.respawns:
+                await run.settled.wait()
+                if run.called_off:
+                    for component in self._components:
+                        await component.release()
+
+    def _loading(self) -> Optional[ComposableNodeActor]:
+        return next((component for component in self._components if component.in_flight), None)
+
+    async def _load_all(self) -> None:
+        """Load the components one at a time: a container serves one load request at a time, and its service
+        keeps only the newest ten of those that wait."""
+        for component in self._components:
+            await component.begin()
+        try:
+            await self._ros_worker.wait_for_container(self._container_fqn)
+        except Exception as e:  # noqa: BLE001
+            for component in self._components:
+                await component.fail(e, retry=False)
+            return
+        turn = asyncio.Lock()
+        await asyncio.gather(*(component.load(turn) for component in self._components))

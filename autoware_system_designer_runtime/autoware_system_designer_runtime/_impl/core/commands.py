@@ -130,10 +130,15 @@ class MemberStates:
         if isinstance(event, ev.LoadSucceeded):
             return MemberRecord(event.name, "loaded", {"unique_id": event.unique_id, "node": event.full_node_name}, now)
         if isinstance(event, ev.LoadFailed):
-            return MemberRecord(event.name, "failed", {"error": event.error}, now)
+            detail: dict[str, Any] = {"error": event.error, "attempt": event.attempt}
+            if event.delay is not None:
+                detail["delay"] = event.delay
+            return MemberRecord(event.name, "failed", detail, now)
+        if isinstance(event, ev.Unloaded):
+            return MemberRecord(event.name, "pending", {}, now)
         if isinstance(event, ev.Terminated):
             current = self._records.get(event.name)
-            # A composable actor's task ends once the node is loaded; the node itself lives on.
+            # A component keeps the outcome of its load when its loader ends.
             if current is not None and current.state in ("loaded", "failed"):
                 return None
             return MemberRecord(event.name, "done", dict(current.detail) if current else {}, now)

@@ -414,7 +414,9 @@ class ServeDaemon:
         self.startup = (
             None
             if startup_spec is None
-            else startup.StartupLaunch(startup_spec, self._startup_target, self._launch_start, self._running_launch)
+            else startup.StartupLaunch(
+                startup_spec, self._startup_target, self._launch_start, self._running_launch, self._launch_outcome
+            )
         )
         self._startup_task: Optional[asyncio.Task] = None
         self._listen_task: Optional[asyncio.Task] = None
@@ -800,6 +802,22 @@ class ServeDaemon:
         running = [session for session in self.launch.sessions.values() if session.active]
         session = next((s for s in running if s.compute_unit == compute_unit), None)
         return None if session is None else session.to_view()
+
+    def _launch_outcome(self, compute_unit: str, system_id: str, mode: str) -> Optional[dict[str, Any]]:
+        """The last launch of the mode on the unit: its job, whether it still runs, its exit code and its
+        members that failed to start or load; None without one."""
+        session = self.launch.sessions.get((compute_unit, system_id, mode))
+        if session is None or session.job is None:
+            return None
+        failed = [record for record in session.members.values() if record.get("state") == "failed"]
+        return {
+            "job": session.job.id,
+            "active": session.active,
+            "exit_code": session.job.exit_code,
+            "failed_members": [
+                {"path": record["path"], "error": (record.get("detail") or {}).get("error")} for record in failed
+            ],
+        }
 
     async def _launch_start(self, params: dict[str, Any]) -> dict[str, Any]:
         system = await self.find_system(api.str_param(params, "system", required=True))

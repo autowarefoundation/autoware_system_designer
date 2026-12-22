@@ -217,6 +217,84 @@ def test_a_daemon_started_again_keeps_the_running_launch_of_its_startup_units(tm
         first.discard()
 
 
+def test_the_startup_view_follows_the_launch_of_each_unit():
+    outcomes = {}
+    key = ("main_ecu", SYSTEM_ID, "Runtime")
+
+    async def units(system):
+        return ["main_ecu"], "Runtime"
+
+    async def start(params):
+        return {"job": "launch-1"}
+
+    launch = startup.StartupLaunch(
+        startup.StartupSpec(system=SYSTEM_ID), units, start, outcome=lambda *of: outcomes.get(of)
+    )
+    asyncio.run(launch.run())
+
+    def unit():
+        view = launch.to_view()["compute_units"][0]
+        return view["job"], view["state"], view["error"], view["exit_code"], view["failed_members"]
+
+    failed = [{"path": "/demo/filter", "error": "no plugin"}]
+    assert unit() == ("launch-1", "started", None, None, [])
+    outcomes[key] = {"job": "launch-1", "active": True, "exit_code": None, "failed_members": failed}
+    assert unit() == ("launch-1", "started", None, None, failed)
+    outcomes[key] = {"job": "launch-1", "active": False, "exit_code": 1, "failed_members": failed}
+    assert unit() == ("launch-1", "ended", "the launch ended with exit code 1", 1, failed)
+    outcomes[key] = {"job": "launch-1", "active": False, "exit_code": 0, "failed_members": []}
+    assert unit() == ("launch-1", "ended", None, 0, [])
+    # Another launch of the unit took its place.
+    outcomes[key] = {"job": "launch-2", "active": True, "exit_code": None, "failed_members": []}
+    assert unit() == ("launch-2", "started", None, None, [])
+    outcomes[key] = {"job": "launch-2", "active": False, "exit_code": 1, "failed_members": failed}
+    assert unit() == ("launch-2", "ended", "the launch ended with exit code 1", 1, failed)
+
+
+def test_a_unit_that_could_not_be_started_reports_its_later_launch():
+    outcomes = {}
+
+    async def units(system):
+        return ["main_ecu"], "Runtime"
+
+    async def start(params):
+        raise startup.api.ApiError(startup.api.UNAVAILABLE, "no launcher")
+
+    launch = startup.StartupLaunch(
+        startup.StartupSpec(system=SYSTEM_ID), units, start, outcome=lambda *of: outcomes.get(of)
+    )
+    asyncio.run(launch.run())
+
+    def unit():
+        view = launch.to_view()["compute_units"][0]
+        return view["job"], view["state"], view["error"], view["exit_code"]
+
+    assert unit() == (None, "failed", "no launcher", None)
+    key = ("main_ecu", SYSTEM_ID, "Runtime")
+    outcomes[key] = {"job": "launch-1", "active": True, "exit_code": None, "failed_members": []}
+    assert unit() == ("launch-1", "started", None, None)
+    outcomes[key] = {"job": "launch-1", "active": False, "exit_code": 0, "failed_members": []}
+    assert unit() == ("launch-1", "ended", None, 0)
+
+
+def test_health_reports_a_startup_launch_that_ended(tmp_path, run_dir):  # noqa: F811
+    spec = startup.StartupSpec(system=SYSTEM_ID, args={"behaviour": "ready"})
+    running = _daemon(tmp_path, spec, served_units=["main_ecu"])
+    try:
+        assert _wait_startup(running)["compute_units"][0]["state"] == "started"
+        running.rpc({"method": "launch.shutdown", "params": {"compute_unit": "main_ecu"}})
+        deadline = time.time() + 10
+        while (unit := _wait_startup(running)["compute_units"][0])["state"] != "ended":
+            assert time.time() < deadline, unit
+            time.sleep(0.05)
+        params = {"system": SYSTEM_ID, "compute_unit": "main_ecu", "args": {"behaviour": "ready"}}
+        relaunched = running.rpc({"method": "launch.start", "params": params})
+        now = _wait_startup(running)["compute_units"][0]
+        assert (now["state"], now["error"]) == ("started", None) and now["job"] != unit["job"], relaunched
+    finally:
+        running.close()
+
+
 def _run_startup(spec, units, start, running=lambda unit: None):
     launch = startup.StartupLaunch(spec, units, start, running)
     asyncio.run(launch.run())
