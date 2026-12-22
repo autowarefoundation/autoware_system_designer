@@ -133,20 +133,16 @@ def test_a_rejected_load_tells_a_missing_component_from_a_failing_one(monkeypatc
     assert isinstance(error.value, ComponentMissing) == missing
 
 
-@pytest.mark.parametrize(
-    "listed, load_latency, load_lost, unique_id",
-    [(["/other", "/a"], 0.0, 1, 7), (["/other"], 0.3, 0, 3)],
-)
-def test_a_load_without_an_answer_ends_once_the_container_lists_the_component(
-    monkeypatch, listed, load_latency, load_lost, unique_id
-):
+def _load_with_missing_answers(monkeypatch, *, listed, load_latency=0.0, load_lost=0, list_lost=0):
+    """The load of /a into a container that lists ``listed``, and the clients it calls."""
     from composition_interfaces.srv import ListNodes, LoadNode
 
-    for name in ("WAIT_POLL_S", "PROBE_INTERVAL_MAX_S"):
-        monkeypatch.setattr(f"autoware_system_designer_runtime._impl.ros2.launchers.container.{name}", 0.05)
+    for name, seconds in (("WAIT_POLL_S", 0.01), ("PROBE_INTERVAL_MAX_S", 0.2)):
+        monkeypatch.setattr(f"autoware_system_designer_runtime._impl.ros2.launchers.container.{name}", seconds)
+    listing = ListNodes.Response(full_node_names=listed, unique_ids=[6, 7][: len(listed)])
     clients = {
         LoadNode: _Client(LoadNode.Response(success=True, unique_id=3), load_latency, load_lost),
-        ListNodes: _Client(ListNodes.Response(full_node_names=listed, unique_ids=[6, 7][: len(listed)])),
+        ListNodes: _Client(listing, lost=list_lost),
     }
     worker = RosWorker()
     monkeypatch.setattr(worker, "_client_for", lambda srv_type, name: clients[srv_type])
@@ -160,6 +156,30 @@ def test_a_load_without_an_answer_ends_once_the_container_lists_the_component(
         parameters=[],
         extra_arguments=[],
     )
+    return asyncio.wait_for(load, timeout=5), clients[LoadNode], clients[ListNodes]
 
-    assert asyncio.run(asyncio.wait_for(load, timeout=5)) == unique_id
-    assert len(clients[LoadNode].futures) == 1 and clients[ListNodes].futures
+
+@pytest.mark.parametrize("list_lost", [0, 2])
+def test_a_load_without_an_answer_ends_once_the_container_lists_the_component(monkeypatch, list_lost):
+    load, load_client, list_client = _load_with_missing_answers(
+        monkeypatch, listed=["/other", "/a"], load_lost=1, list_lost=list_lost
+    )
+
+    assert asyncio.run(load) == 7
+    assert len(load_client.futures) == 1 and len(list_client.futures) > list_lost
+
+
+def test_a_load_answered_after_a_listing_without_the_component_succeeds(monkeypatch):
+    load, load_client, list_client = _load_with_missing_answers(monkeypatch, listed=["/other"], load_latency=0.3)
+
+    assert asyncio.run(load) == 3
+    assert len(load_client.futures) == 1 and list_client.futures
+
+
+def test_a_load_fails_when_the_container_keeps_answering_without_the_component(monkeypatch):
+    load, load_client, list_client = _load_with_missing_answers(monkeypatch, listed=["/other"], load_lost=1)
+
+    with pytest.raises(RuntimeError, match="LoadNode request lost") as error:
+        asyncio.run(load)
+    assert not isinstance(error.value, ComponentMissing)
+    assert len(load_client.futures) == 1 and len(list_client.futures) == 2

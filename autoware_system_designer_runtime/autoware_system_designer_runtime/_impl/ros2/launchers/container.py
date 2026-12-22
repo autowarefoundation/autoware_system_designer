@@ -290,7 +290,9 @@ class RosWorker:
     ) -> int:
         """Load a component into a container that answers (see :meth:`wait_for_container`).
 
-        A component listed by the container counts as loaded, which covers an answer lost on its way.
+        The container is asked for its nodes while the answer is missing. A component it lists counts as
+        loaded. The request counts as lost, and the load fails, when two listings lack the component, the
+        second one requested after the first was answered.
         """
         self._check_alive("loading a component")
         from composition_interfaces.srv import ListNodes, LoadNode
@@ -308,31 +310,38 @@ class RosWorker:
         full_node_name = f"{node_namespace.rstrip('/')}/{node_name}"
         rcl_future, answer = self._call(self._load_client(container_fqn), req)
         calls = [rcl_future]
-        listing: "Optional[asyncio.Future]" = None
+        listings: "dict[asyncio.Future, float]" = {}  # unanswered list_nodes requests and their send times
+        unlisted_at: Optional[float] = None  # first listing without the component
 
-        # Unbounded, as in launch_ros: past the warn threshold it logs once and keeps waiting; only
-        # cancellation (shutdown, end of the container) or a crashed ros worker ends it.
+        # Unbounded while the container answers nothing, as in launch_ros: past the warn threshold it logs
+        # once and keeps waiting until cancellation (shutdown, end of the container) or a crashed ros worker.
         loop = asyncio.get_running_loop()
         started = loop.time()
         next_listing = started + PROBE_INTERVAL_MAX_S
         warned = False
         try:
             while True:
-                pending = {answer} if listing is None else {answer, listing}
-                await asyncio.wait(pending, timeout=WAIT_POLL_S, return_when=asyncio.FIRST_COMPLETED)
+                done, _ = await asyncio.wait(
+                    {answer, *listings}, timeout=WAIT_POLL_S, return_when=asyncio.FIRST_COMPLETED
+                )
                 if answer.done():
                     break
                 self._check_alive("waiting for a LoadNode response")
-                if listing is not None and listing.done():
+                for listing in done:
+                    sent_at = listings.pop(listing)
                     loaded = listing.result()
                     if full_node_name in loaded.full_node_names:
                         logger.warning("LoadNode answer for %s lost; %s lists it", full_node_name, container_fqn)
                         return int(loaded.unique_ids[list(loaded.full_node_names).index(full_node_name)])
-                    listing = None
-                    next_listing = loop.time() + PROBE_INTERVAL_MAX_S
-                if listing is None and loop.time() >= next_listing:
+                    if unlisted_at is None:
+                        unlisted_at = loop.time()
+                    elif sent_at > unlisted_at:
+                        raise RuntimeError(f"LoadNode request lost: {container_fqn} answers without {full_node_name}")
+                if loop.time() >= next_listing:
                     rcl_future, listing = self._call(self._list_client(container_fqn), ListNodes.Request())
                     calls.append(rcl_future)
+                    listings[listing] = loop.time()
+                    next_listing = loop.time() + PROBE_INTERVAL_MAX_S
                 if not warned and loop.time() - started >= load_call_warn_s:
                     warned = True
                     logger.warning(
