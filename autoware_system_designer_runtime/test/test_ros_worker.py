@@ -131,3 +131,35 @@ def test_a_rejected_load_tells_a_missing_component_from_a_failing_one(monkeypatc
     with pytest.raises(RuntimeError, match=message) as error:
         asyncio.run(load)
     assert isinstance(error.value, ComponentMissing) == missing
+
+
+@pytest.mark.parametrize(
+    "listed, load_latency, load_lost, unique_id",
+    [(["/other", "/a"], 0.0, 1, 7), (["/other"], 0.3, 0, 3)],
+)
+def test_a_load_without_an_answer_ends_once_the_container_lists_the_component(
+    monkeypatch, listed, load_latency, load_lost, unique_id
+):
+    from composition_interfaces.srv import ListNodes, LoadNode
+
+    for name in ("WAIT_POLL_S", "PROBE_INTERVAL_MAX_S"):
+        monkeypatch.setattr(f"autoware_system_designer_runtime._impl.ros2.launchers.container.{name}", 0.05)
+    clients = {
+        LoadNode: _Client(LoadNode.Response(success=True, unique_id=3), load_latency, load_lost),
+        ListNodes: _Client(ListNodes.Response(full_node_names=listed, unique_ids=[6, 7][: len(listed)])),
+    }
+    worker = RosWorker()
+    monkeypatch.setattr(worker, "_client_for", lambda srv_type, name: clients[srv_type])
+    load = worker.load_node(
+        container_fqn="/c",
+        package="demo",
+        plugin="demo::Node",
+        node_name="a",
+        node_namespace="/",
+        remap_rules=[],
+        parameters=[],
+        extra_arguments=[],
+    )
+
+    assert asyncio.run(asyncio.wait_for(load, timeout=5)) == unique_id
+    assert len(clients[LoadNode].futures) == 1 and clients[ListNodes].futures

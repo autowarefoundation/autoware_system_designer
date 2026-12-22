@@ -246,7 +246,7 @@ class RosWorker:
         # The container and this node discover each other's services in creation order, load_node first:
         # an answer of list_nodes covers load_node.
         self._load_client(container_fqn)
-        client = self._client_for(ListNodes, f"{container_fqn.rstrip('/')}/_container/list_nodes")
+        client = self._list_client(container_fqn)
         loop = asyncio.get_running_loop()
         started = next_request = loop.time()
         interval = WAIT_POLL_S
@@ -288,9 +288,12 @@ class RosWorker:
         log_level: int = 0,
         load_call_warn_s: float = 30.0,
     ) -> int:
-        """Load a component into a container that answers (see :meth:`wait_for_container`)."""
+        """Load a component into a container that answers (see :meth:`wait_for_container`).
+
+        A component listed by the container counts as loaded, which covers an answer lost on its way.
+        """
         self._check_alive("loading a component")
-        from composition_interfaces.srv import LoadNode
+        from composition_interfaces.srv import ListNodes, LoadNode
 
         req = LoadNode.Request()
         req.package_name = package
@@ -302,30 +305,45 @@ class RosWorker:
         req.parameters = parameters
         req.extra_arguments = extra_arguments
 
+        full_node_name = f"{node_namespace.rstrip('/')}/{node_name}"
         rcl_future, answer = self._call(self._load_client(container_fqn), req)
+        calls = [rcl_future]
+        listing: "Optional[asyncio.Future]" = None
 
         # Unbounded, as in launch_ros: past the warn threshold it logs once and keeps waiting; only
         # cancellation (shutdown, end of the container) or a crashed ros worker ends it.
         loop = asyncio.get_running_loop()
         started = loop.time()
+        next_listing = started + PROBE_INTERVAL_MAX_S
         warned = False
         try:
             while True:
-                done, _ = await asyncio.wait({answer}, timeout=WAIT_POLL_S)
-                if done:
+                pending = {answer} if listing is None else {answer, listing}
+                await asyncio.wait(pending, timeout=WAIT_POLL_S, return_when=asyncio.FIRST_COMPLETED)
+                if answer.done():
                     break
                 self._check_alive("waiting for a LoadNode response")
+                if listing is not None and listing.done():
+                    loaded = listing.result()
+                    if full_node_name in loaded.full_node_names:
+                        logger.warning("LoadNode answer for %s lost; %s lists it", full_node_name, container_fqn)
+                        return int(loaded.unique_ids[list(loaded.full_node_names).index(full_node_name)])
+                    listing = None
+                    next_listing = loop.time() + PROBE_INTERVAL_MAX_S
+                if listing is None and loop.time() >= next_listing:
+                    rcl_future, listing = self._call(self._list_client(container_fqn), ListNodes.Request())
+                    calls.append(rcl_future)
                 if not warned and loop.time() - started >= load_call_warn_s:
                     warned = True
                     logger.warning(
                         "LoadNode call for %s into %s not answered after %gs; still waiting",
-                        f"{node_namespace.rstrip('/')}/{node_name}",
+                        full_node_name,
                         container_fqn,
                         load_call_warn_s,
                     )
-        except BaseException:
-            rcl_future.cancel()
-            raise
+        finally:
+            for call in calls:
+                call.cancel()
         response = answer.result()
 
         if not response.success:
@@ -361,6 +379,11 @@ class RosWorker:
         from composition_interfaces.srv import LoadNode
 
         return self._client_for(LoadNode, f"{container_fqn.rstrip('/')}/_container/load_node")
+
+    def _list_client(self, container_fqn: str):
+        from composition_interfaces.srv import ListNodes
+
+        return self._client_for(ListNodes, f"{container_fqn.rstrip('/')}/_container/list_nodes")
 
     def _client_for(self, srv_type, service_name: str):
         with self._clients_lock:

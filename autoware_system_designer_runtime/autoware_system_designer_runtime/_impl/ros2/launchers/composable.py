@@ -226,11 +226,11 @@ class ComposableNodeActor:
         self._state: Any = ComposableBlocked(reason=BlockReason.NOT_STARTED)
         self._failures = 0
         self._retry_at = 0.0  # monotonic seconds
-        self._sent_at: Optional[float] = None  # monotonic seconds; set while a request is unanswered
+        self._in_flight = False  # a request is unanswered
 
     @property
-    def sent_at(self) -> Optional[float]:
-        return self._sent_at
+    def in_flight(self) -> bool:
+        return self._in_flight
 
     @property
     def name(self) -> str:
@@ -247,19 +247,21 @@ class ComposableNodeActor:
         self._state = ComposableLoading(started_at=time.monotonic())
         await self._emit(ev.LoadStarted(name=self.name))
 
-    async def load(self) -> None:
+    async def load(self, turn: asyncio.Lock) -> None:
+        """Load the component; ``turn`` is held while a request to the container is unanswered."""
         while True:
             if self._failures:
                 await asyncio.sleep(self._retry_at - time.monotonic())
-            self._sent_at = time.monotonic()
             try:
-                unique_id = await self._load()
+                async with turn:
+                    self._in_flight = True
+                    unique_id = await self._load()
             except Exception as e:  # noqa: BLE001
-                self._sent_at = None
+                self._in_flight = False
                 if await self.fail(e, retry=self._retriable(e)):
                     continue
                 return
-            self._sent_at = None
+            self._in_flight = False
             self._failures = 0
             self._state = ComposableLoaded(unique_id=unique_id)
             await self._emit(
@@ -285,7 +287,7 @@ class ComposableNodeActor:
     async def unload(self, run: ProcessRun, *, loading: bool) -> None:
         """The container run ended, and the node with it. The exit of the container while it was ``loading``
         the component is a failed load; a failed load is given up with a container that stays down."""
-        self._sent_at = None
+        self._in_flight = False
         if run.exit_code is not None:
             if loading:
                 exc = RuntimeError(f"the container exited with code {run.exit_code} during the load")
@@ -400,12 +402,11 @@ class ContainerLoader:
                         await component.release()
 
     def _loading(self) -> Optional[ComposableNodeActor]:
-        """The component the container is loading: a container serves its load requests one at a time, in
-        the order they were sent."""
-        sent = [component for component in self._components if component.sent_at is not None]
-        return min(sent, key=lambda component: component.sent_at, default=None)
+        return next((component for component in self._components if component.in_flight), None)
 
     async def _load_all(self) -> None:
+        """Load the components one at a time: a container serves one load request at a time, and its service
+        keeps only the newest ten of those that wait."""
         for component in self._components:
             await component.begin()
         try:
@@ -414,4 +415,5 @@ class ContainerLoader:
             for component in self._components:
                 await component.fail(e, retry=False)
             return
-        await asyncio.gather(*(component.load() for component in self._components))
+        turn = asyncio.Lock()
+        await asyncio.gather(*(component.load(turn) for component in self._components))

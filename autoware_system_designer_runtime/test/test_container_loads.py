@@ -36,11 +36,22 @@ class _Worker:
         self.outcomes = outcomes
         self.waits = 0
         self.loads = []
+        self.pending = 0  # unanswered load requests
+        self.most_pending = 0
 
     async def wait_for_container(self, container_fqn):
         self.waits += 1
 
     async def load_node(self, *, node_name, **_):
+        self.pending += 1
+        self.most_pending = max(self.most_pending, self.pending)
+        try:
+            await asyncio.sleep(0.01)
+            return await self._answer(node_name)
+        finally:
+            self.pending -= 1
+
+    async def _answer(self, node_name):
         self.loads.append(node_name)
         outcome = next(iter(self.outcomes.get(node_name, [])), None)
         if outcome is not None:
@@ -119,16 +130,26 @@ def test_a_respawned_container_gets_its_components_again(tmp_path):
     assert names == ["LoadStarted", "LoadSucceeded", "Unloaded", "LoadStarted", "LoadSucceeded", "Terminated"]
 
 
-def test_a_load_pending_when_its_container_ends_starts_over_in_the_next_run(tmp_path):
-    worker = _Worker(a=["hang"])
+def test_the_components_of_a_container_are_loaded_one_at_a_time_in_order(tmp_path):
+    worker = _Worker()
 
     async def drive(coord, seen):
-        await _until(lambda: "a" in worker.loads and _of(seen, ev.LoadSucceeded, "/c/b"))
+        await _until(lambda: len(_of(seen, ev.LoadSucceeded)) == 2)
+
+    code, _ = _run(tmp_path, worker, drive)
+    assert code == 0 and worker.loads == ["a", "b"] and worker.most_pending == 1
+
+
+def test_a_load_pending_when_its_container_ends_starts_over_in_the_next_run(tmp_path):
+    worker = _Worker(b=["hang"])
+
+    async def drive(coord, seen):
+        await _until(lambda: "b" in worker.loads and _of(seen, ev.LoadSucceeded, "/c/a"))
         await coord.handle("/c").restart()
-        await _until(lambda: _of(seen, ev.LoadSucceeded, "/c/a"))
+        await _until(lambda: _of(seen, ev.LoadSucceeded, "/c/b"))
 
     code, seen = _run(tmp_path, worker, drive)
-    assert code == 0 and worker.loads.count("a") == 2 and not _of(seen, ev.LoadFailed)
+    assert code == 0 and worker.loads.count("b") == 2 and not _of(seen, ev.LoadFailed)
 
 
 def test_a_failed_load_is_retried_while_the_other_members_keep_running(tmp_path):
@@ -168,20 +189,20 @@ def _crash(seen):
 
 
 def test_a_container_crash_during_a_load_is_a_failed_load(tmp_path):
-    worker = _Worker(a=["hang", "hang"])
+    worker = _Worker(b=["hang", "hang"])
 
     async def drive(coord, seen):
         for loads in (1, 2):
-            await _until(lambda: worker.loads.count("a") == loads and len(_of(seen, ev.LoadSucceeded, "/c/b")) == loads)
+            await _until(lambda: worker.loads.count("b") == loads and len(_of(seen, ev.LoadSucceeded, "/c/a")) == loads)
             _crash(seen)
-        await _until(lambda: _of(seen, ev.LoadSucceeded, "/c/a"))
+        await _until(lambda: _of(seen, ev.LoadSucceeded, "/c/b"))
 
     code, seen = _run(tmp_path, worker, drive)
     failures = _of(seen, ev.LoadFailed)
-    assert code == 0 and [(e.name, e.attempt, e.delay) for e in failures] == [("/c/a", 1, 0.01), ("/c/a", 2, 0.01)]
+    assert code == 0 and [(e.name, e.attempt, e.delay) for e in failures] == [("/c/b", 1, 0.01), ("/c/b", 2, 0.01)]
     assert "exited with code -9" in failures[0].error
     # The failed component stays failed over the runs, its sibling is unloaded and loaded again.
-    assert not _of(seen, ev.Unloaded, "/c/a") and len(_of(seen, ev.Unloaded, "/c/b")) == 2
+    assert not _of(seen, ev.Unloaded, "/c/b") and len(_of(seen, ev.Unloaded, "/c/a")) == 2
 
 
 def test_the_retries_of_a_load_are_limited_over_the_container_runs(tmp_path):
@@ -210,10 +231,10 @@ def test_a_container_stopped_on_request_fails_no_load(tmp_path, action):
 
 
 def test_a_container_crash_fails_only_the_component_it_was_loading(tmp_path):
-    worker = _Worker(a=["hang"], b=["hang"])
+    worker = _Worker(a=["hang"])
 
     async def drive(coord, seen):
-        await _until(lambda: len(worker.loads) == 2)
+        await _until(lambda: "a" in worker.loads)
         _crash(seen)
         await _until(lambda: len(_of(seen, ev.LoadSucceeded)) == 2)
 
