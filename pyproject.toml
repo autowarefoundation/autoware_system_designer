@@ -9,7 +9,7 @@ build-backend = "setuptools.build_meta"
 name = "autoware_system_designer"
 version = "0.7.0"
 dynamic = ["dependencies"]
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 
 [project.scripts]
 autoware-system-designer-lint = "autoware_system_designer.linter.run_lint:main"
