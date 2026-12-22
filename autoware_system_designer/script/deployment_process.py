@@ -25,6 +25,7 @@ from autoware_system_designer.generator.pipeline import (
     export_component_subsystems,
     export_parameter_set_templates,
     export_reference_latency,
+    export_unit_packages,
     generate_build_scripts,
     generate_domain_bridge_configs,
     generate_launchers,
@@ -61,6 +62,7 @@ def build(
     output_root_dir: str,
     workspace_yaml: str | None = None,
     package_name: str | None = None,
+    unit_packages_only: bool = False,
 ):
     # Inputs:
     #   deployment_file: YAML deployment configuration
@@ -85,6 +87,12 @@ def build(
         # build stage: parse, build every mode, export system structure + manifest
         logger.info("Autoware System Designer: Building deployment...")
         artifacts = build_deployment(deploy_config)
+
+        logger.info("Autoware System Designer: Exporting unit packages...")
+        export_unit_packages(artifacts)
+        if unit_packages_only:
+            logger.info("Autoware System Designer: Done!")
+            return
 
         if is_subsystem_file(deployment_file):
             # A subsystem yields one flat launch file; it has no deployment of its own to script or template.
@@ -166,13 +174,25 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("output_root_dir", help="Root directory for generated exports")
     parser.add_argument("workspace_yaml", nargs="?", default=None, help="Optional workspace.yaml path")
     parser.add_argument("--package", default=None, help="Package that owns the deployment")
+    parser.add_argument(
+        "--unit-packages-only",
+        action="store_true",
+        help="Stop after the system structure and unit_packages.json; no launch file is generated",
+    )
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = _parse_args()
     try:
-        build(args.deployment_file, args.manifest_dir, args.output_root_dir, args.workspace_yaml, args.package)
+        build(
+            args.deployment_file,
+            args.manifest_dir,
+            args.output_root_dir,
+            args.workspace_yaml,
+            args.package,
+            unit_packages_only=args.unit_packages_only,
+        )
     except SystemDesignerError:
         # Already rendered by the boundary handler; a traceback would repeat it.
         raise SystemExit(1)

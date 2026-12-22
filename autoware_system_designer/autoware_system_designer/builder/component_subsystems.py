@@ -28,12 +28,12 @@ from __future__ import annotations
 
 import copy
 import logging
-from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Container, Dict, Iterator, List, Optional, Tuple
 
 from autoware_system_designer.builder.parameters.debug_switch import debug_read
 from autoware_system_designer.builder.parameters.parameter_resolver import ParameterResolver
 from autoware_system_designer.common.naming import PARAMETER_SET_SUFFIX
-from autoware_system_designer.model.config import SystemConfig, component_parameter_sets
+from autoware_system_designer.model.config import SystemConfig, component_parameter_sets, declaring_package
 from autoware_system_designer.model.namespace import node_group_pattern_matches, node_target_in_scope
 from autoware_system_designer.parser.data_validator import entity_name_decode, split_package_qualifier
 from autoware_system_designer.subsystem.reader import SUBSYSTEM_NAME_PATTERN
@@ -69,6 +69,31 @@ def _entry_reaches(component: "Instance", node_target: Any, check_namespace: boo
     return bool(component.parameter_manager.find_matching_nodes(node_target))
 
 
+def _subsystem_reference(
+    reference: str, resolved_package: Optional[str], referrer_package: Optional[str], deployment_package: Optional[str]
+) -> str:
+    """Reference a subsystem file names an entity by.
+
+    The subsystem file resolves a bare reference in the deployment package; a bare reference the system holds in a
+    design of another package is qualified with the package of the definition the system resolved.
+    """
+    if split_package_qualifier(reference)[0] is not None or not resolved_package:
+        return reference
+    if referrer_package in (None, deployment_package):
+        return reference
+    return f"{resolved_package}/{reference}"
+
+
+def _unused_name(name: str, used: Container[str]) -> str:
+    """*name*, numbered when it is used: sets of one name may come from several packages."""
+    if name not in used:
+        return name
+    number = 2
+    while f"{name}_{number}" in used:
+        number += 1
+    return f"{name}_{number}"
+
+
 def _narrowed_parameter_set(
     system_instance: "Instance",
     component: "Instance",
@@ -76,6 +101,7 @@ def _narrowed_parameter_set(
     config_registry: "ConfigRegistry",
     check_namespace: bool,
     narrowed_name: str,
+    referrer_package: Optional[str],
 ) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
     """Reference a component subsystem names for a parameter set, and the narrowed set when it is a new one.
 
@@ -84,7 +110,7 @@ def _narrowed_parameter_set(
     component with no entry is left out.
     """
     qualified_name, _ = entity_name_decode(reference)
-    config = config_registry.get_parameter_set(qualified_name)
+    config = config_registry.get_parameter_set(qualified_name, referrer_package)
     entries = [entry for entry in config.parameters or [] if isinstance(entry, dict)]
     kept = [entry for entry in entries if _entry_reaches(component, entry.get("node"), check_namespace)]
     observations = _delivered_observations(component, config, qualified_name, check_namespace)
@@ -98,7 +124,10 @@ def _narrowed_parameter_set(
         for entry in entries
     )
     if not shared and not config.observations:
-        return reference, None
+        return (
+            _subsystem_reference(reference, config.package, referrer_package, config_registry.deployment_package_name),
+            None,
+        )
     data: Dict[str, Any] = {}
     format_version = (config.config or {}).get("autoware_system_design_format")
     if format_version:
@@ -215,16 +244,25 @@ def component_subsystem_files(
 
         result = ComponentSubsystemFiles(subsystem={})
         references: List[str] = []
-        applied = [(reference, True) for reference in cfg_component.parameter_sets]
+        component_package = declaring_package(system_config, "components", name)
+        applied = [(reference, True, component_package) for reference in cfg_component.parameter_sets]
         applied += [
-            (reference, False)
-            for reference in component_parameter_sets({"parameter_sets": system_config.parameter_sets})
+            (reference, False, declaring_package(system_config, "parameter_sets", position))
+            for position, reference in enumerate(
+                component_parameter_sets({"parameter_sets": system_config.parameter_sets})
+            )
         ]
-        for reference, check_namespace in applied:
+        for reference, check_namespace, referrer_package in applied:
             set_name, _ = entity_name_decode(split_package_qualifier(reference)[1])
-            narrowed_name = f"{set_name}_{name}_{mode_key}"
+            narrowed_name = _unused_name(f"{set_name}_{name}_{mode_key}", result.parameter_sets)
             named, data = _narrowed_parameter_set(
-                system_instance, component, reference, config_registry, check_namespace, narrowed_name
+                system_instance,
+                component,
+                reference,
+                config_registry,
+                check_namespace,
+                narrowed_name,
+                referrer_package,
             )
             if named is None:
                 continue
@@ -232,7 +270,14 @@ def component_subsystem_files(
             if data is not None:
                 result.parameter_sets[narrowed_name] = data
 
-        instance: Dict[str, Any] = {"name": name, "entity": cfg_component.entity}
+        resolved = component.configuration
+        entity = _subsystem_reference(
+            cfg_component.entity,
+            resolved.package if resolved is not None else None,
+            component_package,
+            config_registry.deployment_package_name,
+        )
+        instance: Dict[str, Any] = {"name": name, "entity": entity}
         if cfg_component.path:
             instance["path"] = cfg_component.path
         if cfg_component.debug:

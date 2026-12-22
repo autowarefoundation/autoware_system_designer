@@ -77,7 +77,7 @@ class DeploymentInstance(Instance):
 
         current_step = "parse"
         try:
-            self._declare_system(system_config, package_paths)
+            self._declare_system(system_config, config_registry, package_paths)
             self._set_components(system_config, config_registry, domain_bridge_config_dir)
             _snapshot("1_parse")
 
@@ -104,7 +104,7 @@ class DeploymentInstance(Instance):
             _snapshot(current_step, e)
             raise
 
-    def _declare_system(self, system_config: SystemConfig, package_paths: Dict[str, str]) -> None:
+    def _declare_system(self, system_config: SystemConfig, config_registry, package_paths: Dict[str, str]) -> None:
         """Take the system as the configuration of the root and declare its variables and arguments."""
         self.parameter_resolver = ParameterResolver(variables=[], package_paths=package_paths)
         logger.info(f"Setting system {system_config.full_name} for instance {self.name}")
@@ -115,7 +115,8 @@ class DeploymentInstance(Instance):
         if system_config.variables:
             self.parameter_resolver.load_system_variables(system_config.variables)
         if system_config.variable_files:
-            self.parameter_resolver.load_system_variable_files(system_config.variable_files)
+            for path in self.parameter_resolver.load_system_variable_files(system_config.variable_files):
+                config_registry.record_file(path)
 
         argument_names = [
             argument.get("name")

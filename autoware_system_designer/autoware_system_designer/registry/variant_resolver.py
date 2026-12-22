@@ -16,21 +16,69 @@ import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from autoware_system_designer.model.config import (
+    REFERENCE_FIELDS,
     CommunicationDomain,
     Component,
     ComputeUnit,
+    Config,
     DomainBridge,
     EeArchitectureConfig,
     ModuleConfig,
     NodeConfig,
     RemapEntry,
     SystemConfig,
+    component_parameter_sets,
     debug_level_value,
+    declaring_package,
+    entry_keys,
+    set_declaring_package,
 )
 from autoware_system_designer.model.domain import ParameterFileDefinition, ParameterValueDefinition, PortDefinition
 from autoware_system_designer.registry.connection_resolver import filter_connections_by_removed_entities
 
 logger = logging.getLogger(__name__)
+
+
+def inherit_reference_packages(
+    variant: Config, parent: Config, override_config: Dict[str, Any], own_package: Optional[str] = None
+) -> None:
+    """Record the package declaring each reference entry and mode block *variant* takes from *parent*.
+
+    The entries of *override_config* are declared by *own_package*, the package of the variant by default.
+    """
+    own_package = own_package or variant.package
+    variant.reference_packages = {}
+    for field_name, key_field in REFERENCE_FIELDS.items():
+        own_keys = entry_keys(override_config.get(field_name), field_name)
+        if key_field is None:
+            _inherit_listed_packages(variant, parent, field_name, len(own_keys), own_package)
+            continue
+        for key in entry_keys(getattr(parent, field_name, None), field_name):
+            set_declaring_package(variant, field_name, key, declaring_package(parent, field_name, key))
+        for key in own_keys:
+            set_declaring_package(variant, field_name, key, own_package)
+    for mode_name in getattr(parent, "mode_configs", None) or {}:
+        if mode_name not in override_config:
+            set_declaring_package(
+                variant, "mode_configs", mode_name, declaring_package(parent, "mode_configs", mode_name)
+            )
+
+
+def _inherit_listed_packages(
+    variant: Config, parent: Config, field_name: str, own_count: int, own_package: Optional[str]
+) -> None:
+    """Declaring packages of a list keyed by position: the entries left of *parent*, then the *own_count*
+    entries of the variant. A removal drops every entry of a value, so the entries left keep their order."""
+    entries = component_parameter_sets({field_name: getattr(variant, field_name, None)})
+    inherited_count = len(entries) - own_count
+    inherited = entries[:inherited_count]
+    packages = [
+        declaring_package(parent, field_name, position)
+        for position, entry in enumerate(component_parameter_sets({field_name: getattr(parent, field_name, None)}))
+        if entry in inherited
+    ]
+    for position, package in enumerate(packages + [own_package] * own_count):
+        set_declaring_package(variant, field_name, position, package)
 
 
 class VariantResolver:

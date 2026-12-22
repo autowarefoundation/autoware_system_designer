@@ -14,6 +14,7 @@
 
 """Generation steps of a deployment: consumers of the build artifacts and the exported system structure."""
 
+import json
 import logging
 import os
 import shutil
@@ -34,13 +35,15 @@ from autoware_system_designer.generator.ros2_launcher.domain_bridge_config impor
 from autoware_system_designer.generator.ros2_launcher.generate_module_launcher import generate_module_launch_file
 from autoware_system_designer.generator.subsystem_launcher import generate_subsystem_launcher
 from autoware_system_designer.generator.subsystem_parameters import PackagePaths
+from autoware_system_designer.generator.unit_packages import deploy_packages, design_packages, unit_packages
+from autoware_system_designer.model.export_schema import SCHEMA_VERSION
 from autoware_system_designer.structure.json_io import (
     compute_unit_domain_ids,
     iter_mode_data,
     iter_mode_payloads,
     launcher_compute_units,
 )
-from autoware_system_designer.subsystem.reader import SUBSYSTEM_SUFFIX
+from autoware_system_designer.subsystem.reader import KIND_SYSTEM, SUBSYSTEM_SUFFIX
 from autoware_system_designer.subsystem.system import subsystem_launch_file
 
 logger = logging.getLogger(__name__)
@@ -101,6 +104,51 @@ def generate_build_scripts(artifacts: BuildArtifacts) -> None:
         package_resolution_by_name=artifacts.package_resolution_by_name,
         packages_without_provider=set(artifacts.packages_without_provider),
     )
+
+
+def export_unit_packages(artifacts: BuildArtifacts) -> str:
+    """Write the packages each compute unit of each mode runs and reads, and the design packages of the mode.
+
+    ``unit_packages.json`` lets a build narrow a workspace to one compute unit: the packages to
+    build up to are its ``run`` and ``data`` packages, the packages of the deploy it launches and the
+    deployment package, and the packages whose sources the deployment build reads are the ``design``
+    packages of the mode.
+    """
+    package_paths = _package_paths(artifacts)
+    launcher_dir = artifacts.layout.launcher_dir_in_package
+    modes: Dict[str, Any] = {}
+    mode_data: List[Dict[str, Any]] = []
+    for mode_key, data, metadata in _iter_mode_payloads(artifacts):
+        mode_data.append(data)
+        units = unit_packages(data, package_paths)
+        for unit in launcher_compute_units(data, metadata) if artifacts.kind == KIND_SYSTEM else []:
+            units.setdefault(unit, {"run": [], "data": []})
+            units[unit]["launch_file"] = f"{launcher_dir}/{mode_key}/{unit}/{unit.lower()}.launch.xml"
+        modes[mode_key] = {
+            "design": design_packages(
+                [data, metadata], artifacts.file_package_map, artifacts.read_files.get(mode_key, []), package_paths
+            ),
+            "compute_units": dict(sorted(units.items())),
+        }
+    payload = {
+        "schema_version": SCHEMA_VERSION,
+        "name": artifacts.name,
+        "kind": artifacts.kind,
+        "deployment_package": artifacts.deployment_package_name,
+        "default_mode": artifacts.default_mode,
+        "modes": modes,
+        "deploys": {
+            variant["name"]: sorted(deploy_packages(variant.get("arguments", []), mode_data, package_paths))
+            for variant in artifacts.deploy_variants
+            if variant.get("name")
+        },
+    }
+    path = artifacts.layout.unit_packages_file
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(payload, f, indent=2, ensure_ascii=True)
+        f.write("\n")
+    return path
 
 
 def generate_launchers(artifacts: BuildArtifacts) -> None:

@@ -516,7 +516,7 @@ Removals are applied **before** overrides to ensure removed items don't interfer
    - Use `$(find-pkg-share <package_name>)` for absolute ROS paths.
    - Relative paths are resolved relative to the package defining them.
 5. **Required Fields**: See Section 5.1 for details on required fields when using or not using `base`.
-6. **Entity References**: `entity`, `base`, `parameter_set` and the deployment target name an entity as `Name.type`. When several packages declare the same name, a bare reference resolves to the definition in the deployment package, then the one in the nearest package. A name the deployment package declares once needs no prefix and is not reported as a duplicate; any other bare reference to a duplicated name is reported, and fails a strict build. Prefix the package to name one definition: `<package_name>/Name.type` (e.g., `entity: my_sensor_kit_description/SampleSensorKit.module`); the reference fails when that package does not declare the name.
+6. **Entity References**: `entity`, `base`, `parameter_set` and the deployment target name an entity as `Name.type`. When several packages declare the same name, a bare reference resolves to the definition in the deployment package, then the one in the package of the design holding the reference, then the one in the nearest package. A name declared once by the deployment package, or else once by the package holding the reference, needs no prefix and is not reported as a duplicate; any other bare reference to a duplicated name is reported, and fails a strict build. A variant whose bare `base` is its own name extends the other definition of the name. Prefix the package to name one definition: `<package_name>/Name.type` (e.g., `entity: my_sensor_kit_description/SampleSensorKit.module`); the reference fails when that package does not declare the name.
 
 ## 7. Examples
 
@@ -750,7 +750,7 @@ The sub formats are build inputs of `autoware_system_designer_build_deploy`. A s
 
 Instantiates one system for each listed environment or vehicle.
 
-- `base`: The system to deploy (e.g., `TypeAlpha.system`).
+- `base`: The system to deploy (e.g., `TypeAlpha.system`), declared by the package of the table.
 - `ee_architectures`: (Optional, experimental) E/E architectures the system is deployed on (Section 4.5).
 - `deploy_list`: List of deployments.
   - `name`: Deployment name.

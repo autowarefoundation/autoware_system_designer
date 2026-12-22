@@ -1,5 +1,5 @@
 import logging
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, List, Optional
 
 from autoware_system_designer.builder.observations import record_observations
 from autoware_system_designer.common.exceptions import ValidationError, error_context
@@ -24,12 +24,14 @@ def apply_parameter_set(
     check_namespace: bool = True,
     file_parameter_type: ParameterType = ParameterType.OVERRIDE_FILE,
     direct_parameter_type: ParameterType = ParameterType.OVERRIDE,
+    referrer_package: Optional[str] = None,
 ) -> None:
     """Apply parameter set(s) to an instance using direct node targeting.
 
     The sets are applied in the listed order, so a later set overwrites an earlier one.
 
-    Only applies parameters to nodes that are descendants of the given instance.
+    Only applies parameters to nodes that are descendants of the given instance. *referrer_package* is
+    the package of the design holding the references, the owner's package when not given.
     """
     for param_set_id in parameter_sets:
         with error_context(f"applying parameter set '{param_set_id}' to instance '{target_instance.name}'"):
@@ -39,7 +41,10 @@ def apply_parameter_set(
                     f"Invalid parameter set type: {entity_type}, at {owner_instance.configuration.file_path}"
                 )
 
-            cfg_param_set = config_registry.get_parameter_set(param_set_name)
+            owner_config = owner_instance.configuration
+            if referrer_package is None and owner_config is not None:
+                referrer_package = owner_config.package
+            cfg_param_set = config_registry.get_parameter_set(param_set_name, referrer_package)
 
             def in_scope(node_path: str) -> bool:
                 """Whether a node path lies under the instance the set is applied to."""

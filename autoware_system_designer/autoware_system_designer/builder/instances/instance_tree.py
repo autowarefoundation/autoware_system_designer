@@ -9,7 +9,7 @@ from autoware_system_designer.builder.parameters.global_parameters import apply_
 from autoware_system_designer.builder.parameters.parameter_set_applier import apply_parameter_set
 from autoware_system_designer.common.exceptions import ValidationError, error_context
 from autoware_system_designer.common.source_location import SourceLocation, format_source, source_from_config
-from autoware_system_designer.model.config import component_parameter_sets
+from autoware_system_designer.model.config import component_parameter_sets, declaring_package
 from autoware_system_designer.model.namespace import Namespace
 from autoware_system_designer.model.parameters import ParameterType
 from autoware_system_designer.parser.data_validator import entity_name_decode
@@ -45,16 +45,19 @@ def set_instances(
     instance: "Instance",
     entity_id: str,
     config_registry: "ConfigRegistry",
+    referrer_package: Optional[str] = None,
 ) -> None:
+    """Resolve the entity of an instance and build its subtree; *referrer_package* is the package of the design
+    holding the reference."""
     source = _config_source(instance)
     with error_context(f"setting instances for {entity_id}", source=source):
         entity_name, entity_type = entity_name_decode(entity_id)
         if entity_type == "system":
             set_system_instances(instance, config_registry)
         elif entity_type == "module":
-            set_module_instances(instance, entity_id, entity_name, config_registry)
+            set_module_instances(instance, entity_id, entity_name, config_registry, referrer_package)
         elif entity_type == "node":
-            set_node_instances(instance, entity_id, entity_name, config_registry)
+            set_node_instances(instance, entity_id, entity_name, config_registry, referrer_package)
 
 
 def _config_source(instance: "Instance") -> Optional[SourceLocation]:
@@ -89,7 +92,12 @@ def set_system_instances(instance: "Instance", config_registry: "ConfigRegistry"
 
         with error_context(f"setting component instance '{instance_name}'", source=_config_source(instance)):
             try:
-                set_instances(child_instance, entity_id, config_registry)
+                set_instances(
+                    child_instance,
+                    entity_id,
+                    config_registry,
+                    declaring_package(instance.configuration, "components", instance_name),
+                )
             except Exception:
                 # keep the failed child visible for debugging
                 instance.children[instance_name] = child_instance
@@ -107,21 +115,29 @@ def set_system_instances(instance: "Instance", config_registry: "ConfigRegistry"
         logger.info(f"Applying {count} system-level parameter set(s)")
 
         # Apply to self (root), disabling namespace check to allow global parameters
-        apply_parameter_set(
-            instance,
-            instance,
-            component_parameter_sets({"parameter_sets": parameter_sets_to_apply}),
-            config_registry,
-            check_namespace=False,
-            file_parameter_type=ParameterType.MODE_FILE,
-            direct_parameter_type=ParameterType.MODE,
-        )
+        for position, reference in enumerate(component_parameter_sets({"parameter_sets": parameter_sets_to_apply})):
+            apply_parameter_set(
+                instance,
+                instance,
+                [reference],
+                config_registry,
+                check_namespace=False,
+                file_parameter_type=ParameterType.MODE_FILE,
+                direct_parameter_type=ParameterType.MODE,
+                referrer_package=declaring_package(instance.configuration, "parameter_sets", position),
+            )
 
     # Second pass: apply parameter sets after all instances are created
     # This ensures that parameter_sets can target nodes across different components
     for cfg_component in components_to_instantiate:
         child_instance = instance.children[cfg_component.name]
-        apply_parameter_set(instance, child_instance, cfg_component.parameter_sets, config_registry)
+        apply_parameter_set(
+            instance,
+            child_instance,
+            cfg_component.parameter_sets,
+            config_registry,
+            referrer_package=declaring_package(instance.configuration, "components", cfg_component.name),
+        )
 
     # Third pass: node parameters an E/E architecture gives, bound at launch by their system arguments.
     apply_peripheral_parameters(instance, config_registry)
@@ -170,10 +186,11 @@ def set_module_instances(
     entity_id: str,
     entity_name: str,
     config_registry: "ConfigRegistry",
+    referrer_package: Optional[str] = None,
 ) -> None:
     """Set instances for module entity type."""
     logger.info(f"Setting module entity {entity_id} for instance {instance.path}")
-    instance.configuration = config_registry.get_module(entity_name)
+    instance.configuration = config_registry.get_module(entity_name, referrer_package)
     instance.source_file = (
         str(instance.configuration.file_path) if instance.configuration.file_path is not None else None
     )
@@ -197,10 +214,11 @@ def set_node_instances(
     entity_id: str,
     entity_name: str,
     config_registry: "ConfigRegistry",
+    referrer_package: Optional[str] = None,
 ) -> None:
     """Set instances for node entity type."""
     logger.info(f"Setting node entity {entity_id} for instance {instance.path}")
-    instance.configuration = config_registry.get_node(entity_name)
+    instance.configuration = config_registry.get_node(entity_name, referrer_package)
     instance.source_file = (
         str(instance.configuration.file_path) if instance.configuration.file_path is not None else None
     )
@@ -244,6 +262,7 @@ def create_module_children(instance: "Instance", config_registry: "ConfigRegistr
                     child_instance,
                     cfg_node.get("entity"),
                     config_registry,
+                    declaring_package(instance.configuration, "instances", child_name),
                 )
             except Exception:
                 # keep the failed child visible for debugging

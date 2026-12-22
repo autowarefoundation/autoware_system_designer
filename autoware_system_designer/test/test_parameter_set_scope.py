@@ -159,14 +159,14 @@ def test_applying_a_set_leaves_its_definition_and_the_owner_scope_untouched():
     local_variables = [{"name": "local_gain", "value": "$(var prefix)_1"}]
     parameters = [{"node": "/first", "param_values": [{"name": "shared", "value": 5}]}]
     cfg = SimpleNamespace(parameters=parameters, local_variables=local_variables, file_path=None, source_map=None)
-    registry = SimpleNamespace(get_parameter_set=lambda name: cfg)
+    registry = SimpleNamespace(get_parameter_set=lambda name, referrer_package=None: cfg)
     resolver = ParameterResolver([{"name": "prefix", "value": "p"}], {})
     applied = []
     manager = SimpleNamespace(
         find_matching_nodes=lambda path: [object()],
         apply_node_parameters=lambda node, files, values, *args, **kwargs: applied.append(values),
     )
-    owner = SimpleNamespace(parameter_resolver=resolver, configuration=SimpleNamespace(file_path=None))
+    owner = SimpleNamespace(parameter_resolver=resolver, configuration=SimpleNamespace(file_path=None, package=None))
     target = SimpleNamespace(name="first", path="/first", resolved_path="/first", parameter_manager=manager)
 
     apply_parameter_set(owner, target, ["Any.parameter_set"], registry)
@@ -190,13 +190,15 @@ def test_local_variable_text_reads_back_as_its_value():
         file_path=None,
         source_map=None,
     )
-    registry = SimpleNamespace(get_parameter_set=lambda name: cfg)
+    registry = SimpleNamespace(get_parameter_set=lambda name, referrer_package=None: cfg)
     applied = []
     manager = SimpleNamespace(
         find_matching_nodes=lambda path: [object()],
         apply_node_parameters=lambda node, files, values, *args, **kwargs: applied.append(values),
     )
-    owner = SimpleNamespace(parameter_resolver=ParameterResolver([], {}), configuration=SimpleNamespace(file_path=None))
+    owner = SimpleNamespace(
+        parameter_resolver=ParameterResolver([], {}), configuration=SimpleNamespace(file_path=None, package=None)
+    )
     target = SimpleNamespace(name="first", path="/first", resolved_path="/first", parameter_manager=manager)
 
     apply_parameter_set(owner, target, ["Any.parameter_set"], registry)

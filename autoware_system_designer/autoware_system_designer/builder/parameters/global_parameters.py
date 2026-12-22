@@ -116,6 +116,7 @@ def _resolve_global_parameters(
         if not existing:
             raise ParameterConfigurationError(f"Global parameter file not found: {resolved}{format_source(source)}")
         resolved = existing
+        config_registry.record_file(resolved)
         ros_parameters = wildcard_parameters(yaml_parser.load_config(resolved) or {})
         if ros_parameters is None:
             raise ParameterConfigurationError(

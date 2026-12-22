@@ -18,7 +18,7 @@ import os
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Type
+from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple, Type
 
 from autoware_system_designer.common.exceptions import (
     FormatVersionError,
@@ -50,6 +50,7 @@ from autoware_system_designer.registry.variant_resolver import (
     NodeVariantResolver,
     SystemVariantResolver,
     VariantResolver,
+    inherit_reference_packages,
 )
 from autoware_system_designer.schema.format_version import check_format_version
 
@@ -123,8 +124,8 @@ class SelectionPolicy:
 class EntityGroup:
     """Every config declaring one full_name, in load order. Selection is memoized on first use.
 
-    A bare reference shares one ranked selection; a package-qualified reference picks within
-    that package, memoized per package.
+    A bare reference shares one ranked selection; a package-qualified reference, or a bare one from
+    a package declaring the name, picks within that package, memoized per package.
     """
 
     full_name: str
@@ -133,6 +134,9 @@ class EntityGroup:
     candidates: List[Config] = field(default_factory=list)
     _selected: Optional[Config] = None
     _pinned: Dict[str, Config] = field(default_factory=dict)
+    # Picks for the base of a variant declaring the same name, and whether one had several candidates.
+    _bases: List[Config] = field(default_factory=list)
+    ambiguous_base: bool = False
 
     @property
     def is_duplicated(self) -> bool:
@@ -140,7 +144,7 @@ class EntityGroup:
 
     @property
     def used(self) -> bool:
-        return self._selected is not None or bool(self._pinned)
+        return self._selected is not None or bool(self._pinned) or bool(self._bases)
 
     @property
     def selected(self) -> Optional[Config]:
@@ -150,7 +154,7 @@ class EntityGroup:
     def in_use(self) -> List[Config]:
         """Every memoized pick, bare selection first, without repeats."""
         picks: List[Config] = []
-        for config in (self._selected, *self._pinned.values()):
+        for config in (self._selected, *self._pinned.values(), *self._bases):
             if config is not None and not any(config is pick for pick in picks):
                 picks.append(config)
         return picks
@@ -191,6 +195,18 @@ class EntityGroup:
         self._selected = self.choose(policy)
         return self._selected, True
 
+    def resolve_base(self, policy: SelectionPolicy, variants: List[Config]) -> Optional[Config]:
+        """Best candidate for the base of *variants*, the definitions being resolved; None when no other
+        definition is left."""
+        others = [candidate for candidate in self.candidates if not any(candidate is variant for variant in variants)]
+        if not others:
+            return None
+        best = min(others, key=policy.rank)
+        self._bases.append(best)
+        if len(others) > 1 and sum(candidate.package == policy.preferred_package for candidate in others) != 1:
+            self.ambiguous_base = True
+        return best
+
     def describe(self) -> str:
         """Candidate list with '->' on every pick in use."""
         picks = self.in_use()
@@ -229,6 +245,12 @@ class ConfigRegistry:
         self._canonical_package_paths: Optional[Dict[str, str]] = None
         # Variant configs merged onto their base, by identity of the variant's own config.
         self._resolved_variants: Dict[int, Config] = {}
+        # Variants whose base is being resolved, outermost first.
+        self._resolving: List[Config] = []
+        # Files read since recording started: design files of looked up entities and files of the system.
+        self._read_files: Set[str] = set()
+        # Design files of the base chain of each resolved variant, by the variant's design file, nearest first.
+        self._base_files: Dict[str, List[str]] = {}
         # Name of the package currently being built/exported (deployment package).
         self.deployment_package_name: Optional[str] = None
 
@@ -329,6 +351,25 @@ class ConfigRegistry:
                     raise
                 raise error from e
 
+    def base_files(self, file_path: str) -> List[str]:
+        """Design files a resolved variant is merged onto, nearest base first; empty for any other file."""
+        return list(self._base_files.get(file_path, []))
+
+    def start_recording_files(self) -> None:
+        """Start a new record of the files a build reads."""
+        self._read_files = set()
+
+    def record_file(self, file_path: str) -> None:
+        """Record a file a build reads."""
+        self._read_files.add(file_path)
+
+    def recorded_files(self) -> List[str]:
+        """Files recorded since the recording started, the base designs of variants included."""
+        files = set(self._read_files)
+        for file_path in self._read_files:
+            files.update(self.base_files(file_path))
+        return sorted(files)
+
     def iter_used_configs(self) -> Iterator[Config]:
         """The memoized selection of every group this deployment resolved."""
         for group in self.entities.values():
@@ -344,13 +385,26 @@ class ConfigRegistry:
         return [
             group
             for group in self.entities.values()
-            if group.is_duplicated and group.selected is not None and not self.declared_by_deployment(group)
+            if group.ambiguous_base
+            or (group.is_duplicated and group.selected is not None and not self.declared_by_deployment(group))
         ]
 
     def declared_by_deployment(self, group: EntityGroup) -> bool:
         """Whether the deployment package declares the name once, so a bare reference names that definition."""
         package = self.deployment_package_name
         return bool(package) and sum(candidate.package == package for candidate in group.candidates) == 1
+
+    def _referrer_scope(self, group: EntityGroup, referrer_package: Optional[str]) -> Optional[str]:
+        """Package a bare reference from *referrer_package* names: the referrer's own, when it declares the
+        name once and the deployment package does not declare it."""
+        if not referrer_package or not group.is_duplicated:
+            return None
+        deployment = self.deployment_package_name
+        if deployment and any(candidate.package == deployment for candidate in group.candidates):
+            return None
+        if sum(candidate.package == referrer_package for candidate in group.candidates) != 1:
+            return None
+        return referrer_package
 
     def _log_duplicate_scan(self) -> None:
         """Workspace-wide collision summary; the deployment-relevant subset is reported on use."""
@@ -395,10 +449,13 @@ class ConfigRegistry:
         config_type: str,
         error_cls: Type[Exception],
         resolver_cls: Optional[Type[VariantResolver]] = None,
-        recursive_getter: Optional[Callable[[str], Config]] = None,
+        recursive_getter: Optional[Callable[..., Config]] = None,
+        referrer_package: Optional[str] = None,
     ) -> Config:
         """
         Generic method to get an entity and resolve base/variant if applicable.
+
+        *referrer_package* is the package of the design holding the reference.
         """
         group = self._find_group(name, config_type)
 
@@ -407,12 +464,27 @@ class ConfigRegistry:
             raise error_cls(f"{config_type.capitalize()} '{name}' not found. Available {config_type}s: {available}")
 
         package, _ = split_package_qualifier(name)
+        if package is None:
+            package = self._referrer_scope(group, referrer_package)
+        qualified = split_package_qualifier(name)[0] is not None
         try:
-            entity, first_use = group.resolve(self.selection_policy, package)
+            entity = group.choose(self.selection_policy, package)
+            if any(entity is variant for variant in self._resolving):
+                # The name of a variant, given as its own base, means another definition.
+                base = None if qualified else group.resolve_base(self.selection_policy, self._resolving)
+                if base is None:
+                    chain = " -> ".join(f"{v.package}/{v.full_name}" for v in (*self._resolving, entity))
+                    raise ValidationError(f"Base designs form a cycle: {chain}")
+                entity = base
+                if group.ambiguous_base:
+                    self._report_duplicate(group, entity)
+            else:
+                entity, first_use = group.resolve(self.selection_policy, package)
+                if first_use and group.is_duplicated and package is None and not self.declared_by_deployment(group):
+                    self._report_duplicate(group, entity)
         except ValidationError as e:
             raise error_cls(str(e)) from e
-        if first_use and group.is_duplicated and package is None and not self.declared_by_deployment(group):
-            self._report_duplicate(group, entity)
+        self.record_file(str(entity.file_path))
 
         if entity.sub_type == ConfigSubType.VARIANT:
             if not resolver_cls or not recursive_getter:
@@ -430,7 +502,11 @@ class ConfigRegistry:
                 return resolved_entity
 
             # Resolve parent (recursive)
-            parent = recursive_getter(base_target)
+            self._resolving.append(entity)
+            try:
+                parent = recursive_getter(base_target, entity.package)
+            finally:
+                self._resolving.pop()
 
             # Create a deep copy of the parent to serve as the base for this entity
             # This ensures we don't modify the parent object
@@ -447,6 +523,11 @@ class ConfigRegistry:
             # Apply overrides from this entity's config
             resolver = resolver_cls()
             resolver.resolve(resolved_entity, entity.config)
+            inherit_reference_packages(resolved_entity, parent, entity.config.get("override") or {})
+            self._base_files[str(entity.file_path)] = [
+                str(parent.file_path),
+                *self._base_files.get(str(parent.file_path), []),
+            ]
 
             self._resolved_variants[id(entity)] = resolved_entity
             return resolved_entity
@@ -454,13 +535,13 @@ class ConfigRegistry:
         return entity
 
     # Enhanced methods for type-safe entity access
-    def get_node(self, name: str) -> NodeConfig:
+    def get_node(self, name: str, referrer_package: Optional[str] = None) -> NodeConfig:
         """Get a node entity by name."""
         return self._get_entity_with_base(
-            name, ConfigType.NODE, NodeConfigurationError, NodeVariantResolver, self.get_node
+            name, ConfigType.NODE, NodeConfigurationError, NodeVariantResolver, self.get_node, referrer_package
         )
 
-    def get_module(self, name: str) -> ModuleConfig:
+    def get_module(self, name: str, referrer_package: Optional[str] = None) -> ModuleConfig:
         """Get a module entity by name."""
         return self._get_entity_with_base(
             name,
@@ -468,13 +549,16 @@ class ConfigRegistry:
             ModuleConfigurationError,
             ModuleVariantResolver,
             self.get_module,
+            referrer_package,
         )
 
-    def get_parameter_set(self, name: str) -> ParameterSetConfig:
+    def get_parameter_set(self, name: str, referrer_package: Optional[str] = None) -> ParameterSetConfig:
         """Get a parameter set entity by name."""
-        return self._get_entity_with_base(name, ConfigType.PARAMETER_SET, ParameterConfigurationError)
+        return self._get_entity_with_base(
+            name, ConfigType.PARAMETER_SET, ParameterConfigurationError, referrer_package=referrer_package
+        )
 
-    def get_system(self, name: str) -> SystemConfig:
+    def get_system(self, name: str, referrer_package: Optional[str] = None) -> SystemConfig:
         """Get an system entity by name. Resolves base/variant if applicable."""
         return self._get_entity_with_base(
             name,
@@ -482,9 +566,10 @@ class ConfigRegistry:
             ValidationError,  # System uses ValidationError in original code, keeping it
             SystemVariantResolver,
             self.get_system,
+            referrer_package,
         )
 
-    def get_ee_architecture(self, name: str) -> EeArchitectureConfig:
+    def get_ee_architecture(self, name: str, referrer_package: Optional[str] = None) -> EeArchitectureConfig:
         """Get an E/E architecture entity by name. Resolves base/variant if applicable."""
         return self._get_entity_with_base(
             name,
@@ -492,6 +577,7 @@ class ConfigRegistry:
             ValidationError,
             EeArchitectureVariantResolver,
             self.get_ee_architecture,
+            referrer_package,
         )
 
     def get_device(self, name: str) -> DeviceConfig:

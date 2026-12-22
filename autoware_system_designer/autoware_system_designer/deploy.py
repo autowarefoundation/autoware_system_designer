@@ -84,6 +84,8 @@ class ModeBuildResult:
     undefined_variables: Dict[str, List[str]] = field(default_factory=dict)
     # Values holding $(command ...), by source location.
     command_uses: Dict[str, str] = field(default_factory=dict)
+    # Design files and system-level parameter files the build read.
+    read_files: List[str] = field(default_factory=list)
 
 
 class DeploymentBuilder:
@@ -155,6 +157,8 @@ class DeploymentBuilder:
 
         target = parse_build_target(input_path)
         self._target = target
+        if config_registry.deployment_package_name is None and target.file_path is not None:
+            config_registry.deployment_package_name = self._containing_package(target.file_path)
 
         # Ranking inputs must be final before the first memoizing lookup.
         self._finalize_selection_policy(target.system_name, config_registry, file_package_map)
@@ -288,6 +292,16 @@ class DeploymentBuilder:
         logger.debug(f"E/E design files of package '{root}': {files}")
         return files
 
+    def _containing_package(self, file_path: str) -> Optional[str]:
+        """Registered package whose directory holds a file, the innermost one; None when none does."""
+        file_path = canonical_path(file_path)
+        containing = [
+            (name, Path(canonical_path(path)))
+            for name, path in self.config_registry.package_paths.items()
+            if path and is_within(file_path, canonical_path(path))
+        ]
+        return max(containing, key=lambda item: len(item[1].parts))[0] if containing else None
+
     def _deployment_package_root(self) -> str:
         """Package directory of the deployments table: the registered package containing it, else the nearest
         directory with a package.xml, else the table's own directory."""
@@ -418,6 +432,8 @@ class DeploymentBuilder:
         mode_suffix = f"_{mode_name}" if mode_name else ""
         instance = DeploymentInstance(f"{artifacts.name}{mode_suffix}")
         result.instance = instance
+        self.config_registry.start_recording_files()
+        self.config_registry.record_file(str(system_config.file_path))
         instance.set_system(
             result.system_config,
             self.config_registry,
@@ -425,6 +441,7 @@ class DeploymentBuilder:
             snapshot_callback=self._create_snapshot_callback(result.mode_key, instance, artifacts, result.snapshots),
             domain_bridge_config_dir=self._domain_bridge_config_dir(artifacts, result.mode_key),
         )
+        result.read_files = self.config_registry.recorded_files()
         result.structure = self._export_mode_structure(result.mode_key, instance, artifacts)
         # A subsystem is launched through its entry launch file; it has no unit launchers.
         if artifacts.kind != KIND_SUBSYSTEM:
@@ -503,6 +520,7 @@ class DeploymentBuilder:
         else:
             self._derive_component_subsystems(mode_key, result.system_config, instance, artifacts, result.launch_units)
         artifacts.mode_keys.append(mode_key)
+        artifacts.read_files[mode_key] = result.read_files
         artifacts.launch_units[mode_key] = result.launch_units
         artifacts.debug_levels[mode_key] = instance.debug_level
 
