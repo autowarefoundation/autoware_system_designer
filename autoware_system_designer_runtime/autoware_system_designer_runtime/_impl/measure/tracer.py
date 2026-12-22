@@ -37,8 +37,6 @@ logger = logging.getLogger(__name__)
 TRACER_PACKAGE = "autoware_system_designer_tracer"
 TRACER_LIB_ENV = "ASD_TRACER_LIB"
 TRACE_DIR_ENV = "ASD_TRACE_DIR"
-TRACE_CAPACITY_ENV = "ASD_TRACE_CAPACITY"
-STATS_SLOTS_ENV = "ASD_STATS_SLOTS"
 
 # Mirrors asd_control_t of trace_format.h.
 CONTROL_FILE = "control"

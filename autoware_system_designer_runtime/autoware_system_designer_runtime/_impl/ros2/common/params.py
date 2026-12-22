@@ -22,9 +22,9 @@ import shlex
 import subprocess
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Optional, Sequence, Union
+from typing import Any, Collection, Iterable, Iterator, Mapping, Optional, Sequence, Union
 
-from .namespace import parent_namespace
+from .namespace import node_fqn, parent_namespace
 
 logger = logging.getLogger(__name__)
 
@@ -146,32 +146,109 @@ _PARAMETER_TIERS = (
 )
 
 
+def walk_parameters(node: Any, prefix: str = "") -> Iterator[tuple[str, Any]]:
+    """Yield (dotted_key, leaf_value) pairs; nested dicts become dotted keys."""
+    if isinstance(node, Mapping):
+        for key, value in node.items():
+            yield from walk_parameters(value, f"{prefix}.{key}" if prefix else str(key))
+    else:
+        yield prefix, node
+
+
+def _section_pattern(key: str) -> str:
+    """Regular expression of the node names a section key applies to, by the rclcpp rules: `*` is one
+    name segment, `**` any number of them, and the leading slash is optional."""
+    wildcards = {"*": r"/\w+", "**": r"(?:/\w+)*"}
+    return "".join(wildcards.get(segment, "/" + re.escape(segment)) for segment in key.removeprefix("/").split("/"))
+
+
+def matching_sections(fqn: str, candidate_keys: Iterable[str]) -> list[str]:
+    """Section keys of a parameter file that apply to a node, the most specific last.
+
+    A key naming more segments of the node is more specific, and the full name is the most specific.
+    """
+
+    def specificity(key: str) -> tuple[bool, int, bool]:
+        segments = key.removeprefix("/").split("/")
+        named = [segment for segment in segments if segment not in ("*", "**")]
+        return named == segments, len(named), key != "/**"
+
+    keys = [key for key in candidate_keys if isinstance(key, str)]
+    matches = [key for key in keys if key == "/**" or re.fullmatch(_section_pattern(key), fqn)]
+    return sorted(matches, key=specificity)
+
+
+def _section_values(document: Mapping[str, Any], keys: Iterable[str]) -> dict[str, Any]:
+    """Parameters of the sections *keys* of a parameter file; a later section wins."""
+    values: dict[str, Any] = {}
+    for key in keys:
+        section = document[key]
+        parameters = section.get("ros__parameters") if isinstance(section, Mapping) else None
+        if isinstance(parameters, Mapping):
+            values.update(walk_parameters(parameters))
+    return values
+
+
+def _substituted_values(
+    paths: Sequence[str], launch_time_paths: Collection[str], expanded: Mapping[str, Any], fqn: str
+) -> dict[str, Any]:
+    """Values of the parameters whose text in the last of *paths* setting them holds a launch substitution.
+
+    A node reads the text as is. *expanded* holds the build-time values of the section for every
+    node; the value of a section naming the node wins over it. The build does not read
+    *launch_time_paths*, so a parameter set last by one of them has no expanded value.
+    """
+    import yaml
+
+    substituted: dict[str, Any] = {}
+    for path in paths:
+        try:
+            document = yaml.safe_load(Path(path).read_text())
+        except (OSError, yaml.YAMLError):
+            continue
+        if not isinstance(document, Mapping):
+            continue
+        keys = matching_sections(fqn, document)
+        shared = _section_values(document, [key for key in keys if key == "/**"])
+        own = _section_values(document, [key for key in keys if key != "/**"])
+        for name in (*shared, *own):
+            substituted.pop(name, None)
+        if path in launch_time_paths:
+            continue
+        for name, value in shared.items():
+            if name in expanded and "$(" in str(value):
+                substituted[name] = own.get(name, expanded[name])
+    return substituted
+
+
 def parameter_layers(node_spec: Mapping[str, Any], base_files: Sequence[str] = ()) -> list[ParameterLayer]:
     """Parameter sources of a node, lowest priority first; a later layer wins.
 
     Base files precede every tier. Each tier lists the values expanded from its files, its
-    files, then its direct values. Default files are expanded at build time, except those whose
-    path keeps a launch-time substitution, which the launcher lists to load as files.
+    files, the expanded values the files hold as a substitution, then its direct values. Default
+    files are expanded at build time, except those whose path keeps a launch-time substitution,
+    which the launcher lists to load as files.
     """
     params = node_spec.get("parameters", [])
-    launch_time_defaults = [
-        f["path"]
-        for f in node_spec.get("launcher", {}).get("launch_time_param_files", [])
-        if f.get("parameter_type") == "default_file"
-    ]
+    launch_time_files = node_spec.get("launcher", {}).get("launch_time_param_files", [])
+    launch_time_paths = [f["path"] for f in launch_time_files]
+    launch_time_defaults = [f["path"] for f in launch_time_files if f.get("parameter_type") == "default_file"]
+    fqn = node_fqn(node_spec.get("name", ""), node_spec.get("namespace"))
 
     def values(types: Sequence[str]) -> dict[str, Any]:
         return params_dict(p for p in params if p.get("parameter_type", "default") in types)
 
     layers: list[ParameterLayer] = list(base_files)
     for file_value_types, file_type, value_types in _PARAMETER_TIERS:
-        layers.append(values(file_value_types))
+        expanded = values(file_value_types)
+        layers.append(expanded)
         if file_type == "default_file":
             layers.extend(launch_time_defaults)
         else:
-            layers.extend(
-                f["path"] for f in node_spec.get("parameter_files", []) if f.get("parameter_type") == file_type
-            )
+            files = [f["path"] for f in node_spec.get("parameter_files", []) if f.get("parameter_type") == file_type]
+            layers.extend(files)
+            if expanded:
+                layers.append(_substituted_values(files, launch_time_paths, expanded, fqn))
         layers.append(values(value_types))
     return [layer for layer in layers if layer]
 

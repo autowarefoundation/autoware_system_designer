@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# copied from autoware_system_designer/autoware_system_designer-extras.cmake
-
 find_package(ament_cmake QUIET REQUIRED)
 
 include("${autoware_system_designer_DIR}/autoware_system_designer_build_deploy.cmake")

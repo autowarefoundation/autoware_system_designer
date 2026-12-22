@@ -17,16 +17,14 @@ from __future__ import annotations
 import os
 from typing import Any, Dict, Optional
 
-from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.naming import pascal_to_snake
 from autoware_system_designer.common.parameter_types import to_launch_arg_attr
 from autoware_system_designer.common.path_utils import export_path
 from autoware_system_designer.common.template_renderer import TemplateRenderer
-from autoware_system_designer.model.config import ConfigType, NodeConfig
+from autoware_system_designer.model.config import NodeConfig
 from autoware_system_designer.model.domain import PortDefinition, default_remap_target
 from autoware_system_designer.model.execution import LaunchState
 from autoware_system_designer.model.parameters import canonical_parameter_type
-from autoware_system_designer.parser.data_parser import ConfigParser
 
 
 def _process_parameter_path(path: Any, package_name: Optional[str]) -> Any:
@@ -91,27 +89,16 @@ def create_node_launcher_xml(node_config: NodeConfig) -> str:
     return renderer.render_template("node_launcher.xml.jinja2", **template_data)
 
 
-def generate_node_launcher(
-    node_yaml_path: str,
-    output_dir: str,
-    *,
-    strict_mode: bool = True,
-) -> Optional[str]:
-    """Generate a ROS 2 launch XML file for a single node YAML config.
+def generate_node_launcher(node_config: NodeConfig, output_dir: str) -> Optional[str]:
+    """Generate a ROS 2 launch XML file for a single node, a variant merged onto its base.
 
     Returns the generated launch file path, or None for a design-only node, which has nothing to launch.
     """
-
-    parser = ConfigParser(strict_mode=strict_mode)
-    config = parser.parse_entity_file(node_yaml_path)
-
-    if config.entity_type != ConfigType.NODE or not isinstance(config, NodeConfig):
-        raise ValidationError(f"Expected a node config file, got '{config.entity_type}': {node_yaml_path}")
-    if config.design_only:
+    if node_config.design_only:
         return None
 
-    node_name = pascal_to_snake(config.name)
-    launcher_xml = create_node_launcher_xml(config)
+    node_name = pascal_to_snake(node_config.name)
+    launcher_xml = create_node_launcher_xml(node_config)
 
     launch_file_path = export_path(output_dir, f"{node_name}.launch.xml")
     os.makedirs(os.path.dirname(launch_file_path), exist_ok=True)

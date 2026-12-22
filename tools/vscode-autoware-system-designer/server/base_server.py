@@ -3,8 +3,7 @@
 import logging
 import os
 import sys
-from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Optional
 
 from lsprotocol import types as lsp
 from pygls.server import LanguageServer
@@ -29,7 +28,6 @@ from providers.signature_help_provider import SignatureHelpProvider
 from registry_manager import RegistryManager
 from validation_engine import ValidationEngine
 
-from autoware_system_designer.model.config import Config
 from autoware_system_designer.parser.data_parser import ConfigParser
 
 _DEBUG = "--debug" in sys.argv or os.environ.get("AUTOWARE_SYSTEM_DESIGNER_LSP_DEBUG") == "1"

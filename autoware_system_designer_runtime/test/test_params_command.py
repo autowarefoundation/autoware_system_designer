@@ -12,10 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import pytest
 import yaml
 
 from autoware_system_designer_runtime._impl.ros2.common.params import (
     _ros_args,
+    matching_sections,
     parameter_layers,
     params_dict,
     resolve_value,
@@ -69,6 +71,95 @@ def test_parameter_layers_follow_the_launcher_tiers():
         "/cfg/car_a/override.param.yaml",
         {"override_value": 3},
     ]
+
+
+def test_an_expanded_value_replaces_the_substitution_in_its_file(tmp_path):
+    first = tmp_path / "first.param.yaml"
+    first.write_text("/**:\n  ros__parameters:\n    map: {path: $(var map_dir)/a.csv, other: $(var x)}\n    rate: 5\n")
+    second = tmp_path / "second.param.yaml"
+    second.write_text("/**:\n  ros__parameters:\n    map.other: plain\n")
+
+    def expanded(name, value, type_):
+        return {"name": name, "value": value, "type": type_, "parameter_type": "override_file"}
+
+    spec = {
+        "parameters": [
+            expanded("map.path", "/maps/a.csv", "string"),
+            expanded("map.other", "plain", "string"),
+            expanded("rate", "4", "int"),
+            {"name": "map.path", "value": "/direct.csv", "type": "string", "parameter_type": "override"},
+        ],
+        "parameter_files": [{"path": str(f), "parameter_type": "override_file"} for f in (first, second)],
+    }
+    assert parameter_layers(spec) == [
+        {"map.path": "/maps/a.csv", "map.other": "plain", "rate": 4},
+        str(first),
+        str(second),
+        {"map.path": "/maps/a.csv"},
+        {"map.path": "/direct.csv"},
+    ]
+
+
+def test_sections_of_a_node_follow_the_rclcpp_wildcards():
+    applying = ["/**", "/**/me", "/*/*/me", "/ns/**", "/**/sub/*", "/ns/**/me", "/ns/sub/me/**", "/ns/sub/me"]
+    others = ["/*/me", "/ns/*", "/ns", "/other/**", "/ns/su/me", "me"]
+    assert matching_sections("/ns/sub/me", [*reversed(applying), *others]) == [
+        "/**",
+        "/**/sub/*",
+        "/ns/**",
+        "/*/*/me",
+        "/**/me",
+        "/ns/**/me",
+        "/ns/sub/me/**",
+        "/ns/sub/me",
+    ]
+
+
+_SHARED = "/**:\n  ros__parameters:\n    path: $(var d)/a\n"
+
+
+def _substituted_spec(tmp_path, *texts, launch_time=()):
+    """Node /ns/me with override files of *texts*; the build read those not in *launch_time* as path=/data/a."""
+    files = []
+    for index, text in enumerate(texts):
+        file = tmp_path / f"{index}.param.yaml"
+        file.write_text(text)
+        files.append({"path": str(file), "parameter_type": "override_file"})
+    return {
+        "name": "me",
+        "namespace": "/ns/me",
+        "parameters": [{"name": "path", "value": "/data/a", "type": "string", "parameter_type": "override_file"}],
+        "parameter_files": files,
+        "launcher": {"launch_time_param_files": [files[index] for index in launch_time]},
+    }
+
+
+@pytest.mark.parametrize(
+    "other, value",
+    [
+        ("/other:\n  ros__parameters:\n    path: /x\n", "/data/a"),
+        ("/ns/me:\n  ros__parameters:\n    path: /mine\n", "/mine"),
+        ("/ns/**:\n  ros__parameters:\n    path: /mine\n", "/mine"),
+        ("/**/me:\n  ros__parameters:\n    path: /mine\n", "/mine"),
+        ("/*/me:\n  ros__parameters:\n    path: /mine\n", "/mine"),
+        ("/ns/*:\n  ros__parameters:\n    path: /mine\n", "/mine"),
+        ("ns/me:\n  ros__parameters:\n    path: /mine\n", "/mine"),
+        ("/*:\n  ros__parameters:\n    path: /x\n", "/data/a"),
+    ],
+)
+@pytest.mark.parametrize("shared_first", [True, False])
+def test_an_expanded_value_yields_only_to_a_section_of_the_node(tmp_path, other, value, shared_first):
+    text = _SHARED + other if shared_first else other + _SHARED
+    assert parameter_layers(_substituted_spec(tmp_path, text))[-1] == {"path": value}
+
+
+def test_an_expanded_value_yields_to_a_later_file_the_build_did_not_read(tmp_path):
+    later = _SHARED.replace("/a", "/b")
+    spec = _substituted_spec(tmp_path, _SHARED, later, launch_time=[1])
+    assert parameter_layers(spec)[-1] == spec["parameter_files"][1]["path"]
+
+    spec = _substituted_spec(tmp_path, later, _SHARED, launch_time=[0])
+    assert parameter_layers(spec)[-1] == {"path": "/data/a"}
 
 
 def _file_values(path):

@@ -55,7 +55,7 @@ with the extension (or checked out next to it during development).
 | [pnpm](https://pnpm.io/)                                    | 8+      | Package manager                   |
 | [TypeScript](https://www.typescriptlang.org/)               | 4.9+    | Compile extension source          |
 | [@vscode/vsce](https://github.com/microsoft/vscode-vsce)    | latest  | Package `.vsix` (production only) |
-| Python                                                      | 3.8+    | Language server runtime           |
+| Python                                                      | 3.10+   | Language server runtime           |
 | pip packages: `pygls>=1.0.0,<2.0.0`, `lsprotocol>=2022.0.0` | —       | Language server libraries         |
 | pip packages: `PyYAML>=5.4.0`, `jsonschema>=4.0.0`          | —       | Designer package dependencies     |
 

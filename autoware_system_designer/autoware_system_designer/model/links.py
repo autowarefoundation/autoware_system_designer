@@ -24,7 +24,6 @@ from autoware_system_designer.model.ports import InPort, OutPort, Port
 
 
 class ConnectionType(int, Enum):
-    UNDEFINED = 0
     EXTERNAL_TO_INTERNAL = 1
     INTERNAL_TO_INTERNAL = 2
     INTERNAL_TO_EXTERNAL = 3

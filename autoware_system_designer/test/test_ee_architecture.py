@@ -151,6 +151,7 @@ def test_environment_with_its_own_network_is_its_own_namespace(tmp_path):
         ("{name: host, daemon_port: 8782}", "{name: host, network: own, daemon_port: 8782}", "needs an address"),
         ("{name: host, daemon_port: 8782}", "{name: host, address: 10.0.1.9, daemon_port: 8782}", "takes no address"),
         ("  - name: ecu_b\n", "  - name: ecu_a\n", "duplicate device"),
+        ("  - name: ecu_b\n", "  - name: ecu_b\n    role: swich\n", "device 'ecu_b' has unknown role 'swich'"),
         ("daemon_port: 8782", "daemon_port: '8782'", "invalid daemon_port"),
         ("daemon_port: 8782", "daemon_port: 8782.5", "invalid daemon_port"),
         ("{name: host, daemon_port: 8782}", "{name: host, network: bridge, daemon_port: 8782}", "invalid network"),
@@ -653,6 +654,11 @@ def test_wiring_rules(tmp_path, old, new, expected):
 def test_peripheral_of_an_unknown_component_is_rejected(tmp_path):
     peripherals = PERIPHERALS.replace("component: listener", "component: ghost")
     assert "no component of" in _wired_rejected(tmp_path, WIRED, peripherals)
+
+
+def test_unknown_role_of_a_device_entity_is_rejected(tmp_path, monkeypatch):
+    monkeypatch.setitem(globals(), "SWITCH_DEVICE", SWITCH_DEVICE.replace("role: switch", "role: swich"))
+    assert "unknown role 'swich'" in _wired_rejected(tmp_path, WIRED)
 
 
 def test_any_port_of_a_switch_may_be_left_unnamed(tmp_path):

@@ -14,8 +14,6 @@
 
 """Registry updates driven by file-watcher events read the file as it is on disk."""
 
-from pathlib import Path
-
 from registry_manager import RegistryManager
 
 from autoware_system_designer.parser.data_parser import ConfigParser

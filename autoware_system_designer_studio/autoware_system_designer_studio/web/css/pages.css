@@ -59,14 +59,6 @@ body.simple-page .empty-state {
   padding: 20px 0;
 }
 
-body.simple-page .dark-mode-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
 /* Site entry: the systems of the site, shown while it opens one */
 body.index-page {
   padding: 40px 20px;

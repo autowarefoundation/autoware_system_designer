@@ -71,3 +71,13 @@ def test_container_component_entries_need_package_plugin_and_name(components_fil
 
     with pytest.raises(Exception, match="needs 'package', 'plugin' and 'name'"):
         launch_manager.container_components()
+
+
+def test_container_rejects_a_node_without_a_plugin(tmp_path):
+    workspace = stage_case("module_pipeline", tmp_path)
+    for design in workspace.rglob("*.node.yaml"):
+        text = design.read_text()
+        design.write_text("\n".join(line for line in text.splitlines() if not line.startswith("  plugin:")) + "\n")
+
+    with pytest.raises(Exception, match="nodes without a component plugin.*perception/pipeline"):
+        run_pipeline(workspace, "pipeline_pkg/Chain.system.yaml", tmp_path)

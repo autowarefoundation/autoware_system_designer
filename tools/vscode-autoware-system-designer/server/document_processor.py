@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 
 import logging
-from pathlib import Path
-from typing import Any
 
 from lsprotocol import types as lsp
 from pygls.server import LanguageServer
@@ -11,7 +9,6 @@ from utils.source_map_utils import source_map_range, split_source_suffix
 from utils.uri_utils import uri_to_path
 from validation_engine import ValidationEngine
 
-from autoware_system_designer.model.config import Config
 from autoware_system_designer.parser.data_parser import ConfigParser
 from autoware_system_designer.parser.yaml_parser import yaml_parser
 
@@ -29,7 +26,6 @@ class DocumentProcessor:
     def process_document(self, uri: str, content: str, server: LanguageServer, update_registry: bool = False):
         """Process a document and update registries."""
         file_path = uri_to_path(uri)
-        file_path_obj = Path(file_path)
 
         # Always validate, even if parsing fails
         diagnostics = []
@@ -40,7 +36,6 @@ class DocumentProcessor:
         try:
             # Parse the content from string
             try:
-                # Use the new parse_entity_from_content method
                 config = self.config_parser.parse_entity_from_content(content, file_path)
 
                 # Update registry only if requested (e.g. on save or open)

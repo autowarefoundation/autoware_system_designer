@@ -27,8 +27,6 @@ from autoware_system_designer.schema.system_checks import (
     domain_bridge_issues,
 )
 
-JsonPointer = str
-
 
 def _jp_escape(token: str) -> str:
     return token.replace("~", "~0").replace("/", "~1")
@@ -130,6 +128,17 @@ def _node_semantics(config: Dict[str, Any]) -> Iterable[SchemaIssue]:
                     yaml_path="/launch",
                 )
             )
+
+    if "base" in config:
+        sections = [("", config)] + [(f"/{key}", config.get(key)) for key in ("override", "remove")]
+        for path, section in sections:
+            if isinstance(section, dict) and "package" in section:
+                issues.append(
+                    SchemaIssue(
+                        message="A variant is built and launched from the package of its base; remove 'package'",
+                        yaml_path=f"{path}/package",
+                    )
+                )
 
     # From format 0.5.0 the schema leaves the provider optional; a node that is built still needs one.
     package = config.get("package")
@@ -487,7 +496,6 @@ def get_semantic_checks(
             _port_name_semantics,
             _variant_forbidden_root_fields_semantics(
                 forbidden_fields=(
-                    "package",
                     "launch",
                     "debug",
                     "subscribers",

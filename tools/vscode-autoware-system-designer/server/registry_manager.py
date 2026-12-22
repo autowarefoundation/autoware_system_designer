@@ -107,10 +107,6 @@ class RegistryManager:
         """Get an entity by file path."""
         return self.file_registry.get(file_path)
 
-    def get_all_entities(self) -> Dict[str, Config]:
-        """Get all registered entities."""
-        return self.entity_registry.copy()
-
     def _register_entity(self, config: Config):
         """Register an entity in the registry."""
         self.entity_registry[config.full_name] = config

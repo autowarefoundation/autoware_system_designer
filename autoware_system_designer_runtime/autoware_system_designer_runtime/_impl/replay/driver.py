@@ -133,7 +133,6 @@ class ReplayResult:
     nested_callbacks: int = 0
     timer_fires: int = 0
     publishes: int = 0
-    clock_steps: int = 0
     outputs: int = 0
     # Publishes on recorded topics the recorder never heard.
     lost_outputs: int = 0
@@ -493,7 +492,6 @@ class ReplayDriver:
     def _set_time(self, ns: int) -> None:
         self._now = ns
         self._time_seq += 1
-        self.result.clock_steps += 1
         if self._log is not None:
             self._log(f"> time {ns}")
         self._server.broadcast(f"time\t{self._time_seq}\t{ns}")

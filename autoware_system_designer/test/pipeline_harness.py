@@ -127,12 +127,14 @@ def run_pipeline(
     strict: bool = False,
     workspace_yaml: Optional[str] = None,
     out_root: Optional[Path] = None,
+    package: Optional[str] = None,
 ) -> PipelineRun:
     """Run the full pipeline (build, export, generate) in-process.
 
     *target* is a path relative to *workspace* (deployment/system/deployments file)
     or an absolute path / bare entity name passed through unchanged. *out_root*
-    defaults inside the recorded workspace root; pass it to export elsewhere.
+    defaults inside the recorded workspace root; pass it to export elsewhere. *package*
+    is the deployment package, the one holding the target by default.
     """
     from autoware_system_designer.parser.yaml_parser import yaml_parser
 
@@ -150,7 +152,7 @@ def run_pipeline(
     saved_strict = os.environ.get("AUTOWARE_SYSTEM_DESIGNER_STRICT")
     os.environ["AUTOWARE_SYSTEM_DESIGNER_STRICT"] = "1" if strict else "0"
     try:
-        deployment_process.build(target_arg, str(manifest_dir), str(out_root), workspace_yaml)
+        deployment_process.build(target_arg, str(manifest_dir), str(out_root), workspace_yaml, package)
     finally:
         if saved_strict is None:
             os.environ.pop("AUTOWARE_SYSTEM_DESIGNER_STRICT", None)

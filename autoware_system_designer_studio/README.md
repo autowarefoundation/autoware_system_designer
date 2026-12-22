@@ -331,7 +331,8 @@ open-ended; current values are `available`, `running` (an available unit with a 
 bound peer does not serve), `unreachable` (the unit's peer does not answer), `offboard` and
 `unsupported`.
 
-Access rules: the listener binds `127.0.0.1` only; the `Host` header must name it (`127.0.0.1:<port>`
+Access rules: the loopback listener binds `127.0.0.1` only (a [network listener](#network-listener) and a
+[peer listener](#peers) take an address of the device); the `Host` header must name it (`127.0.0.1:<port>`
 or `localhost:<port>`); API requests the browser marks cross-site are refused; `POST /api/rpc` needs
 `Content-Type: application/json` and an `X-System-Designer-Client` header, and a present `Origin`
 must be the daemon's own. Request heads are capped at 16 KiB and bodies at 64 KiB.

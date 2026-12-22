@@ -16,7 +16,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from autoware_system_designer.builder.ee_architecture.base import KIND_ONBOARD
 from autoware_system_designer.builder.modes import mode_configurations

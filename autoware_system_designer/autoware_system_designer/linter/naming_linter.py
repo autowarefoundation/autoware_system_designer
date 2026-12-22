@@ -148,25 +148,6 @@ class NamingLinter:
         pattern = r"^[a-z][a-z0-9_]*(/[a-z][a-z0-9_]*)*$"
         return bool(re.match(pattern, name))
 
-    @staticmethod
-    def _is_provider_identifier(name: str) -> bool:
-        """Check if a string is a valid provider identifier.
-
-        Provider identifiers are lowercase, may contain letters, digits,
-        hyphens, and underscores. Must start with a letter.
-        Examples: autoware, ros, ros2, pilot-auto, nebula, dummy
-
-        Args:
-            name: String to check
-
-        Returns:
-            True if string is a valid provider identifier
-        """
-        if not name:
-            return False
-        pattern = r"^[a-z][a-z0-9_-]*$"
-        return bool(re.match(pattern, name))
-
     def _is_allowed_variant_name(self, name: str, base_ref: str) -> bool:
         """Check variant name rules for temporary/variant configs."""
         if self._is_snake_case(name):
