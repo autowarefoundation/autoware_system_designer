@@ -22,9 +22,9 @@ import shlex
 import subprocess
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Iterable, Iterator, Mapping, Optional, Sequence, Union
+from typing import Any, Collection, Iterable, Iterator, Mapping, Optional, Sequence, Union
 
-from .namespace import parent_namespace
+from .namespace import node_fqn, parent_namespace
 
 logger = logging.getLogger(__name__)
 
@@ -155,28 +155,68 @@ def walk_parameters(node: Any, prefix: str = "") -> Iterator[tuple[str, Any]]:
         yield prefix, node
 
 
-def _substituted_names(paths: Sequence[str]) -> set[str]:
-    """Parameters whose text in the last of *paths* setting them holds a launch substitution.
+def matching_sections(fqn: str, candidate_keys: Iterable[str]) -> list[str]:
+    """Section keys of a parameter file that apply to a node, the most specific last."""
+    keys = list(candidate_keys)
+    matches: list[tuple] = []
 
-    A node reads the text as is; the value expanded from the file is the one to set.
+    for key in keys:
+        if key == "/**":
+            matches.append((0, key))
+            continue
+        if key == fqn:
+            matches.append((3, key))
+            continue
+        if key.endswith("/**"):
+            base = key[:-3] or "/"
+            if base == "/" or fqn.startswith(base.rstrip("/") + "/"):
+                matches.append((1 + base.count("/"), key))
+
+    matches.sort(key=lambda t: t[0])
+    return [k for _, k in matches]
+
+
+def _section_values(document: Mapping[str, Any], keys: Iterable[str]) -> dict[str, Any]:
+    """Parameters of the sections *keys* of a parameter file; a later section wins."""
+    values: dict[str, Any] = {}
+    for key in keys:
+        section = document[key]
+        parameters = section.get("ros__parameters") if isinstance(section, Mapping) else None
+        if isinstance(parameters, Mapping):
+            values.update(walk_parameters(parameters))
+    return values
+
+
+def _substituted_values(
+    paths: Sequence[str], launch_time_paths: Collection[str], expanded: Mapping[str, Any], fqn: str
+) -> dict[str, Any]:
+    """Values of the parameters whose text in the last of *paths* setting them holds a launch substitution.
+
+    A node reads the text as is. *expanded* holds the build-time values of the section for every
+    node; the value of a section naming the node wins over it. The build does not read
+    *launch_time_paths*, so a parameter set last by one of them has no expanded value.
     """
     import yaml
 
-    names: set[str] = set()
+    substituted: dict[str, Any] = {}
     for path in paths:
         try:
             document = yaml.safe_load(Path(path).read_text())
         except (OSError, yaml.YAMLError):
             continue
-        for section in document.values() if isinstance(document, Mapping) else ():
-            if not isinstance(section, Mapping):
-                continue
-            for name, value in walk_parameters(section.get("ros__parameters", {})):
-                if "$(" in str(value):
-                    names.add(name)
-                else:
-                    names.discard(name)
-    return names
+        if not isinstance(document, Mapping):
+            continue
+        keys = matching_sections(fqn, document)
+        shared = _section_values(document, [key for key in keys if key == "/**"])
+        own = _section_values(document, [key for key in keys if key != "/**"])
+        for name in (*shared, *own):
+            substituted.pop(name, None)
+        if path in launch_time_paths:
+            continue
+        for name, value in shared.items():
+            if name in expanded and "$(" in str(value):
+                substituted[name] = own.get(name, expanded[name])
+    return substituted
 
 
 def parameter_layers(node_spec: Mapping[str, Any], base_files: Sequence[str] = ()) -> list[ParameterLayer]:
@@ -188,11 +228,10 @@ def parameter_layers(node_spec: Mapping[str, Any], base_files: Sequence[str] = (
     which the launcher lists to load as files.
     """
     params = node_spec.get("parameters", [])
-    launch_time_defaults = [
-        f["path"]
-        for f in node_spec.get("launcher", {}).get("launch_time_param_files", [])
-        if f.get("parameter_type") == "default_file"
-    ]
+    launch_time_files = node_spec.get("launcher", {}).get("launch_time_param_files", [])
+    launch_time_paths = [f["path"] for f in launch_time_files]
+    launch_time_defaults = [f["path"] for f in launch_time_files if f.get("parameter_type") == "default_file"]
+    fqn = node_fqn(node_spec.get("name", ""), node_spec.get("namespace"))
 
     def values(types: Sequence[str]) -> dict[str, Any]:
         return params_dict(p for p in params if p.get("parameter_type", "default") in types)
@@ -206,8 +245,8 @@ def parameter_layers(node_spec: Mapping[str, Any], base_files: Sequence[str] = (
         else:
             files = [f["path"] for f in node_spec.get("parameter_files", []) if f.get("parameter_type") == file_type]
             layers.extend(files)
-            substituted = _substituted_names(files) if expanded else set()
-            layers.append({name: value for name, value in expanded.items() if name in substituted})
+            if expanded:
+                layers.append(_substituted_values(files, launch_time_paths, expanded, fqn))
         layers.append(values(value_types))
     return [layer for layer in layers if layer]
 

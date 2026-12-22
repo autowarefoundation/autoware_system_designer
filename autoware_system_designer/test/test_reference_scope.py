@@ -282,6 +282,20 @@ def test_variant_of_a_variant_is_an_error(tmp_path):
         run_pipeline(ws, "robot_pkg/Robot.system.yaml", tmp_path)
 
 
+@pytest.mark.parametrize("variant", ["Sensor", "Sensor_fast"])
+def test_base_is_the_original_when_a_nearer_package_declares_a_variant_of_its_name(tmp_path, variant):
+    ws = tmp_path / "ws"
+    same_name = f"{_FORMAT}\nname: Sensor.node\nbase: Sensor.node\n"
+    _write(ws / "base_pkg/deep/Sensor.node.yaml", _node("Sensor", "base_pkg"))
+    _write(ws / "kit_b/Sensor.node.yaml", same_name)
+    _write(ws / f"kit_a/{variant}.node.yaml", same_name.replace("name: Sensor", f"name: {variant}"))
+    components = f"components:\n  - name: cam\n    entity: kit_a/{variant}.node\n    compute_unit: main_ecu\n"
+    _write(ws / "robot_pkg/Robot.system.yaml", _system("Robot", components + "connections: []\n"))
+
+    run = run_pipeline(ws, "robot_pkg/Robot.system.yaml", tmp_path, strict=True)
+    assert _node_packages(run.structure("default")) == {"/cam": "base_pkg"}
+
+
 def test_variant_runs_and_builds_the_package_of_its_base(tmp_path):
     """The parameter files a variant adds are files of that package too."""
     ws = tmp_path / "ws"

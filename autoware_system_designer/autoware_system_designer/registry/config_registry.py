@@ -134,7 +134,7 @@ class EntityGroup:
     candidates: List[Config] = field(default_factory=list)
     _selected: Optional[Config] = None
     _pinned: Dict[str, Config] = field(default_factory=dict)
-    # Picks for the base of a variant declaring the same name, and whether one had several candidates.
+    # Picks for the base of a variant, and whether one had several candidates.
     _bases: List[Config] = field(default_factory=list)
     ambiguous_base: bool = False
 
@@ -196,8 +196,10 @@ class EntityGroup:
         return self._selected, True
 
     def resolve_base(self, policy: SelectionPolicy, variant: Config) -> Optional[Config]:
-        """Best candidate for the base of *variant*, a definition of this name; None when it is the only one."""
+        """Best candidate for the base of *variant*, an original definition when there is one; None when
+        *variant* is the only candidate."""
         others = [candidate for candidate in self.candidates if candidate is not variant]
+        others = [candidate for candidate in others if candidate.sub_type != ConfigSubType.VARIANT] or others
         if not others:
             return None
         best = min(others, key=policy.rank)
@@ -458,7 +460,7 @@ class ConfigRegistry:
         package = qualifier or self._referrer_scope(group, referrer_package)
         try:
             entity = group.choose(self.selection_policy, package)
-            if entity is variant:
+            if entity is variant or (variant is not None and package is None):
                 # The name of a variant, given as its own base, means another definition.
                 base = None if qualifier else group.resolve_base(self.selection_policy, variant)
                 if base is None:

@@ -14,6 +14,7 @@
 
 import argparse
 import logging
+import os
 import subprocess
 import sys
 import tempfile
@@ -31,12 +32,18 @@ from autoware_system_designer.common.exceptions import NodeConfigurationError, V
 from autoware_system_designer.common.logging_utils import (  # noqa: E402
     configure_split_stream_logging,
 )
-from autoware_system_designer.common.path_utils import owning_package  # noqa: E402
 from autoware_system_designer.generator.ros2_launcher.generate_node_launcher import (  # noqa: E402
     generate_node_launcher,
 )
-from autoware_system_designer.registry.node_design import load_node_design  # noqa: E402
+from autoware_system_designer.registry.node_design import BaseNotFoundError, load_node_design  # noqa: E402
 from autoware_system_designer.workspace.manifest import load_workspace_manifest  # noqa: E402
+
+
+def _package_dir(node_yaml_path: str) -> Path:
+    """Directory of the package holding a design file, as written: a package linked into the workspace
+    resolves to a directory outside it."""
+    parents = Path(os.path.abspath(node_yaml_path)).parents
+    return next((directory for directory in parents if (directory / "package.xml").is_file()), parents[0])
 
 
 @lru_cache(maxsize=None)
@@ -62,11 +69,13 @@ def run(node_yaml_paths: List[str], launch_file_dir: str, workspace_root: Option
     failed = 0
     for node_yaml_path in node_yaml_paths:
         try:
-            package_dir = owning_package(node_yaml_path)[1] or Path(node_yaml_path).resolve().parent
-            node = load_node_design(
-                node_yaml_path, node_yaml_paths, partial(_workspace_design_files, package_dir, workspace_root)
-            )
+            workspace_files = partial(_workspace_design_files, _package_dir(node_yaml_path), workspace_root)
+            node = load_node_design(node_yaml_path, node_yaml_paths, workspace_files)
             output_path = generate_node_launcher(node, launch_file_dir)
+        except BaseNotFoundError as exc:
+            # The base may be installed without its sources in the workspace.
+            logger.warning(f"No launcher for {node_yaml_path}: {exc}")
+            continue
         except (ValidationError, NodeConfigurationError) as exc:
             logger.error(f"Invalid node config: {exc}")
             failed += 1

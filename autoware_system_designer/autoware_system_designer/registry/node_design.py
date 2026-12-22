@@ -26,6 +26,10 @@ from autoware_system_designer.parser.data_validator import split_package_qualifi
 from autoware_system_designer.registry.config_registry import ConfigRegistry
 
 
+class BaseNotFoundError(ValidationError):
+    """No searched design file declares the base of a variant."""
+
+
 def _base_candidates(variant: NodeConfig, design_files: Sequence[str]) -> List[str]:
     """Files among *design_files* that declare the base of *variant*."""
     package, name = split_package_qualifier(variant.base)
@@ -60,7 +64,7 @@ def load_node_design(
     """Read a node design file.
 
     The base of a variant is looked up in *package_files*, the designs of its package, then in the
-    files *workspace_files* returns.
+    files *workspace_files* returns; BaseNotFoundError when neither declares it.
     """
     config = ConfigParser().parse_entity_file(node_yaml_path)
     if not isinstance(config, NodeConfig):
@@ -70,4 +74,6 @@ def load_node_design(
     base_files = _base_candidates(config, package_files)
     if not base_files and workspace_files is not None:
         base_files = _base_candidates(config, workspace_files())
+    if not base_files:
+        raise BaseNotFoundError(f"The base of {config.full_name} is not found: {config.base}")
     return _merged_onto_base(config, base_files)

@@ -139,7 +139,24 @@ def test_variant_launches_the_node_of_its_base(tmp_path, generate, base, variant
     assert (args["gain"], args["serial"]) == ("2.0", "012")
 
 
-def test_variant_without_a_known_base_fails(tmp_path, generate):
-    variant = _package_design(tmp_path / "ws/src/variant_pkg", "Probe_fast", _VARIANT.format(base="Absent.node"))
-    assert generate([str(variant)], str(tmp_path / "launch"), str(tmp_path / "ws")) == 1
-    assert not (tmp_path / "launch").exists()
+def test_variant_in_a_linked_package_finds_its_base_in_the_workspace(tmp_path, generate):
+    src = tmp_path / "ws" / "src"
+    _package_design(src / "nl_pkg", "Probe", _NODE.format(launch_extra=""))
+    _package_design(tmp_path / "elsewhere/variant_pkg", "Probe_fast", _VARIANT.format(base="Probe.node"))
+    (src / "variant_pkg").symlink_to(tmp_path / "elsewhere/variant_pkg")
+
+    variant = src / "variant_pkg/design/Probe_fast.node.yaml"
+    assert generate([str(variant)], str(tmp_path / "launch"), str(tmp_path / "ws")) == 0
+    node = ET.parse(tmp_path / "launch" / "probe_fast.launch.xml").getroot().find("node")
+    assert (node.get("pkg"), node.get("exec")) == ("nl_pkg", "probe_node")
+
+
+def test_variant_without_a_known_base_is_skipped(tmp_path, generate, capfd):
+    package_dir = tmp_path / "ws/src/variant_pkg"
+    designs = [
+        _package_design(package_dir, "Probe_fast", _VARIANT.format(base="Absent.node")),
+        _package_design(package_dir, "Probe", _NODE.format(launch_extra="")),
+    ]
+    assert generate([str(path) for path in designs], str(tmp_path / "launch"), str(tmp_path / "ws")) == 0
+    assert [path.name for path in (tmp_path / "launch").iterdir()] == ["probe.launch.xml"]
+    assert "The base of Probe_fast.node is not found: Absent.node" in "".join(capfd.readouterr())

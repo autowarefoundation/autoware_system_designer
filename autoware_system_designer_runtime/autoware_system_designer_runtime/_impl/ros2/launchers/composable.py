@@ -42,7 +42,7 @@ from ...core.state import (
     ComposableUnloaded,
 )
 from ..common.namespace import join_fqn, parent_namespace, unique_node_name
-from ..common.params import ParameterLayer, parameter_layers, remap_pairs, walk_parameters
+from ..common.params import ParameterLayer, matching_sections, parameter_layers, remap_pairs, walk_parameters
 
 if TYPE_CHECKING:
     from .container import RosWorker
@@ -69,7 +69,7 @@ def flatten_for_fqn(yaml_paths: Iterable[str], node_fqn: str) -> "dict[str, Any]
         if not isinstance(doc, Mapping):
             continue
 
-        for key in _match_order(node_fqn, doc.keys()):
+        for key in matching_sections(node_fqn, doc.keys()):
             section = doc.get(key, {})
             if not isinstance(section, Mapping):
                 continue
@@ -79,26 +79,6 @@ def flatten_for_fqn(yaml_paths: Iterable[str], node_fqn: str) -> "dict[str, Any]
             for k, v in walk_parameters(ros_params):
                 merged[k] = v
     return merged
-
-
-def _match_order(node_fqn: str, candidate_keys) -> list[str]:
-    keys = list(candidate_keys)
-    matches: list[tuple] = []
-
-    for key in keys:
-        if key == "/**":
-            matches.append((0, key))
-            continue
-        if key == node_fqn:
-            matches.append((3, key))
-            continue
-        if key.endswith("/**"):
-            base = key[:-3] or "/"
-            if base == "/" or node_fqn.startswith(base.rstrip("/") + "/"):
-                matches.append((1 + base.count("/"), key))
-
-    matches.sort(key=lambda t: t[0])
-    return [k for _, k in matches]
 
 
 def to_parameter_msgs(values: "Mapping[str, Any]") -> "list":
