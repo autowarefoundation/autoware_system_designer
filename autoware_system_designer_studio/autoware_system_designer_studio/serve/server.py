@@ -803,14 +803,15 @@ class ServeDaemon:
         session = next((s for s in running if s.compute_unit == compute_unit), None)
         return None if session is None else session.to_view()
 
-    def _launch_outcome(self, job_id: str) -> Optional[dict[str, Any]]:
-        """Whether the launch of the job still runs, its exit code and its members that failed to start or load;
-        None once another launch of the unit took its place."""
-        session = next((s for s in self.launch.sessions.values() if s.job is not None and s.job.id == job_id), None)
-        if session is None:
+    def _launch_outcome(self, compute_unit: str, system_id: str, mode: str) -> Optional[dict[str, Any]]:
+        """The last launch of the mode on the unit: its job, whether it still runs, its exit code and its
+        members that failed to start or load; None without one."""
+        session = self.launch.sessions.get((compute_unit, system_id, mode))
+        if session is None or session.job is None:
             return None
         failed = [record for record in session.members.values() if record.get("state") == "failed"]
         return {
+            "job": session.job.id,
             "active": session.active,
             "exit_code": session.job.exit_code,
             "failed_members": [
