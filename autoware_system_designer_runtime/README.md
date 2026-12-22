@@ -271,7 +271,12 @@ log base, the manifest, the member directory name and the tail of a member file.
 | `control_protocol.py`                 | Member actions, measure verbs and interlock policies of the control surfaces (no ROS import)            |
 | `special_topics.py`                   | Roles of the topics no design declares, read from `config/special_topics.yaml` (no ROS import)          |
 | `user_home.py`                        | User home of the tools and the user's config files layered over the package's (no ROS import)           |
+| `communication_domain.py`             | Communication domain of a launch, for tools beside the runtime (no ROS import)                          |
+| `debug_level.py`                      | Launch of a system structure below the debug level it was built at (no ROS import)                      |
+| `latency_merge.py`                    | One measurement record of a launch from the parts of its compute units                                  |
+| `measurement_schema.py`               | Schema ids of the measurement record (no ROS import)                                                    |
 | `_impl/core/config.py`                | `ActorConfig` (respawn, output dir, shutdown timeout)                                                   |
+| `_impl/core/domain.py`                | Communication domain of a launch, from the compute units of the system structure                        |
 | `_impl/core/events.py`                | Control commands (`Stop`, `Restart`, `KillSignal`, `ToggleRespawn`) and state events of the actors      |
 | `_impl/core/state.py`                 | State dataclasses: `NodePending/Running/Respawning/Stopped/Done/Failed`, `Composable*`, `BlockReason`   |
 | `_impl/core/process.py`               | `spawn_pgrp()`, `graceful_kill()` and the end of a process group                                        |
@@ -283,6 +288,7 @@ log base, the manifest, the member directory name and the tail of a member file.
 | `_impl/core/control_channel.py`       | Unix socket serving member states, logs and the command set as JSON lines                               |
 | `_impl/ros2/operation_mode.py`        | Interlock on the ADAPI operation mode                                                                   |
 | `_impl/ros2/builder.py`               | system_structure JSON → populated `CoordinatorBuilder` (ROS 2)                                          |
+| `_impl/ros2/launching_side.py`        | External containers and system launches of a subsystem, as nodes of its structure                       |
 | `_impl/ros2/launchers/single_node.py` | Cmdline builder for `single_node` launch type (`node_cmdline`)                                          |
 | `_impl/ros2/launchers/container.py`   | Cmdline builder for `node_container` (`container_cmdline`) + `RosWorker`                                |
 | `_impl/ros2/launchers/composable.py`  | `ComposableSpec`, `ComposableNodeActor`; YAML param flattening for `LoadNode`                           |
@@ -293,6 +299,7 @@ log base, the manifest, the member directory name and the tail of a member file.
 | `_impl/measure/tracer.py`             | Arming of the tracer: preload library, trace directory, control word                                    |
 | `_impl/measure/stats_reader.py`       | Reader of the tracer's counters (`<pid>.stats`)                                                         |
 | `_impl/measure/monitor.py`            | Live rates from two reads of the counters; recorder of the rates record                                 |
+| `_impl/measure/resources.py`          | CPU, memory and GPU use of the running members                                                          |
 | `_impl/measure/session.py`            | Measurement window: settle, record, close, analyze                                                      |
 | `_impl/measure/analysis_job.py`       | Analysis of a window closed by the shutdown, in a process of its own with a status file                 |
 | `_impl/measure/trace_reader.py`       | Reader of the tracer's event records (`<pid>.trace`) and name tables                                    |
@@ -301,6 +308,8 @@ log base, the manifest, the member directory name and the tail of a member file.
 | `_impl/measure/node_stats.py`         | Per-node rates, process time and response from the records                                              |
 | `_impl/measure/detect.py`             | Trigger detection and the diff against the declared process events                                      |
 | `_impl/measure/chains.py`             | Event chains across nodes                                                                               |
+| `_impl/measure/stamp_chains.py`       | Chains identified by message stamps                                                                     |
+| `_impl/measure/timelines.py`          | Upstream events of a run of a joining gate, relative to the run                                         |
 | `_impl/measure/probe.py`              | Probe subscriptions on intra-process-only topics                                                        |
 | `_impl/measure/writer.py`             | Latency file                                                                                            |
 | `_impl/replay/scope.py`               | Scope selection by design path, boundary inputs and outputs, the scope's structure                      |
@@ -377,7 +386,7 @@ The coordinator drives its own state-event loop. A sidecar that follows the stre
 | Launch file include       | `ros2 launch` CLI subprocess                                  | `launch_file.py` runner (direct LaunchService, with global param injection)     |
 | Input format              | `record.json`                                                 | `system_structure.json` (Autoware-native)                                       |
 | Web UI / SSE / REST       | yes                                                           | in `autoware_system_designer_studio`, over the control channel                  |
-| Resource monitoring       | yes (CSV per-node)                                            | **no**; topic rates and latency instead (see Live rates)                        |
+| Resource monitoring       | yes (CSV per-node)                                            | CPU, memory and GPU per member, over the control channel (see Resource use)     |
 | LD_PRELOAD interception   | yes                                                           | `autoware_system_designer_tracer`, for rates and latency                        |
 | Container isolation modes | yes (`stock`/`observable`/`isolated`)                         | **no** (uses whatever container is in the JSON)                                 |
 
@@ -392,7 +401,7 @@ The two systems share the design pattern but not code. When play_launch's parser
 - **`ros2_launch_file` entities** are wrapped as a single Python subprocess that runs `LaunchService` directly (not the `ros2 launch` CLI). Global parameters (`vehicle_info.param.yaml`) are injected as `SetParameter` actions before the include so all nodes in the subtree receive them — even though each wrapper runs in a separate process from the `global_parameter_loader`. You lose per-leaf-node visibility _inside_ the include — by design.
 - **Empty / placeholder nodes** (single_node entries whose `executable` is empty) are silently skipped during build; check the log at startup.
 - **Direct binary spawn**: `build_cmd` resolves the executable path via `ros2run.api.get_executable_path` to deliver `SIGINT` directly to rclcpp rather than through a Python wrapper. Falls back to `ros2 run <pkg> <exe>` with a warning if resolution fails.
-- **`$(command '...')` values** run the command as an argument list without a shell, as ROS 2 launch's `Command` substitution does; pipes, redirections, globs and `$VAR` expansion are not interpreted.
+- **`$(command '...')` values** are deprecated, and the designer build warns of each; generate the value at build time. They run the command as an argument list without a shell, as ROS 2 launch's `Command` substitution does; pipes, redirections, globs and `$VAR` expansion are not interpreted.
 - **Namespace data convention**: system_structure stores `namespace` as the full path of the entity (including its own name as the last segment when the entity sits under a same-named module). The builder strips that last segment if it equals `name`. See `common/namespace.py::parent_namespace`.
 
 ---

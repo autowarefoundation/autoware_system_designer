@@ -208,7 +208,7 @@ This step fills in topics that are hard-coded inside nodes (not expressed as `<r
 
 1. **Build namespace tree** — `namespace_tree.py` places every node into a recursive `NamespaceNode` hierarchy that mirrors the ROS namespace structure.
 2. **Resolve connections** — `connection_resolver.py` matches `~/output/<port>` remaps against `~/input/<port>` remaps across components at each tree level.
-3. **Emit YAMLs** — `emitter.py` serialises each `NamespaceNode` into a `*.module.yaml` and the top-level view into `*.system.yaml`.
+3. **Emit YAMLs** — the `emitter/` package serialises each `NamespaceNode` into a `*.module.yaml` and the top-level view into `*.system.yaml`.
 
 ---
 

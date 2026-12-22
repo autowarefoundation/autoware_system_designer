@@ -510,7 +510,7 @@ Removals are applied **before** overrides to ensure removed items don't interfer
 1. **Type Safety**: Connected ports MUST have identical `message_type`.
 2. **Single Publisher**: A subscriber port can have multiple sources, but a publisher port generally drives the topic. In the autoware system designer, one topic is published by one node/port.
 3. **Naming Convention**:
-   - Files: `PascalCase.type.yaml` (e.g., `LidarDriver.node.yaml`).
+   - Files: `PascalCase.type.yaml` (e.g., `LidarDriver.node.yaml`). A variant (`base`) is named `snake_case` or `<Base>_snake_variant` (e.g., `LidarDriver_rear.node.yaml`); parameter sets are free of the rule.
    - Instance/Port Names: `snake_case` (e.g., `pointcloud_input`).
 4. **Path Resolution**:
    - Use `$(find-pkg-share <package_name>)` for absolute ROS paths.
