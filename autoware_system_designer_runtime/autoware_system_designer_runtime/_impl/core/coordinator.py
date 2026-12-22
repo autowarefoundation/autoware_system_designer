@@ -51,10 +51,6 @@ class _MemberEntry:
     spec: NodeSpec
     config: ActorConfig
     control_q: asyncio.Queue = field(default_factory=asyncio.Queue)
-    # Set when the underlying process first enters Running. Used by
-    # composable-node actors to gate their LoadNode calls.
-    # Populated by Coordinator.run() once an event loop is running.
-    ready_signal: "Optional[asyncio.Future[int]]" = field(default=None)
 
 
 class MemberHandle:
@@ -110,7 +106,6 @@ class CoordinatorBuilder:
             name=spec.name,
             spec=spec,
             config=config or self._default_config,
-            ready_signal=spec.on_first_running,  # may be None; Coordinator.run() fills it in
         )
         self._entries[spec.name] = entry
         return entry
@@ -208,7 +203,7 @@ class Coordinator:
     @property
     def launch_ready(self) -> asyncio.Event:
         """Set once every regular actor (single_node, node_container, ros2_launch_file)
-        has reported its first ``Started`` event, or once a member fails to start or load.
+        has reported its first ``Started`` event, or once the start or load of a member is given up.
         Composable nodes loaded via ``schedule_task`` are not counted; they may still be
         loading when this fires."""
         return self._launch_ready
@@ -218,16 +213,7 @@ class Coordinator:
     async def run(self) -> int:
         self._install_signal_handlers()
 
-        # Create per-member ready-signal futures now that a loop is running.
-        # add_node() intentionally defers this so the builder can be called
-        # outside an async context.
         loop = asyncio.get_running_loop()
-        for entry in self._entries.values():
-            if entry.ready_signal is None:
-                future: asyncio.Future[int] = loop.create_future()
-                entry.ready_signal = future
-                entry.spec.on_first_running = future
-
         for hook in self._pre_start_hooks:
             try:
                 await hook(self)
@@ -315,7 +301,7 @@ class Coordinator:
                 if isinstance(event, ev.Failed):
                     self._had_failure = True
                     self._shutdown.set()  # cascade: one node failure shuts down everything
-                elif isinstance(event, ev.LoadFailed):
+                elif isinstance(event, ev.LoadFailed) and event.delay is None:
                     self._had_failure = True
                     self._shutdown.set()
                 elif isinstance(event, ev.Terminated) and event.name in actor_names:
@@ -416,8 +402,19 @@ class Coordinator:
                 event.unique_id,
             )
         elif isinstance(event, ev.LoadFailed):
-            logger.error("[%s] load failed: %s", event.name, event.error)
-            self._mark_launch_ready()  # unblock console/waiters even on load failure
+            if event.delay is None:
+                logger.error("[%s] load failed: %s", event.name, event.error)
+                self._mark_launch_ready()  # unblock console/waiters even on load failure
+            else:
+                logger.error(
+                    "[%s] load failed, attempt=%d, next in %.1fs: %s",
+                    event.name,
+                    event.attempt,
+                    event.delay,
+                    event.error,
+                )
+        elif isinstance(event, ev.Unloaded):
+            logger.info("[%s] unloaded with its container", event.name)
         elif isinstance(event, ev.TaskFinished):
             logger.debug("task %s finished", event.name)
 

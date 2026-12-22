@@ -32,7 +32,7 @@ from ..core.coordinator import Coordinator, CoordinatorBuilder, _MemberEntry
 from ..core.regular_actor import NodeSpec
 from .common.namespace import node_fqn, unique_node_name
 from .common.params import parameter_layers, params_dict, write_parameter_files
-from .launchers.composable import ComposableNodeActor, ComposableSpec, composable_spec, container_component_spec
+from .launchers.composable import ComposableSpec, ContainerLoader, composable_spec, container_component_spec
 from .launchers.container import RosWorker, container_cmdline
 from .launchers.launch_file import include_cmdline, is_global_parameter_loader
 from .launchers.single_node import node_cmdline
@@ -207,17 +207,17 @@ def populate_builder(
         if not load_specs:
             continue
 
-        async def _hook(coord: Coordinator, *, specs=load_specs, ce=entry) -> None:
-            ready_signal = ce.ready_signal
-            for s in specs:
-                actor = ComposableNodeActor(
-                    spec=s,
-                    ros_worker=worker,
-                    container_ready=ready_signal,
-                    state_tx=coord.state_queue,
-                    shutdown=coord.shutdown_event,
-                )
-                coord.schedule_task(actor.run())
+        async def _hook(coord: Coordinator, *, fqn=target_fqn, specs=load_specs, ce=entry) -> None:
+            loader = ContainerLoader(
+                fqn,
+                specs,
+                runs=ce.spec.runs,
+                ros_worker=worker,
+                config=ce.config,
+                state_tx=coord.state_queue,
+                shutdown=coord.shutdown_event,
+            )
+            coord.schedule_task(loader.run())
 
         builder.add_post_start_hook(_hook)
 

@@ -78,7 +78,7 @@ autoware-system-designer-launch SYSTEM.json \
     --log-dir /tmp/run1 \               # per-node logs land in /tmp/run1/<member>/
     --launch-id 20260521_153012-ab12 \  # launch this run belongs to, recorded in run.json
     --debug-level local \               # off | local | full, at or below the level the mode was built at
-    --no-respawn \                      # leave a node that exits abnormally (non-zero) exited; default: respawn
+    --no-respawn \                      # leave a node that exits abnormally (non-zero) exited, end the run at a failed load; default: respawn, retry the load
     --respawn-delay 1.0 \
     --max-respawn-attempts 5 \
     --graceful-shutdown-timeout 10 \    # seconds SIGINT→SIGKILL grace
@@ -177,7 +177,7 @@ requests and gets one response each:
 A member record is `{"path", "state", "detail", "time", "restarts", "respawns"}`; `path` is the
 member name (the node's structural path), `state` one of `pending`, `running`, `stopped`,
 `respawning`, `failed`, `done`, `loading`, `loaded`, `detail` carries the state's data (`pid`,
-`exit_code`, `attempt`, `error`, `unique_id`), `restarts` counts the starts after the first within
+`exit_code`, `attempt`, `delay`, `error`, `unique_id`), `restarts` counts the starts after the first within
 the run and `respawns` the respawns among them. Member output stays in the per-member `out` and `err` files; a client that follows a
 member (`log.follow`) gets the files' current tails in the reply and new lines as `member.log`
 events until it unfollows or disconnects. Unfollowed members cost the channel nothing. While a
@@ -244,7 +244,7 @@ log base, the manifest, the member directory name and the tail of a member file.
    RegularNodeActor       RegularNodeActor     RegularNodeActor    ComposableNodeActor
    (single_node)          (node_container)     (ros2_launch_file)  (loaded into container)
        │                          │                    │                       │
-       │ cmdline from             │ cmdline from       │ cmdline from          │ awaits container.ready
+       │ cmdline from             │ cmdline from       │ cmdline from          │ awaits container answer
        │ single_node.py           │ container.py       │ launch_file.py        │ call_async(LoadNode)
        │                          │                    │                       │
        ▼                          ▼                    ▼                       │
@@ -291,7 +291,7 @@ log base, the manifest, the member directory name and the tail of a member file.
 | `_impl/ros2/launching_side.py`        | External containers and system launches of a subsystem, as nodes of its structure                       |
 | `_impl/ros2/launchers/single_node.py` | Cmdline builder for `single_node` launch type (`node_cmdline`)                                          |
 | `_impl/ros2/launchers/container.py`   | Cmdline builder for `node_container` (`container_cmdline`) + `RosWorker`                                |
-| `_impl/ros2/launchers/composable.py`  | `ComposableSpec`, `ComposableNodeActor`; YAML param flattening for `LoadNode`                           |
+| `_impl/ros2/launchers/composable.py`  | `ComposableSpec`, `ComposableNodeActor`, `ContainerLoader`; YAML param flattening for `LoadNode`        |
 | `_impl/ros2/launchers/launch_file.py` | Cmdline builder + subprocess runner for `ros2_launch_file` includes                                     |
 | `_impl/ros2/common/params.py`         | `resolve_value`, `build_cmd`, `parameter_layers`, `remap_pairs`                                         |
 | `_impl/ros2/common/namespace.py`      | `parent_namespace`, `node_fqn`, `join_fqn`, `unique_node_name`                                          |
@@ -396,8 +396,9 @@ The two systems share the design pattern but not code. When play_launch's parser
 
 ## Caveats
 
-- **Composable params** are flattened from YAML in the actor; rclpy is on a worker thread and the LoadNode service wait and call are unbounded as in launch_ros, with a warning past 30 s each
-  (`service_wait_warn_s`, `load_call_warn_s` of `ComposableNodeActor.__init__`).
+- **Components** are loaded into every run of their container: once a restarted or respawned container answers `list_nodes`, its components are loaded again. With respawn enabled a failed load is tried again every 5 s (`ActorConfig.load_retry_delay`, at most `--max-respawn-attempts` retries) while the other members keep running, and the component stays `failed` with its `error` until it loads. With `--no-respawn`, or when the retries are used up, a failed load ends the run with a non-zero exit code. A component whose container is down is `pending`.
+- **Composable params** are flattened from YAML in the actor; rclpy is on a worker thread and the wait for the container and the LoadNode call are unbounded as in launch_ros, with a warning past 30 s each
+  (`warn_s` of `RosWorker.wait_for_container`, `load_call_warn_s` of `ComposableNodeActor.__init__`).
 - **`ros2_launch_file` entities** are wrapped as a single Python subprocess that runs `LaunchService` directly (not the `ros2 launch` CLI). Global parameters (`vehicle_info.param.yaml`) are injected as `SetParameter` actions before the include so all nodes in the subtree receive them — even though each wrapper runs in a separate process from the `global_parameter_loader`. You lose per-leaf-node visibility _inside_ the include — by design.
 - **Empty / placeholder nodes** (single_node entries whose `executable` is empty) are silently skipped during build; check the log at startup.
 - **Direct binary spawn**: `build_cmd` resolves the executable path via `ros2run.api.get_executable_path` to deliver `SIGINT` directly to rclcpp rather than through a Python wrapper. Falls back to `ros2 run <pkg> <exe>` with a warning if resolution fails.

@@ -47,6 +47,38 @@ from .state import (
 logger = logging.getLogger(__name__)
 
 
+class ProcessRun:
+    """One run of a supervised process, from its spawn to its exit or the start of its stop."""
+
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+        self.ended = asyncio.Event()
+
+
+class ProcessRuns:
+    """The runs of a supervised process, one at a time, for those who follow its restarts."""
+
+    def __init__(self) -> None:
+        self._current: Optional[ProcessRun] = None
+        self._started = asyncio.Event()
+
+    def start(self, pid: int) -> None:
+        self._current = ProcessRun(pid)
+        self._started.set()
+
+    def end(self) -> None:
+        if self._current is not None:
+            self._current.ended.set()
+            self._current = None
+            self._started.clear()
+
+    async def current(self) -> ProcessRun:
+        """The live run, once there is one."""
+        while self._current is None:
+            await self._started.wait()
+        return self._current
+
+
 @dataclass
 class NodeSpec:
     """Static description of a regular node (or container) for the actor."""
@@ -55,9 +87,8 @@ class NodeSpec:
     cmd: Sequence[str]
     # Full environment of the spawned process; None inherits the runtime's.
     env: Optional[Mapping[str, str]] = field(default=None, repr=False)
-    # Resolved with the PID the first time the process enters Running;
-    # awaited by composable actors before submitting LoadNode.
-    on_first_running: Optional["asyncio.Future[int]"] = field(default=None, repr=False)
+    # Followed by the loader of a container's components.
+    runs: ProcessRuns = field(default_factory=ProcessRuns, repr=False)
 
 
 class RegularNodeActor:
@@ -79,7 +110,6 @@ class RegularNodeActor:
         self._state = NodePending()
         self._proc: Optional[asyncio.subprocess.Process] = None
         self._respawn_enabled = config.respawn_enabled
-        self._first_running_signaled = False
         self._respawn_count: int = 0
 
     @property
@@ -161,11 +191,7 @@ class RegularNodeActor:
         (node_dir / MEMBER_PID).write_text(f"{pid}\n")
         self._state = NodeRunning(pid=pid)
         await self._emit(ev.Started(name=self.name, pid=pid))
-
-        if not self._first_running_signaled and self._spec.on_first_running is not None:
-            self._first_running_signaled = True
-            if not self._spec.on_first_running.done():
-                self._spec.on_first_running.set_result(pid)
+        self._spec.runs.start(pid)
 
     async def _handle_running(self) -> None:
         assert self._proc is not None
@@ -177,6 +203,7 @@ class RegularNodeActor:
 
         if wait_task in done:
             exit_code = wait_task.result()
+            self._spec.runs.end()
             # Requeue a simultaneous control command; don't discard it on process exit.
             if ctrl_task in done:
                 try:
@@ -323,6 +350,7 @@ class RegularNodeActor:
         if self._proc is None:
             self._transition_stopped(None)
             return
+        self._spec.runs.end()
         exit_code = await graceful_kill(
             self._proc,
             name=self.name,

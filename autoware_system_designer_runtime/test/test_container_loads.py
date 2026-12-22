@@ -1,0 +1,159 @@
+# Copyright 2026 TIER IV, inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Loads of a container's components over the runs of the container."""
+
+import asyncio
+import sys
+
+import pytest
+
+from autoware_system_designer_runtime._impl.core import events as ev
+from autoware_system_designer_runtime._impl.core.config import ActorConfig
+from autoware_system_designer_runtime._impl.core.coordinator import CoordinatorBuilder
+from autoware_system_designer_runtime._impl.core.regular_actor import NodeSpec
+from autoware_system_designer_runtime._impl.ros2.launchers.composable import ComposableSpec, ContainerLoader
+from autoware_system_designer_runtime._impl.ros2.launchers.container import RosWorkerCrashed
+
+
+class _Worker:
+    """Ros worker whose container answers at once; ``outcomes`` holds per component what its loads end with
+    in turn: an exception, ``"hang"``, or a success once used up."""
+
+    def __init__(self, **outcomes):
+        self.outcomes = outcomes
+        self.waits = 0
+        self.loads = []
+
+    async def wait_for_container(self, container_fqn):
+        self.waits += 1
+
+    async def load_node(self, *, node_name, **_):
+        self.loads.append(node_name)
+        outcome = next(iter(self.outcomes.get(node_name, [])), None)
+        if outcome is not None:
+            self.outcomes[node_name].pop(0)
+        if outcome == "hang":
+            await asyncio.Event().wait()
+        if isinstance(outcome, Exception):
+            raise outcome
+        return len(self.loads)
+
+
+def _run(tmp_path, worker, drive, **config):
+    """Run a container of the components a and b until ``drive(coord, seen)`` ends; return the exit code
+    and the events."""
+    options = {"respawn_enabled": True, "respawn_delay": 0.01, "load_retry_delay": 0.01, **config}
+    builder = CoordinatorBuilder(default_config=ActorConfig(output_dir=tmp_path, **options))
+    entry = builder.add_node(NodeSpec(name="/c", cmd=[sys.executable, "-c", "import time; time.sleep(60)"]))
+    specs = [
+        ComposableSpec(
+            name=f"/c/{name}",
+            node_name=name,
+            namespace="/",
+            package="demo",
+            plugin="demo::Node",
+            target_container_fqn="/c",
+        )
+        for name in ("a", "b")
+    ]
+    seen = []
+    builder.add_state_hook(seen.append)
+
+    async def attach(coord):
+        loader = ContainerLoader(
+            "/c",
+            specs,
+            runs=entry.spec.runs,
+            ros_worker=worker,
+            config=entry.config,
+            state_tx=coord.state_queue,
+            shutdown=coord.shutdown_event,
+        )
+        coord.schedule_task(loader.run())
+
+    builder.add_post_start_hook(attach)
+
+    async def run():
+        coord = builder.build()
+        task = asyncio.ensure_future(coord.run())
+        await asyncio.wait_for(drive(coord, seen), timeout=20)
+        coord.request_shutdown()
+        return await asyncio.wait_for(task, timeout=20)
+
+    return asyncio.run(run()), seen
+
+
+async def _until(condition):
+    while not condition():
+        await asyncio.sleep(0.01)
+
+
+def _of(seen, kind, name=None):
+    return [event for event in seen if isinstance(event, kind) and name in (None, event.name)]
+
+
+def test_a_respawned_container_gets_its_components_again(tmp_path):
+    worker = _Worker()
+
+    async def drive(coord, seen):
+        await _until(lambda: len(_of(seen, ev.LoadSucceeded)) == 2)
+        await coord.handle("/c").restart()
+        await _until(lambda: len(_of(seen, ev.LoadSucceeded)) == 4)
+
+    code, seen = _run(tmp_path, worker, drive)
+    assert code == 0 and worker.waits == 2 and sorted(worker.loads) == ["a", "a", "b", "b"]
+    names = [type(event).__name__ for event in seen if event.name == "/c/a"]
+    assert names == ["LoadStarted", "LoadSucceeded", "Unloaded", "LoadStarted", "LoadSucceeded", "Terminated"]
+
+
+def test_a_load_pending_when_its_container_ends_starts_over_in_the_next_run(tmp_path):
+    worker = _Worker(a=["hang"])
+
+    async def drive(coord, seen):
+        await _until(lambda: "a" in worker.loads and _of(seen, ev.LoadSucceeded, "/c/b"))
+        await coord.handle("/c").restart()
+        await _until(lambda: _of(seen, ev.LoadSucceeded, "/c/a"))
+
+    code, seen = _run(tmp_path, worker, drive)
+    assert code == 0 and worker.loads.count("a") == 2 and not _of(seen, ev.LoadFailed)
+
+
+def test_a_failed_load_is_retried_while_the_other_members_keep_running(tmp_path):
+    worker = _Worker(a=[RuntimeError("no device"), RuntimeError("no device")])
+
+    async def drive(coord, seen):
+        await _until(lambda: _of(seen, ev.LoadSucceeded, "/c/a"))
+        assert not coord.shutdown_event.is_set()
+
+    code, seen = _run(tmp_path, worker, drive)
+    assert code == 0 and worker.waits == 1 and worker.loads.count("b") == 1
+    assert [(e.attempt, e.delay) for e in _of(seen, ev.LoadFailed)] == [(1, 0.01), (2, 0.01)]
+    assert len(_of(seen, ev.LoadStarted, "/c/a")) == 1
+
+
+@pytest.mark.parametrize(
+    "error, config, attempts",
+    [
+        (RuntimeError("no plugin"), {"respawn_enabled": False}, 1),
+        (RuntimeError("no plugin"), {"max_respawn_attempts": 2}, 3),
+        (RosWorkerCrashed("gone"), {}, 1),
+    ],
+)
+def test_a_load_given_up_ends_the_run_with_a_failure(tmp_path, error, config, attempts):
+    async def drive(coord, seen):
+        await coord.shutdown_event.wait()
+
+    code, seen = _run(tmp_path, _Worker(a=[error] * 5), drive, **config)
+    failures = _of(seen, ev.LoadFailed, "/c/a")
+    assert code == 1 and len(failures) == attempts and failures[-1].delay is None
