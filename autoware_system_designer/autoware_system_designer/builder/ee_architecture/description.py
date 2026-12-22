@@ -32,7 +32,7 @@ from autoware_system_designer.builder.ee_architecture.base import (
     parse_bitrate,
 )
 from autoware_system_designer.common.exceptions import ValidationError
-from autoware_system_designer.model.config import DeviceConfig
+from autoware_system_designer.model.config import DEVICE_ROLES, DeviceConfig
 
 
 class DescriptionReader:
@@ -212,6 +212,8 @@ class DescriptionReader:
             )
             role, hardware = definition.role, definition.hardware
             compute = self._compute(definition.config.get("compute"), f"device '{definition_name}'")
+        if role not in DEVICE_ROLES:
+            raise self.fail(f"{where} has unknown role '{role}' {list(DEVICE_ROLES)}")
 
         record = {
             "id": device_id,
