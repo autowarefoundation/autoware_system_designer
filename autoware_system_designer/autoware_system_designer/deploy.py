@@ -41,6 +41,10 @@ from autoware_system_designer.builder.export.instance_to_json import (
 )
 from autoware_system_designer.builder.instances.node_groups import external_containers
 from autoware_system_designer.builder.modes import apply_mode_configuration, select_modes
+from autoware_system_designer.builder.parameters.parameter_set_applier import (
+    ParameterSetEntry,
+    warn_unmatched_entries,
+)
 from autoware_system_designer.common.deployment_config import DeploymentConfig
 from autoware_system_designer.common.exceptions import DeploymentError, ValidationError, annotate_error
 from autoware_system_designer.common.export_layout import ExportLayout
@@ -99,6 +103,8 @@ class DeploymentBuilder:
         self._target: Optional[BuildTarget] = None
         # Undefined $(var ...) references per mode: name -> source locations.
         self._undefined_variables: Dict[str, Dict[str, List[str]]] = {}
+        # Parameter set entries of every mode, with whether a mode has a target node.
+        self._parameter_set_entries: Dict[ParameterSetEntry, bool] = {}
         self._domain_bridge_issues: Dict[str, List[str]] = {}
         # Compute units placed in the default communication domain, over every mode.
         self._defaulted_compute_units: Dict[str, str] = {}
@@ -119,6 +125,7 @@ class DeploymentBuilder:
             self._resolve_ee_architectures(system_config, artifacts)
             self._check_used_duplicates()
             self._check_undefined_variables(artifacts)
+            warn_unmatched_entries(self._parameter_set_entries)
             warn_default_communication_domains(self._defaulted_compute_units)
             self._check_domain_bridge_issues()
             self._report_command_substitutions()
@@ -515,6 +522,8 @@ class DeploymentBuilder:
             self._command_uses.setdefault(location, value)
         if result.undefined_variables:
             self._undefined_variables[mode_key] = result.undefined_variables
+        for entry, matched in instance.parameter_set_entries.items():
+            self._parameter_set_entries[entry] = self._parameter_set_entries.get(entry, False) or matched
         if artifacts.subsystem is not None:
             artifacts.subsystem.setdefault("external_containers", external_containers(instance))
         else:

@@ -22,7 +22,7 @@ import shlex
 import subprocess
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Optional, Sequence, Union
+from typing import Any, Iterable, Iterator, Mapping, Optional, Sequence, Union
 
 from .namespace import parent_namespace
 
@@ -146,12 +146,46 @@ _PARAMETER_TIERS = (
 )
 
 
+def walk_parameters(node: Any, prefix: str = "") -> Iterator[tuple[str, Any]]:
+    """Yield (dotted_key, leaf_value) pairs; nested dicts become dotted keys."""
+    if isinstance(node, Mapping):
+        for key, value in node.items():
+            yield from walk_parameters(value, f"{prefix}.{key}" if prefix else str(key))
+    else:
+        yield prefix, node
+
+
+def _substituted_names(paths: Sequence[str]) -> set[str]:
+    """Parameters whose text in the last of *paths* setting them holds a launch substitution.
+
+    A node reads the text as is; the value expanded from the file is the one to set.
+    """
+    import yaml
+
+    names: set[str] = set()
+    for path in paths:
+        try:
+            document = yaml.safe_load(Path(path).read_text())
+        except (OSError, yaml.YAMLError):
+            continue
+        for section in document.values() if isinstance(document, Mapping) else ():
+            if not isinstance(section, Mapping):
+                continue
+            for name, value in walk_parameters(section.get("ros__parameters", {})):
+                if "$(" in str(value):
+                    names.add(name)
+                else:
+                    names.discard(name)
+    return names
+
+
 def parameter_layers(node_spec: Mapping[str, Any], base_files: Sequence[str] = ()) -> list[ParameterLayer]:
     """Parameter sources of a node, lowest priority first; a later layer wins.
 
     Base files precede every tier. Each tier lists the values expanded from its files, its
-    files, then its direct values. Default files are expanded at build time, except those whose
-    path keeps a launch-time substitution, which the launcher lists to load as files.
+    files, the expanded values the files hold as a substitution, then its direct values. Default
+    files are expanded at build time, except those whose path keeps a launch-time substitution,
+    which the launcher lists to load as files.
     """
     params = node_spec.get("parameters", [])
     launch_time_defaults = [
@@ -165,13 +199,15 @@ def parameter_layers(node_spec: Mapping[str, Any], base_files: Sequence[str] = (
 
     layers: list[ParameterLayer] = list(base_files)
     for file_value_types, file_type, value_types in _PARAMETER_TIERS:
-        layers.append(values(file_value_types))
+        expanded = values(file_value_types)
+        layers.append(expanded)
         if file_type == "default_file":
             layers.extend(launch_time_defaults)
         else:
-            layers.extend(
-                f["path"] for f in node_spec.get("parameter_files", []) if f.get("parameter_type") == file_type
-            )
+            files = [f["path"] for f in node_spec.get("parameter_files", []) if f.get("parameter_type") == file_type]
+            layers.extend(files)
+            substituted = _substituted_names(files) if expanded else set()
+            layers.append({name: value for name, value in expanded.items() if name in substituted})
         layers.append(values(value_types))
     return [layer for layer in layers if layer]
 

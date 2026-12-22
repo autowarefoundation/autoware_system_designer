@@ -127,6 +127,13 @@ def apply_node_groups(instance: "Instance") -> None:
             )
             container_target_path = container_instance.path
 
+        without_plugin = [node.path for node in matched_nodes if not node.launch_manager.launch_config.plugin]
+        if without_plugin:
+            raise ValidationError(
+                f"Node group '{group_name}' holds nodes without a component plugin, which a container cannot load: "
+                f"{without_plugin}"
+            )
+
         use_ipc = bool(node_group_types()[group_type].get("use_intra_process_comms", False))
 
         for node_instance in matched_nodes:

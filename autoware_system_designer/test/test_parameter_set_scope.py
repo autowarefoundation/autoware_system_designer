@@ -150,6 +150,25 @@ def test_names_of_one_set_are_unknown_to_another(tmp_path):
     assert _overrides(run, "second") == {"gain": "$(var shared)", "label": "$(var local_gain)"}
 
 
+def test_an_entry_without_a_node_is_reported_once_for_its_set(tmp_path, capfd):
+    workspace = _stage(tmp_path)
+    shared = "  - node: /{}\n    param_values:\n      - name: gain\n        value: 1.0\n"
+    (workspace / "sc_pkg" / "Shared.parameter_set.yaml").write_text(
+        "autoware_system_design_format: 0.4.0\nname: Shared.parameter_set\nparameters:\n"
+        + "".join(shared.format(node) for node in ("first", "second", "third"))
+    )
+    system = workspace / "sc_pkg" / "Scoped.system.yaml"
+    system.write_text(
+        system.read_text()
+        .replace("Local.parameter_set]", "Local.parameter_set, Shared.parameter_set]")
+        .replace("[Second.parameter_set]", "[Second.parameter_set, Shared.parameter_set]")
+    )
+    run_pipeline(workspace, "sc_pkg/Scoped.system.yaml", tmp_path)
+    reported = [line for line in capfd.readouterr().err.splitlines() if "no node matches" in line]
+    assert len(reported) == 1
+    assert "Parameter set 'Shared': no node matches '/third'" in reported[0]
+
+
 def test_applying_a_set_leaves_its_definition_and_the_owner_scope_untouched():
     from types import SimpleNamespace
 

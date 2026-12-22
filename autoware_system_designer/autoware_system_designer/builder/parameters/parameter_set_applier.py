@@ -1,5 +1,5 @@
 import logging
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Dict, List, NamedTuple, Optional
 
 from autoware_system_designer.builder.observations import record_observations
 from autoware_system_designer.common.exceptions import ValidationError, error_context
@@ -16,6 +16,21 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+class ParameterSetEntry(NamedTuple):
+    """Node entry of a parameter set."""
+
+    parameter_set: str
+    node: str
+    source: str
+
+
+def warn_unmatched_entries(entry_matches: Dict[ParameterSetEntry, bool]) -> None:
+    """Report the parameter set entries without a target node."""
+    for entry, matched in entry_matches.items():
+        if not matched:
+            logger.warning(f"Parameter set '{entry.parameter_set}': no node matches '{entry.node}'{entry.source}")
+
+
 def apply_parameter_set(
     owner_instance: "Instance",
     target_instance: "Instance",
@@ -25,13 +40,15 @@ def apply_parameter_set(
     file_parameter_type: ParameterType = ParameterType.OVERRIDE_FILE,
     direct_parameter_type: ParameterType = ParameterType.OVERRIDE,
     referrer_package: Optional[str] = None,
+    entry_matches: Optional[Dict[ParameterSetEntry, bool]] = None,
 ) -> None:
     """Apply parameter set(s) to an instance using direct node targeting.
 
     The sets are applied in the listed order, so a later set overwrites an earlier one.
 
     Only applies parameters to nodes that are descendants of the given instance. *referrer_package* is
-    the package of the design holding the references, the owner's package when not given.
+    the package of the design holding the references, the owner's package when not given. *entry_matches*
+    collects whether each entry of the sets has a target node.
     """
     for param_set_id in parameter_sets:
         with error_context(f"applying parameter set '{param_set_id}' to instance '{target_instance.name}'"):
@@ -69,6 +86,10 @@ def apply_parameter_set(
                     node_namespace = param_config.get("node")
                     node_source = source_from_config(cfg_param_set, f"/parameters/{node_idx}/node")
 
+                    entry = ParameterSetEntry(param_set_name, str(node_namespace), format_source(node_source))
+                    if entry_matches is not None:
+                        entry_matches.setdefault(entry, False)
+
                     # Only apply if the target node or wildcard prefix is under this component's namespace
                     if check_namespace and not in_scope(node_namespace):
                         logger.debug(
@@ -84,6 +105,9 @@ def apply_parameter_set(
                             f"(not in '{target_instance.name}' subtree)"
                         )
                         continue
+
+                    if entry_matches is not None:
+                        entry_matches[entry] = True
 
                     param_files_raw = param_config.get("param_files") or []
                     param_values_raw = param_config.get("param_values") or []

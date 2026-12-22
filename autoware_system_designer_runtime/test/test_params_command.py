@@ -71,6 +71,33 @@ def test_parameter_layers_follow_the_launcher_tiers():
     ]
 
 
+def test_an_expanded_value_replaces_the_substitution_in_its_file(tmp_path):
+    first = tmp_path / "first.param.yaml"
+    first.write_text("/**:\n  ros__parameters:\n    map: {path: $(var map_dir)/a.csv, other: $(var x)}\n    rate: 5\n")
+    second = tmp_path / "second.param.yaml"
+    second.write_text("/**:\n  ros__parameters:\n    map.other: plain\n")
+
+    def expanded(name, value, type_):
+        return {"name": name, "value": value, "type": type_, "parameter_type": "override_file"}
+
+    spec = {
+        "parameters": [
+            expanded("map.path", "/maps/a.csv", "string"),
+            expanded("map.other", "plain", "string"),
+            expanded("rate", "4", "int"),
+            {"name": "map.path", "value": "/direct.csv", "type": "string", "parameter_type": "override"},
+        ],
+        "parameter_files": [{"path": str(f), "parameter_type": "override_file"} for f in (first, second)],
+    }
+    assert parameter_layers(spec) == [
+        {"map.path": "/maps/a.csv", "map.other": "plain", "rate": 4},
+        str(first),
+        str(second),
+        {"map.path": "/maps/a.csv"},
+        {"map.path": "/direct.csv"},
+    ]
+
+
 def _file_values(path):
     with open(path) as f:
         return yaml.safe_load(f)["/**"]["ros__parameters"]

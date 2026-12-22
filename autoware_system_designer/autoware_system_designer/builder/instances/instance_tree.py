@@ -125,6 +125,7 @@ def set_system_instances(instance: "Instance", config_registry: "ConfigRegistry"
                 file_parameter_type=ParameterType.MODE_FILE,
                 direct_parameter_type=ParameterType.MODE,
                 referrer_package=declaring_package(instance.configuration, "parameter_sets", position),
+                entry_matches=instance.parameter_set_entries,
             )
 
     # Second pass: apply parameter sets after all instances are created
@@ -137,6 +138,7 @@ def set_system_instances(instance: "Instance", config_registry: "ConfigRegistry"
             cfg_component.parameter_sets,
             config_registry,
             referrer_package=declaring_package(instance.configuration, "components", cfg_component.name),
+            entry_matches=instance.parameter_set_entries,
         )
 
     # Third pass: node parameters an E/E architecture gives, bound at launch by their system arguments.

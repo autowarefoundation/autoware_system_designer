@@ -18,6 +18,7 @@ from autoware_system_designer.builder.config.launch_manager import LaunchManager
 from autoware_system_designer.builder.graph.event_manager import EventManager
 from autoware_system_designer.builder.graph.link_manager import LinkManager
 from autoware_system_designer.builder.parameters.parameter_manager import ParameterManager
+from autoware_system_designer.builder.parameters.parameter_set_applier import ParameterSetEntry
 from autoware_system_designer.common.deployment_config import deploy_config
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.naming import generate_unique_id
@@ -59,6 +60,8 @@ class Instance:
 
         # Debug instance: every node below it is a debug node.
         self.debug: bool = False
+        # Entries of the parameter sets applied to a system, with whether each has a target node.
+        self.parameter_set_entries: Dict[ParameterSetEntry, bool] = {}
         # Selection a parameter set gives an observer node (builder.observations.ObservationRecord).
         self.observation = None
         # Delivery parameter values the selection resolved to, by the set and entry that gave it.
