@@ -35,6 +35,14 @@ logger = logging.getLogger(__name__)
 
 # Poll period of the LoadNode service and response waits; bounds how late a shutdown is noticed.
 WAIT_POLL_S = 1.0
+# Longest interval between the requests that probe a container for an answer.
+PROBE_INTERVAL_MAX_S = 5.0
+# LoadNode errors of rclcpp_components that every further attempt would meet again.
+MISSING_COMPONENT_ERRORS = (
+    "Could not find requested resource in ament index",
+    "Invalid resource entry",
+    "Failed to find class with the requested plugin name",
+)
 
 
 def container_cmdline(spec: Mapping) -> list[str]:
@@ -51,6 +59,10 @@ def container_cmdline(spec: Mapping) -> list[str]:
 
 class RosWorkerCrashed(RuntimeError):
     """The rclpy thread is gone for the rest of the process."""
+
+
+class ComponentMissing(RuntimeError):
+    """The package or the plugin of a component is not installed."""
 
 
 class RosWorker:
@@ -225,6 +237,7 @@ class RosWorker:
 
         The services of a dead container stay discovered until its participant expires, and a request
         sent to them is lost; only an answer tells that LoadNode requests reach a live container.
+        Requests are repeated at growing intervals and the answer of any of them counts, however late.
         The wait is unbounded: past *warn_s* it logs once and goes on.
         """
         from composition_interfaces.srv import ListNodes
@@ -234,22 +247,31 @@ class RosWorker:
         self._load_client(container_fqn)
         client = self._client_for(ListNodes, f"{container_fqn.rstrip('/')}/_container/list_nodes")
         loop = asyncio.get_running_loop()
-        started = loop.time()
+        started = next_request = loop.time()
+        interval = WAIT_POLL_S
         warned = False
-        while True:
-            self._check_alive("waiting for a container")
-            if await loop.run_in_executor(None, client.wait_for_service, WAIT_POLL_S):
-                rcl_future, answer = self._call(client, ListNodes.Request())
-                try:
-                    done, _ = await asyncio.wait({answer}, timeout=WAIT_POLL_S)
+        requests: "dict[asyncio.Future, object]" = {}
+        try:
+            while True:
+                self._check_alive("waiting for a container")
+                if loop.time() >= next_request and await loop.run_in_executor(
+                    None, client.wait_for_service, WAIT_POLL_S
+                ):
+                    rcl_future, answer = self._call(client, ListNodes.Request())
+                    requests[answer] = rcl_future
+                    next_request = loop.time() + interval
+                    interval = min(2 * interval, PROBE_INTERVAL_MAX_S)
+                if requests:
+                    done, _ = await asyncio.wait(requests, timeout=WAIT_POLL_S, return_when=asyncio.FIRST_COMPLETED)
                     if done:
-                        answer.result()
+                        done.pop().result()
                         return
-                finally:
-                    rcl_future.cancel()
-            if not warned and loop.time() - started >= warn_s:
-                warned = True
-                logger.warning("container %s does not answer after %gs; still waiting", container_fqn, warn_s)
+                if not warned and loop.time() - started >= warn_s:
+                    warned = True
+                    logger.warning("container %s does not answer after %gs; still waiting", container_fqn, warn_s)
+        finally:
+            for rcl_future in requests.values():
+                rcl_future.cancel()
 
     async def load_node(
         self,
@@ -306,7 +328,9 @@ class RosWorker:
         response = answer.result()
 
         if not response.success:
-            raise RuntimeError(f"LoadNode rejected: {response.error_message or '(no error message)'}")
+            message = response.error_message or "(no error message)"
+            missing = any(error in message for error in MISSING_COMPONENT_ERRORS)
+            raise (ComponentMissing if missing else RuntimeError)(f"LoadNode rejected: {message}")
 
         return int(response.unique_id)
 

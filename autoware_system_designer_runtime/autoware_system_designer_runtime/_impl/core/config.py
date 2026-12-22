@@ -34,5 +34,5 @@ class ActorConfig:
     respawn_delay: float = 1.0
     max_respawn_attempts: Optional[int] = None  # None = infinite
     output_dir: Path = LOG_BASE
-    load_retry_delay: float = 5.0  # seconds between attempts to load a component, with respawn enabled
+    load_retry_delay: float = 5.0  # seconds from a failed load to the next attempt, with respawn enabled
     graceful_shutdown_timeout: float = 5.0  # seconds — SIGINT grace before SIGKILL

@@ -164,6 +164,8 @@ class Coordinator:
         self._extra_tasks: list[asyncio.Task] = []
         self._actor_pids: dict[str, int] = {}
         self._had_failure: bool = False
+        # Components whose last load failed, with the error.
+        self._failed_loads: dict[str, str] = {}
         self._started: set[str] = set()
         # Signal that started the shutdown, None when the run ended by itself or by request.
         self.stopped_by: Optional[int] = None
@@ -293,6 +295,7 @@ class Coordinator:
                         continue
 
                 self._log_event(event)
+                self._track_load(event)
                 for hook in self._state_hooks:
                     try:
                         hook(event)
@@ -325,9 +328,17 @@ class Coordinator:
                     logger.exception("shutdown hook failed")
             await self._teardown()
 
-        return 1 if self._had_failure else 0
+        for name, error in self._failed_loads.items():
+            logger.error("[%s] not loaded at the end of the run: %s", name, error)
+        return 1 if self._had_failure or self._failed_loads else 0
 
     # ---- helpers ---------------------------------------------------------
+
+    def _track_load(self, event) -> None:
+        if isinstance(event, ev.LoadFailed):
+            self._failed_loads[event.name] = event.error
+        elif isinstance(event, (ev.LoadSucceeded, ev.Unloaded)):
+            self._failed_loads.pop(event.name, None)
 
     async def _next_event_or_shutdown(self):
         """The next state event, or None once shutdown is requested: a unit whose actors send

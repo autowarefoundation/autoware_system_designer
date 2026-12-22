@@ -14,6 +14,8 @@
 """Loads of a container's components over the runs of the container."""
 
 import asyncio
+import os
+import signal
 import sys
 
 import pytest
@@ -23,7 +25,7 @@ from autoware_system_designer_runtime._impl.core.config import ActorConfig
 from autoware_system_designer_runtime._impl.core.coordinator import CoordinatorBuilder
 from autoware_system_designer_runtime._impl.core.regular_actor import NodeSpec
 from autoware_system_designer_runtime._impl.ros2.launchers.composable import ComposableSpec, ContainerLoader
-from autoware_system_designer_runtime._impl.ros2.launchers.container import RosWorkerCrashed
+from autoware_system_designer_runtime._impl.ros2.launchers.container import ComponentMissing, RosWorkerCrashed
 
 
 class _Worker:
@@ -148,6 +150,7 @@ def test_a_failed_load_is_retried_while_the_other_members_keep_running(tmp_path)
         (RuntimeError("no plugin"), {"respawn_enabled": False}, 1),
         (RuntimeError("no plugin"), {"max_respawn_attempts": 2}, 3),
         (RosWorkerCrashed("gone"), {}, 1),
+        (ComponentMissing("no package"), {}, 1),
     ],
 )
 def test_a_load_given_up_ends_the_run_with_a_failure(tmp_path, error, config, attempts):
@@ -157,3 +160,58 @@ def test_a_load_given_up_ends_the_run_with_a_failure(tmp_path, error, config, at
     code, seen = _run(tmp_path, _Worker(a=[error] * 5), drive, **config)
     failures = _of(seen, ev.LoadFailed, "/c/a")
     assert code == 1 and len(failures) == attempts and failures[-1].delay is None
+
+
+def _crash(seen):
+    """Kill the live container from outside, as a crash of a component does."""
+    os.killpg(_of(seen, ev.Started, "/c")[-1].pid, signal.SIGKILL)
+
+
+def test_a_container_crash_during_a_load_is_a_failed_load(tmp_path):
+    worker = _Worker(a=["hang", "hang"])
+
+    async def drive(coord, seen):
+        for loads in (1, 2):
+            await _until(lambda: worker.loads.count("a") == loads and len(_of(seen, ev.LoadSucceeded, "/c/b")) == loads)
+            _crash(seen)
+        await _until(lambda: _of(seen, ev.LoadSucceeded, "/c/a"))
+
+    code, seen = _run(tmp_path, worker, drive)
+    failures = _of(seen, ev.LoadFailed)
+    assert code == 0 and [(e.name, e.attempt, e.delay) for e in failures] == [("/c/a", 1, 0.01), ("/c/a", 2, 0.01)]
+    assert "exited with code -9" in failures[0].error
+    # The failed component stays failed over the runs, its sibling is unloaded and loaded again.
+    assert not _of(seen, ev.Unloaded, "/c/a") and len(_of(seen, ev.Unloaded, "/c/b")) == 2
+
+
+def test_the_retries_of_a_load_are_limited_over_the_container_runs(tmp_path):
+    worker = _Worker(a=[RuntimeError("no device"), "hang"])
+
+    async def drive(coord, seen):
+        await _until(lambda: worker.loads.count("a") == 2)
+        _crash(seen)
+        await coord.shutdown_event.wait()
+
+    code, seen = _run(tmp_path, worker, drive, max_respawn_attempts=1)
+    assert code == 1 and [(e.attempt, e.delay) for e in _of(seen, ev.LoadFailed, "/c/a")] == [(1, 0.01), (2, None)]
+
+
+@pytest.mark.parametrize("action", ["stop", "kill"])
+def test_a_container_stopped_on_request_fails_no_load(tmp_path, action):
+    worker = _Worker(a=["hang"])
+
+    async def drive(coord, seen):
+        await _until(lambda: "a" in worker.loads)
+        await getattr(coord.handle("/c"), action)()
+        await _until(lambda: _of(seen, ev.Unloaded, "/c/a") and _of(seen, ev.Exited, "/c"))
+
+    code, seen = _run(tmp_path, worker, drive)
+    assert code == 0 and not _of(seen, ev.LoadFailed)
+
+
+def test_a_component_still_failed_at_the_end_fails_the_run(tmp_path):
+    async def drive(coord, seen):
+        await _until(lambda: _of(seen, ev.LoadFailed, "/c/a") and _of(seen, ev.LoadSucceeded, "/c/b"))
+
+    code, seen = _run(tmp_path, _Worker(a=[RuntimeError("no device")]), drive, load_retry_delay=60)
+    assert code == 1 and _of(seen, ev.LoadFailed)[-1].delay == 60

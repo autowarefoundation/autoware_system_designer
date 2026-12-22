@@ -48,11 +48,13 @@ logger = logging.getLogger(__name__)
 
 
 class ProcessRun:
-    """One run of a supervised process, from its spawn to its exit or the start of its stop."""
+    """One run of a supervised process, from its spawn to its exit or the start of its stop.
+    ``exit_code`` is None for a run ended on request."""
 
     def __init__(self, pid: int) -> None:
         self.pid = pid
         self.ended = asyncio.Event()
+        self.exit_code: Optional[int] = None
 
 
 class ProcessRuns:
@@ -66,8 +68,9 @@ class ProcessRuns:
         self._current = ProcessRun(pid)
         self._started.set()
 
-    def end(self) -> None:
+    def end(self, exit_code: Optional[int] = None) -> None:
         if self._current is not None:
+            self._current.exit_code = exit_code
             self._current.ended.set()
             self._current = None
             self._started.clear()
@@ -203,7 +206,7 @@ class RegularNodeActor:
 
         if wait_task in done:
             exit_code = wait_task.result()
-            self._spec.runs.end()
+            self._spec.runs.end(exit_code)
             # Requeue a simultaneous control command; don't discard it on process exit.
             if ctrl_task in done:
                 try:
@@ -302,6 +305,7 @@ class RegularNodeActor:
             self._respawn_enabled = cmd.enabled
         elif isinstance(cmd, ev.KillSignal):
             self._respawn_enabled = False
+            self._spec.runs.end()
             self._send_signal(cmd.signum)
         else:
             logger.debug("[%s] ignoring control %r in Running", self.name, cmd)

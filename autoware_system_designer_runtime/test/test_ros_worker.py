@@ -12,10 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Subscription dispatch of the ros worker's executor on the installed ROS distribution."""
+"""Executor and container calls of the ros worker on the installed ROS distribution."""
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 
@@ -23,7 +24,11 @@ import pytest
 
 rclpy = pytest.importorskip("rclpy")
 
-from autoware_system_designer_runtime._impl.ros2.launchers.container import make_executor  # noqa: E402
+from autoware_system_designer_runtime._impl.ros2.launchers.container import (  # noqa: E402
+    ComponentMissing,
+    RosWorker,
+    make_executor,
+)
 
 
 @pytest.mark.timing
@@ -61,3 +66,66 @@ def test_executor_passes_message_info_of_a_latched_sample_to_two_argument_callba
         node.destroy_node()
     finally:
         rclpy.shutdown(context=context)
+
+
+class _Client:
+    """Service client whose requests are answered ``latency`` seconds later, unless cancelled before; the
+    first ``lost`` requests get no answer."""
+
+    def __init__(self, response, latency=0.0, lost=0):
+        self.response, self.latency, self.lost = response, latency, lost
+        self.futures = []
+
+    def wait_for_service(self, timeout_sec):
+        return True
+
+    def call_async(self, request):
+        future = rclpy.task.Future()
+        self.futures.append(future)
+        if len(self.futures) > self.lost:
+            answer = lambda: None if future.cancelled() else future.set_result(self.response)  # noqa: E731
+            asyncio.get_running_loop().call_later(self.latency, answer)
+        return future
+
+
+@pytest.mark.parametrize("latency, lost", [(0.25, 0), (0.0, 2)])
+def test_the_wait_for_a_container_takes_a_late_answer_and_repeats_a_lost_request(monkeypatch, latency, lost):
+    from composition_interfaces.srv import ListNodes
+
+    monkeypatch.setattr("autoware_system_designer_runtime._impl.ros2.launchers.container.WAIT_POLL_S", 0.05)
+    client = _Client(ListNodes.Response(), latency, lost)
+    worker = RosWorker()
+    monkeypatch.setattr(worker, "_client_for", lambda srv_type, name: client)
+
+    asyncio.run(asyncio.wait_for(worker.wait_for_container("/c"), timeout=5))
+    assert len(client.futures) > 1 and all(future.done() or future.cancelled() for future in client.futures)
+
+
+@pytest.mark.parametrize(
+    "message, missing",
+    [
+        ("Could not find requested resource in ament index", True),
+        ("Failed to find class with the requested plugin name.", True),
+        ("Component constructor threw an exception: no device", False),
+    ],
+)
+def test_a_rejected_load_tells_a_missing_component_from_a_failing_one(monkeypatch, message, missing):
+    from composition_interfaces.srv import LoadNode
+
+    client = _Client(LoadNode.Response(success=False, error_message=message))
+    worker = RosWorker()
+    monkeypatch.setattr(worker, "_client_for", lambda srv_type, name: client)
+    load = worker.load_node(
+        container_fqn="/c",
+        package="demo",
+        plugin="demo::Node",
+        node_name="a",
+        node_namespace="/",
+        remap_rules=[],
+        parameters=[],
+        extra_arguments=[],
+    )
+
+    with pytest.raises(RuntimeError, match=message) as error:
+        asyncio.run(load)
+    assert isinstance(error.value, ComponentMissing) == missing
