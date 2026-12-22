@@ -162,22 +162,21 @@ def test_variant_without_a_known_base_is_skipped(tmp_path, generate, capfd):
     assert "The base of Probe_fast.node is not found: Absent.node" in "".join(capfd.readouterr())
 
 
-@pytest.mark.parametrize("original_in_workspace", [True, False])
-def test_variant_of_a_name_its_package_also_extends_launches_the_original(tmp_path, generate, original_in_workspace):
+def test_variant_of_a_name_its_package_extends_fails_and_the_extension_launches_the_original(tmp_path, generate, capfd):
     src = tmp_path / "ws" / "src"
-    if original_in_workspace:
-        _package_design(src / "nl_pkg", "Probe", _NODE.format(launch_extra=""))
+    _package_design(src / "nl_pkg", "Probe", _NODE.format(launch_extra=""))
     fast = _VARIANT.format(base="Probe.node")
     designs = [
         _package_design(src / "variant_pkg", "Probe_fast", fast),
         _package_design(src / "variant_pkg", "Probe", fast.replace("name: Probe_fast", "name: Probe")),
     ]
 
-    assert generate([str(path) for path in designs], str(tmp_path / "launch"), str(tmp_path / "ws")) == 0
+    assert generate([str(path) for path in designs], str(tmp_path / "launch"), str(tmp_path / "ws")) == 1
+    assert "The base of Probe_fast.node is itself a variant: Probe.node" in "".join(capfd.readouterr())
     nodes = {path.name: ET.parse(path).getroot().find("node") for path in (tmp_path / "launch").glob("*.xml")}
-    launched = {name: (node.get("pkg"), node.get("exec")) for name, node in nodes.items()}
-    names = ["probe.launch.xml", "probe_fast.launch.xml"] if original_in_workspace else []
-    assert launched == dict.fromkeys(names, ("nl_pkg", "probe_node"))
+    assert {name: (node.get("pkg"), node.get("exec")) for name, node in nodes.items()} == {
+        "probe.launch.xml": ("nl_pkg", "probe_node")
+    }
 
 
 def test_variant_of_a_variant_has_no_launcher_and_fails(tmp_path, generate, capfd):

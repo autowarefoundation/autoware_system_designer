@@ -198,10 +198,9 @@ class EntityGroup:
     def resolve_base(self, policy: SelectionPolicy, variant: Config) -> Optional[Config]:
         """Definition the bare base of *variant* names; None when *variant* is the only candidate.
 
-        Original definitions precede variants; among them, the preferred package, then the package of
-        *variant*, then the nearest one."""
+        The definition of the preferred package, then of the package of *variant*, original or variant;
+        otherwise the nearest one, original definitions first."""
         others = [candidate for candidate in self.candidates if candidate is not variant]
-        others = [candidate for candidate in others if candidate.sub_type != ConfigSubType.VARIANT] or others
         if not others:
             return None
         for package in filter(None, (policy.preferred_package, variant.package)):
@@ -209,6 +208,8 @@ class EntityGroup:
             if declared:
                 others = declared
                 break
+        else:
+            others = [candidate for candidate in others if candidate.sub_type != ConfigSubType.VARIANT] or others
         best = min(others, key=policy.rank)
         self._bases.append(best)
         if len(others) > 1:

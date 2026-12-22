@@ -297,7 +297,7 @@ def test_base_is_the_original_when_a_nearer_package_declares_a_variant_of_its_na
 
 
 @pytest.mark.parametrize("variant_package", ["kit_a", "robot_pkg"])
-def test_base_is_the_original_when_a_package_in_scope_declares_a_variant_of_its_name(tmp_path, variant_package):
+def test_base_naming_a_variant_in_scope_is_an_error(tmp_path, variant_package):
     ws = tmp_path / "ws"
     _write(ws / "base_pkg/deep/Sensor.node.yaml", _node("Sensor", "base_pkg"))
     _write(ws / variant_package / "Sensor.node.yaml", f"{_FORMAT}\nname: Sensor.node\nbase: Sensor.node\n")
@@ -305,20 +305,27 @@ def test_base_is_the_original_when_a_package_in_scope_declares_a_variant_of_its_
     components = "components:\n  - name: cam\n    entity: Sensor_fast.node\n    compute_unit: main_ecu\n"
     _write(ws / "robot_pkg/Robot.system.yaml", _system("Robot", components + "connections: []\n"))
 
-    run = run_pipeline(ws, "robot_pkg/Robot.system.yaml", tmp_path, strict=True)
-    assert _node_packages(run.structure("default")) == {"/cam": "base_pkg"}
+    with pytest.raises(NodeConfigurationError, match=r"base of Sensor_fast.node is itself a variant: Sensor.node"):
+        run_pipeline(ws, "robot_pkg/Robot.system.yaml", tmp_path, strict=True)
 
 
-def test_base_is_the_original_of_the_package_of_the_variant(tmp_path):
-    """A variant of the name in the deployment package does not hide it."""
+def test_base_naming_a_variant_of_the_deployment_package_is_an_error(tmp_path):
+    """The package of the variant declaring an original of the name does not change the definition named."""
     ws = tmp_path / "ws"
     _write(ws / "base_pkg/Sensor.node.yaml", _node("Sensor", "base_pkg"))
     _write(ws / "kit_a/deep/Sensor.node.yaml", _node("Sensor", "kit_a"))
-    _write(ws / "kit_a/deep/Sensor_fast.node.yaml", f"{_FORMAT}\nname: Sensor_fast.node\nbase: Sensor.node\n")
+    _write(ws / "kit_a/deep/Sensor_fast.node.yaml", f"{_FORMAT}\nname: Sensor_fast.node\nbase: {{}}\n")
     _write(ws / "robot_pkg/Sensor.node.yaml", f"{_FORMAT}\nname: Sensor.node\nbase: base_pkg/Sensor.node\n")
     components = "components:\n  - name: cam\n    entity: Sensor_fast.node\n    compute_unit: main_ecu\n"
     _write(ws / "robot_pkg/Robot.system.yaml", _system("Robot", components + "connections: []\n"))
+    fast = ws / "kit_a/deep/Sensor_fast.node.yaml"
+    template = fast.read_text()
 
+    fast.write_text(template.format("Sensor.node"))
+    with pytest.raises(NodeConfigurationError, match=r"base of Sensor_fast.node is itself a variant: Sensor.node"):
+        run_pipeline(ws, "robot_pkg/Robot.system.yaml", tmp_path, strict=True)
+
+    fast.write_text(template.format("kit_a/Sensor.node"))
     run = run_pipeline(ws, "robot_pkg/Robot.system.yaml", tmp_path, strict=True)
     assert _node_packages(run.structure("default")) == {"/cam": "kit_a"}
 
