@@ -58,7 +58,7 @@ def _collect_packages_from_data(
 
 
 def generate_build_scripts(
-    deploy_instances: Dict[str, Any],
+    deploy_data: Dict[str, Dict[str, Any]],
     output_root_dir: str,
     deployment_name: str,
     config_yaml_dir: str,
@@ -77,43 +77,16 @@ def generate_build_scripts(
     if str(config_yaml_dir) in file_package_map:
         system_pkg = file_package_map[str(config_yaml_dir)]
 
-    for mode_key, deploy_instance in deploy_instances.items():
+    for mode_key, instance_data in deploy_data.items():
         # Collection structure: ecu_name -> set of package names
         packages_by_ecu: Dict[str, set] = {}
 
-        if isinstance(deploy_instance, dict):
-            _collect_packages_from_data(
-                deploy_instance,
-                packages_by_ecu,
-                package_resolution_by_name=package_resolution_by_name,
-                packages_without_provider=packages_without_provider,
-            )
-        else:
-            # Helper function to recursively collect packages
-            def collect_packages(instance):
-                # If it's a node, find its package
-                if instance.entity_type == "node" and instance.configuration and not instance.design_only:
-                    pkg = instance.configuration.package
-                    if (
-                        pkg
-                        and instance.compute_unit
-                        and _should_include_package(
-                            pkg,
-                            package_resolution_by_name,
-                            packages_without_provider,
-                        )
-                    ):
-                        if instance.compute_unit not in packages_by_ecu:
-                            packages_by_ecu[instance.compute_unit] = set()
-                        packages_by_ecu[instance.compute_unit].add(pkg)
-
-                # Recurse for children
-                if hasattr(instance, "children"):
-                    for child in instance.children.values():
-                        collect_packages(child)
-
-            # Start collection from the root instance
-            collect_packages(deploy_instance)
+        _collect_packages_from_data(
+            instance_data,
+            packages_by_ecu,
+            package_resolution_by_name=package_resolution_by_name,
+            packages_without_provider=packages_without_provider,
+        )
 
         # Generate scripts
         scripts_dir = export_path(output_root_dir, "exports", deployment_name, "build_scripts", mode_key)

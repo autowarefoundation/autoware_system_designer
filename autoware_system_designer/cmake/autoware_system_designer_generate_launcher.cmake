@@ -45,7 +45,7 @@ macro(autoware_system_designer_generate_launcher)
         OUTPUT ${LAUNCHER_STAMP}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${LAUNCHER_FILE_DIR}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${LOG_DIR}
-        COMMAND ${Python3_EXECUTABLE} ${SYSTEM_DESIGNER_RUNNER_SCRIPT} run --log-file ${LOG_FILE} -- ${Python3_EXECUTABLE} ${GENERATE_LAUNCHER_PY_SCRIPT} ${NODE_YAML_FILES} ${LAUNCHER_FILE_DIR}
+        COMMAND ${Python3_EXECUTABLE} ${SYSTEM_DESIGNER_RUNNER_SCRIPT} run --log-file ${LOG_FILE} -- ${Python3_EXECUTABLE} ${GENERATE_LAUNCHER_PY_SCRIPT} ${NODE_YAML_FILES} ${LAUNCHER_FILE_DIR} --workspace-root ${WORKSPACE_ROOT}
         COMMAND ${CMAKE_COMMAND} -E touch ${LAUNCHER_STAMP}
         DEPENDS ${NODE_YAML_FILES} ${GENERATE_LAUNCHER_PY_SCRIPT} ${SYSTEM_DESIGNER_RUNNER_SCRIPT}
         COMMENT "Generating node launcher files of ${PROJECT_NAME}. Terminal shows warnings/errors; full log: ${LOG_FILE}"

@@ -19,6 +19,7 @@ from pipeline_harness import run_pipeline, stage_case
 
 from autoware_system_designer.generator.ros2_launcher.generate_node_launcher import generate_node_launcher
 from autoware_system_designer.linter import lint_files
+from autoware_system_designer.registry.node_design import load_node_design
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "designs" / "design_only"
 
@@ -69,7 +70,8 @@ def test_design_only_node_is_neither_launched_nor_built(run):
 def test_design_only_node_gets_no_node_launcher(tmp_path):
     output_dir = tmp_path / "launch"
 
-    assert generate_node_launcher(str(FIXTURE_DIR / "tools_pkg" / "PoseTool.node.yaml"), str(output_dir)) is None
+    node = load_node_design(str(FIXTURE_DIR / "tools_pkg" / "PoseTool.node.yaml"))
+    assert generate_node_launcher(node, str(output_dir)) is None
     assert not output_dir.exists()
 
 

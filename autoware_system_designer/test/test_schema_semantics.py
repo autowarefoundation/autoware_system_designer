@@ -65,6 +65,14 @@ def test_node_variant_sets_its_ports_under_override(field):
     assert [path for path, _ in issues] == [f"/{field}"]
 
 
+@pytest.mark.parametrize("section", ["", "override", "remove"])
+def test_node_variant_sets_no_package(section):
+    package = {"package": {"name": "other_pkg", "provider": "dummy"}}
+    issues = _issues("node", {"name": "B.node", "base": "A.node", **({section: package} if section else package)})
+    assert [path for path, _ in issues] == [f"/{section}/package" if section else "/package"]
+    assert "package of its base" in issues[0][1]
+
+
 def test_component_takes_parameter_sets():
     component = {"name": "a", "entity": "A.module", "parameter_sets": ["X.parameter_set", "Y.parameter_set"]}
     assert _issues("system", _system(components=[component])) == []

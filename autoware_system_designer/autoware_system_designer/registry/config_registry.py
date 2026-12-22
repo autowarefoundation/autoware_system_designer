@@ -18,7 +18,7 @@ import os
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple, Type
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple, Type
 
 from autoware_system_designer.common.exceptions import (
     FormatVersionError,
@@ -195,10 +195,9 @@ class EntityGroup:
         self._selected = self.choose(policy)
         return self._selected, True
 
-    def resolve_base(self, policy: SelectionPolicy, variants: List[Config]) -> Optional[Config]:
-        """Best candidate for the base of *variants*, the definitions being resolved; None when no other
-        definition is left."""
-        others = [candidate for candidate in self.candidates if not any(candidate is variant for variant in variants)]
+    def resolve_base(self, policy: SelectionPolicy, variant: Config) -> Optional[Config]:
+        """Best candidate for the base of *variant*, a definition of this name; None when it is the only one."""
+        others = [candidate for candidate in self.candidates if candidate is not variant]
         if not others:
             return None
         best = min(others, key=policy.rank)
@@ -245,12 +244,10 @@ class ConfigRegistry:
         self._canonical_package_paths: Optional[Dict[str, str]] = None
         # Variant configs merged onto their base, by identity of the variant's own config.
         self._resolved_variants: Dict[int, Config] = {}
-        # Variants whose base is being resolved, outermost first.
-        self._resolving: List[Config] = []
         # Files read since recording started: design files of looked up entities and files of the system.
         self._read_files: Set[str] = set()
-        # Design files of the base chain of each resolved variant, by the variant's design file, nearest first.
-        self._base_files: Dict[str, List[str]] = {}
+        # Design file of the base of each resolved variant, by the variant's design file.
+        self._base_files: Dict[str, str] = {}
         # Name of the package currently being built/exported (deployment package).
         self.deployment_package_name: Optional[str] = None
 
@@ -351,10 +348,6 @@ class ConfigRegistry:
                     raise
                 raise error from e
 
-    def base_files(self, file_path: str) -> List[str]:
-        """Design files a resolved variant is merged onto, nearest base first; empty for any other file."""
-        return list(self._base_files.get(file_path, []))
-
     def start_recording_files(self) -> None:
         """Start a new record of the files a build reads."""
         self._read_files = set()
@@ -365,10 +358,8 @@ class ConfigRegistry:
 
     def recorded_files(self) -> List[str]:
         """Files recorded since the recording started, the base designs of variants included."""
-        files = set(self._read_files)
-        for file_path in self._read_files:
-            files.update(self.base_files(file_path))
-        return sorted(files)
+        bases = {self._base_files[path] for path in self._read_files if path in self._base_files}
+        return sorted(self._read_files | bases)
 
     def iter_used_configs(self) -> Iterator[Config]:
         """The memoized selection of every group this deployment resolved."""
@@ -443,19 +434,19 @@ class ConfigRegistry:
         """Candidate group for a system name; reading it leaves the group unused."""
         return self._find_group(name, ConfigType.SYSTEM)
 
-    def _get_entity_with_base(
+    def _select(
         self,
         name: str,
         config_type: str,
         error_cls: Type[Exception],
-        resolver_cls: Optional[Type[VariantResolver]] = None,
-        recursive_getter: Optional[Callable[..., Config]] = None,
         referrer_package: Optional[str] = None,
+        variant: Optional[Config] = None,
     ) -> Config:
         """
-        Generic method to get an entity and resolve base/variant if applicable.
+        Definition a reference names, as its design file declares it.
 
-        *referrer_package* is the package of the design holding the reference.
+        *referrer_package* is the package of the design holding the reference; *variant* is the
+        definition whose `base` is the reference.
         """
         group = self._find_group(name, config_type)
 
@@ -463,18 +454,15 @@ class ConfigRegistry:
             available = [g.name for g in self.entities.values() if g.entity_type == config_type]
             raise error_cls(f"{config_type.capitalize()} '{name}' not found. Available {config_type}s: {available}")
 
-        package, _ = split_package_qualifier(name)
-        if package is None:
-            package = self._referrer_scope(group, referrer_package)
-        qualified = split_package_qualifier(name)[0] is not None
+        qualifier, _ = split_package_qualifier(name)
+        package = qualifier or self._referrer_scope(group, referrer_package)
         try:
             entity = group.choose(self.selection_policy, package)
-            if any(entity is variant for variant in self._resolving):
+            if entity is variant:
                 # The name of a variant, given as its own base, means another definition.
-                base = None if qualified else group.resolve_base(self.selection_policy, self._resolving)
+                base = None if qualifier else group.resolve_base(self.selection_policy, variant)
                 if base is None:
-                    chain = " -> ".join(f"{v.package}/{v.full_name}" for v in (*self._resolving, entity))
-                    raise ValidationError(f"Base designs form a cycle: {chain}")
+                    raise ValidationError(f"The base of {variant.full_name} is the variant itself")
                 entity = base
                 if group.ambiguous_base:
                     self._report_duplicate(group, entity)
@@ -485,60 +473,54 @@ class ConfigRegistry:
         except ValidationError as e:
             raise error_cls(str(e)) from e
         self.record_file(str(entity.file_path))
+        return entity
 
-        if entity.sub_type == ConfigSubType.VARIANT:
-            if not resolver_cls or not recursive_getter:
-                # Variant requested but no resolver provided, return as is (or could raise error)
-                return entity
-
-            # Get parent name
-            base_target = entity.base
-            if not base_target:
-                # Should have been validated, but fallback
-                return entity
-
-            resolved_entity = self._resolved_variants.get(id(entity))
-            if resolved_entity is not None:
-                return resolved_entity
-
-            # Resolve parent (recursive)
-            self._resolving.append(entity)
-            try:
-                parent = recursive_getter(base_target, entity.package)
-            finally:
-                self._resolving.pop()
-
-            # Create a deep copy of the parent to serve as the base for this entity
-            # This ensures we don't modify the parent object
-            resolved_entity = copy.deepcopy(parent)
-
-            # Update the identity of the resolved entity to match the current entity
-            resolved_entity.name = entity.name
-            resolved_entity.full_name = entity.full_name
-            resolved_entity.file_path = entity.file_path
-            resolved_entity.package = entity.package
-            resolved_entity.sub_type = entity.sub_type
-            resolved_entity.config = entity.config  # Keep original config with overrides
-
-            # Apply overrides from this entity's config
-            resolver = resolver_cls()
-            resolver.resolve(resolved_entity, entity.config)
-            inherit_reference_packages(resolved_entity, parent, entity.config.get("override") or {})
-            self._base_files[str(entity.file_path)] = [
-                str(parent.file_path),
-                *self._base_files.get(str(parent.file_path), []),
-            ]
-
-            self._resolved_variants[id(entity)] = resolved_entity
+    def _get_entity_with_base(
+        self,
+        name: str,
+        config_type: str,
+        error_cls: Type[Exception],
+        resolver_cls: Type[VariantResolver],
+        referrer_package: Optional[str] = None,
+    ) -> Config:
+        """Entity a reference names, a variant merged onto its base."""
+        entity = self._select(name, config_type, error_cls, referrer_package)
+        if entity.sub_type != ConfigSubType.VARIANT:
+            return entity
+        resolved_entity = self._resolved_variants.get(id(entity))
+        if resolved_entity is not None:
             return resolved_entity
 
-        return entity
+        base = self._select(entity.base, config_type, error_cls, entity.package, variant=entity)
+        if base.sub_type == ConfigSubType.VARIANT:
+            source = source_from_config(entity, "/base")
+            raise error_cls(
+                f"The base of {entity.full_name} is itself a variant: {base.full_name} (base {base.base}) at "
+                f"{base.file_path}. An entity is overridden once; name the original definition as the base"
+                f"{format_source(source)}"
+            )
+
+        # The base stays as declared; the variant is a copy carrying its own identity.
+        resolved_entity = copy.deepcopy(base)
+        resolved_entity.name = entity.name
+        resolved_entity.full_name = entity.full_name
+        resolved_entity.file_path = entity.file_path
+        resolved_entity.package = entity.package
+        resolved_entity.sub_type = entity.sub_type
+        resolved_entity.config = entity.config
+
+        resolver_cls().resolve(resolved_entity, entity.config)
+        inherit_reference_packages(resolved_entity, base, entity.config.get("override") or {})
+        self._base_files[str(entity.file_path)] = str(base.file_path)
+
+        self._resolved_variants[id(entity)] = resolved_entity
+        return resolved_entity
 
     # Enhanced methods for type-safe entity access
     def get_node(self, name: str, referrer_package: Optional[str] = None) -> NodeConfig:
         """Get a node entity by name."""
         return self._get_entity_with_base(
-            name, ConfigType.NODE, NodeConfigurationError, NodeVariantResolver, self.get_node, referrer_package
+            name, ConfigType.NODE, NodeConfigurationError, NodeVariantResolver, referrer_package
         )
 
     def get_module(self, name: str, referrer_package: Optional[str] = None) -> ModuleConfig:
@@ -548,15 +530,12 @@ class ConfigRegistry:
             ConfigType.MODULE,
             ModuleConfigurationError,
             ModuleVariantResolver,
-            self.get_module,
             referrer_package,
         )
 
     def get_parameter_set(self, name: str, referrer_package: Optional[str] = None) -> ParameterSetConfig:
         """Get a parameter set entity by name."""
-        return self._get_entity_with_base(
-            name, ConfigType.PARAMETER_SET, ParameterConfigurationError, referrer_package=referrer_package
-        )
+        return self._select(name, ConfigType.PARAMETER_SET, ParameterConfigurationError, referrer_package)
 
     def get_system(self, name: str, referrer_package: Optional[str] = None) -> SystemConfig:
         """Get an system entity by name. Resolves base/variant if applicable."""
@@ -565,7 +544,6 @@ class ConfigRegistry:
             ConfigType.SYSTEM,
             ValidationError,  # System uses ValidationError in original code, keeping it
             SystemVariantResolver,
-            self.get_system,
             referrer_package,
         )
 
@@ -576,13 +554,12 @@ class ConfigRegistry:
             ConfigType.EE_ARCHITECTURE,
             ValidationError,
             EeArchitectureVariantResolver,
-            self.get_ee_architecture,
             referrer_package,
         )
 
     def get_device(self, name: str) -> DeviceConfig:
         """Get a device entity by name."""
-        return self._get_entity_with_base(name, ConfigType.DEVICE, ValidationError)
+        return self._select(name, ConfigType.DEVICE, ValidationError)
 
     def get_package_path(self, package_name: str) -> Optional[str]:
         """Get package path by package name."""

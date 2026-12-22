@@ -40,7 +40,7 @@ Represents a single ROS 2 node.
 - `description`: (Optional) Brief explanation of the node's role.
 - `debug`: (Optional, 0.5.0) `true` for a debug node: removing it leaves the behavior of the system unchanged (visualizers, evaluators, calibration tools whose result is not fed to the driving function). All its ports are debug ports, and it publishes no global topic, so a node feeding an aggregator such as `/diagnostics` is no debug node. A variant sets it under `override.debug`.
 - `package`: Dictionary defining the ROS 2 package information.
-  - `name`: ROS 2 package name.
+  - `name`: ROS 2 package name. It is the package the node is built and launched from; a variant takes the one of its base and sets none.
   - `provider`: Provider of the package (e.g., `dummy`, `tier4`, `autoware`). Optional for a `design_only` node (0.5.0).
 - `launch`: Dictionary defining execution details. It takes the keys below only. Whether a node runs as a process of its own or is loaded into a container is no node setting: a system `node_groups` entry decides it.
   - `plugin`: Component class of the node, loaded when a node group holds the node.
@@ -474,6 +474,11 @@ Instead of defining all fields directly, you can specify a `base` field that ref
 - `override`: Dictionary containing fields to override or extend (see Section 5.2).
 - `remove`: Dictionary containing fields to remove (see Section 5.3).
 
+**Rules of the Base:**
+
+- An entity is overridden once: the base is an original definition, never a variant. A base that is a variant is an error when the variant is used. The section of a mode applies to the resolved system.
+- A node variant is built and launched from the package of its base, whichever package declares the variant: executable, plugin, launch file and relative `param_files` paths, those the variant adds included. `package` in a variant is an error.
+
 **When to Use Base:**
 
 - When creating variants of an existing configuration with minor differences
@@ -514,7 +519,7 @@ Removals are applied **before** overrides to ensure removed items don't interfer
    - Instance/Port Names: `snake_case` (e.g., `pointcloud_input`).
 4. **Path Resolution**:
    - Use `$(find-pkg-share <package_name>)` for absolute ROS paths.
-   - Relative paths are resolved relative to the package defining them.
+   - Relative paths are resolved relative to the package defining them; a relative `param_files` path of a node is relative to the `package` of the node.
 5. **Required Fields**: See Section 5.1 for details on required fields when using or not using `base`.
 6. **Entity References**: `entity`, `base`, `parameter_set` and the deployment target name an entity as `Name.type`. When several packages declare the same name, a bare reference resolves to the definition in the deployment package, then the one in the package of the design holding the reference, then the one in the nearest package. A name declared once by the deployment package, or else once by the package holding the reference, needs no prefix and is not reported as a duplicate; any other bare reference to a duplicated name is reported, and fails a strict build. A variant whose bare `base` is its own name extends the other definition of the name. Prefix the package to name one definition: `<package_name>/Name.type` (e.g., `entity: my_sensor_kit_description/SampleSensorKit.module`); the reference fails when that package does not declare the name.
 
@@ -728,7 +733,7 @@ autoware_system_designer_build_deploy(
 
 ### `autoware_system_designer_generate_launcher`
 
-Generates individual node launchers from node configurations.
+Generates individual node launchers from the node configurations of the package. A variant launches the node of its base, looked up in the package, then in the workspace; the launchers are regenerated when a node configuration of the package changes.
 
 ```cmake
 autoware_system_designer_generate_launcher()

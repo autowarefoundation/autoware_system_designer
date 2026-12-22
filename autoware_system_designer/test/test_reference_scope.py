@@ -21,7 +21,7 @@ import pytest
 import yaml
 from pipeline_harness import run_pipeline
 
-from autoware_system_designer.common.exceptions import ValidationError
+from autoware_system_designer.common.exceptions import NodeConfigurationError, ValidationError
 
 _FORMAT = "autoware_system_design_format: 0.4.0\n"
 
@@ -259,17 +259,62 @@ def test_ambiguous_base_named_like_its_variant_fails_a_strict_build(tmp_path):
         run_pipeline(ws, "robot_pkg/Robot.system.yaml", tmp_path, strict=True)
 
 
-def test_base_cycle_is_reported(tmp_path):
+@pytest.mark.parametrize("base", ["A.system", "robot_pkg/A.system"])
+def test_variant_as_its_own_base_is_reported(tmp_path, base):
     ws = tmp_path / "ws"
-    _write(ws / "robot_pkg/A.system.yaml", _system("A", "base: B.system\n"))
-    _write(ws / "robot_pkg/B.system.yaml", _system("B", "base: A.system\n"))
-    with pytest.raises(ValidationError, match="Base designs form a cycle"):
+    _write(ws / "robot_pkg/A.system.yaml", _system("A", f"base: {base}\n"))
+    with pytest.raises(ValidationError, match="base of A.system is the variant itself"):
         run_pipeline(ws, "robot_pkg/A.system.yaml", tmp_path)
+
+
+def test_variant_of_a_variant_is_an_error(tmp_path):
+    ws = tmp_path / "ws"
+    _write(ws / "base_pkg/Sensor.node.yaml", _node("Sensor", "base_pkg"))
+    _write(ws / "base_pkg/Sensor_a.node.yaml", f"{_FORMAT}\nname: Sensor_a.node\nbase: Sensor.node\n")
+    _write(ws / "var_pkg/Sensor_b.node.yaml", f"{_FORMAT}\nname: Sensor_b.node\nbase: Sensor_a.node\n")
+    components = "components:\n  - name: cam\n    entity: {}\n    compute_unit: main_ecu\nconnections: []\n"
+    _write(ws / "robot_pkg/Robot.system.yaml", _system("Robot", components.format("Sensor_a.node")))
+    run = run_pipeline(ws, "robot_pkg/Robot.system.yaml", tmp_path)
+    assert _node_packages(run.structure("default")) == {"/cam": "base_pkg"}
+
+    _write(ws / "robot_pkg/Robot.system.yaml", _system("Robot", components.format("Sensor_b.node")))
+    with pytest.raises(NodeConfigurationError, match=r"base of Sensor_b.node is itself a variant: Sensor_a.node"):
+        run_pipeline(ws, "robot_pkg/Robot.system.yaml", tmp_path)
+
+
+def test_variant_runs_and_builds_the_package_of_its_base(tmp_path):
+    """The parameter files a variant adds are files of that package too."""
+    ws = tmp_path / "ws"
+    for name in ("sensor", "extra"):
+        _write(ws / f"base_pkg/config/{name}.param.yaml", f"/**:\n  ros__parameters:\n    {name}: 1\n")
+    param_files = "param_files:\n  - name: sensor_file\n    default: config/sensor.param.yaml\n"
+    _write(ws / "base_pkg/Sensor.node.yaml", _node("Sensor", "base_pkg").replace("param_files: []\n", param_files))
+    _write(
+        ws / "var_pkg/Sensor_a.node.yaml",
+        f"{_FORMAT}\nname: Sensor_a.node\nbase: Sensor.node\noverride:\n"
+        "  param_files:\n    - name: extra_file\n      default: config/extra.param.yaml\n",
+    )
+    components = "components:\n  - name: cam\n    entity: Sensor_a.node\n    compute_unit: main_ecu\n"
+    _write(ws / "robot_pkg/Robot.system.yaml", _system("Robot", components + "connections: []\n"))
+
+    _write(ws / "workspace.yaml", "workspace:\n  - provider: dummy\n    resolution: source\n")
+    run = run_pipeline(
+        ws, "robot_pkg/Robot.system.yaml", tmp_path, strict=True, workspace_yaml=str(ws / "workspace.yaml")
+    )
+    assert _parameters(run.structure("default"), "/cam") == {"sensor": 1, "extra": 1}
+    launchers = [path.read_text() for path in run.launcher_dir("default").rglob("*.launch.xml")]
+    assert sum('<node pkg="base_pkg" exec="sensor_node"' in launcher for launcher in launchers) == 1
+    script = (run.exports_dir / "build_scripts/default/build_main_ecu.sh").read_text()
+    assert "base_pkg" in script and "var_pkg" not in script
+    units = json.loads((run.exports_dir / "unit_packages.json").read_text())["modes"]["default"]["compute_units"]
+    assert units["main_ecu"]["run"] == ["base_pkg"]
 
 
 @pytest.fixture
 def tuned_workspace(tmp_path):
-    """`Tune.parameter_set` in base_pkg sets `a` and in mid_pkg sets `b`; the system of each lists it bare."""
+    """`Tune.parameter_set` in base_pkg sets `a` and in mid_pkg sets `b`; the system of each lists it bare.
+
+    robot_pkg, the deployment package, declares neither."""
     ws = tmp_path / "ws"
     _write(ws / "node_pkg/Sensor.node.yaml", _node("Sensor", "node_pkg", _AB_VALUES))
     _write(
@@ -297,12 +342,12 @@ def tuned_workspace(tmp_path):
         ws / "mid_pkg/Mid.system.yaml",
         _system("Mid", "base: Base.system\noverride:\n  parameter_sets:\n    - Tune.parameter_set\n"),
     )
-    _write(ws / "robot_pkg/Robot.system.yaml", _system("Robot", "base: Mid.system\n"))
+    (ws / "robot_pkg").mkdir()
     return ws
 
 
 def test_same_named_parameter_sets_of_base_and_variant_both_apply(tuned_workspace, tmp_path):
-    run = run_pipeline(tuned_workspace, "robot_pkg/Robot.system.yaml", tmp_path)
+    run = run_pipeline(tuned_workspace, "mid_pkg/Mid.system.yaml", tmp_path, package="robot_pkg")
     assert _parameters(run.structure("default"), "/cam/sensor") == {"a": 1, "b": 2}
 
 
@@ -314,7 +359,7 @@ def test_mode_block_lists_the_parameter_set_its_base_lists(tuned_workspace, tmp_
             "base: Base.system\noverride:\n  sim:\n    override:\n      parameter_sets:\n        - Tune.parameter_set\n",
         ),
     )
-    run = run_pipeline(tuned_workspace, "robot_pkg/Robot.system.yaml", tmp_path)
+    run = run_pipeline(tuned_workspace, "mid_pkg/Mid.system.yaml", tmp_path, package="robot_pkg")
     assert _parameters(run.structure("default"), "/cam/sensor") == {"a": 1, "b": 0}
     assert _parameters(run.structure("sim"), "/cam/sensor") == {"a": 1, "b": 2}
 
@@ -328,12 +373,12 @@ def test_removed_and_relisted_parameter_set_is_the_one_of_the_variant(tuned_work
             "override:\n  parameter_sets:\n    - Tune.parameter_set\n",
         ),
     )
-    run = run_pipeline(tuned_workspace, "robot_pkg/Robot.system.yaml", tmp_path)
+    run = run_pipeline(tuned_workspace, "mid_pkg/Mid.system.yaml", tmp_path, package="robot_pkg")
     assert _parameters(run.structure("default"), "/cam/sensor") == {"a": 0, "b": 2}
 
 
 def test_component_subsystem_keeps_same_named_parameter_sets_apart(tuned_workspace, tmp_path):
-    run = run_pipeline(tuned_workspace, "robot_pkg/Robot.system.yaml", tmp_path)
+    run = run_pipeline(tuned_workspace, "mid_pkg/Mid.system.yaml", tmp_path, package="robot_pkg")
 
     subsystem_dir = run.exports_dir / "subsystem" / "default"
     names = yaml.safe_load((subsystem_dir / "cam.subsystem.yaml").read_text())["instance"]["parameter_sets"]
@@ -356,7 +401,7 @@ def test_design_packages_hold_every_file_the_build_reads(tuned_workspace, tmp_pa
         ws / "robot_pkg/Robot.system.yaml",
         _system(
             "Robot",
-            "base: Mid.system\noverride:\n  parameter_sets:\n    - Idle.parameter_set\n"
+            "base: Base.system\noverride:\n  parameter_sets:\n    - Idle.parameter_set\n"
             "  variable_files:\n    - name: vehicle\n"
             "      value: $(find-pkg-share variable_pkg)/config/values.param.yaml\n"
             "  global_parameters:\n    param_files:\n"
@@ -370,7 +415,6 @@ def test_design_packages_hold_every_file_the_build_reads(tuned_workspace, tmp_pa
             "base_pkg",
             "global_pkg",
             "idle_pkg",
-            "mid_pkg",
             "node_pkg",
             "robot_pkg",
             "variable_pkg",
