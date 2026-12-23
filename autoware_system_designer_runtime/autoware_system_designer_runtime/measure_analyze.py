@@ -27,6 +27,8 @@ from ._impl.measure.clock import CLOCK_AUTO, CLOCK_CHOICES
 from ._impl.measure.node_graph import NodeGraph
 from ._impl.measure.node_stats import NS_PER_S
 from ._impl.measure.session import analyze_traces, default_latency_out
+from .agnocast import apply_moved
+from .run_log import read_run_manifest
 from .structure import StructureVersionError, load_structure
 
 logger = logging.getLogger("autoware_system_designer")
@@ -46,7 +48,11 @@ def _parse_time(text: Optional[str]) -> Optional[int]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Analyze a runtime trace directory into a latency file.")
-    parser.add_argument("trace_dir", type=Path, help="Directory of <pid>.trace / <pid>.names files")
+    parser.add_argument(
+        "trace_dir",
+        type=Path,
+        help="Directory of <pid>.trace / <pid>.names files; the run.json beside it tells the nodes agnocast moved",
+    )
     parser.add_argument("json_file", type=Path, help="system_structure JSON the traced system was launched from")
     parser.add_argument(
         "-o",
@@ -81,10 +87,13 @@ def main() -> None:
     except RuntimeError as exc:
         logger.warning("%s", exc)
         data = load_structure(str(args.json_file), expand_paths=False)
+    run_dir = args.trace_dir.resolve().parent
+    on_agnocast = (read_run_manifest(run_dir) or {}).get("agnocast") or {}
+    apply_moved(data, on_agnocast.get("moved") or {})
     graph = NodeGraph.from_system_structure(data, ecu=args.compute_unit)
     mode = graph.mode or args.json_file.stem
 
-    latency_out = args.latency_out or default_latency_out(mode, args.json_file, args.trace_dir.resolve().parent)
+    latency_out = args.latency_out or default_latency_out(mode, args.json_file, run_dir)
 
     result = analyze_traces(
         args.trace_dir,

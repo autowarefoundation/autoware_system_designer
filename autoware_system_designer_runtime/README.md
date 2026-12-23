@@ -479,6 +479,9 @@ With `--measure` the window opens once the system is stable: every member starte
 autoware-system-designer-measure-analyze <log-dir>/trace SYSTEM.json -o FILE
 ```
 
+The `run.json` of `<log-dir>` tells which composable nodes ran as processes of their own on agnocast; of a trace
+directory without one beside it, every node counts as launched the way the design places it.
+
 ### What is measured
 
 The unit of analysis is the node. Ports and inter-node topic links come from the design and are trusted; the design's process events are a claim that the analysis diffs against what was observed, output by output (`declared_diff`).

@@ -238,7 +238,8 @@ def apply_agnocast(
                 left[container["path"]] = left.get(container["path"], 0) + 1
                 continue
             launch.moved[node["path"]] = container["path"]
-            _to_process(launcher, executable)
+            _to_process(launcher)
+            launcher["executable"] = executable
             _run_on(node, on, launch)
 
     for node in nodes:
@@ -247,8 +248,7 @@ def apply_agnocast(
         path, launcher = node["path"], node["launcher"]
         if path in held and not left.get(path):
             logger.info("agnocast: container %s is not launched, its nodes run as processes of their own", path)
-            del node["launcher"]
-            node["launched"] = False
+            _leave_out(node)
             continue
         counterpart = config.containers.get(f"{launcher.get('package')}/{launcher.get('executable')}")
         if path in pinned_containers:
@@ -269,6 +269,21 @@ def apply_agnocast(
         len(launch.moved),
     )
     return launch
+
+
+def apply_moved(data: dict[str, Any], moved: Mapping[str, str]) -> None:
+    """Sets the processes of a loaded system structure, in place, to those of a past launch, by the
+    ``AgnocastLaunch.moved`` it recorded; the moved nodes get no executable."""
+    nodes = list(launched_nodes(data["data"]))
+    for node in nodes:
+        if node["path"] in moved and _state(node) == "composable_node":
+            _to_process(node["launcher"])
+    containers = _containers(nodes)
+    targets = {node["launcher"].get("container_target") for node in nodes}
+    emptied = set(moved.values()) - {containers[target]["path"] for target in targets if target in containers}
+    for node in nodes:
+        if _state(node) == "node_container" and node["path"] in emptied:
+            _leave_out(node)
 
 
 def check_pinned(data: Mapping[str, Any], pinned: Collection[str]) -> None:
@@ -294,11 +309,15 @@ def _containers(nodes: Collection[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return found
 
 
-def _to_process(launcher: dict[str, Any], executable: str) -> None:
+def _to_process(launcher: dict[str, Any]) -> None:
     launcher["launch_state"] = "single_node"
-    launcher["executable"] = executable
     for key in ("plugin", "container_target", "use_intra_process_comms"):
         launcher.pop(key, None)
+
+
+def _leave_out(container: dict[str, Any]) -> None:
+    del container["launcher"]
+    container["launched"] = False
 
 
 def _run_on(node: dict[str, Any], environment: Mapping[str, str], launch: AgnocastLaunch) -> None:

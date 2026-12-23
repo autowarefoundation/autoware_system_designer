@@ -444,13 +444,20 @@ def _drop_untraced_bridge_times(per_process: list[list[Event]], analysis: Analys
     """Clears the source time of ROS takes that came over a bridge outside the trace.
 
     One bridge serves the units of a host, so a unit may not trace it: a take from no traced publisher, of a
-    topic a node of the unit publishes on agnocast, holds the time of the bridge's publish.
+    topic a node of the unit publishes on agnocast, holds the time of the bridge's publish. Where the bridge's
+    publisher is traced, such a take comes from a ROS publisher outside the trace and its time is valid.
     """
-    topics = {
-        topic
-        for (kind, topic, node), transports in analysis.transports.items()
-        if kind == "pub" and node not in bridges and TRANSPORT_AGNOCAST in transports
-    }
+    topics: set[str] = set()
+    traced: set[str] = set()
+    for (kind, topic, node), transports in analysis.transports.items():
+        if kind != "pub":
+            continue
+        if node in bridges:
+            if TRANSPORT_ROS in transports:
+                traced.add(topic)
+        elif TRANSPORT_AGNOCAST in transports:
+            topics.add(topic)
+    topics -= traced
     for events in per_process:
         for event in events:
             if (

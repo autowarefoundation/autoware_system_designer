@@ -29,6 +29,7 @@ from autoware_system_designer_runtime.agnocast import (
     AgnocastError,
     agnocast_config,
     apply_agnocast,
+    apply_moved,
     check_pinned,
     preflight,
     set_switch,
@@ -223,6 +224,15 @@ def test_builder_and_graph_see_the_launched_form(data, tmp_path, monkeypatch):
     assert specs["/gate"].env["LD_PRELOAD"] == ON["LD_PRELOAD"]
     assert specs["/gate"].env["AMENT_PREFIX_PATH"] == os.environ["AMENT_PREFIX_PATH"]
     assert specs["/can"].env is None
+
+
+def test_a_recorded_launch_gives_the_graph_it_ran_with(data):
+    exported = json.loads(json.dumps(data))
+    moved = apply_agnocast(data, ENVIRONMENT, ecu="main").as_dict()["moved"]
+    apply_moved(exported, moved)
+    launched, recorded = (NodeGraph.from_system_structure(d, ecu="main").nodes for d in (data, exported))
+    assert recorded == launched
+    assert "/gates" not in recorded and "/mixed" in recorded
 
 
 def test_switch_follows_the_environment_unless_the_launch_says_otherwise():
