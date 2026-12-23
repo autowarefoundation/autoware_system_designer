@@ -20,8 +20,10 @@ made before the publish, to the publish that message came from, or through the
 intra-process publish that triggered it, until a node published the value
 without having taken it (it stamped the message, or took the value under
 another stamp) or took it from a publish that was not traced (a bag player,
-another compute unit). The time from that origin to the publish is one sample
-of the chain between them. Equal stamps without such a walk are separate
+another compute unit). Agnocast records hold no stamp: a node that took such a
+message may have carried its stamp, so the walk does not go past the node's
+publishes and starts at the take of them. The time from that origin to the
+publish is one sample of the chain between them. Equal stamps without such a walk are separate
 messages (nodes stamping one ``/clock`` value); a gate that renews the stamp
 ends its chain and the output it stamps starts a new one.
 """
@@ -66,6 +68,23 @@ def _time(event: Union[PubEvent, TakeEvent]) -> int:
     return event.t_in if isinstance(event, PubEvent) else event.t
 
 
+def _stamp_of(take: TakeEvent) -> Optional[int]:
+    return take.stamp_ns or (take.source_pub.stamp_ns if take.source_pub is not None else None)
+
+
+def _unstamped_readers(analysis: Analysis) -> set[str]:
+    """Keys of the nodes that took a message on agnocast whose stamp is not known."""
+    return {
+        node.key
+        for node in analysis.nodes.values()
+        if any(
+            take.entry_id is not None and not _stamp_of(take)
+            for takes in node.takes_by_topic.values()
+            for take in takes
+        )
+    }
+
+
 def trace_stamp_chains(analysis: Analysis) -> list[StampChainSummary]:
     by_stamp: dict[int, list[Union[PubEvent, TakeEvent]]] = {}
     for node in analysis.matched_nodes():
@@ -75,10 +94,11 @@ def trace_stamp_chains(analysis: Analysis) -> list[StampChainSummary]:
                     by_stamp.setdefault(pub.stamp_ns, []).append(pub)
         for takes in node.takes_by_topic.values():
             for take in takes:
-                stamp = take.stamp_ns or (take.source_pub.stamp_ns if take.source_pub is not None else None)
+                stamp = _stamp_of(take)
                 if stamp:
                     by_stamp.setdefault(stamp, []).append(take)
 
+    unstamped = _unstamped_readers(analysis)
     samples: dict[tuple[str, str], list[int]] = {}
     from_take: dict[tuple[str, str], bool] = {}
     paths: dict[tuple[str, str], list[str]] = {}
@@ -91,7 +111,7 @@ def trace_stamp_chains(analysis: Analysis) -> list[StampChainSummary]:
         for event in events:
             if not isinstance(event, PubEvent):
                 continue
-            walked = _walk(event, takes)
+            walked = _walk(event, takes, unstamped)
             if walked is None:
                 continue
             origin, path = walked
@@ -121,10 +141,16 @@ def _intra_upstream(event: Union[PubEvent, TakeEvent]) -> Optional[PubEvent]:
     return ref if isinstance(ref, PubEvent) and ref.stamp_ns == event.stamp_ns else None
 
 
-def _walk(sink: PubEvent, takes: list[TakeEvent]) -> Optional[tuple[Union[PubEvent, TakeEvent], list[str]]]:
-    """Where the sink's stamp entered and the nodes from there to the sink; None when the sink stamped it."""
+def _walk(
+    sink: PubEvent, takes: list[TakeEvent], unstamped: set[str]
+) -> Optional[tuple[Union[PubEvent, TakeEvent], list[str]]]:
+    """Where the sink's stamp entered and the nodes from there to the sink; None when the sink stamped it.
+
+    A publish of an *unstamped* reader is no origin; the last take on the way is.
+    """
     path = [_node_key(sink.node)]
     current: PubEvent = sink
+    entry: Optional[tuple[TakeEvent, list[str]]] = None
     for _ in range(MAX_ENDPOINTS_PER_STAMP):
         upstream = _intra_upstream(current)
         if upstream is not None:
@@ -136,8 +162,11 @@ def _walk(sink: PubEvent, takes: list[TakeEvent]) -> Optional[tuple[Union[PubEve
             break
         if take.source_pub is None:
             return take, path[::-1]
+        entry = take, path[::-1]
         current = take.source_pub
         path.append(_node_key(current.node))
     if current is sink:
         return None
+    if current.node.key in unstamped:
+        return entry
     return current, path[::-1]
