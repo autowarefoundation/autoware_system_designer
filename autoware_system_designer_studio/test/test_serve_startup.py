@@ -184,6 +184,31 @@ def test_a_later_launch_takes_the_agnocast_settings_of_the_startup_launch(tmp_pa
         running.close()
 
 
+def test_a_startup_launch_pins_the_nodes_its_mode_launches(tmp_path, run_dir):  # noqa: F811
+    install = _install_tree(tmp_path, compute_units=UNITS)
+    path = next(install.rglob("Runtime.json"))
+    node = {"entity_type": "node", "path": "/demo/talker", "launched": True}
+    structure = json.loads(path.read_text())
+    path.write_text(json.dumps({**structure, "data": {"path": "/", "children": [node]}}))
+    site = startup.StartupSpec(
+        system=SYSTEM_ID, mode="Other", agnocast=True, rclcpp_nodes=("/demo/talker", "/demo/other_mode")
+    )
+    spec = startup.with_flags(site, system=None, mode="Runtime", deploy=None, args=(), respawn=None)
+    running = _Running(
+        install,
+        launch_env=_launch_env(_fake_launcher(tmp_path)),
+        startup_spec=spec,
+        heartbeat_s=60,
+        served_units=["main_ecu"],
+    )
+    try:
+        (unit,) = _wait_startup(running)["compute_units"]
+        params = running.daemon.jobs.get(unit["job"]).spec.params
+        assert (params["agnocast"], params["rclcpp_nodes"]) == (True, ["/demo/talker"])
+    finally:
+        running.close()
+
+
 def test_a_startup_launch_reports_what_it_could_not_start(tmp_path, run_dir):  # noqa: F811
     spec = startup.StartupSpec(system=SYSTEM_ID, compute_units=("main_ecu", "sub_ecu"))
     running = _daemon(tmp_path, spec, served_units=["main_ecu"])

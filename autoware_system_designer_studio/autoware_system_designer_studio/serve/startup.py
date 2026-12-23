@@ -268,6 +268,8 @@ class StartupLaunch:
                     logger.info("startup launch: kept the running launch of %s (job %s)", unit, entry["job"])
                 continue
             params = {**spec.to_view(), "compute_unit": unit}
+            # The daemon gives a launch of this system the nodes the mode launches.
+            del params["rclcpp_nodes"]
             self._launched[unit] = (spec.system, mode)
             try:
                 session = await self._start({key: value for key, value in params.items() if value is not None})

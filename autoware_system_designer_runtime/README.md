@@ -101,13 +101,13 @@ nodes only, are not launched.
 
 With agnocast on, the launcher sets the form each node runs in; the design does not describe it:
 
-| Node                              | Launched as                                                                             |
-| --------------------------------- | --------------------------------------------------------------------------------------- |
-| registered as built with agnocast | a process of its own on agnocast, a composable one too: no container can hold its class |
-| node container                    | its agnocast counterpart; not launched when all its nodes run as processes of their own |
-| pinned by `--rclcpp-node`         | on rclcpp; a composable node keeps its whole container there                            |
-| any other node                    | on rclcpp                                                                               |
-| launch file (`ros2_launch_file`)  | as is: its processes inherit `ENABLE_AGNOCAST` and preload nothing                      |
+| Node                              | Launched as                                                                               |
+| --------------------------------- | ----------------------------------------------------------------------------------------- |
+| registered as built with agnocast | a process of its own on agnocast, a composable one too: no container can hold its class   |
+| node container                    | its agnocast counterpart; not launched when all its nodes run as processes of their own   |
+| pinned by `--rclcpp-node`         | on rclcpp; a composable node keeps its whole container there, a launch file its processes |
+| any other node                    | on rclcpp                                                                                 |
+| launch file (`ros2_launch_file`)  | as is: its processes inherit `ENABLE_AGNOCAST` and preload nothing                        |
 
 Nodes built with agnocast are those `autoware_agnocast_wrapper_register_node()` registers in the ament
 index. Before the launch, one short process checks that agnocast starts: its device and the versions of
