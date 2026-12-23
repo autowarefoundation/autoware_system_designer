@@ -51,9 +51,10 @@
   // Tree entities: each carries key, its selection key shared with Explore, and
   // a node carries member_path, its name as a runtime member; a composable node
   // moves under its container (named by path or ROS name in container_target)
-  // and keeps the container in container_path. A node placed at a module's own
-  // path gets its own leaf under it.
-  function nestComposables(entityList) {
+  // and keeps the container in container_path, unless `moved` holds its path: it
+  // then runs as a process of its own. A node placed at a module's own path gets
+  // its own leaf under it.
+  function nestComposables(entityList, moved = new Set()) {
     const { entityKey, entityPath } = SD.NamespaceTree;
     const containers = new Map();
     entityList.forEach((entity) => {
@@ -67,6 +68,7 @@
       const launcher = entity.launcher || {};
       const container =
         launcher.launch_state === "composable_node" &&
+        !moved.has(entity.path) &&
         containers.get(launcher.container_target);
       if (!container)
         return {
@@ -105,10 +107,10 @@
   }
 
   // Entities of a mode of the system at `dataBase`, composables nested under
-  // their container.
-  async function modeEntities(dataBase, mode) {
+  // their container but for those of `moved`.
+  async function modeEntities(dataBase, mode, moved) {
     const data = await SD.NamespaceTree.loadStructure(dataBase, mode);
-    return nestComposables(SD.NamespaceTree.entities(data));
+    return nestComposables(SD.NamespaceTree.entities(data), moved);
   }
 
   // Live states of the members launched in `mode` of a system, keyed by the

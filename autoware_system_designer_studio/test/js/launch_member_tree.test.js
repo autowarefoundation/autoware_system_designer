@@ -144,3 +144,21 @@ test("every entity carries its selection key; a composable keeps its own", () =>
   assert.equal(by.lidar.key, "/sensing/lidar");
   assert.equal(by.lidar.path, "/sensing/pointcloud_container/lidar");
 });
+
+test("a composable moved out of its container is a node of its own", () => {
+  const entities = [
+    node("box", "/demo", "node_container"),
+    node("in", "/demo/a", "composable_node", { container_target: "/demo/box" }),
+    node("out", "/demo/a", "composable_node", {
+      container_target: "/demo/box",
+    }),
+  ];
+  const [, held, moved] = launch.nestComposables(
+    entities,
+    new Set(["/demo/a/out"]),
+  );
+  assert.equal(held.container_path, "/demo/box");
+  assert.equal(moved.container_path, undefined);
+  assert.equal(moved.path, "/demo/a/out");
+  assert.equal(moved.member_path, "/demo/a/out");
+});

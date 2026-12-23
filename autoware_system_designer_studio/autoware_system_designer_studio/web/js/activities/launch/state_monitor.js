@@ -102,6 +102,8 @@
     let followSeq = 0;
     const expanded = new Set();
     let root = null;
+    // Composable nodes the shown tree has outside their containers.
+    let rootMoved = "";
     // Entity key -> { entity, node }: the tree entry of every node and module.
     let byKey = new Map();
     // Member path -> the same entry, for the node members of the tree.
@@ -633,8 +635,11 @@
     }
 
     async function loadMode() {
+      const mode = store.get("mode");
+      const { moved, movedKey } = launch.scope(config.systemId, () => mode);
+      rootMoved = movedKey();
       root = SD.NamespaceTree.build(
-        await launch.modeEntities(config.dataBase, store.get("mode")),
+        await launch.modeEntities(config.dataBase, mode, moved()),
       );
       byKey = new Map();
       byMember = new Map();
@@ -664,6 +669,10 @@
     SD.on("launch.sessions", () => {
       runs.load();
       if (run) return;
+      const { movedKey } = launch.scope(config.systemId, () =>
+        store.get("mode"),
+      );
+      if (root && movedKey() !== rootMoved) reload();
       renderTree();
       showState();
       renderLaunchers();

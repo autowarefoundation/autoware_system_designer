@@ -182,6 +182,8 @@
     let module = null;
     let entities = [];
     let entitiesMode = null;
+    let entitiesMoved = "";
+    let moved = new Set();
     let hidden = true;
     let stale = true;
     let loadSeq = 0;
@@ -438,10 +440,19 @@
       host.replaceChildren(canvas);
       try {
         const mode = store.get("mode");
-        const loaded = await launch.modeEntities(config.dataBase, mode);
+        const scope = launch.scope(config.systemId, () => mode);
+        const movedNow = scope.moved();
+        const movedKeyNow = scope.movedKey();
+        const loaded = await launch.modeEntities(
+          config.dataBase,
+          mode,
+          movedNow,
+        );
         if (seq !== loadSeq) return;
         entities = loaded;
         entitiesMode = mode;
+        moved = movedNow;
+        entitiesMoved = movedKeyNow;
         const guides = new Map();
         entities.forEach((entity) => {
           if (entity.entity_type !== "node" || !entity.vis_guide) return;
@@ -459,7 +470,8 @@
             const kept = new Set();
             const grouped = sections.map((section) =>
               groupLow(nestContainers(section), valueOf, {
-                held: isComposable,
+                held: (instance) =>
+                  isComposable(instance) && !moved.has(instance.path),
                 shown,
                 kept,
               }),
@@ -518,7 +530,12 @@
     }
 
     SD.on("launch.member", scheduleApply);
-    SD.on("launch.sessions", scheduleApply);
+    SD.on("launch.sessions", () => {
+      const { movedKey } = launch.scope(config.systemId, () => entitiesMode);
+      if (!module || movedKey() === entitiesMoved) scheduleApply();
+      else if (hidden) stale = true;
+      else load();
+    });
     SD.on("launch.resources", scheduleApply);
     store.onChange("entity", () => {
       if (store.get("entity")) selectedLow = null;

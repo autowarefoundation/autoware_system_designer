@@ -145,12 +145,15 @@ class ControlChannel:
         socket_path: Path,
         log_dir: Path,
         policy: str = DEFAULT_POLICY,
+        agnocast: Optional[dict[str, Any]] = None,
     ) -> None:
         self._commands = commands
         self._states = states
         self._path = Path(socket_path)
         self._log_dir = Path(log_dir)
         self._policy = policy
+        # What of the launch runs on agnocast, None when it is off.
+        self._agnocast = agnocast
         self._server: Optional[asyncio.AbstractServer] = None
         self._clients: set[_Client] = set()
         self._tasks: set[asyncio.Task] = set()
@@ -269,6 +272,7 @@ class ControlChannel:
             "monitor": self._commands.monitor is not None,
             "resources": True,
             "tracer_options": self._commands.tracer_options(),
+            "agnocast": self._agnocast,
             "log_dir": str(self._log_dir),
             **status,
         }
