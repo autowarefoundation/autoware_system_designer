@@ -60,6 +60,8 @@ from typing import Any, Iterable, Mapping, Optional
 from urllib.parse import urlencode
 
 from autoware_system_designer_runtime.control_protocol import DEFAULT_POLICY, MEASURE_VERBS, MEMBER_ACTIONS, POLICIES
+from autoware_system_designer_runtime.structure import launched_nodes
+from autoware_system_designer_runtime.system_runner import bind_launching_side
 
 from .. import exports
 from ..pages import assets
@@ -885,19 +887,62 @@ class ServeDaemon:
                 api.INVALID_PARAMS,
                 f"debug level must be one of {', '.join(system.launch_debug_levels(mode))} for mode {mode!r}",
             )
+        args = launch.parse_args_param(params.get("args"))
+        agnocast, rclcpp_nodes = await self._agnocast_params(system, mode, params, deploy=deploy, args=args)
         session = await self.launch.start(
             system,
             compute_unit=compute_unit,
             mode=mode,
             deploy=deploy,
-            args=launch.parse_args_param(params.get("args")),
+            args=args,
             policy=policy,
             measure=api.bool_param(params, "measure"),
             respawn=api.bool_param(params, "respawn", True),
             launch_id=params["launch"],
             debug_level=debug_level,
+            agnocast=agnocast,
+            rclcpp_nodes=rclcpp_nodes,
         )
         return session.to_view()
+
+    async def _agnocast_params(
+        self,
+        system: exports.SystemExport,
+        mode: str,
+        params: dict[str, Any],
+        *,
+        deploy: Optional[str],
+        args: Mapping[str, str],
+    ) -> tuple[Optional[bool], list[str]]:
+        """``agnocast`` and ``rclcpp_nodes`` of a launch, each from the startup launch of the same system when
+        the request leaves it out; of the startup launch's nodes, those the mode launches, the launching side of
+        a subsystem included."""
+
+        def launched_paths() -> set[str]:
+            data, _ = system.structure(mode)
+            bind_launching_side(data, str(system.structure_path(mode)), deploy=deploy, overrides=args)
+            return {node["path"] for node in launched_nodes(data)}
+
+        agnocast = None if params.get("agnocast") is None else api.bool_param(params, "agnocast")
+        rclcpp_nodes = api.paths_param(params, "rclcpp_nodes")
+        site = None if self.startup is None else self.startup.spec
+        if site is None or site.system != system.id:
+            return agnocast, rclcpp_nodes
+        if agnocast is None:
+            agnocast = site.agnocast
+        if params.get("rclcpp_nodes") is None and site.rclcpp_nodes:
+            try:
+                launched = await asyncio.to_thread(launched_paths)
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise api.ApiError(api.INVALID_PARAMS, f"system structure of mode {mode!r}: {exc}") from exc
+            rclcpp_nodes = [path for path in site.rclcpp_nodes if path in launched]
+            if len(rclcpp_nodes) < len(site.rclcpp_nodes):
+                logger.warning(
+                    "rclcpp_nodes of the startup launch not launched by mode %s: %s",
+                    mode,
+                    ", ".join(path for path in site.rclcpp_nodes if path not in launched),
+                )
+        return agnocast, rclcpp_nodes
 
     async def _launch_status(self, params: dict[str, Any]) -> dict[str, Any]:
         compute_unit = api.str_param(params, "compute_unit")

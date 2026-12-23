@@ -148,3 +148,27 @@ def test_units_are_matched_across_their_links_and_stamp_chains():
     assert joined["hops"] == 3 and joined["path"] == ["/s", "/a", "/b", "/c"]
     assert joined["units"] == ["main", "side"] and "from_take" not in joined
     assert len(merged["stamp_chains"]) == 3
+
+
+def test_a_chain_from_a_take_of_the_units_own_publisher_is_not_joined():
+    """/b takes /x from /a of its own unit; the other unit republishes /x."""
+    main = _part("main", ["/a", "/b"])
+    main["links"] = [{"topic": "/x", "publisher": "/a", "subscriber": "/b", "count": 10, "mean_ms": 1.0}]
+    main["stamp_chains"] = [_chain("/b:/x", "/b:/y", 5.0, path=["/b"], from_take=True)]
+    side = _part("side", ["/relay"])
+    side["nodes"][0]["outputs"] = [{"topic": "/x", "rate_hz": 10.0}]
+    side["stamp_chains"] = [_chain("/s:/raw", "/relay:/x", 20.0, path=["/s", "/relay"])]
+    merged = merge_latency_parts([main, side])
+    assert not any(chain.get("joined") for chain in merged["stamp_chains"])
+
+
+def test_a_link_without_a_time_names_its_publisher_and_joins_no_chain():
+    main = _part("main", ["/a"])
+    main["nodes"][0]["outputs"] = [{"topic": "/x", "rate_hz": 10.0}]
+    side = _part("side", ["/b"])
+    side["links"] = [{"topic": "/x", "subscriber": "/b", "untimed_takes": 10}]
+    side["stamp_chains"] = [_chain("/b:/x", "/b:/y", 5.0, path=["/b"], from_take=True)]
+    merged = merge_latency_parts([main, side])
+    (link,) = merged["links"]
+    assert (link["publisher"], link["publisher_unit"], link["untimed_takes"]) == ("/a", "main", 10)
+    assert not any(chain.get("joined") for chain in merged["stamp_chains"])

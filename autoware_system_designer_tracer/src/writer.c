@@ -276,6 +276,8 @@ int64_t asd_stats_register(asd_stats_t * s, uint8_t kind, const void * handle)
   if (table->used >= (s->mask + 1) / 4 * 3) {
     table = table_compact(s);
   }
+  // An address in use anew must not resolve to the slot of its previous owner, nor keep it claimed.
+  entry_release(s, table_entry(table, s->mask, key), key);
   int64_t slot = -1;
   if (table->used < s->mask) {
     if (s->free_count > 0) {
@@ -294,9 +296,6 @@ int64_t asd_stats_register(asd_stats_t * s, uint8_t kind, const void * handle)
     __atomic_store_n(&target->age_count, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&target->kind, kind, __ATOMIC_RELEASE);
     table_put(table, s->mask, key, (uint32_t)slot);
-  } else {
-    // An address rcl reuses must not resolve to the slot of its previous owner.
-    entry_release(s, table_entry(table, s->mask, key), key);
   }
   pthread_mutex_unlock(&s->lock);
   return slot;

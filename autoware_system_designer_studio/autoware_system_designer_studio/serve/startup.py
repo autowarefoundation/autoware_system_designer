@@ -42,7 +42,18 @@ STATE_RUNNING = "running"
 STATE_FAILED = "failed"
 STATE_ENDED = "ended"
 
-_FIELDS = ("system", "mode", "deploy", "args", "compute_units", "policy", "respawn", "debug_level")
+_FIELDS = (
+    "system",
+    "mode",
+    "deploy",
+    "args",
+    "compute_units",
+    "policy",
+    "respawn",
+    "debug_level",
+    "agnocast",
+    "rclcpp_nodes",
+)
 
 
 class StartupConfigError(Exception):
@@ -52,7 +63,8 @@ class StartupConfigError(Exception):
 @dataclass(frozen=True)
 class StartupSpec:
     """The launch a daemon starts by itself; ``compute_units`` None means every unit local to it.
-    Its processes that exit non-cleanly are respawned unless ``respawn`` is false."""
+    Its processes that exit non-cleanly are respawned unless ``respawn`` is false. ``agnocast`` None leaves
+    agnocast to the environment of the daemon; ``rclcpp_nodes`` stay off it."""
 
     system: str
     mode: Optional[str] = None
@@ -62,6 +74,8 @@ class StartupSpec:
     policy: str = DEFAULT_POLICY
     respawn: bool = True
     debug_level: Optional[str] = None
+    agnocast: Optional[bool] = None
+    rclcpp_nodes: tuple[str, ...] = ()
 
     def to_view(self) -> dict[str, Any]:
         return {
@@ -72,6 +86,8 @@ class StartupSpec:
             "policy": self.policy,
             "respawn": self.respawn,
             "debug_level": self.debug_level,
+            "agnocast": self.agnocast,
+            "rclcpp_nodes": list(self.rclcpp_nodes),
         }
 
 
@@ -103,8 +119,12 @@ def parse_block(block: Any) -> Optional[StartupSpec]:
     respawn = block.get("respawn", True)
     if not isinstance(respawn, bool):
         raise StartupConfigError("respawn must be true or false")
+    agnocast = block.get("agnocast")
+    if agnocast is not None and not isinstance(agnocast, bool):
+        raise StartupConfigError("agnocast must be true or false")
     try:
         args = parse_args_param(block.get("args"))
+        rclcpp_nodes = api.paths_param(block, "rclcpp_nodes")
     except api.ApiError as exc:
         raise StartupConfigError(exc.message) from exc
     return StartupSpec(
@@ -116,6 +136,8 @@ def parse_block(block: Any) -> Optional[StartupSpec]:
         policy=policy,
         respawn=respawn,
         debug_level=_name(block, "debug_level"),
+        agnocast=agnocast,
+        rclcpp_nodes=tuple(rclcpp_nodes),
     )
 
 
@@ -246,6 +268,8 @@ class StartupLaunch:
                     logger.info("startup launch: kept the running launch of %s (job %s)", unit, entry["job"])
                 continue
             params = {**spec.to_view(), "compute_unit": unit}
+            # The daemon gives a launch of this system the nodes the mode launches.
+            del params["rclcpp_nodes"]
             self._launched[unit] = (spec.system, mode)
             try:
                 session = await self._start({key: value for key, value in params.items() if value is not None})

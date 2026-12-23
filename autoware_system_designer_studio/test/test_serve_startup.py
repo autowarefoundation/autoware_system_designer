@@ -15,6 +15,7 @@
 """Startup launch of the serve daemon: its configuration and its run over a fake runtime."""
 
 import asyncio
+import json
 import logging
 import time
 
@@ -23,6 +24,7 @@ import pytest
 from autoware_system_designer_studio import cli
 from autoware_system_designer_studio.serve import startup
 
+from .test_pages import SUBSYSTEM, _subsystem
 from .test_serve import PKG, SYSTEM, UNITS, _install_tree, _Running
 from .test_serve_launch import _fake_launcher, _launch_env, run_dir  # noqa: F401
 
@@ -104,6 +106,8 @@ def test_flags_alone_name_a_startup_launch_by_its_system():
         f"{{system: '{SYSTEM_ID}', compute_units: main_ecu}}",
         f"{{system: '{SYSTEM_ID}', policy: careless}}",
         f"{{system: '{SYSTEM_ID}', respawn: 1}}",
+        f"{{system: '{SYSTEM_ID}', agnocast: 'on'}}",
+        f"{{system: '{SYSTEM_ID}', rclcpp_nodes: [talker]}}",
         f"{{system: '{SYSTEM_ID}', args: {{'bad name': 1}}}}",
     ],
 )
@@ -148,6 +152,72 @@ def test_a_daemon_of_every_onboard_unit_launches_them_as_one_launch(tmp_path, ru
         assert {unit["state"] for unit in view["compute_units"]} == {"started"}
         sessions = _sessions(running)
         assert sessions["main_ecu"]["launch"] == sessions["sub_ecu"]["launch"]
+    finally:
+        running.close()
+
+
+def test_a_later_launch_takes_the_agnocast_settings_of_the_startup_launch(tmp_path, run_dir):  # noqa: F811
+    spec = startup.StartupSpec(
+        system=SYSTEM_ID, compute_units=("main_ecu",), agnocast=True, rclcpp_nodes=("/demo/talker", "/demo/other_mode")
+    )
+    running = _daemon(tmp_path, spec)
+    node = {"entity_type": "node", "path": "/demo/talker", "launched": True}
+    path = next(running.daemon.install_root.rglob("Runtime.json"))
+    structure = json.loads(path.read_text())
+    path.write_text(json.dumps({**structure, "data": {"path": "/", "children": [node]}}))
+
+    def launched(**params):
+        params = {"system": SYSTEM_ID, "mode": "Runtime", "compute_unit": "sub_ecu", **params}
+        status, body = running.rpc({"method": "launch.start", "params": params})
+        assert status == 200, body
+        asked = running.daemon.jobs.get(body["result"]["job"]).spec.params
+        running.rpc({"method": "launch.shutdown", "params": {"compute_unit": "sub_ecu"}})
+        deadline = time.time() + 10
+        while running.daemon.launch.session("sub_ecu").active and time.time() < deadline:
+            time.sleep(0.05)
+        return asked["agnocast"], asked["rclcpp_nodes"]
+
+    try:
+        _wait_startup(running)
+        assert launched() == (True, ["/demo/talker"])
+        assert launched(agnocast=False, rclcpp_nodes=[]) == (False, [])
+    finally:
+        running.close()
+
+
+def test_a_startup_launch_pins_the_nodes_its_mode_launches(tmp_path, run_dir):  # noqa: F811
+    install = _install_tree(tmp_path, compute_units=UNITS)
+    path = next(install.rglob("Runtime.json"))
+    node = {"entity_type": "node", "path": "/demo/talker", "launched": True}
+    structure = json.loads(path.read_text())
+    path.write_text(json.dumps({**structure, "data": {"path": "/", "children": [node]}}))
+    site = startup.StartupSpec(
+        system=SYSTEM_ID, mode="Other", agnocast=True, rclcpp_nodes=("/demo/talker", "/demo/other_mode")
+    )
+    spec = startup.with_flags(site, system=None, mode="Runtime", deploy=None, args=(), respawn=None)
+    running = _Running(
+        install,
+        launch_env=_launch_env(_fake_launcher(tmp_path)),
+        startup_spec=spec,
+        heartbeat_s=60,
+        served_units=["main_ecu"],
+    )
+    try:
+        (unit,) = _wait_startup(running)["compute_units"]
+        params = running.daemon.jobs.get(unit["job"]).spec.params
+        assert (params["agnocast"], params["rclcpp_nodes"]) == (True, ["/demo/talker"])
+    finally:
+        running.close()
+
+
+def test_a_startup_launch_pins_a_launch_file_the_subsystem_adds(tmp_path, run_dir):  # noqa: F811
+    install = _install_tree(tmp_path, compute_units=UNITS)
+    _subsystem(install)
+    spec = startup.StartupSpec(system=f"{PKG}:{SUBSYSTEM}", agnocast=True, rclcpp_nodes=("/params", "/other"))
+    running = _Running(install, launch_env=_launch_env(_fake_launcher(tmp_path)), startup_spec=spec, heartbeat_s=60)
+    try:
+        (unit,) = _wait_startup(running)["compute_units"]
+        assert running.daemon.jobs.get(unit["job"]).spec.params["rclcpp_nodes"] == ["/params"]
     finally:
         running.close()
 

@@ -36,6 +36,12 @@
     return instance.launcher?.launch_state === "composable_node";
   }
 
+  // Whether the use of `instance` counts in its container's block: a
+  // composable node that `moved` does not hold.
+  function inContainer(instance, moved) {
+    return isComposable(instance) && !moved.has(instance.path);
+  }
+
   function isContainer(instance) {
     return instance.launcher?.launch_state === "node_container";
   }
@@ -182,6 +188,8 @@
     let module = null;
     let entities = [];
     let entitiesMode = null;
+    let entitiesMoved = "";
+    let moved = new Set();
     let hidden = true;
     let stale = true;
     let loadSeq = 0;
@@ -247,7 +255,7 @@
     }
 
     const valueOf = (node) =>
-      isComposable(node) ? 0 : values.get(node.path) || 0;
+      inContainer(node, moved) ? 0 : values.get(node.path) || 0;
 
     function liveStates() {
       const states = launch.memberStates(
@@ -436,12 +444,21 @@
       module = null;
       const canvas = element("div", "diagram-canvas");
       host.replaceChildren(canvas);
+      const mode = store.get("mode");
+      const scope = launch.scope(config.systemId, () => mode);
+      const movedNow = scope.moved();
+      const movedKeyNow = scope.movedKey();
       try {
-        const mode = store.get("mode");
-        const loaded = await launch.modeEntities(config.dataBase, mode);
+        const loaded = await launch.modeEntities(
+          config.dataBase,
+          mode,
+          movedNow,
+        );
         if (seq !== loadSeq) return;
         entities = loaded;
         entitiesMode = mode;
+        moved = movedNow;
+        entitiesMoved = movedKeyNow;
         const guides = new Map();
         entities.forEach((entity) => {
           if (entity.entity_type !== "node" || !entity.vis_guide) return;
@@ -459,7 +476,7 @@
             const kept = new Set();
             const grouped = sections.map((section) =>
               groupLow(nestContainers(section), valueOf, {
-                held: isComposable,
+                held: (instance) => inContainer(instance, moved),
                 shown,
                 kept,
               }),
@@ -508,6 +525,10 @@
           ),
         );
       }
+      // Sessions that moved nodes while the map loaded.
+      if (seq !== loadSeq || scope.movedKey() === movedKeyNow) return;
+      if (hidden) stale = true;
+      else load();
     }
 
     function followEntity() {
@@ -518,7 +539,12 @@
     }
 
     SD.on("launch.member", scheduleApply);
-    SD.on("launch.sessions", scheduleApply);
+    SD.on("launch.sessions", () => {
+      const { movedKey } = launch.scope(config.systemId, () => entitiesMode);
+      if (!module || movedKey() === entitiesMoved) scheduleApply();
+      else if (hidden) stale = true;
+      else load();
+    });
     SD.on("launch.resources", scheduleApply);
     store.onChange("entity", () => {
       if (store.get("entity")) selectedLow = null;
@@ -551,6 +577,7 @@
 
   launch.resourceMap = resourceMap;
   launch.resourceMapRules = {
+    inContainer,
     nestContainers,
     groupLow,
   };

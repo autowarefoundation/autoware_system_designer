@@ -12,8 +12,9 @@
 // option puts the host's controls of a unit in the section head, after its
 // name, and `setUnitNotes` a note per unit after its kind. A live state with
 // `levels` adds resource marks to a block: one per resource from level 1 up,
-// its letter and three bars, as many filled as the level. The `weigh(node)`
-// option sizes the blocks by weight instead of an equal area per node,
+// its letter and three bars, as many filled as the level, and one with an
+// `agnocast` note the agnocast mark after them. The `weigh(node)` option
+// sizes the blocks by weight instead of an equal area per node,
 // `transform(sections)` reshapes the sections before each layout, and
 // `nameOf(instance)` names the blocks.
 (function () {
@@ -251,7 +252,8 @@
         box.kind === "node" && info?.levels
           ? RESOURCE_MARKS.map(([key]) => info.levels[key] || 0)
           : [];
-      const key = `${info ? `${info.token}|${busy}|${count}` : ""}|${levels.join("")}|${name}`;
+      const agnocast = box.kind === "node" && !!info?.agnocast;
+      const key = `${info ? `${info.token}|${busy}|${count}|${agnocast}` : ""}|${levels.join("")}|${name}`;
       if (box.dressKey === key) return;
       box.dressKey = key;
       g.querySelector(":scope > .tm-dress")?.remove();
@@ -317,6 +319,8 @@
           (x, y) => this._resourceMark(dress, letter, level, x, y),
         ]);
       });
+      if (agnocast)
+        marks.push([G.agnocast, (x, y) => this._agnocastMark(dress, x, y)]);
       const gap = 3;
       // The leading marks that fit in `room`, and their width.
       const fitMarks = (room) => {
@@ -412,6 +416,24 @@
         ),
       );
       parent.appendChild(group);
+    }
+
+    // The agnocast mark at left edge `x` and middle `y`: its letter on a badge.
+    _agnocastMark(parent, x, y) {
+      const size = G.agnocast;
+      const badge = { x, y: y - size / 2, width: size, height: size, rx: 2 };
+      parent.appendChild(
+        svgElement("rect", { class: "tm-agnocast", ...badge }),
+      );
+      const text = svgElement("text", {
+        class: "tm-agnocast-letter",
+        x: x + size / 2,
+        y,
+        "text-anchor": "middle",
+      });
+      text.style.fontSize = `${G.font.agnocast}px`;
+      text.textContent = "A";
+      parent.appendChild(text);
     }
 
     // `text` within `maxWidth`, shortened with an ellipsis down to a few
@@ -634,6 +656,7 @@
         info.dead ? `${info.label} · down` : info.label,
         info.busy,
         restarts ? `restarted ×${restarts}` : "",
+        box.kind === "node" && info.agnocast,
       ]
         .filter(Boolean)
         .join(" · ");

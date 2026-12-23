@@ -158,14 +158,19 @@
     });
     (json.links || []).forEach((record, index) => {
       checkRecord(record, index, "links", ["topic"]);
+      if (record.transport && record.publisher && record.subscriber)
+        measurement.transports.push(record);
       const key = linkKey(record.topic, record.publisher, record.subscriber);
       if (record.intra_process) {
         measurement.intra.add(key);
         return;
       }
-      // A link without a communication time carries its stamp age alone.
-      const ageOnly = record.stamp_age && record.mean_ms == null;
-      if (!ageOnly) {
+      // A link without a communication time carries its stamp age, its
+      // number of takes or its transport alone.
+      const untimed =
+        record.mean_ms == null &&
+        (record.stamp_age || record.untimed_takes || record.transport);
+      if (!untimed) {
         checkRecord(record, index, "links", ["min_ms", "max_ms"]);
         measurement.links.set(key, record);
       }
@@ -225,6 +230,7 @@
       responses: new Map(),
       links: new Map(),
       intra: new Set(),
+      transports: [],
       unobserved: new Set(),
       chains: [],
       stampChains: [],

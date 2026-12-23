@@ -78,6 +78,8 @@ autoware-system-designer-launch SYSTEM.json \
     --log-dir /tmp/run1 \               # per-node logs land in /tmp/run1/<member>/
     --launch-id 20260521_153012-ab12 \  # launch this run belongs to, recorded in run.json
     --debug-level local \               # off | local | full, at or below the level the mode was built at
+    --agnocast \                        # run on agnocast, --no-agnocast: not; default: as ENABLE_AGNOCAST says
+    --rclcpp-node /planning/planner \   # keep this node on rclcpp while agnocast is on (repeatable)
     --no-respawn \                      # leave a node that exits abnormally (non-zero) exited, end the run at a failed load; default: respawn, retry the load
     --respawn-delay 1.0 \
     --max-respawn-attempts 5 \
@@ -96,6 +98,25 @@ parameters defaulting to `${debug}` take their value of that level; at `local` a
 bridge runs on a copy of its configuration, written to the log directory, without the topics and
 services that carry debug connections only; at `off` debug nodes, and node containers holding debug
 nodes only, are not launched.
+
+With agnocast on, the launcher sets the form each node runs in; the design does not describe it:
+
+| Node                              | Launched as                                                                                             |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| registered as built with agnocast | a process of its own on agnocast, a composable one too: no container can hold its class                 |
+| node container                    | its agnocast counterpart where installed; not launched when all its nodes run as processes of their own |
+| pinned by `--rclcpp-node`         | on rclcpp; a composable node keeps its whole container there, a launch file its processes               |
+| any other node                    | on rclcpp                                                                                               |
+| launch file (`ros2_launch_file`)  | as is: its processes inherit `ENABLE_AGNOCAST` and preload nothing                                      |
+
+Nodes built with agnocast are those `autoware_agnocast_wrapper_register_node()` registers in the ament
+index. Before the launch, one short process checks that agnocast starts: its device and the versions of
+its kernel module, heaphook and library. The launch ends with the reason when it does not. `run.json`
+and the `hello` of the control channel give under `agnocast` the `members` on it and, under `moved`, the
+container of each composable node launched outside it. The tracer counts
+agnocast publishes, takes and timers like those of `rcl`; agnocast's bridge to ROS, which repeats the messages
+of its topics, does not count. A replay runs with agnocast off, since its gate holds `rcl` calls. The names (variable, library,
+index, containers, bridge nodes) come from `config/agnocast.yaml`.
 
 A compute unit in a communication domain of the system design is launched in that domain: the
 launcher sets the domain's `id` for itself and its members, over the value of its environment, as
@@ -272,6 +293,7 @@ log base, the manifest, the member directory name and the tail of a member file.
 | `special_topics.py`                   | Roles of the topics no design declares, read from `config/special_topics.yaml` (no ROS import)          |
 | `user_home.py`                        | User home of the tools and the user's config files layered over the package's (no ROS import)           |
 | `communication_domain.py`             | Communication domain of a launch, for tools beside the runtime (no ROS import)                          |
+| `agnocast.py`                         | Launch of a system structure on agnocast: the form of each node, the switch, the preflight              |
 | `debug_level.py`                      | Launch of a system structure below the debug level it was built at (no ROS import)                      |
 | `latency_merge.py`                    | One measurement record of a launch from the parts of its compute units                                  |
 | `measurement_schema.py`               | Schema ids of the measurement record (no ROS import)                                                    |
@@ -411,7 +433,7 @@ The two systems share the design pattern but not code. When play_launch's parser
 
 Every launch preloads a small C recorder (`autoware_system_designer_tracer`, an `LD_PRELOAD` interposer over the `rcl` C API) into every spawned process. It keeps one counter slot per publisher, subscription and timer in a shared-memory file (`<log-dir>/trace/<pid>.stats`), bumped with atomic adds on each publish, take and timer fire; nothing subscribes to a topic and no message is copied. A process that never calls rcl leaves no file, and the slot of a finalized endpoint serves the next one created, so a node that keeps creating and destroying endpoints stays counted. The measured cost is tens of nanoseconds per publish or take. `--no-tracer` launches without it (and without measurement).
 
-The runtime turns two reads of the counters into per-node rates: input topics with take rate and mean communication time (take time minus the DDS source timestamp), output topics with publish rate and mean callback time (publish minus the thread's latest take or timer fire), and timers with fire rate. A timer has a row of its own; it is listed under its process until a fire of it leads to a publish, from then on under the node of that publish with the fires since. A topic whose rate is zero carries `silent_s`, the time since its last message. Nodes are keyed by design path, else by their fully qualified name. Rates are in wall time.
+The runtime turns two reads of the counters into per-node rates: input topics with take rate and mean communication time (take time minus the DDS source timestamp), output topics with publish rate and mean callback time (publish minus the thread's latest take or timer fire), and timers with fire rate. A timer has a row of its own; it is listed under its process until a fire of it leads to a publish, from then on under the node of that publish with the fires since. A topic whose rate is zero carries `silent_s`, the time since its last message, and one on agnocast `transport`. Nodes are keyed by design path, else by their fully qualified name. Rates are in wall time.
 
 ```text
 [console] rates /sensing                    # --interactive; over one second
@@ -457,22 +479,25 @@ With `--measure` the window opens once the system is stable: every member starte
 autoware-system-designer-measure-analyze <log-dir>/trace SYSTEM.json -o FILE
 ```
 
+The `run.json` of `<log-dir>` tells which composable nodes ran as processes of their own on agnocast; of a trace
+directory without one beside it, every node counts as launched the way the design places it.
+
 ### What is measured
 
 The unit of analysis is the node. Ports and inter-node topic links come from the design and are trusted; the design's process events are a claim that the analysis diffs against what was observed, output by output (`declared_diff`).
 
 A system on `/clock` (`use_sim_time`, every simulation mode) declares its rates and runs its timers in ROS time, so its durations and rates are counted there: the tracer records every ROS time override a process receives, the analysis maps wall time onto that curve, and `run.clock` names the base (`ros` with the rate against wall time and the sample count, or `wall`). Records stay ordered and matched in wall time; only durations change. A paused bag keeps publishing its frozen `/clock` value; the tracer flags the last sighting of a value held longer than twice the gap before it, the curve stays flat across it, and nothing inside the pause counts. `--measure-clock wall` measures a simulation in wall time; `auto` falls back to wall time when the trace holds no `/clock` samples.
 
-| Quantity                       | Definition                                                                                                                                                                                      |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rates                          | takes, publishes and timer fires per second, per topic or timer                                                                                                                                 |
-| Process time (`exec`)          | trigger → publish on the same thread; the trigger is the take, timer fire or (intra-process) upstream publish immediately preceding on that thread                                              |
-| Response                       | `publish − latest take of input i` on any thread of the node: the age the node adds when it samples `i` instead of being triggered by it                                                        |
-| Trigger                        | the dominant class of what preceded an output over the run: `timer(period)`, `input(topic)`, `input(topic, intra_process)`, `unknown`                                                           |
-| Communication (`links[]`)      | `take − source_timestamp` per topic, publisher node and subscriber node; a take is matched to its publish by topic and a source timestamp inside the publish call                               |
-| Stamp age (`stamp_age`)        | with stamp ages on: `publish − stamp` per output and `take − stamp` per link, with the 99th percentile; the stamp is the message's own, so the age spans every stage since the data was stamped |
-| Chain (`chains[]`)             | per instance: detected timer fire → same-thread publish → matched takes → the publishes they trigger → … → terminal publish; where a node samples, the chain continues at its next publish      |
-| Stamp chain (`stamp_chains[]`) | with stamp ages on: from where a stamp entered (a publish of a node that did not take it, or a take from an untraced publisher, `from_take`) to each later publish of it                        |
+| Quantity                       | Definition                                                                                                                                                                                                              |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rates                          | takes, publishes and timer fires per second, per topic or timer                                                                                                                                                         |
+| Process time (`exec`)          | trigger → publish on the same thread; the trigger is the take, timer fire or (intra-process) upstream publish immediately preceding on that thread                                                                      |
+| Response                       | `publish − latest take of input i` on any thread of the node: the age the node adds when it samples `i` instead of being triggered by it                                                                                |
+| Trigger                        | the dominant class of what preceded an output over the run: `timer(period)`, `input(topic)`, `input(topic, intra_process)`, `unknown`                                                                                   |
+| Communication (`links[]`)      | `take − source_timestamp` per topic, publisher node and subscriber node; a take is matched to its publish by topic and a source timestamp inside the publish call                                                       |
+| Stamp age (`stamp_age`)        | with stamp ages on: `publish − stamp` per output and `take − stamp` per link, with the 99th percentile; the stamp is the message's own, so the age spans every stage since the data was stamped                         |
+| Chain (`chains[]`)             | per instance: detected timer fire → same-thread publish → matched takes → the publishes they trigger → … → terminal publish; where a node samples, the chain continues at its next publish                              |
+| Stamp chain (`stamp_chains[]`) | with stamp ages on: from where a stamp entered (a publish of a node that did not take it, or a take, `from_take`, from an untraced publisher or from a node with unstamped agnocast inputs) to each later publish of it |
 
 Intra-process communication stays on. rclcpp skips `rcl_publish` when every matched reader is intra-process, so the runtime's own rclpy node adds one best-effort **probe subscription** to each such topic during the window; the publish is then recorded and the hop is folded into the downstream node's process time (`links[]` marks it `intra_process`, the inter-process duplicate the subscription still receives is dropped from every statistic). Approximations are recorded, not hidden: a publish from a thread that never took or fired has an `unknown` trigger, a node that never publishes has no `exec`, dropped records are counted in `run`, design nodes without records and traced nodes outside the design are listed (`unobserved_nodes`, `unmatched_nodes`), and `summary` holds the run-level counts. Each node record also says what became of its process (`process.state`: `running`, `exited` with the exit the runtime saw inside the window, or `not_initialized` when the process created only the endpoints every node owns), and its notes separate a declared input the node never subscribed to from one it subscribed to and never received. The latency file is the only output; it is meant to be consumed by tooling (the studio, diagnostics), not read.
 

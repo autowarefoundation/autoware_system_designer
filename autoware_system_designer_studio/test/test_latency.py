@@ -16,6 +16,8 @@
 
 import json
 
+import pytest
+
 from autoware_system_designer_studio.latency import latency_script_text, parse_latency_text
 
 DATA = {"schema": "autoware_system_designer/latency/2", "run": {"mode": 'Say "hi"\\now'}}
@@ -49,3 +51,24 @@ def test_a_launch_record_loads_merged(tmp_path):
     data = load_latency_file(launch)
     assert [n["node_path"] for n in data["nodes"]] == ["/a", "/b"]
     assert [u["compute_unit"] for u in data["run"]["units"]] == ["main", "side"]
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        {"topic": "/x", "subscriber": "/b", "untimed_takes": 10},
+        {"topic": "/x", "publisher": "/a", "subscriber": "/b", "transport": "agnocast"},
+    ],
+)
+def test_a_link_without_a_communication_time_is_valid(link):
+    from autoware_system_designer_studio.latency import validate_latency_data
+
+    data = {**DATA, "links": [link]}
+    assert validate_latency_data(data) == data
+
+
+def test_a_link_that_holds_nothing_is_refused():
+    from autoware_system_designer_studio.latency import validate_latency_data
+
+    with pytest.raises(ValueError, match="min_ms"):
+        validate_latency_data({**DATA, "links": [{"topic": "/x", "subscriber": "/b"}]})

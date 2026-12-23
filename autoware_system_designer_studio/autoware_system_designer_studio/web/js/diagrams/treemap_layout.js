@@ -34,7 +34,7 @@
     minSlot: 24,
     // Smallest inside still laid out with children.
     minOpen: 10,
-    font: { unit: 15, kind: 12, slot: 11, block: 10, restarts: 9 },
+    font: { unit: 15, kind: 12, slot: 11, block: 10, restarts: 9, agnocast: 7 },
     // Line pitch of a block's wrapped name.
     blockLine: 12,
     // State mark of a unit, and of a block.
@@ -45,6 +45,8 @@
     // Resource mark: its width, and the width of its letter.
     resource: 15,
     resourceLetter: 6,
+    // Side of the agnocast mark.
+    agnocast: 9,
   };
 
   const TOKENS = ["running", "ok", "warning", "failed", "idle"];

@@ -152,6 +152,11 @@ the width of the bit rate of the output published into it, or of its topic where
 module, on a log scale of a step per decade from 10 kbit/s to 10 Gbit/s; a link without a measured
 rate is pale, and a highlight changes its colour only. The diagram is fed the rates beside the system structure, as a map of
 `<node path>|<topic>` to bit/s (`SD.linkLoad`); the structure data is not changed.
+It marks the links measured on agnocast the same way (`?transports=1`, "Agnocast links of the system
+measurement", offered while the measurement holds one): a filled dot at the start of a link on
+agnocast, a hollow one on a link bridged to ROS or standing for links of several transports, and the
+transports in its tooltip and the inspector (`SD.linkTransport`). A link the measurement saw on ROS
+keeps its colour; a topic link whose two ends it did not see is pale and reads "not seen".
 
 The launch bar is the Launch activity's part of the top bar, shown on every activity: its drawer
 toggle, with a daemon launch of every unit of the shown mode and deploy and shutdown of every
@@ -166,7 +171,8 @@ values set are kept per subsystem and shown in the launch commands.
 
 Launch has three main views. Control is the treemap of the
 mode, every block coloured by its live member state and marked, before its name, with the state, a
-busy log and, on a node, its restart count. Launch and Shutdown of each compute unit (and the
+busy log and, on a node, its restart count, its resource levels and an A when it runs on agnocast;
+the unit's head counts its members on agnocast. Launch and Shutdown of each compute unit (and the
 measurement window of a session whose runtime preloads the tracer) are in the unit's head bar;
 "Start system measurement" records latency, message sizes and stamp ages; the launch option
 "Start system measurement once stable" starts it once every member started and every design node
@@ -206,7 +212,8 @@ Explore diagram selects its topic (the store's `topic`) in Topics. The view foll
 keeps the last rates of a launch that ended until its unit is launched again. A selector beside the
 Topics title shows a past run of the mode instead, from the rates record in its log directory, over
 a span brushed on a strip of the run's event density (counted events per second per 10 s sample
-interval, scaled to the peak): the whole run at first, then any span between two samples. The Sizes & ages
+interval, scaled to the peak): the whole run at first, then any span between two samples. Topics, nodes and endpoints on agnocast carry an A, hollow for
+a topic with endpoints on ROS too, whose messages the bridge carries. The Sizes & ages
 switch of the Topics toolbar adds the mean message size, bandwidth and stamp age columns; it asks the
 runtimes for size sampling and stamp ages, which run inside the nodes, only while it is on and the
 view shows the live sessions, and is never remembered. Resources is the map sized by each process's CPU, memory or
@@ -279,31 +286,31 @@ starts, follows and cancels builds. Nothing else of the install tree is served.
 | `GET /api/events`  | Server-Sent Events with daemon-wide sequence numbers as event ids (topics below)                             |
 | `POST /api/rpc`    | Request envelope `{"id", "method", "params"}` for any method below                                           |
 
-| Method                                            | Params                                                                                                      | Result                                                  |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `health`                                          | -                                                                                                           | Daemon status                                           |
-| `systems.list`                                    | -                                                                                                           | Exported systems                                        |
-| `jobs.list`                                       | -                                                                                                           | `{"jobs": [job]}`                                       |
-| `jobs.get`                                        | `job`, `since` (log seq, default 0), `limit`                                                                | `{"job", "log": {"first_seq", "lines"}}`                |
-| `jobs.cancel`                                     | `job`                                                                                                       | job                                                     |
-| `build.start`                                     | `system` (`<pkg>:<name>`), `target`, `mode`, `compute_unit`                                                 | job                                                     |
-| `launch.start`                                    | `system`, `compute_unit`, `mode`, `deploy`, `args`, `policy`, `measure`, `respawn`, `debug_level`, `launch` | session                                                 |
-| `launch.status`                                   | `compute_unit` (optional)                                                                                   | `{"sessions": [session]}`, members included             |
-| `launch.stop`, `launch.restart`, `launch.kill`    | `compute_unit`, `pattern`, `exact` (optional: the member named `pattern` only)                              | `{"members": [path]}` acted on                          |
-| `launch.follow`                                   | `compute_unit`, `path`, `system` and `mode` (optional: the session of that mode)                            | `{"path", "out": [lines], "err": [lines]}`              |
-| `launch.unfollow`                                 | `compute_unit`, `path` (optional: every follow), `system` and `mode` (optional)                             | `{"released": [path]}`                                  |
-| `launch.runs`                                     | `system` (optional)                                                                                         | `{"runs": [run]}`, newest first                         |
-| `launch.run`                                      | `run`                                                                                                       | run with `members: [{"path", "slug"}]`                  |
-| `launch.run_tail`                                 | `run`, `member` (its directory name)                                                                        | `{"run", "member", "out", "err"}`                       |
-| `launch.run_rates`                                | `run`, `start`, `sample`, `span_s` (optional: the span between two sample numbers)                          | run with `times`, `density` and the rates over the span |
-| `launch.shutdown`                                 | `compute_unit`                                                                                              | `{"shutting_down": true}`                               |
-| `measure.start`, `measure.stop`, `measure.status` | `compute_unit`                                                                                              | `{"state", "message"}` of the window                    |
-| `monitor.follow`, `monitor.unfollow`              | `compute_unit`, `client` (optional: the caller's name)                                                      | `{"interval_s"}`, `{"released"}`                        |
-| `monitor.sample`                                  | `compute_unit`, `interval` (seconds, default 1, at most 20)                                                 | rates over the interval                                 |
-| `monitor.options`                                 | `compute_unit`, `client` (optional), `sizes`, `ages` (optional booleans)                                    | `{"sizes", "ages"}` the runtime reports                 |
-| `resources.follow`, `resources.unfollow`          | `compute_unit`, `client` (optional: the caller's name)                                                      | `{"interval_s"}`, `{"released"}`                        |
-| `resources.sample`                                | `compute_unit`, `interval` (seconds, default 1, at most 20)                                                 | resource use over the interval                          |
-| `rviz.start`                                      | -                                                                                                           | job                                                     |
+| Method                                            | Params                                                                                                                                  | Result                                                  |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `health`                                          | -                                                                                                                                       | Daemon status                                           |
+| `systems.list`                                    | -                                                                                                                                       | Exported systems                                        |
+| `jobs.list`                                       | -                                                                                                                                       | `{"jobs": [job]}`                                       |
+| `jobs.get`                                        | `job`, `since` (log seq, default 0), `limit`                                                                                            | `{"job", "log": {"first_seq", "lines"}}`                |
+| `jobs.cancel`                                     | `job`                                                                                                                                   | job                                                     |
+| `build.start`                                     | `system` (`<pkg>:<name>`), `target`, `mode`, `compute_unit`                                                                             | job                                                     |
+| `launch.start`                                    | `system`, `compute_unit`, `mode`, `deploy`, `args`, `policy`, `measure`, `respawn`, `debug_level`, `agnocast`, `rclcpp_nodes`, `launch` | session                                                 |
+| `launch.status`                                   | `compute_unit` (optional)                                                                                                               | `{"sessions": [session]}`, members included             |
+| `launch.stop`, `launch.restart`, `launch.kill`    | `compute_unit`, `pattern`, `exact` (optional: the member named `pattern` only)                                                          | `{"members": [path]}` acted on                          |
+| `launch.follow`                                   | `compute_unit`, `path`, `system` and `mode` (optional: the session of that mode)                                                        | `{"path", "out": [lines], "err": [lines]}`              |
+| `launch.unfollow`                                 | `compute_unit`, `path` (optional: every follow), `system` and `mode` (optional)                                                         | `{"released": [path]}`                                  |
+| `launch.runs`                                     | `system` (optional)                                                                                                                     | `{"runs": [run]}`, newest first                         |
+| `launch.run`                                      | `run`                                                                                                                                   | run with `members: [{"path", "slug"}]` and `moved`      |
+| `launch.run_tail`                                 | `run`, `member` (its directory name)                                                                                                    | `{"run", "member", "out", "err"}`                       |
+| `launch.run_rates`                                | `run`, `start`, `sample`, `span_s` (optional: the span between two sample numbers)                                                      | run with `moved`, `times`, `density`, rates of the span |
+| `launch.shutdown`                                 | `compute_unit`                                                                                                                          | `{"shutting_down": true}`                               |
+| `measure.start`, `measure.stop`, `measure.status` | `compute_unit`                                                                                                                          | `{"state", "message"}` of the window                    |
+| `monitor.follow`, `monitor.unfollow`              | `compute_unit`, `client` (optional: the caller's name)                                                                                  | `{"interval_s"}`, `{"released"}`                        |
+| `monitor.sample`                                  | `compute_unit`, `interval` (seconds, default 1, at most 20)                                                                             | rates over the interval                                 |
+| `monitor.options`                                 | `compute_unit`, `client` (optional), `sizes`, `ages` (optional booleans)                                                                | `{"sizes", "ages"}` the runtime reports                 |
+| `resources.follow`, `resources.unfollow`          | `compute_unit`, `client` (optional: the caller's name)                                                                                  | `{"interval_s"}`, `{"released"}`                        |
+| `resources.sample`                                | `compute_unit`, `interval` (seconds, default 1, at most 20)                                                                             | resource use over the interval                          |
+| `rviz.start`                                      | -                                                                                                                                       | job                                                     |
 
 | Event topic       | Data                                                                                                              |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -510,7 +517,8 @@ the files in it that override a config file of the runtime (`user_config_dir`, `
 launch environment's PATH or under the install tree's `bin/`) on the mode's system structure as a
 job, one job key per compute unit, with `--compute-unit`, `--deploy`, one `--arg NAME=VALUE` per
 `args` entry, `--measure`, `--respawn` (default) or `--no-respawn` and `--debug-level` as requested (a level at or below the one the
-mode was built at, which the system record lists per mode as `debug_levels`), and `--control <socket>` on a private socket
+mode was built at, which the system record lists per mode as `debug_levels`), `--agnocast` or `--no-agnocast` as
+`agnocast` says (left to the environment without it), one `--rclcpp-node` per `rclcpp_nodes` path, and `--control <socket>` on a private socket
 under `$XDG_RUNTIME_DIR`. The daemon connects to the socket once the runtime serves it, forwards the
 runtime's `member`, `member.log` and `member.activity` events and relays `launch.stop|restart|kill`
 (a member `pattern`: the exact path, else, without `exact`, every path containing it), `launch.shutdown` and
@@ -559,7 +567,9 @@ one tree; the log files stay per run on their unit and are read from there. A me
 directory in several runs of the launch, its unit started again within it, shows their tails in
 start order, each under its run's label. A run naming no launch is an entry of its own. The Topics
 selector lists the runs, grouped by launch. `launch.run` gives
-a run's members, the manifest's member paths that have a directory, each with its directory name;
+a run's members, the manifest's member paths that have a directory, each with its directory name,
+under `agnocast` those that ran on agnocast, and under `moved` the composable nodes among them that ran
+as processes of their own;
 `launch.run_tail` the tails of one directory's `out` and `err` files. The tree keeps the mode's
 structure: members the run holds no log for are dimmed, its members outside the mode are listed
 below the tree by path, and a selected member shows its tail. Run states are not recorded, so the
@@ -582,7 +592,9 @@ members. Failed members are listed with their error above the tree, in the order
 stay listed until the unit is launched again; one node failure shuts the whole runtime down, so
 this list is what explains an exited launcher. A member whose output grows by 4 KB/s or more carries
 a busy-log mark (a container's covers its composable nodes, whose output it holds), a folded entry
-the mark of the busiest member within, and the selected member's head shows its rate. The legend at
+the mark of the busiest member within, and the selected member's head shows its rate. A member on
+agnocast carries an A, on a past launch too; its tooltip names the container a composable node runs
+outside of. The legend at
 the foot of the tree gives each mark's shape and colour.
 
 ### Startup launch
@@ -602,6 +614,8 @@ startup:
   policy: guard
   respawn: true # default
   debug_level: local
+  agnocast: true # default: as ENABLE_AGNOCAST of the daemon's environment says
+  rclcpp_nodes: [/planning/planner] # kept on rclcpp while agnocast is on
 ```
 
 `--startup-system`, `--startup-mode`, `--startup-deploy`, `--startup-arg NAME=VALUE` (repeatable)
@@ -617,7 +631,9 @@ exported, or has no unit on the daemon) and per unit `compute_unit`, `state` (`p
 and `error` of each member that failed to start or load. A unit that cannot be started is logged and
 reported, and the daemon keeps serving. A startup launch runs once per daemon start; its sessions are
 stopped, restarted and launched again like any other, and end with a daemon that stops. A unit whose
-system and mode are launched again reports that launch.
+system and mode are launched again reports that launch. A `launch.start` of the system that leaves out
+`agnocast` or `rclcpp_nodes` takes the startup launch's. Of its nodes, those the mode launches are kept
+on rclcpp, in the startup launch too; the others are logged.
 
 A launcher does not depend on the daemon that started it: its socket and a record of its launch
 (`<daemon port>-<network namespace>-<compute unit>.launch.json` beside the socket) are named by the

@@ -1,6 +1,6 @@
 // Launch: the treemap of the mode, coloured and marked by the live states of
-// the system's launched members, their busy logs, restart counts and the
-// levels of their CPU, memory and GPU use, with the caller's controls of each
+// the system's launched members, their busy logs, restart counts, the
+// levels of their CPU, memory and GPU use and their use of agnocast, with the caller's controls of each
 // compute unit and its totals in its section head. The resource feed is
 // wanted while the map is shown. A click on
 // a block selects its node or module as the store's `entity`, shared with
@@ -25,6 +25,7 @@
     // Entities of the loaded mode, composables nested under their container.
     let entities = [];
     let entitiesMode = null;
+    let entitiesMoved = "";
     let hidden = true;
     let stale = true;
     let loadSeq = 0;
@@ -60,15 +61,29 @@
       return states;
     }
 
+    // Note per unit: the load of its host and its members on agnocast.
+    function unitNotes(states) {
+      const counts = new Map();
+      states.forEach(({ unit, agnocast }) => {
+        if (agnocast) counts.set(unit, (counts.get(unit) || 0) + 1);
+      });
+      const units = new Set([...(resources?.units() || []), ...counts.keys()]);
+      return [...units].map((unit) => [
+        unit,
+        [
+          resources && hostLabel(resources.host(unit)),
+          counts.has(unit) && `${counts.get(unit)} on agnocast`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      ]);
+    }
+
     function applyStates() {
       timer = null;
-      module?.setLiveStates(liveStates());
-      module?.setUnitNotes(
-        (resources?.units() || []).map((unit) => [
-          unit,
-          hostLabel(resources.host(unit)),
-        ]),
-      );
+      const states = liveStates();
+      module?.setLiveStates(states);
+      module?.setUnitNotes(unitNotes(states));
     }
 
     function schedule() {
@@ -92,12 +107,19 @@
       module = null;
       const canvas = element("div", "diagram-canvas");
       host.replaceChildren(canvas);
+      const mode = store.get("mode");
+      const { moved, movedKey } = launch.scope(config.systemId, () => mode);
+      const movedNow = movedKey();
       try {
-        const mode = store.get("mode");
-        const loaded = await launch.modeEntities(config.dataBase, mode);
+        const loaded = await launch.modeEntities(
+          config.dataBase,
+          mode,
+          moved(),
+        );
         if (seq !== loadSeq) return;
         entities = loaded;
         entitiesMode = mode;
+        entitiesMoved = movedNow;
         const created = new (SD.diagrams.get("treemap"))(canvas, {
           mode,
           dataBase: config.dataBase,
@@ -130,13 +152,22 @@
       if (seq !== loadSeq) return;
       settled = true;
       onLoad?.();
+      // Sessions that moved nodes while the map loaded.
+      if (movedKey() === movedNow) return;
+      if (hidden) stale = true;
+      else load();
     }
 
     host.addEventListener("dblclick", (event) => {
       if (event.target.closest?.('.tm-block[data-kind="node"]')) onOpen?.();
     });
     SD.on("launch.member", schedule);
-    SD.on("launch.sessions", schedule);
+    SD.on("launch.sessions", () => {
+      const { movedKey } = launch.scope(config.systemId, () => entitiesMode);
+      if (!settled || movedKey() === entitiesMoved) schedule();
+      else if (hidden) stale = true;
+      else load();
+    });
     SD.on("launch.activity", schedule);
     SD.on("launch.resources", schedule);
     store.onChange("entity", () => {

@@ -195,6 +195,7 @@ WORKBENCH_SCRIPTS = (
         "js/diagrams/timing_model.js",
         "js/diagrams/latency_source.js",
         "js/diagrams/link_load.js",
+        "js/diagrams/link_transport.js",
         "js/inspector/info_panel.js",
     )
     + SHELL_SCRIPTS

@@ -648,6 +648,18 @@
   color: var(--text-muted);
 }
 
+.member-agnocast {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.member-agnocast[hidden] {
+  display: none;
+}
+
 .member-rate.busy {
   color: var(--state-warning);
   font-weight: 600;
@@ -1000,6 +1012,12 @@
   flex-shrink: 0;
 }
 
+/* Agnocast mark between the name and the end of its line */
+.flow-line > .agnocast-mark {
+  align-self: center;
+  margin-right: auto;
+}
+
 .flow-line.flow-muted,
 .flow-muted {
   color: var(--text-muted);
@@ -1260,6 +1278,11 @@
 .topic-name-cell > .topic-status {
   min-width: 48px;
   margin-right: 6px;
+  vertical-align: middle;
+}
+
+.topic-name-cell > .agnocast-mark {
+  margin-left: 6px;
   vertical-align: middle;
 }
 

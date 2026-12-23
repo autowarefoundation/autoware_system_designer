@@ -128,6 +128,15 @@ def bool_param(params: dict[str, Any], name: str, default: bool = False) -> bool
     return value
 
 
+def paths_param(params: dict[str, Any], name: str) -> list[str]:
+    value = params.get(name)
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(path, str) and path.startswith("/") for path in value):
+        raise ApiError(INVALID_PARAMS, f"{name} must be a list of node paths")
+    return value
+
+
 def int_param(params: dict[str, Any], name: str, default: int, low: int, high: int) -> int:
     value = params.get(name, default)
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:

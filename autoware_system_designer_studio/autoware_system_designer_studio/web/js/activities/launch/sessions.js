@@ -295,12 +295,17 @@
     SD.emit("launch.activity", activity);
   }
 
+  // A key that changes with a set of composable nodes outside their containers.
+  const movedKey = (moved) => [...moved].sort().join("\n");
+
   // The live records of one mode of a system, over the sessions that launched
   // `mode()` of `systemId`: sessions by compute unit, members by path with
   // { unit, job, record }, a member's output growth in bytes per second over
   // the last window (0 once quiet), and { unit, restarts, respawns } of a
   // member started again within its launch (`restarts`, the `respawns` among
-  // them; null when it never was).
+  // them; null when it never was). `moved` gives the paths of the composable
+  // nodes that run as processes of their own on agnocast, `movedKey` changes
+  // with them, and `agnocast` gives the paths of every member on agnocast.
   function scope(systemId, mode) {
     const within = (session) =>
       session.system === systemId && session.mode === mode();
@@ -312,7 +317,18 @@
       }
       return null;
     };
+    const launchedOn = () =>
+      [...sessions.values()]
+        .filter(within)
+        .map((session) => session.control?.agnocast)
+        .filter(Boolean);
+    const moved = () =>
+      new Set(launchedOn().flatMap((launched) => Object.keys(launched.moved)));
     return {
+      agnocast: () =>
+        new Set(launchedOn().flatMap((launched) => launched.members || [])),
+      moved,
+      movedKey: () => movedKey(moved()),
       sessions: {
         get: (unit) => sessions.get(sessionKey(systemId, mode(), unit)),
         forEach(visit) {
@@ -442,6 +458,7 @@
 
   launch.sessions = sessions;
   launch.scope = scope;
+  launch.movedKey = movedKey;
   launch.launchedSession = launchedSession;
   launch.busyLog = busyLog;
   launch.rateLabel = rateLabel;

@@ -51,9 +51,10 @@
   // Tree entities: each carries key, its selection key shared with Explore, and
   // a node carries member_path, its name as a runtime member; a composable node
   // moves under its container (named by path or ROS name in container_target)
-  // and keeps the container in container_path. A node placed at a module's own
-  // path gets its own leaf under it.
-  function nestComposables(entityList) {
+  // and keeps the container in container_path, unless `moved` holds its path: it
+  // then runs as a process of its own. A node placed at a module's own path gets
+  // its own leaf under it.
+  function nestComposables(entityList, moved = new Set()) {
     const { entityKey, entityPath } = SD.NamespaceTree;
     const containers = new Map();
     entityList.forEach((entity) => {
@@ -67,6 +68,7 @@
       const launcher = entity.launcher || {};
       const container =
         launcher.launch_state === "composable_node" &&
+        !moved.has(entity.path) &&
         containers.get(launcher.container_target);
       if (!container)
         return {
@@ -104,20 +106,44 @@
     };
   }
 
+  // Mark of agnocast; hollow where it stands for a `partial` use of it.
+  function agnocastMark(title, partial = false) {
+    const mark = SD.widgets.element("span", "agnocast-mark", "A");
+    mark.classList.toggle("partial", partial);
+    mark.title = title;
+    return mark;
+  }
+
+  // Note of a member on agnocast, `paths` holding every such member, "" for
+  // any other; a composable node among them runs outside its container.
+  function agnocastNote(entity, paths) {
+    if (!paths.has(entity.member_path)) return "";
+    const { launch_state: state, container_target: container } =
+      entity.launcher || {};
+    return state === "composable_node"
+      ? `on agnocast, a process of its own outside ${container}`
+      : "on agnocast";
+  }
+
   // Entities of a mode of the system at `dataBase`, composables nested under
-  // their container.
-  async function modeEntities(dataBase, mode) {
+  // their container but for those of `moved`.
+  async function modeEntities(dataBase, mode, moved) {
     const data = await SD.NamespaceTree.loadStructure(dataBase, mode);
-    return nestComposables(SD.NamespaceTree.entities(data));
+    return nestComposables(SD.NamespaceTree.entities(data), moved);
   }
 
   // Live states of the members launched in `mode` of a system, keyed by the
   // node path of the mode's entities (nestComposables output): token, label,
-  // `dead` with the reason while the process is down, and the restart counts.
+  // `dead` with the reason while the process is down, the restart counts, and
+  // the `agnocast` note of a member on it.
   // Members of sessions of another system or mode are left out; a node never
   // launched has no entry.
   function memberStates(entities, systemId, mode) {
-    const { members, restartsOf } = launch.scope(systemId, () => mode);
+    const { members, restartsOf, agnocast } = launch.scope(
+      systemId,
+      () => mode,
+    );
+    const onAgnocast = agnocast();
     const states = new Map();
     entities.forEach((entity) => {
       if (entity.entity_type !== "node") return;
@@ -131,6 +157,7 @@
         label: state.label,
         dead,
         restarts: restartsOf(entity.member_path),
+        agnocast: agnocastNote(entity, onAgnocast),
       });
     });
     return states;
@@ -138,6 +165,8 @@
 
   launch.DEAD_STATES = DEAD_STATES;
   launch.modeEntities = modeEntities;
+  launch.agnocastMark = agnocastMark;
+  launch.agnocastNote = agnocastNote;
   launch.memberState = memberState;
   launch.memberStates = memberStates;
   launch.worstToken = worstToken;

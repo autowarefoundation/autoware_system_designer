@@ -106,10 +106,65 @@
   const CANVAS_ID = "__canvas__";
   // Growth of a link's width per decade of its bit rate, in its plain width.
   const LOAD_STEP = 0.8;
+  // Width of the dot of a link on agnocast, in heights of its arrowhead.
+  const AGNOCAST_DOT = 2.5;
   // Shades of the load scale, one per decade.
   const LOAD_SHADES = 7;
 
   const topicName = (port) => port.topic || "";
+
+  // Dot of a link on agnocast, `size` wide; hollow for a "partial" `share`.
+  function agnocastDot(size, share) {
+    const dot = document.createElementNS(SVG_NS, "circle");
+    const line = size * 0.15;
+    dot.setAttribute("cx", size / 2);
+    dot.setAttribute("cy", size / 2);
+    dot.setAttribute("r", (size - line) / 2);
+    dot.setAttribute("stroke-width", line);
+    dot.classList.add("agnocast-dot", share);
+    return dot;
+  }
+
+  function legendHead(text) {
+    const head = document.createElement("div");
+    head.className = "load-legend-head";
+    head.textContent = text;
+    return head;
+  }
+
+  // Transport of a link whose two ends the measurement did not see.
+  const TRANSPORT_UNSEEN = "not seen";
+
+  // Legend rows of the marks of the links on agnocast and of the links whose
+  // ends the measurement did not see; a link without a mark ran on ROS.
+  function agnocastLegendRows() {
+    const size = 10;
+    const legendRow = (mark, label) => {
+      const row = document.createElement("div");
+      row.className = "agnocast-legend";
+      const text = document.createElement("span");
+      text.textContent = label;
+      row.append(mark, text);
+      return row;
+    };
+    const rows = [
+      ["full", "agnocast"],
+      ["partial", "bridged, or agnocast in part"],
+    ].map(([share, label]) => {
+      const mark = document.createElementNS(SVG_NS, "svg");
+      mark.setAttribute("width", size);
+      mark.setAttribute("height", size);
+      mark.appendChild(agnocastDot(size, share));
+      return legendRow(mark, label);
+    });
+    const unseen = document.createElement("span");
+    unseen.className = "transport-unseen-mark";
+    return [
+      legendHead("Link transport"),
+      ...rows,
+      legendRow(unseen, TRANSPORT_UNSEEN),
+    ];
+  }
 
   class NodeDiagramModule extends ElkCanvas {
     // ── Initialization ──────────────────────────────────────────────────────────
@@ -168,6 +223,8 @@
       this.linkLoads = null;
       this.linkPeaks = new Map();
       this.topicLoads = null;
+      // Measured links per topic; null while their transports are not marked.
+      this.linkTransports = null;
       // Scale step of the links the load legend draws its samples for, and
       // the zoom it was drawn at; the legend lies over the canvas, outside
       // the zoom layer.
@@ -1804,6 +1861,64 @@
       return this._applyLinkLoads();
     }
 
+    // Marks the links of which `topics` (topic -> measured links) holds one
+    // on agnocast, with the legend of the marks over the canvas; null takes
+    // the marks off.
+    setLinkTransports(topics) {
+      this.linkTransports = topics || null;
+      this._applyLinkLoads();
+    }
+
+    // Transports measured on a link, between the nodes at its ends; an end at
+    // a module stands for every node of the topic on that side.
+    _linkTransports(edgeData) {
+      if (!this.linkTransports || !edgeData.topic) return [];
+      const nodeAt = (portId) => {
+        const box = this.elementData.get(this.portToNode.get(String(portId)));
+        return box?.entity_type === "node" ? box.path : null;
+      };
+      return SD.linkTransport.between(
+        this.linkTransports,
+        edgeData.topic,
+        nodeAt(edgeData.from_port_id),
+        nodeAt(edgeData.to_port_id),
+      );
+    }
+
+    // Whether a topic link has none of its `transports` measured while the
+    // transports are marked.
+    _transportUnseen(edgeData, transports) {
+      return (
+        !!this.linkTransports &&
+        !!edgeData.topic &&
+        !edgeData.service &&
+        !transports.length
+      );
+    }
+
+    // Markers of the canvas with the dots of the links on agnocast, one per scale step.
+    _buildArrowDefs(arrowColor) {
+      const defs = super._buildArrowDefs(arrowColor);
+      for (let step = 0; step <= (this.maxStep || 0); step += 1) {
+        const size = AGNOCAST_DOT * this.getLayerStyle(step).arrowH;
+        ["full", "partial"].forEach((share) => {
+          const marker = document.createElementNS(SVG_NS, "marker");
+          Object.entries({
+            id: `agnocast-${share}-step-${step}`,
+            markerWidth: size,
+            markerHeight: size,
+            refX: 0,
+            refY: size / 2,
+            orient: "auto",
+            markerUnits: "userSpaceOnUse",
+          }).forEach(([name, value]) => marker.setAttribute(name, value));
+          marker.appendChild(agnocastDot(size, share));
+          defs.appendChild(marker);
+        });
+      }
+      return defs;
+    }
+
     // Bit rate of a link: the output of the node publishing into it, the sum
     // of the outputs on its topic when it leaves a module; null when unknown.
     _linkLoad(edgeData) {
@@ -1839,7 +1954,21 @@
         const step = stepAttr(path);
         steps.set(step, (steps.get(step) || 0) + 1);
         const base = parseFloat(this.getLayerStyle(step).edgeW);
-        const load = this._linkLoad(this.elementData.get(path.id) || {});
+        const edgeData = this.elementData.get(path.id) || {};
+        const load = this._linkLoad(edgeData);
+        const transports = this._linkTransports(edgeData);
+        const share = SD.linkTransport.share(transports);
+        ["full", "partial"].forEach((name) =>
+          path.classList.toggle(`agnocast-${name}`, share === name),
+        );
+        if (share)
+          path.setAttribute(
+            "marker-start",
+            `url(#agnocast-${share}-step-${step})`,
+          );
+        else path.removeAttribute("marker-start");
+        const unseen = this._transportUnseen(edgeData, transports);
+        path.classList.toggle("transport-unseen", unseen);
         path.classList.toggle(
           "load-unknown",
           !!this.linkLoads && load === null,
@@ -1853,10 +1982,16 @@
         );
         path.querySelector("title")?.remove();
         count.drawn += 1;
-        if (load === null) return;
-        count.rated += 1;
+        if (load !== null) count.rated += 1;
+        const text = [
+          load !== null && `${SD.linkLoad.formatBitrate(load) || "0 "}bit/s`,
+          unseen ? `transport ${TRANSPORT_UNSEEN}` : transports.join(", "),
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        if (!text) return;
         const title = document.createElementNS(SVG_NS, "title");
-        title.textContent = `${SD.linkLoad.formatBitrate(load) || "0 "}bit/s`;
+        title.textContent = text;
         path.appendChild(title);
       });
       this.loadLegendStep = [...steps].reduce(
@@ -1868,10 +2003,11 @@
       return count;
     }
 
-    // Legend of the load scales in a corner of the canvas, its sample widths
-    // at the zoom the links are seen at; none while loads are off.
+    // Legend of the load scales, its sample widths at the zoom the links are
+    // seen at, and of the agnocast marks, in a corner of the canvas; none
+    // while neither is drawn.
     _drawLoadLegend() {
-      if (!this.linkLoads) {
+      if (!this.linkLoads && !this.linkTransports) {
         this.loadLegend?.remove();
         this.loadLegend = null;
         return;
@@ -1883,21 +2019,25 @@
         this.loadLegend = document.createElement("div");
         this.loadLegend.className = "load-legend-panel";
       }
+      this.loadLegend.replaceChildren(
+        ...(this.linkLoads ? this._loadLegendRows(zoom) : []),
+        ...(this.linkTransports ? agnocastLegendRows() : []),
+      );
+      if (!this.loadLegend.isConnected)
+        this.container.appendChild(this.loadLegend);
+    }
+
+    _loadLegendRows(zoom) {
       const base = parseFloat(this.getLayerStyle(this.loadLegendStep).edgeW);
-      const head = document.createElement("div");
-      head.className = "load-legend-head";
-      head.textContent = "Link load";
       const unknown = SD.linkLoad.legendOf([[0, base * zoom]]);
       unknown.querySelector(".load-legend-line").style.stroke =
         SD.linkLoad.shadeColor(null);
       unknown.querySelector(".load-legend-text").textContent = "not measured";
-      this.loadLegend.replaceChildren(
-        head,
+      return [
+        legendHead("Link load"),
         SD.linkLoad.legend(base, base * LOAD_STEP, zoom),
         unknown,
-      );
-      if (!this.loadLegend.isConnected)
-        this.container.appendChild(this.loadLegend);
+      ];
     }
 
     renderNode(node, parentGroup, depth = 0, originX = 0, originY = 0) {
@@ -2466,14 +2606,19 @@
         const { load, peak } = this._linkRate(edgeData);
         const bits = (rate) =>
           `${SD.linkLoad.formatBitrate(rate) || "0 "}bit/s`;
+        const transports = this._linkTransports(edgeData);
         this.updateInfoPanel(
-          load === null
-            ? edgeData
-            : {
-                ...edgeData,
-                measured_load: bits(load),
-                ...(peak === null ? {} : { measured_peak: bits(peak) }),
-              },
+          {
+            ...edgeData,
+            ...(load === null ? {} : { measured_load: bits(load) }),
+            ...(load === null || peak === null
+              ? {}
+              : { measured_peak: bits(peak) }),
+            ...(transports.length ? { transport: transports.join(", ") } : {}),
+            ...(this._transportUnseen(edgeData, transports)
+              ? { transport: TRANSPORT_UNSEEN }
+              : {}),
+          },
           "Link",
         );
         this.highlightConnected(edge.id);
@@ -2519,7 +2664,7 @@
     onTransform() {
       if (this.activeGlobalTopics.length || this.activeObservations.length)
         this._drawOverlay();
-      if (this.linkLoads) this._drawLoadLegend();
+      if (this.linkLoads || this.linkTransports) this._drawLoadLegend();
     }
 
     updateTheme() {

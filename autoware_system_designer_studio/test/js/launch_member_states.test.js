@@ -163,3 +163,28 @@ test("restart counts are read from the daemon's member record", () => {
 test("a mode without entities has no member state", () => {
   assert.equal(launch.memberStates([], "pkg:Sys", "default").size, 0);
 });
+
+test("a member on agnocast carries a note, a moved composable names its container", () => {
+  handlers["daemon.launch"]({
+    compute_unit: "main_ecu",
+    system: "pkg:Sys",
+    mode: "default",
+    job: "job-2",
+    state: "running",
+    connected: true,
+    control: {
+      agnocast: {
+        members: ["/a/alpha", "/a/comp"],
+        moved: { "/a/comp": "/a/container" },
+      },
+    },
+  });
+  ["/a/alpha", "/a/comp", "/a/container"].forEach((path) =>
+    member("main_ecu", path, "running"),
+  );
+  assert.deepEqual([...live.agnocast()], ["/a/alpha", "/a/comp"]);
+  const states = launch.memberStates(ENTITIES, "pkg:Sys", "default");
+  assert.equal(states.get("/a/alpha").agnocast, "on agnocast");
+  assert.match(states.get("/a/comp").agnocast, /outside \/a\/container$/);
+  assert.equal(states.get("/a/container").agnocast, "");
+});

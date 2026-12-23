@@ -98,6 +98,11 @@
             "one to three bars from 25 % / 50 % / 1 core of CPU and " +
             "2 % / 5 % / 10 % of the device's memory",
         ],
+        [
+          SD.activities.launch.agnocastMark(""),
+          "agnocast",
+          "process on agnocast, the shared-memory transport",
+        ],
       ].forEach(([glyph, label, meaning]) => {
         const item = element("span", "state-legend-item");
         item.title = meaning;

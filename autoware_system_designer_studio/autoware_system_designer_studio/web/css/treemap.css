@@ -188,6 +188,16 @@
   font-weight: 600;
 }
 
+/* Agnocast mark: its letter on a badge */
+.tm-agnocast {
+  fill: var(--agnocast);
+}
+
+.treemap .tm-agnocast-letter {
+  fill: var(--agnocast-text);
+  font-weight: 700;
+}
+
 /* Resource marks: a letter and three bars, the filled ones up to the level */
 .treemap .tm-resource-letter {
   fill: var(--text-primary);

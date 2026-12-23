@@ -146,8 +146,9 @@ def _process_record(analysis: Analysis, node: NodeObs) -> dict[str, Any]:
 
 def _link_records(graph: NodeGraph, analysis: Analysis) -> list[dict[str, Any]]:
     """Links with their communication time and stamp age; a link without a valid communication time
-    carries its stamp age alone."""
+    carries its stamp age alone, a design link without a message its transport alone."""
     records: list[dict[str, Any]] = []
+    timed: set[tuple[str, Optional[str], str]] = set()
     keys = set(analysis.links) | set(analysis.link_ages)
     for topic, publisher, subscriber in sorted(keys, key=lambda key: (key[0], key[1] or "", key[2])):
         summary = summarize(analysis.links.get((topic, publisher, subscriber), []))
@@ -158,17 +159,44 @@ def _link_records(graph: NodeGraph, analysis: Analysis) -> list[dict[str, Any]]:
         if publisher is not None:
             record["publisher"] = _path_of(analysis, publisher)
         record["subscriber"] = _path_of(analysis, subscriber)
+        transport = analysis.link_transport(topic, publisher, subscriber)
+        if transport is not None:
+            record["transport"] = transport
         if summary is not None:
             record.update(summary.as_dict())
         if age_summary is not None:
             record["stamp_age"] = age_summary.as_dict()
         records.append(record)
+        timed.add((topic, publisher, subscriber))
+    for (topic, subscriber), count in sorted(analysis.untimed_takes.items()):
+        records.append({"topic": topic, "subscriber": _path_of(analysis, subscriber), "untimed_takes": count})
     for link in graph.links:
         if link.intra_process:
             records.append(
                 {"topic": link.topic, "publisher": link.publisher, "subscriber": link.subscriber, "intra_process": True}
             )
+            continue
+        transport = analysis.link_transport(link.topic, link.publisher, link.subscriber)
+        if transport is not None and (link.topic, link.publisher, link.subscriber) not in timed:
+            records.append(
+                {
+                    "topic": link.topic,
+                    "publisher": _path_of(analysis, link.publisher),
+                    "subscriber": _path_of(analysis, link.subscriber),
+                    "transport": transport,
+                }
+            )
     return records
+
+
+def _links_by_transport(graph: NodeGraph, analysis: Analysis) -> dict[str, int]:
+    """Design links per transport, those whose two ends were seen; ``intra_process`` for the ones without."""
+    counts = Counter(
+        "intra_process" if link.intra_process else analysis.link_transport(link.topic, link.publisher, link.subscriber)
+        for link in graph.links
+    )
+    counts.pop(None, None)
+    return dict(sorted(counts.items()))
 
 
 def _path_of(analysis: Analysis, key: str) -> str:
@@ -231,6 +259,7 @@ def build_latency_file(
             "nodes_not_initialized": node_states[STATE_NOT_INITIALIZED],
             "nodes_not_in_design": len(unmatched),
             "outputs_by_status": dict(sorted(output_status.items())),
+            "links_by_transport": _links_by_transport(graph, analysis),
         },
         "nodes": nodes,
         "links": _link_records(graph, analysis),

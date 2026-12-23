@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import os
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Mapping, Optional
@@ -111,6 +112,12 @@ def _global_param_files(nodes: list[dict[str, Any]]) -> list[str]:
     return files
 
 
+def _member_environment(launcher: Mapping[str, Any]) -> Optional[dict[str, str]]:
+    """Environment of a member whose launcher sets variables of its own; None inherits the runtime's."""
+    own = launcher.get("environment")
+    return {**os.environ, **own} if own else None
+
+
 # ---- Top-level orchestration --------------------------------------------
 
 
@@ -163,7 +170,7 @@ def populate_builder(
             member = unique_node_name(n)
             # Inline parameters are written as files beside the member's logs.
             files = write_parameter_files(parameter_layers(n, global_files), member_dir(member))
-            spec = NodeSpec(name=member, cmd=node_cmdline(n, files))
+            spec = NodeSpec(name=member, cmd=node_cmdline(n, files), env=_member_environment(n["launcher"]))
             builder.add_node(spec)
 
         elif state == "node_container":
@@ -171,7 +178,7 @@ def populate_builder(
                 continue
             member = unique_node_name(n)
             member_dir(member)
-            spec = NodeSpec(name=member, cmd=container_cmdline(n))
+            spec = NodeSpec(name=member, cmd=container_cmdline(n), env=_member_environment(n["launcher"]))
             entry = builder.add_node(spec)
             target_fqn = node_fqn(name, n.get("namespace"))
             container_entries[target_fqn] = entry
@@ -187,7 +194,7 @@ def populate_builder(
             cmd = include_cmdline(n, global_files=extra_files)
             member = unique_node_name(n)
             member_dir(member)
-            spec = NodeSpec(name=member, cmd=cmd)
+            spec = NodeSpec(name=member, cmd=cmd, env=_member_environment(n["launcher"]))
             builder.add_node(spec)
 
         # composable_node: handled below by the container hook

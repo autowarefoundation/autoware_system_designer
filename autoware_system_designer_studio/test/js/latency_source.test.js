@@ -809,6 +809,32 @@ test("rateOf answers the rate the run observed: port, timer, or fed output", () 
   assert.equal(measurement.rateOf(g, null), null);
 });
 
+test("a link that only counts its takes is read and measures no hop", () => {
+  const data = withResponse();
+  data.links = [
+    {
+      topic: "/sensing/cloud",
+      subscriber: "/perception/b",
+      untimed_takes: 10,
+    },
+  ];
+  assert.equal(L.fromJson(data).links.size, 0);
+});
+
+test("a link that carries its transport alone is read and measures no hop", () => {
+  const data = withResponse();
+  const link = {
+    topic: "/sensing/cloud",
+    publisher: "/sensing/a",
+    subscriber: "/perception/b",
+    transport: "agnocast",
+  };
+  data.links = [link];
+  const measurement = L.fromJson(data);
+  assert.equal(measurement.links.size, 0);
+  assert.deepEqual(measurement.transports, [link]);
+});
+
 // Stamp ages: take age 30 ms into /perception/b, response mean 12 ms.
 const withAges = (outMean) => {
   const data = withResponse();

@@ -151,11 +151,12 @@ def _stamp_chains(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Every part's stamp chains and, across units, the chains joined at the takes they start from."""
     pool = [(_unit(part), chain) for part in parts for chain in part.get("stamp_chains") or []]
     publishers = _publishers(parts)
+    # Links from a publisher the taking unit did not trace: the only ones a chain crosses units by.
     links = {
         (link.get("topic"), link.get("subscriber")): link
         for part in parts
         for link in part.get("links") or []
-        if link.get("count") and link.get("mean_ms") is not None
+        if not link.get("publisher") and link.get("count") and link.get("mean_ms") is not None
     }
     keys = {(chain.get("from"), chain.get("to")) for _, chain in pool}
     for _ in range(max(len(parts) - 1, 0)):

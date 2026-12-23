@@ -13,6 +13,7 @@ find_package(rosidl_typesupport_introspection_cpp REQUIRED)
 add_library(${PROJECT_NAME} SHARED
   src/tracer.c
   src/writer.c
+  src/key_map.c
   src/replay_link.c
   src/replay_table.c
   src/replay_clock.c
@@ -46,6 +47,14 @@ if(BUILD_TESTING)
   target_compile_definitions(test_writer PRIVATE _GNU_SOURCE)
   target_link_libraries(test_writer pthread)
   add_test(NAME test_writer COMMAND test_writer)
+
+  # The hooks in front of a library with agnocast's tracepoint functions.
+  add_library(fake_agnocast SHARED test/fake_agnocast.c)
+  add_executable(test_agnocast_hooks test/test_agnocast_hooks.c)
+  target_include_directories(test_agnocast_hooks PRIVATE include)
+  target_compile_definitions(test_agnocast_hooks PRIVATE _GNU_SOURCE)
+  target_link_libraries(test_agnocast_hooks ${PROJECT_NAME} fake_agnocast pthread)
+  add_test(NAME test_agnocast_hooks COMMAND test_agnocast_hooks)
 
   find_package(rmw_implementation REQUIRED)
   find_package(rosidl_typesupport_cpp REQUIRED)

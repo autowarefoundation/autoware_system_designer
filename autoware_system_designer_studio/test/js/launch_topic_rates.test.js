@@ -173,6 +173,16 @@ test("rows compare the observed rate with the declared one", () => {
   assert.equal(rows.get("/perception/objects").silentS, 4);
   // Intra-process publishes never reach rcl, so a zero rate is not a silence.
   assert.equal(rows.get("/perception/filtered").status, "intra");
+  const { publishers } = rows.get("/perception/filtered");
+  const moved = new Set(publishers.map((p) => p.node));
+  const outside = launch.topicRows(
+    launch.designTopics(ENTITIES, moved),
+    observed,
+  );
+  assert.equal(
+    outside.find((r) => r.topic === "/perception/filtered").status,
+    "silent",
+  );
   // Declared thresholds: 3 Hz is above the error rate, below the warn rate.
   assert.equal(rows.get("/control/cmd").status, "slow");
   assert.equal(rows.get("/map/vector_map").status, "once");
@@ -431,6 +441,7 @@ test("a topic's ends are its declared and seen nodes", () => {
       seen: true,
       hz: 0,
       ms: null,
+      transport: null,
     },
   ]);
   assert.deepEqual(
@@ -593,4 +604,52 @@ test("a record's span covers the times asked, null outside them", () => {
   assert.equal(launch.recordSpan(times, 0, 5), null);
   assert.equal(launch.recordSpan(times, 25, 30), null);
   assert.equal(launch.recordSpan([5], 0, 30), null);
+});
+
+test("a topic is on agnocast, or bridged when an endpoint seen is not", () => {
+  const seen = (...subscribers) =>
+    launch.topicRows(
+      new Map(),
+      launch.observedTopics(
+        new Map([
+          [
+            "main_ecu",
+            {
+              nodes: [
+                {
+                  node: "/p",
+                  inputs: [],
+                  outputs: [{ topic: "/x", hz: 1, transport: "agnocast" }],
+                },
+                ...subscribers.map((transport, index) => ({
+                  node: `/s${index}`,
+                  outputs: [],
+                  inputs: [{ topic: "/x", hz: 1, transport }],
+                })),
+              ],
+            },
+          ],
+        ]),
+      ),
+      { undeclared: true },
+    )[0];
+  assert.equal(seen().transport, "agnocast");
+  assert.equal(seen("agnocast").transport, "agnocast");
+  const bridged = seen("agnocast", undefined);
+  assert.equal(bridged.transport, "bridged");
+  const { sources, consumers } = launch.topicEnds(bridged);
+  assert.deepEqual(
+    [...sources, ...consumers].map((end) => end.transport),
+    ["agnocast", "agnocast", null],
+  );
+  assert.deepEqual(
+    launch
+      .nodeRows([], [bridged], { undeclared: true })
+      .map((row) => [row.node, row.agnocast]),
+    [
+      ["/s0", true],
+      ["/s1", false],
+      ["/p", true],
+    ],
+  );
 });

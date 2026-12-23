@@ -23,7 +23,7 @@ A sample also holds, per ``in`` or ``out`` key whose tracer measured them, four 
 measured message bytes and the publishes they were measured on (``out`` only), and the sum and
 count of the stamp ages of its messages, the time of the take or publish minus the message's
 stamp. Their rates give the mean message size and bandwidth of a topic and the mean age of its
-data.
+data. ``agnocast`` names the ``in`` and ``out`` keys whose endpoints are on agnocast.
 
 ``<log-dir>/rates.jsonl`` records the samples of a run, one JSON object per line: a header
 ``{"schema", "interval_s"}``, then per sample ``{"t", "processes", "untracked", "keys"?, "c"}`` where
@@ -31,7 +31,7 @@ data.
 ``[id, count, lat_sum_ns, lat_count, last_ns]`` of the keys whose counters changed; the others keep
 their values, except those listed by id in ``d``, which the sample no longer holds; ``x`` lists
 ``[id, bytes, measured, age_sum_ns, age_count]`` of the keys whose more totals changed (records
-without ages list the first two only). The module imports no ROS package.
+without ages list the first two only); ``a`` lists the ids of the keys new on agnocast. The module imports no ROS package.
 """
 
 from __future__ import annotations
@@ -66,6 +66,7 @@ class Sample:
     processes: int = 0
     untracked: int = 0
     extras: dict[Key, Extras] = field(default_factory=dict)
+    agnocast: set[Key] = field(default_factory=set)
 
 
 def rates_between(before: Sample, after: Sample) -> dict[str, Any]:
@@ -75,7 +76,8 @@ def rates_between(before: Sample, after: Sample) -> dict[str, Any]:
     counts from zero; a key without a message in the span carries ``silent_s``, the time since its
     last one. An output with measured sizes carries ``size_b``, the mean size over the publishes
     measured in the span (over the whole run when none was), and ``bps``, its rate times that
-    size. An input or output with stamp ages in the span carries ``age_ms``, their mean.
+    size. An input or output with stamp ages in the span carries ``age_ms``, their mean, and one on
+    agnocast ``transport``.
     """
     interval_ns = max(after.t_ns - before.t_ns, 1)
     nodes: dict[str, dict[str, Any]] = {}
@@ -88,6 +90,8 @@ def rates_between(before: Sample, after: Sample) -> dict[str, Any]:
         )
         moved = max(count - earlier[0], 0)
         lat_sum_d, lat_count_d = lat_sum - earlier[1], lat_count - earlier[2]
+        if key in after.agnocast:
+            record["transport"] = "agnocast"
         record["hz"] = round(moved * NS_PER_S / interval_ns, 3)
         if kind != "timer" and lat_count_d > 0:
             name = "comm_ms" if kind == "in" else "callback_ms"
@@ -142,6 +146,7 @@ class RatesWriter:
         self._ids: dict[Key, int] = {}
         self._last: dict[Key, Counters] = {}
         self._last_extras: dict[Key, Extras] = {}
+        self._agnocast: set[Key] = set()
         self._max_bytes = max_bytes
         self._written = 0
         self._full = False
@@ -166,16 +171,21 @@ class RatesWriter:
         for key in gone:
             del self._last[key]
             self._last_extras.pop(key, None)
+            self._agnocast.discard(key)
         extras = []
         for key, values in sample.extras.items():
             if key in self._ids and self._last_extras.get(key) != values:
                 self._last_extras[key] = values
                 extras.append([self._ids[key], *values])
+        agnocast = {key for key in sample.agnocast if key in self._last} - self._agnocast
+        self._agnocast |= agnocast
         if new:
             line["keys"] = new
         line["c"] = changed
         if extras:
             line["x"] = extras
+        if agnocast:
+            line["a"] = sorted(self._ids[key] for key in agnocast)
         if gone:
             line["d"] = [self._ids[key] for key in gone]
         self._line(line)
@@ -244,6 +254,7 @@ class RatesRecord:
         out: dict[int, Sample] = {}
         totals: dict[Key, Counters] = {}
         extras: dict[Key, Extras] = {}
+        agnocast: set[Key] = set()
         for index, line in enumerate(self._lines):
             if index > wanted[-1]:
                 break
@@ -255,12 +266,19 @@ class RatesRecord:
                 key = self._keys.get(key_id)
                 if key is not None:
                     extras[key] = extras_of(values)
+            agnocast.update(self._keys[key_id] for key_id in line.get("a", []) if key_id in self._keys)
             for key_id in line.get("d", []):
                 totals.pop(self._keys.get(key_id), None)
                 extras.pop(self._keys.get(key_id), None)
+                agnocast.discard(self._keys.get(key_id))
             if index in wanted:
                 out[index] = Sample(
-                    line["t"], dict(totals), line.get("processes", 0), line.get("untracked", 0), dict(extras)
+                    line["t"],
+                    dict(totals),
+                    line.get("processes", 0),
+                    line.get("untracked", 0),
+                    dict(extras),
+                    set(agnocast),
                 )
         return [out[index] for index in indices]
 
@@ -337,6 +355,8 @@ def format_rates(snapshot: dict[str, Any], pattern: Optional[str] = None) -> lis
                     extra += f"  {row['size_b']:.0f} B  {row['bps'] / 1000:.1f} kB/s"
                 if "silent_s" in row:
                     extra += f"  silent {row['silent_s']:g} s"
+                if "transport" in row:
+                    extra += f"  {row['transport']}"
                 lines.append(f"  {arrow} {row['topic']:<60} {_hz(row['hz'])}{extra}")
         for row in node["timers"]:
             lines.append(f"  timer {row['period_ms']:g} ms{'':<47} {_hz(row['hz'])}")

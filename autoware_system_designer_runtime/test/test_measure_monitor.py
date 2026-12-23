@@ -53,10 +53,11 @@ class _Proc:
         self.stats.write_bytes(b"\0" * (64 + capacity * 64))
         self._flush()
 
-    def endpoint(self, kind: str, handle: int, fqn: str, topic: str) -> int:
+    def endpoint(self, kind: str, handle: int, fqn: str, topic: str, transport: str = "") -> int:
         slot = self._claim(SLOT_PUB if kind == "pub" else SLOT_SUB, handle)
+        base = f"\t0\t0\t0\t0\t{transport}" if transport else ""
         with open(self.names, "a") as f:
-            f.write(f"1\t{kind}\t{handle:x}\t{fqn}\t{topic}\t\t{slot}\n")
+            f.write(f"1\t{kind}\t{handle:x}\t{fqn}\t{topic}\t\t{slot}{base}\n")
         return slot
 
     def timer(self, handle: int, period_ns: int) -> int:
@@ -426,3 +427,42 @@ def test_tracer_switches_are_on_while_fixed_or_wanted(tmp_path):
     assert [state["sizes"] for state in heard] == [True, True, False]
     fixed = TracerSwitches(control, {"sizes": True})
     assert fixed.want("a", {"sizes": False}) is False and fixed.state() == {"sizes": True, "ages": False}
+
+
+def test_the_endpoints_of_the_agnocast_bridge_do_not_count(tmp_path):
+    proc = _Proc(tmp_path, 100)
+    proc.endpoint("pub", 0xA, "/talker", "/x")
+    proc.endpoint("pub", 0xB, "/agnocast_bridge_node_1_2", "/x")
+    assert set(_monitor(tmp_path).read().totals) == {("/talker", "out", "/x")}
+
+
+def test_a_row_on_agnocast_says_so_live_and_in_the_record(tmp_path):
+    proc = _Proc(tmp_path / "trace", 100)
+    pub = proc.endpoint("pub", 0xA, "/talker", "/x", "agnocast")
+    proc.endpoint("sub", 0xB, "/talker", "/y")
+    monitor = _monitor(tmp_path / "trace")
+    writer = RatesWriter(tmp_path / RATES_FILE, interval_s=10)
+    readings = []
+    for count in (0, 10, 20):
+        proc.set(pub, count=count, last_ns=count)
+        readings.append(monitor.read())
+        writer.write(readings[-1])
+    writer.close()
+    live = monitor.rates(readings[0], readings[2])
+    talker = _node(live, "/talker")
+    assert talker["outputs"][0]["transport"] == "agnocast" and "transport" not in talker["inputs"][0]
+    assert any(line.endswith("agnocast") for line in format_rates(live))
+    assert sum('"a":' in line for line in (tmp_path / RATES_FILE).read_text().splitlines()) == 1
+    assert RatesRecord.load(tmp_path / RATES_FILE).rates(start=1, sample=2)["nodes"][0]["outputs"][0]["transport"] == (
+        "agnocast"
+    )
+
+
+def test_a_dropped_key_leaves_its_transport_and_returns_with_it(tmp_path):
+    writer = RatesWriter(tmp_path / RATES_FILE, interval_s=10)
+    key, other = ("/a", "out", "/x"), ("/b", "out", "/y")
+    for t, keys in enumerate(({key, other}, {other}, {key, other})):
+        writer.write(Sample(t * S, {k: (1, 0, 0, 1) for k in keys}, agnocast={key}))
+    writer.close()
+    samples = RatesRecord.load(tmp_path / RATES_FILE).samples(0, 1, 2)
+    assert [sample.agnocast for sample in samples] == [{key}, set(), {key}]

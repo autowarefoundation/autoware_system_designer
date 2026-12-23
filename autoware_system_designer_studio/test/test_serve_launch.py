@@ -725,6 +725,17 @@ def test_a_launch_cannot_raise_the_debug_level_of_the_mode(launching):
     assert "off, local" in body["error"]["message"]
 
 
+def test_a_launch_asks_for_agnocast_and_its_pins(launching):
+    options = {"agnocast": True, "rclcpp_nodes": ["/demo/talker"]}
+    status, body = _start(launching, mode="Runtime", args={"behaviour": "nosocket"}, **options)
+    assert status == 200, body
+
+    _, job = launching.rpc({"method": "jobs.get", "params": {"job": body["result"]["job"]}})
+    argv = job["result"]["job"]["argv"]
+    assert "--agnocast" in argv and argv[argv.index("--rclcpp-node") + 1] == "/demo/talker"
+    launching.rpc({"method": "launch.shutdown", "params": {"compute_unit": "main_ecu"}})
+
+
 def test_shutdown_of_a_launch_without_a_channel_cancels_its_job(launching):
     status, body = _start(launching, args={"behaviour": "nosocket"})
     assert status == 200, body
@@ -752,6 +763,8 @@ def test_shutdown_of_a_launch_without_a_channel_cancels_its_job(launching):
         ({"args": "x=1"}, api.INVALID_PARAMS),
         ({"launch": "a/b"}, api.INVALID_PARAMS),
         ({"debug_level": "verbose"}, api.INVALID_PARAMS),
+        ({"agnocast": "on"}, api.INVALID_PARAMS),
+        ({"rclcpp_nodes": "/demo/talker"}, api.INVALID_PARAMS),
         ({"system": "x:y"}, api.NOT_FOUND),
     ],
 )
@@ -890,6 +903,7 @@ def archived(tmp_path):
             "compute_unit": "main_ecu",
             "deploy": "site_a",
             "started": 1.0,
+            "agnocast": {"members": ["/demo/talker"], "moved": {"/demo/talker": "/demo/container"}},
             "members": ["/demo/talker", "/demo/listener"],
         },
     )
@@ -947,6 +961,8 @@ def test_a_past_run_lists_its_members_and_tails_them(archived):
     assert body["result"]["run"] == "20260101_000000" and body["result"]["mode"] == "Runtime"
     # A listed member without a directory never spawned and is left out.
     assert body["result"]["members"] == [{"path": "/demo/talker", "slug": "demo_talker"}]
+    assert body["result"]["moved"] == ["/demo/talker"] and body["result"]["agnocast"] == ["/demo/talker"]
+    assert archived.rpc({"method": "launch.run", "params": {"run": "20260102_000000"}})[1]["result"]["moved"] == []
     status, body = archived.rpc(
         {"method": "launch.run_tail", "params": {"run": "20260101_000000", "member": "demo_talker"}}
     )
@@ -984,6 +1000,7 @@ def test_a_past_run_reads_back_its_topic_rates(archived, tmp_path):
     assert result["times"] == [0, 10_000_000_000, 20_000_000_000] and result["interval_s"] == 20.0
     assert (result["start"], result["sample"]) == (0, 2) and result["density"] == [0.0, 1.0, 4.0]
     assert result["mode"] == "Runtime" and result["compute_unit"] == "main_ecu"
+    assert result["moved"] == ["/demo/talker"]
     assert result["nodes"][0]["outputs"] == [{"topic": "/chatter", "hz": 2.5}]
     status, body = archived.rpc(
         {"method": "launch.run_rates", "params": {"run": "20260101_000000", "sample": 1, "span_s": 10}}

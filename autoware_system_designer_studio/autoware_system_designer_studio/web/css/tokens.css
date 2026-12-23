@@ -31,6 +31,9 @@
   --state-warning: #b7791f;
   --state-failed: #dc3545;
   --state-idle: #6c757d;
+  /* Agnocast: its mark on members, endpoints and links */
+  --agnocast: #0b7285;
+  --agnocast-text: #ffffff;
   /* Interface direction: inputs green, outputs orange, as on the node diagram */
   --flow-in: #28a745;
   --flow-in-bg: rgba(40, 167, 69, 0.12);
@@ -89,6 +92,8 @@
   --state-warning: #e0a84f;
   --state-failed: #f06572;
   --state-idle: #8d959c;
+  --agnocast: #3bc9db;
+  --agnocast-text: #12262b;
   --flow-in: #3fb950;
   --flow-in-bg: rgba(63, 185, 80, 0.16);
   --flow-in-strong-bg: rgba(63, 185, 80, 0.4);

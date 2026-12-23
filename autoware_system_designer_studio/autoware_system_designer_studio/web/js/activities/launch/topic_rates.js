@@ -129,6 +129,15 @@
     return chip;
   }
 
+  // Mark of a topic with endpoints on agnocast, hollow for one bridged to ROS.
+  function transportMark(transport) {
+    const bridged = transport === "bridged";
+    return launch.agnocastMark(
+      bridged ? "agnocast, bridged to ROS" : "agnocast",
+      bridged,
+    );
+  }
+
   // View box of the density strip.
   const DENSITY_WIDTH = 1000;
   const DENSITY_HEIGHT = 100;
@@ -179,6 +188,8 @@
     let entities = [];
     let design = new Map();
     let entitiesMode = null;
+    // Mode and moved composable nodes of the loaded or loading design.
+    let designKey = null;
     // Unit -> { job, data }: the latest snapshot of the unit's launch of the shown mode.
     const snapshots = new Map();
     // The past launch shown instead of the live sessions, or null:
@@ -502,6 +513,7 @@
             start: null,
             sample: null,
             result: null,
+            moved: new Set(),
             shown: new Map(),
             units: new Set(),
             error: "",
@@ -514,7 +526,10 @@
       densityArea.setAttribute("d", "");
       syncFollows();
       if (run) loadRun();
-      else render();
+      else {
+        if (shown) loadDesign();
+        render();
+      }
     }
 
     // Rates of the launch's runs over the span: the whole runs at first, whose records lay out the
@@ -560,6 +575,8 @@
                 density: rates.density || [],
               }),
             );
+            run.moved = new Set(read.flatMap(({ rates }) => rates.moved || []));
+            loadDesign();
             const timeline = launchTimeline([...records.values()]);
             run.result = {
               ...timeline,
@@ -597,12 +614,33 @@
         });
     }
 
+    // Composable nodes outside their containers in the shown run, or in the
+    // mode's live sessions.
+    function shownMoved() {
+      if (run) return run.moved;
+      return launch.scope(config.systemId, () => store.get("mode")).moved();
+    }
+
+    // Loads the design of the mode as the shown run or the live sessions
+    // launched it, unless it is loaded or loading.
     async function loadDesign() {
       const mode = store.get("mode");
-      if (entitiesMode === mode) return;
-      entities = await launch.modeEntities(config.dataBase, mode);
-      design = designTopics(entities);
-      foldDepths.clear();
+      const moved = shownMoved();
+      const key = `${mode}\n${launch.movedKey(moved)}`;
+      if (key === designKey) return;
+      designKey = key;
+      let loaded;
+      try {
+        loaded = await launch.modeEntities(config.dataBase, mode, moved);
+      } catch (error) {
+        if (key === designKey) designKey = null;
+        console.error("topic rates:", error);
+        return;
+      }
+      if (key !== designKey) return;
+      entities = loaded;
+      design = designTopics(entities, moved);
+      if (entitiesMode !== mode) foldDepths.clear();
       entitiesMode = mode;
       followEntity(store.get("entity"));
       openSelection();
@@ -810,12 +848,12 @@
       const lines = [];
       row.publishers.forEach((p) =>
         lines.push(
-          `pub ${p.node} [${p.unit}] ${hzLabel(p.hz)} Hz${p.callback_ms !== undefined ? ` · callback ${msLabel(p.callback_ms)}` : ""}${p.age_ms !== undefined ? ` · age ${msLabel(p.age_ms)}` : ""}`,
+          `pub ${p.node} [${p.unit}] ${hzLabel(p.hz)} Hz${p.callback_ms !== undefined ? ` · callback ${msLabel(p.callback_ms)}` : ""}${p.age_ms !== undefined ? ` · age ${msLabel(p.age_ms)}` : ""}${p.transport ? ` · ${p.transport}` : ""}`,
         ),
       );
       row.subscribers.forEach((s) =>
         lines.push(
-          `sub ${s.node} [${s.unit}] ${hzLabel(s.hz)} Hz${s.comm_ms !== undefined ? ` · comm ${msLabel(s.comm_ms)}` : ""}${s.age_ms !== undefined ? ` · age ${msLabel(s.age_ms)}` : ""}`,
+          `sub ${s.node} [${s.unit}] ${hzLabel(s.hz)} Hz${s.comm_ms !== undefined ? ` · comm ${msLabel(s.comm_ms)}` : ""}${s.age_ms !== undefined ? ` · age ${msLabel(s.age_ms)}` : ""}${s.transport ? ` · ${s.transport}` : ""}`,
         ),
       );
       const missing = row.designSubscribers.filter(
@@ -846,14 +884,15 @@
     }
 
     // Cell under the status and name heads: the row's status chip, or its
-    // blank slot, before the name.
-    function nameCell(status, name) {
+    // blank slot, before the name, the mark of its `transport` after it.
+    function nameCell(status, name, transport) {
       const cell = element("td", "topic-name-cell");
       cell.colSpan = 2;
       cell.append(
         status ? statusChip(status) : element("span", "topic-status"),
         name,
       );
+      if (transport) cell.append(transportMark(transport));
       return cell;
     }
 
@@ -873,7 +912,7 @@
         name.title = `${row.node}\nnode container`;
       }
       tr.append(
-        nameCell(row.status, name),
+        nameCell(row.status, name, row.agnocast && "agnocast"),
         element("td", "topic-num", faceCount(row.inputs)),
         element("td", "topic-num", faceCount(row.outputs)),
         element("td", "topic-node", row.unit),
@@ -920,7 +959,7 @@
       );
       pubCell.title = endpointsTitle(row);
       tr.append(
-        nameCell(row.status, topicCell),
+        nameCell(row.status, topicCell, row.transport),
         rate,
         declaredCell(row),
         element("td", "topic-num", msLabel(row.callbackMs)),
@@ -1313,6 +1352,7 @@
     });
     SD.on("launch.sessions", () => {
       if (!shown) return;
+      if (!run) loadDesign();
       syncFollows();
       runs.load();
     });
@@ -1356,13 +1396,14 @@
       nodeEntity = "";
       if (run) setRun("");
       entitiesMode = null;
+      designKey = null;
       followed.forEach((unit) =>
         monitorRpc(unit, "monitor.unfollow").catch(() => {}),
       );
       followed.clear();
       syncOptions();
       if (shown) {
-        loadDesign().catch((error) => console.error("topic rates:", error));
+        loadDesign();
         syncFollows();
         runs.load();
       }
@@ -1375,7 +1416,7 @@
         shown = true;
         opening = true;
         openSelection();
-        loadDesign().catch((error) => console.error("topic rates:", error));
+        loadDesign();
         syncFollows();
         runs.load();
         render();
@@ -1394,5 +1435,6 @@
     ms: msLabel,
     node: shortNode,
     statusChip,
+    transportMark,
   };
 })();
