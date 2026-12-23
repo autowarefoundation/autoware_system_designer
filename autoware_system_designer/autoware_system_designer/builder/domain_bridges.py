@@ -413,7 +413,7 @@ def bridged_qos(declared: List[Optional[Dict[str, Any]]]) -> Optional[Dict[str, 
 
 
 def _check_declared_depth(port: Any) -> None:
-    """The depth a publisher of a bridged topic declares is a positive integer, the only depth a bridge process reads."""
+    """The depth a publisher of a bridged topic declares is a positive integer, the only one a bridge process reads."""
     depth = (port.qos or {}).get("depth")
     if depth is not None and (type(depth) is not int or depth < 1):
         raise ValidationError(
