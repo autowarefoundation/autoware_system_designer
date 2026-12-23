@@ -438,11 +438,11 @@
       module = null;
       const canvas = element("div", "diagram-canvas");
       host.replaceChildren(canvas);
+      const mode = store.get("mode");
+      const scope = launch.scope(config.systemId, () => mode);
+      const movedNow = scope.moved();
+      const movedKeyNow = scope.movedKey();
       try {
-        const mode = store.get("mode");
-        const scope = launch.scope(config.systemId, () => mode);
-        const movedNow = scope.moved();
-        const movedKeyNow = scope.movedKey();
         const loaded = await launch.modeEntities(
           config.dataBase,
           mode,
@@ -520,6 +520,10 @@
           ),
         );
       }
+      // Sessions that moved nodes while the map loaded.
+      if (seq !== loadSeq || scope.movedKey() === movedKeyNow) return;
+      if (hidden) stale = true;
+      else load();
     }
 
     function followEntity() {

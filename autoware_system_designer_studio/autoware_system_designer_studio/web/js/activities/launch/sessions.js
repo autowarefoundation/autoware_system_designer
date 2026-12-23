@@ -295,6 +295,9 @@
     SD.emit("launch.activity", activity);
   }
 
+  // A key that changes with a set of composable nodes outside their containers.
+  const movedKey = (moved) => [...moved].sort().join("\n");
+
   // The live records of one mode of a system, over the sessions that launched
   // `mode()` of `systemId`: sessions by compute unit, members by path with
   // { unit, job, record }, a member's output growth in bytes per second over
@@ -325,7 +328,7 @@
       onAgnocast: (path) =>
         agnocast().some((launched) => launched.members.includes(path)),
       moved,
-      movedKey: () => [...moved()].sort().join("\n"),
+      movedKey: () => movedKey(moved()),
       sessions: {
         get: (unit) => sessions.get(sessionKey(systemId, mode(), unit)),
         forEach(visit) {
@@ -455,6 +458,7 @@
 
   launch.sessions = sessions;
   launch.scope = scope;
+  launch.movedKey = movedKey;
   launch.launchedSession = launchedSession;
   launch.busyLog = busyLog;
   launch.rateLabel = rateLabel;

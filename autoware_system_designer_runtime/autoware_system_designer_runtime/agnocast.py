@@ -194,12 +194,15 @@ def apply_agnocast(
     config = agnocast_config()
     launch = AgnocastLaunch()
     registry = _registry(config.registration_index)
-    if not registry.executables:
-        logger.warning("agnocast is on and no installed node is built with it: every node runs on rclcpp")
-        return launch
     on = _agnocast_environment(environment, config)
     off = {config.switch_variable: "0"}
     nodes = list(launched_nodes(data["data"], ecu))
+    if not registry.executables:
+        logger.warning("agnocast is on and no installed node is built with it: every node runs on rclcpp")
+        for node in nodes:
+            if _state(node) in ("single_node", "node_container"):
+                _run_on(node, off, launch)
+        return launch
     containers = _containers(nodes)
     pinned_containers = {node["path"] for node in nodes if node["path"] in pinned and _state(node) == "node_container"}
     pinned_containers |= {

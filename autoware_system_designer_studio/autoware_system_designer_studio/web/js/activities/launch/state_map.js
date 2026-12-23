@@ -93,10 +93,10 @@
       module = null;
       const canvas = element("div", "diagram-canvas");
       host.replaceChildren(canvas);
+      const mode = store.get("mode");
+      const { moved, movedKey } = launch.scope(config.systemId, () => mode);
+      const movedNow = movedKey();
       try {
-        const mode = store.get("mode");
-        const { moved, movedKey } = launch.scope(config.systemId, () => mode);
-        const movedNow = movedKey();
         const loaded = await launch.modeEntities(
           config.dataBase,
           mode,
@@ -138,6 +138,10 @@
       if (seq !== loadSeq) return;
       settled = true;
       onLoad?.();
+      // Sessions that moved nodes while the map loaded.
+      if (movedKey() === movedNow) return;
+      if (hidden) stale = true;
+      else load();
     }
 
     host.addEventListener("dblclick", (event) => {

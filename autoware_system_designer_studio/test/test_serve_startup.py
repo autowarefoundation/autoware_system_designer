@@ -15,6 +15,7 @@
 """Startup launch of the serve daemon: its configuration and its run over a fake runtime."""
 
 import asyncio
+import json
 import logging
 import time
 
@@ -150,6 +151,35 @@ def test_a_daemon_of_every_onboard_unit_launches_them_as_one_launch(tmp_path, ru
         assert {unit["state"] for unit in view["compute_units"]} == {"started"}
         sessions = _sessions(running)
         assert sessions["main_ecu"]["launch"] == sessions["sub_ecu"]["launch"]
+    finally:
+        running.close()
+
+
+def test_a_later_launch_takes_the_agnocast_settings_of_the_startup_launch(tmp_path, run_dir):  # noqa: F811
+    spec = startup.StartupSpec(
+        system=SYSTEM_ID, compute_units=("main_ecu",), agnocast=True, rclcpp_nodes=("/demo/talker", "/demo/other_mode")
+    )
+    running = _daemon(tmp_path, spec)
+    node = {"entity_type": "node", "path": "/demo/talker", "launched": True}
+    path = next(running.daemon.install_root.rglob("Runtime.json"))
+    structure = json.loads(path.read_text())
+    path.write_text(json.dumps({**structure, "data": {"path": "/", "children": [node]}}))
+
+    def launched(**params):
+        params = {"system": SYSTEM_ID, "mode": "Runtime", "compute_unit": "sub_ecu", **params}
+        status, body = running.rpc({"method": "launch.start", "params": params})
+        assert status == 200, body
+        asked = running.daemon.jobs.get(body["result"]["job"]).spec.params
+        running.rpc({"method": "launch.shutdown", "params": {"compute_unit": "sub_ecu"}})
+        deadline = time.time() + 10
+        while running.daemon.launch.session("sub_ecu").active and time.time() < deadline:
+            time.sleep(0.05)
+        return asked["agnocast"], asked["rclcpp_nodes"]
+
+    try:
+        _wait_startup(running)
+        assert launched() == (True, ["/demo/talker"])
+        assert launched(agnocast=False, rclcpp_nodes=[]) == (False, [])
     finally:
         running.close()
 

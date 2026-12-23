@@ -102,8 +102,9 @@
     let followSeq = 0;
     const expanded = new Set();
     let root = null;
-    // Composable nodes the shown tree has outside their containers.
+    // Key of the composable nodes the shown tree has outside their containers.
     let rootMoved = "";
+    let loadSeq = 0;
     // Entity key -> { entity, node }: the tree entry of every node and module.
     let byKey = new Map();
     // Member path -> the same entry, for the node members of the tree.
@@ -119,7 +120,8 @@
     // Tree path -> the fastest output growth among the members within; filled per render.
     let logRates = new Map();
     // The past launch shown instead of the live sessions, or null: its label,
-    // its runs oldest first with their members from the daemon, member path ->
+    // its runs oldest first with their members from the daemon, the composable
+    // nodes they had outside their containers, member path ->
     // the member's logs [{ run, slug, label }] for the members of the tree, and
     // { path, logs } of its members outside the tree.
     let run = null;
@@ -519,6 +521,7 @@
         runSeq += 1;
         selectedExtra = null;
         reselect();
+        followMoved();
         return;
       }
       const ordered = [...group.runs].sort(
@@ -541,11 +544,13 @@
               label: runLabel(summary),
               members: result.members || [],
             })),
+            moved: new Set(read.flatMap(({ result }) => result.moved || [])),
             slugs: new Map(),
             extras: [],
           };
           placeRun();
           reselect();
+          followMoved();
         });
     }
 
@@ -634,13 +639,30 @@
       restartText.hidden = !!run;
     }
 
+    // Composable nodes outside their containers in the shown run, or in the
+    // mode's live sessions.
+    function shownMoved() {
+      if (run) return run.moved;
+      return launch.scope(config.systemId, () => store.get("mode")).moved();
+    }
+
+    // Loads the tree again when its composable nodes are placed otherwise than
+    // in the shown run or the live sessions.
+    function followMoved() {
+      if (launch.movedKey(shownMoved()) !== rootMoved) reload();
+    }
+
     async function loadMode() {
-      const mode = store.get("mode");
-      const { moved, movedKey } = launch.scope(config.systemId, () => mode);
-      rootMoved = movedKey();
-      root = SD.NamespaceTree.build(
-        await launch.modeEntities(config.dataBase, mode, moved()),
+      const seq = ++loadSeq;
+      const moved = shownMoved();
+      rootMoved = launch.movedKey(moved);
+      const loaded = await launch.modeEntities(
+        config.dataBase,
+        store.get("mode"),
+        moved,
       );
+      if (seq !== loadSeq) return;
+      root = SD.NamespaceTree.build(loaded);
       byKey = new Map();
       byMember = new Map();
       const index = (node) => {
@@ -669,10 +691,7 @@
     SD.on("launch.sessions", () => {
       runs.load();
       if (run) return;
-      const { movedKey } = launch.scope(config.systemId, () =>
-        store.get("mode"),
-      );
-      if (root && movedKey() !== rootMoved) reload();
+      followMoved();
       renderTree();
       showState();
       renderLaunchers();

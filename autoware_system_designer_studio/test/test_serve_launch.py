@@ -903,6 +903,7 @@ def archived(tmp_path):
             "compute_unit": "main_ecu",
             "deploy": "site_a",
             "started": 1.0,
+            "agnocast": {"members": ["/demo/talker"], "moved": {"/demo/talker": "/demo/container"}},
             "members": ["/demo/talker", "/demo/listener"],
         },
     )
@@ -960,6 +961,8 @@ def test_a_past_run_lists_its_members_and_tails_them(archived):
     assert body["result"]["run"] == "20260101_000000" and body["result"]["mode"] == "Runtime"
     # A listed member without a directory never spawned and is left out.
     assert body["result"]["members"] == [{"path": "/demo/talker", "slug": "demo_talker"}]
+    assert body["result"]["moved"] == ["/demo/talker"]
+    assert archived.rpc({"method": "launch.run", "params": {"run": "20260102_000000"}})[1]["result"]["moved"] == []
     status, body = archived.rpc(
         {"method": "launch.run_tail", "params": {"run": "20260101_000000", "member": "demo_talker"}}
     )
