@@ -50,6 +50,9 @@ REGISTERED = {
     "old_pkg__old_node": "old::Old;0",
 }
 
+# Installed executables of the agnocast containers.
+CONTAINERS = ("agnocast_component_container", "agnocast_component_container_mt", "agnocast_component_container_cie")
+
 
 @pytest.fixture(autouse=True)
 def index(tmp_path, monkeypatch):
@@ -57,6 +60,13 @@ def index(tmp_path, monkeypatch):
     directory.mkdir(parents=True)
     for name, content in REGISTERED.items():
         (directory / name).write_text(content + "\n")
+    packages = tmp_path / "prefix" / "share" / "ament_index" / "resource_index" / "packages"
+    packages.mkdir()
+    (packages / "agnocast_components").touch()
+    library = tmp_path / "prefix" / "lib" / "agnocast_components"
+    library.mkdir(parents=True)
+    for executable in CONTAINERS:
+        (library / executable).touch(mode=0o755)
     monkeypatch.setenv("AMENT_PREFIX_PATH", str(tmp_path / "prefix"))
     return directory
 
@@ -164,6 +174,15 @@ def test_a_container_without_a_counterpart_stays_on_rclcpp(data):
     apply_agnocast(data, ENVIRONMENT, ecu="main")
     mixed = _launchers(data)["/mixed"]
     assert (mixed["executable"], mixed["environment"]) == ("my_container", OFF)
+
+
+def test_a_container_whose_counterpart_is_not_installed_stays_on_rclcpp(data, index):
+    (index.parents[3] / "lib" / "agnocast_components" / "agnocast_component_container_cie").unlink()
+    launch = apply_agnocast(data, ENVIRONMENT, ecu="main")
+    mixed = _launchers(data)["/mixed"]
+    assert (mixed["package"], mixed["executable"]) == ("rclcpp_components", "component_container_mt")
+    assert mixed["environment"] == OFF
+    assert "/mixed" not in launch.members and "/check" in launch.members
 
 
 @pytest.mark.parametrize("pinned", ["/check", "/plain", "/mixed"])

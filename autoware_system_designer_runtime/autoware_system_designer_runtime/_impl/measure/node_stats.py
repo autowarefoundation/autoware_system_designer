@@ -69,6 +69,8 @@ AGE_LIMIT_NS = 10 * NS_PER_S
 PREROLL_NS = 1 * NS_PER_S
 # Tolerance around a publish call when placing a source timestamp inside it.
 MATCH_SLACK_NS = 200_000
+# A take on agnocast may be recorded this long before the publish call of its entry.
+ENTRY_LEAD_NS = 100 * NS_PER_MS
 # A publish call longer than this is not searched for a source timestamp.
 MATCH_SPAN_LIMIT_NS = 1 * NS_PER_S
 # Bridges a message may cross on its way.
@@ -476,7 +478,8 @@ class _PublishIndex:
     scan reaches back over the longest call of the topic. A same-process gid
     picks among overlapping candidates, the nearest call midpoint otherwise.
     Publishes on agnocast are found by their entry id, which starts over when a
-    topic lost all its endpoints: the nearest in time is the one.
+    topic lost all its endpoints: the nearest in time is the one, within
+    ENTRY_LEAD_NS before the publish and COMM_LIMIT_NS after it.
     """
 
     def __init__(self, pubs) -> None:
@@ -494,7 +497,8 @@ class _PublishIndex:
             self._by_topic[topic] = ([e.t_in for e in events], events, min(max(span, 0), MATCH_SPAN_LIMIT_NS))
 
     def entry(self, topic: str, entry_id: int, t: int) -> Optional[PubEvent]:
-        return min(self._by_entry.get((topic, entry_id), ()), key=lambda p: abs(t - p.t_in), default=None)
+        near = (p for p in self._by_entry.get((topic, entry_id), ()) if -ENTRY_LEAD_NS <= t - p.t_in <= COMM_LIMIT_NS)
+        return min(near, key=lambda p: abs(t - p.t_in), default=None)
 
     def match(self, topic: str, source_ts: int, gid: str = "", pid: Optional[int] = None) -> Optional[PubEvent]:
         entry = self._by_topic.get(topic)

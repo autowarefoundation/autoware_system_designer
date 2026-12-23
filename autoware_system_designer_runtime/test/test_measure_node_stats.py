@@ -384,6 +384,22 @@ def test_agnocast_links_are_matched_by_entry_and_seen_through_the_bridge(tmp_pat
     assert data["summary"]["links_by_transport"] == {"agnocast": 1, "bridged": 1, "intra_process": 1}
 
 
+def test_an_agnocast_take_far_from_the_publish_of_its_entry_id_has_no_publisher(tmp_path):
+    """The entry ids of /x start over: the takes of the first run meet the publishes of the second."""
+    a = TraceBuilder(100).agnocast("pub", 0xA0, "/a", "/x")
+    b = TraceBuilder(200).agnocast("sub", 0xB0, "/b", "/x")
+    for i in range(5):
+        b.agnocast_take(T0 + i * 20 * MS, 2, 0xB0, i)
+        a.agnocast_publish(T0 + 500 * MS + i * 20 * MS, 1, 0xA0, i)
+    for trace in (a, b):
+        trace.write(tmp_path)
+    graph = NodeGraph.from_system_structure(chain_design())
+    analysis = analyze(read_trace_dir(tmp_path), graph, T0, T0 + 1 * S)
+
+    assert ("/x", "/a", "/b") not in analysis.links
+    assert len(analysis.nodes["/b"].takes_by_topic["/x"]) == 5
+
+
 @pytest.mark.parametrize("lost", ["take", "publish"])
 def test_a_take_past_an_untraced_bridge_event_has_no_publisher(tmp_path, lost):
     a = TraceBuilder(100).agnocast("pub", 0xA0, "/a", "/x")

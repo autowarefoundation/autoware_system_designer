@@ -19,7 +19,8 @@ The launchers of a loaded structure are then set, in place, to the form each nod
 
 - a node registered as built with agnocast runs on it as a process of its own, a composable one too:
   its node class cannot run in a component container;
-- a container is replaced by its agnocast counterpart, or not launched when no member is left in it;
+- a container is replaced by its agnocast counterpart where that is installed, or not launched when no
+  member is left in it;
 - a pinned node stays on rclcpp, a pinned composable node with its whole container and a pinned launch
   file with all its processes;
 - any other node stays on rclcpp, and the processes of any other launch file inherit the switch.
@@ -191,6 +192,16 @@ def _registry(index: str) -> _Registry:
     return _Registry(executables, components)
 
 
+def _executable_installed(package: str, executable: str) -> bool:
+    from ament_index_python.packages import PackageNotFoundError, get_package_prefix
+
+    try:
+        prefix = get_package_prefix(package)
+    except (PackageNotFoundError, ValueError):
+        return False
+    return os.access(Path(prefix) / "lib" / package / executable, os.X_OK)
+
+
 # ---- structure --------------------------------------------------------------------
 
 
@@ -260,6 +271,9 @@ def apply_agnocast(
                 launcher.get("package"),
                 launcher.get("executable"),
             )
+        elif not _executable_installed(*counterpart.split("/")):
+            logger.warning("agnocast: container %s stays on rclcpp, %s is not installed", path, counterpart)
+            counterpart = None
         if counterpart is not None:
             launcher["package"], launcher["executable"] = counterpart.split("/")
         _run_on(node, off if counterpart is None else on, launch)
