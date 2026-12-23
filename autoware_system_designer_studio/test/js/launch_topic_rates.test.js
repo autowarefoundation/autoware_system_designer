@@ -173,6 +173,16 @@ test("rows compare the observed rate with the declared one", () => {
   assert.equal(rows.get("/perception/objects").silentS, 4);
   // Intra-process publishes never reach rcl, so a zero rate is not a silence.
   assert.equal(rows.get("/perception/filtered").status, "intra");
+  const { publishers } = rows.get("/perception/filtered");
+  const moved = new Set(publishers.map((p) => p.node));
+  const outside = launch.topicRows(
+    launch.designTopics(ENTITIES, moved),
+    observed,
+  );
+  assert.equal(
+    outside.find((r) => r.topic === "/perception/filtered").status,
+    "silent",
+  );
   // Declared thresholds: 3 Hz is above the error rate, below the warn rate.
   assert.equal(rows.get("/control/cmd").status, "slow");
   assert.equal(rows.get("/map/vector_map").status, "once");

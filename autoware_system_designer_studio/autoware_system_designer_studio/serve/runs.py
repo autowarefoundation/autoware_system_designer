@@ -155,7 +155,7 @@ class RunArchive:
             )
         except (OSError, ValueError) as exc:
             raise api.ApiError(api.NOT_FOUND, f"rates of run {name!r} are not readable: {exc}") from exc
-        return {**_run_summary(run_dir, manifest), **rates}
+        return {**_run_summary(run_dir, manifest), "moved": _moved(manifest), **rates}
 
     def _read_rates(
         self, path: Path, sample: Optional[int], start: Optional[int], span_s: Optional[float]
