@@ -194,7 +194,7 @@ def populate_builder(
             cmd = include_cmdline(n, global_files=extra_files)
             member = unique_node_name(n)
             member_dir(member)
-            spec = NodeSpec(name=member, cmd=cmd)
+            spec = NodeSpec(name=member, cmd=cmd, env=_member_environment(n["launcher"]))
             builder.add_node(spec)
 
         # composable_node: handled below by the container hook

@@ -922,6 +922,12 @@ class ServeDaemon:
                 raise api.ApiError(api.INVALID_PARAMS, f"system structure of mode {mode!r}: {exc}") from exc
             launched = {node["path"] for node in launched_nodes(data)}
             rclcpp_nodes = [path for path in site.rclcpp_nodes if path in launched]
+            if len(rclcpp_nodes) < len(site.rclcpp_nodes):
+                logger.warning(
+                    "rclcpp_nodes of the startup launch not launched by mode %s: %s",
+                    mode,
+                    ", ".join(path for path in site.rclcpp_nodes if path not in launched),
+                )
         return agnocast, rclcpp_nodes
 
     async def _launch_status(self, params: dict[str, Any]) -> dict[str, Any]:

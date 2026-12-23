@@ -450,8 +450,8 @@ def _build_parser() -> argparse.ArgumentParser:
         action="append",
         metavar="PATH",
         default=None,
-        help="Keep the node or container of this path on rclcpp while agnocast is on; a composable node keeps its "
-        "whole container there. Repeatable.",
+        help="Keep the node, container or launch file of this path on rclcpp while agnocast is on; a composable node "
+        "keeps its whole container there. Repeatable.",
     )
     parser.add_argument(
         "--respawn",

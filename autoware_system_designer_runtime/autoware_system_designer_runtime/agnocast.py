@@ -20,8 +20,9 @@ The launchers of a loaded structure are then set, in place, to the form each nod
 - a node registered as built with agnocast runs on it as a process of its own, a composable one too:
   its node class cannot run in a component container;
 - a container is replaced by its agnocast counterpart, or not launched when no member is left in it;
-- a pinned node stays on rclcpp, a pinned composable node with its whole container;
-- any other node stays on rclcpp, and the processes of a launch file inherit the switch.
+- a pinned node stays on rclcpp, a pinned composable node with its whole container and a pinned launch
+  file with all its processes;
+- any other node stays on rclcpp, and the processes of any other launch file inherit the switch.
 
 Plain Python with no ROS import beside the ament index.
 """
@@ -197,6 +198,9 @@ def apply_agnocast(
     on = _agnocast_environment(environment, config)
     off = {config.switch_variable: "0"}
     nodes = list(launched_nodes(data["data"], ecu))
+    for node in nodes:
+        if _state(node) == "ros2_launch_file" and node["path"] in pinned:
+            _run_on(node, off, launch)
     if not registry.executables:
         logger.warning("agnocast is on and no installed node is built with it: every node runs on rclcpp")
         for node in nodes:

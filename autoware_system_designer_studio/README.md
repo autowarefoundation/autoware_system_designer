@@ -621,8 +621,9 @@ exported, or has no unit on the daemon) and per unit `compute_unit`, `state` (`p
 and `error` of each member that failed to start or load. A unit that cannot be started is logged and
 reported, and the daemon keeps serving. A startup launch runs once per daemon start; its sessions are
 stopped, restarted and launched again like any other, and end with a daemon that stops. A unit whose
-system and mode are launched again reports that launch. A later `launch.start` of the system that leaves
-out `agnocast` or `rclcpp_nodes` takes the startup launch's, of its nodes those the mode launches.
+system and mode are launched again reports that launch. A `launch.start` of the system that leaves out
+`agnocast` or `rclcpp_nodes` takes the startup launch's. Of its nodes, those the mode launches are kept
+on rclcpp, in the startup launch too; the others are logged.
 
 A launcher does not depend on the daemon that started it: its socket and a record of its launch
 (`<daemon port>-<network namespace>-<compute unit>.launch.json` beside the socket) are named by the

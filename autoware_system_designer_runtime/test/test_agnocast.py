@@ -181,6 +181,19 @@ def test_pinned_single_nodes(data):
     assert "/planner" not in launch.members
 
 
+@pytest.mark.parametrize("built", [True, False])
+def test_a_pinned_launch_file_keeps_its_processes_on_rclcpp(data, index, tmp_path, monkeypatch, built):
+    if not built:
+        for path in index.iterdir():
+            path.unlink()
+    monkeypatch.setenv("ENABLE_AGNOCAST", "1")
+    apply_agnocast(data, ENVIRONMENT, ecu="main", pinned=["/can"])
+    builder, _ = populate_builder(data["data"], ecu="main", config=ActorConfig(output_dir=tmp_path))
+    specs = {spec.name: spec for spec in builder.build().specs()}
+    assert specs["/can"].env["ENABLE_AGNOCAST"] == "0"
+    assert specs["/can"].env["AMENT_PREFIX_PATH"] == os.environ["AMENT_PREFIX_PATH"]
+
+
 def test_a_pin_names_a_launched_node(data):
     check_pinned(data, ["/planner", "/remote"])
     with pytest.raises(AgnocastError, match="/planer"):
