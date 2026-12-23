@@ -14,7 +14,7 @@
 
 import logging
 from dataclasses import dataclass, field
-from typing import ClassVar, Iterable, List, Optional, Set
+from typing import Any, ClassVar, Dict, Iterable, List, Optional, Set
 
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.naming import generate_unique_id
@@ -89,6 +89,8 @@ class Port:
     idle: bool = field(default=False, metadata={"exclude": True})
     # Input of an observer node subscribing a topic its selection matches; no connection links it.
     observed: bool = field(default=False, metadata={"omit_default": True})
+    # QoS a node port declares, as its design writes it.
+    qos: Optional[Dict[str, Any]] = field(default=None, metadata={"omit_none": True})
 
     # Roles a port of the class takes; the first is the role of a port created without one.
     ROLES: ClassVar[tuple] = PORT_ROLES
@@ -124,6 +126,7 @@ class Port:
         self.debug = None
         self.idle = False
         self.observed = False
+        self.qos = None
 
     @property
     def unique_id(self):

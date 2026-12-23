@@ -68,6 +68,9 @@
             "message_type": "sensor_msgs/msg/PointCloud2",
             "name": "pointcloud",
             "port_path": "/sensing/lidar/output/pointcloud",
+            "qos": {
+              "reliability": "best_effort"
+            },
             "remap_target": "~/output/pointcloud",
             "role": "publisher",
             "topic": "/sensing/lidar/pointcloud",
@@ -765,5 +768,5 @@
     "mode": "default",
     "system_name": "Chain"
   },
-  "schema_version": "2.0"
+  "schema_version": "2.1"
 }

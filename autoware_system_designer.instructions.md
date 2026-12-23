@@ -63,7 +63,7 @@ Represents a single ROS 2 node.
   - `name`: Port name. Can include slashes. Unique among the publishers and servers of the node.
   - `description`: (Optional) Brief explanation of the port.
   - `message_type`: Full ROS message type.
-  - `qos`: (Optional) QoS settings (`reliability`, `durability`, etc.).
+  - `qos`: (Optional) QoS settings of the publisher in the node's code: `reliability` (`reliable` or `best_effort`), `durability` (`volatile` or `transient_local`), `depth` (a positive integer). A domain bridge takes the topic with them (`domain_bridges`, Section 4.3).
   - `remap_target`: (Optional) The internal ROS 2 topic name used by the node.
     - **Default**: If not provided, it defaults to `~/output/<name>`.
     - **Required when**: The node implementation uses a specific topic name that does not follow the `~/output/` convention.
@@ -256,6 +256,7 @@ Top-level entry point defining the complete system.
   - `domains`: The two `communication_domains` entries the bridge joins; one bridge per pair. Both need an `id`.
   - `shared_names`: (Optional) Topics and services the bridge carries under one name in both domains.
   - `renames`: (Optional) Topics and services the bridge carries under a declared name, out of the prefix rule. Each entry has `from` (the domain the topic or service starts in: the publisher's or the server's), `name` (its name there) and `as` (its name in the other domain). A declared rename crosses the bridge even when no connection reaches it, e.g. a global topic; one whose `name` no node of `from` publishes or serves is reported.
+  - **QoS**: A topic whose every publisher declares `reliability` and `durability` is bridged at startup, with the weakest declared values and the sum of the depths (10 for each undeclared, at least 10 in total; a single `transient_local` publisher keeps its own). Any other topic waits for its publisher and is listed in the build log. A `qos` stronger than the publisher's own leaves the topic dead, and an invalid `depth` fails the build. A bridge process that does not read `wait_for_publisher`, such as the upstream `domain_bridge`, always waits, then applies the declared `qos`.
 - `peripherals`: (Optional) Hardware outside the compute units that components talk to (sensors, actuators, vehicle controllers), by logical name. The system design names no device; an E/E architecture binds each name to one.
   - `name`: Peripheral identifier (`^[a-z][a-z0-9_]*$`); the key an E/E architecture binds by.
   - `node`: (Optional) Gateway node(s) of the peripheral: the nodes that talk to its hardware, one path or a list (e.g., `/sensing/lidar/lidar_top`, or the receiver and sender of a CAN channel). How the hardware's data maps to the nodes' topics is the device's and the driver's, not the system design's. The interfaces and addresses each gateway node's compute unit reaches the device by are derived from it.

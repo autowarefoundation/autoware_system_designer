@@ -21,7 +21,12 @@ import yaml
 from pipeline_harness import run_pipeline, stage_case
 
 from autoware_system_designer.builder.compute_units import check_communication_domains, default_communication_domain
-from autoware_system_designer.builder.domain_bridges import DomainTopology, check_domain_bridges, far_side_name
+from autoware_system_designer.builder.domain_bridges import (
+    DomainTopology,
+    bridged_qos,
+    check_domain_bridges,
+    far_side_name,
+)
 from autoware_system_designer.builder.instances.instances import Instance
 from autoware_system_designer.common.exceptions import ValidationError
 from autoware_system_designer.common.naming import generate_unique_id
@@ -212,6 +217,64 @@ def test_bridge_carries_the_connections_between_its_domains(tmp_path, capfd):
     (solo,) = run.structure("solo")["metadata"]["domain_bridges"]
     assert solo["topics"] == []
     assert yaml.safe_load((run.exports_dir / "domain_bridge" / "solo" / "sub_bridge.yaml").read_text())["topics"] == {}
+
+
+def test_topic_of_declared_qos_is_bridged_at_startup(tmp_path):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    talker = workspace / "units_pkg" / "Talker.node.yaml"
+    port = "    message_type: std_msgs/msg/String\n"
+    talker.write_text(
+        talker.read_text().replace(port, port + "    qos:\n      reliability: reliable\n      durability: volatile\n")
+    )
+    run = run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
+
+    qos = {"reliability": "reliable", "durability": "volatile"}
+    (topic,) = run.structure("default")["metadata"]["domain_bridges"][0]["topics"]
+    assert topic["qos"] == qos
+    config = yaml.safe_load((run.exports_dir / "domain_bridge" / "default" / "sub_bridge.yaml").read_text())
+    entry = config["topics"][topic["topic"]]
+    assert entry["wait_for_publisher"] is False and entry["qos"] == qos
+
+
+@pytest.mark.parametrize("depth", ["-1", "0", "true", "'1'"])
+def test_depth_of_a_bridged_publisher_is_a_positive_integer(tmp_path, depth):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    talker = workspace / "units_pkg" / "Talker.node.yaml"
+    port = "    message_type: std_msgs/msg/String\n"
+    talker.write_text(talker.read_text().replace(port, port + f"    qos:\n      depth: {depth}\n"))
+    with pytest.raises(ValidationError, match="a depth is a positive integer"):
+        run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
+
+
+LATCHED_WITHOUT_DEPTH = {"reliability": "reliable", "durability": "transient_local"}
+RELIABLE_LATCHED = {**LATCHED_WITHOUT_DEPTH, "depth": 1}
+
+
+@pytest.mark.parametrize(
+    "declared, expected",
+    [
+        ([RELIABLE_LATCHED], RELIABLE_LATCHED),
+        (
+            [RELIABLE_LATCHED, {"reliability": "best_effort", "durability": "volatile", "depth": 5}],
+            {"reliability": "best_effort", "durability": "volatile", "depth": 10},
+        ),
+        ([RELIABLE_LATCHED] * 3, {**RELIABLE_LATCHED, "depth": 10}),
+        ([RELIABLE_LATCHED] * 12, {**RELIABLE_LATCHED, "depth": 12}),
+        (
+            [RELIABLE_LATCHED, LATCHED_WITHOUT_DEPTH],
+            {**RELIABLE_LATCHED, "depth": 11},
+        ),
+        ([LATCHED_WITHOUT_DEPTH], LATCHED_WITHOUT_DEPTH),
+        ([LATCHED_WITHOUT_DEPTH] * 12, {**RELIABLE_LATCHED, "depth": 120}),
+        ([{**RELIABLE_LATCHED, "durability": "volatile"}], {**RELIABLE_LATCHED, "durability": "volatile", "depth": 10}),
+        ([RELIABLE_LATCHED, None], None),
+        ([{"reliability": "reliable"}], None),
+        ([{"reliability": "system_default", "durability": "volatile"}], None),
+        ([], None),
+    ],
+)
+def test_bridge_takes_the_weakest_qos_and_the_history_of_the_publishers(declared, expected):
+    assert bridged_qos(declared) == expected
 
 
 def test_system_without_bridges_exports_none(tmp_path, capfd):

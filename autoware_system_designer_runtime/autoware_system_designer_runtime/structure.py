@@ -29,7 +29,7 @@ from .export_tree import resolve_structure_paths
 logger = logging.getLogger(__name__)
 
 # Version of the system structure this reader is written for.
-SCHEMA_VERSION = "2.0"
+SCHEMA_VERSION = "2.1"
 
 
 class StructureVersionError(RuntimeError):

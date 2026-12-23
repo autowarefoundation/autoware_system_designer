@@ -607,6 +607,7 @@ class LinkManager:
                     role=definition.port_role,
                 )
                 port.debug = self.instance.debug or definition.debug
+                port.qos = definition.qos
                 port.idle = self.instance.debug_off
                 if definition.global_topic is not None:
                     port.is_global = True
