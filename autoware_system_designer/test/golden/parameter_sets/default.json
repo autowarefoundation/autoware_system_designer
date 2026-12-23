@@ -433,5 +433,5 @@
     "mode": "default",
     "system_name": "Tuned"
   },
-  "schema_version": "2.0"
+  "schema_version": "2.1"
 }

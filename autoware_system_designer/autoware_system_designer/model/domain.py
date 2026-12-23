@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 
 class ParameterType(Enum):
@@ -62,6 +62,7 @@ class PortDefinition:
     topic: Optional[str] = None  # topic a subsystem interface port is bound to; absent from design files
     # Debug output (debug data) or debug input (reader of data for debugging).
     debug: bool = False
+    qos: Optional[Dict[str, Any]] = None
 
     @classmethod
     def from_dict(cls, d: dict) -> PortDefinition:
@@ -72,6 +73,7 @@ class PortDefinition:
             remap_target=d.get("remap_target"),
             global_topic=d.get("global"),
             debug=d.get("debug") is True,
+            qos=d.get("qos") or None,
         )
 
 

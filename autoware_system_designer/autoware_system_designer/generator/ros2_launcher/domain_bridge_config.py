@@ -27,7 +27,7 @@ _HEADER = "# This file is auto-generated domain bridge configuration by the Auto
 def domain_bridge_config(record: Dict[str, Any]) -> Dict[str, Any]:
     """Configuration of one bridge: its first domain is the default origin, topics of the other way are reversed.
 
-    A service names the domain of its server and of its client; the key is absent when the bridge carries none.
+    A topic of known QoS is bridged at startup, without waiting for a publisher in the graph. A service names the domain of its server and of its client; the key is absent when the bridge carries none.
     """
     origin, destination = record["domains"]
     ids = {domain["name"]: domain["id"] for domain in record["domains"]}
@@ -38,6 +38,9 @@ def domain_bridge_config(record: Dict[str, Any]) -> Dict[str, Any]:
             topic["remap"] = entry["far_name"]
         if entry["from"] != origin["name"]:
             topic["reversed"] = True
+        if entry.get("qos"):
+            topic["wait_for_publisher"] = False
+            topic["qos"] = dict(entry["qos"])
         topics[entry["topic"]] = topic
     config: Dict[str, Any] = {
         "name": record["name"],

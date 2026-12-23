@@ -32,7 +32,9 @@ from typing import Any, Dict
 #      event are written once, on the instance owning the port. Event rates carry their unit (`frequency_hz`,
 #      `timeout_s`, ...). A node carries `launched`; metadata lists the `communication_domains` and the
 #      `global_parameters` of the system.
-SCHEMA_VERSION = "2.0"
+# 2.1: a node port carries the `qos` its design declares, and a topic of a domain bridge the `qos` it is
+#      bridged with.
+SCHEMA_VERSION = "2.1"
 
 # Serialized record shapes (JSON objects), keyed as written by model.serde.
 EventData = Dict[str, Any]

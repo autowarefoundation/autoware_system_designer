@@ -80,6 +80,10 @@
             "message_type": "std_msgs/msg/String",
             "name": "status",
             "port_path": "/talker/output/status",
+            "qos": {
+              "durability": "transient_local",
+              "reliability": "reliable"
+            },
             "remap_target": "~/output/status",
             "role": "publisher",
             "topic": "/talker/status",
@@ -152,5 +156,5 @@
     "mode": "default",
     "system_name": "Fleet"
   },
-  "schema_version": "2.0"
+  "schema_version": "2.1"
 }

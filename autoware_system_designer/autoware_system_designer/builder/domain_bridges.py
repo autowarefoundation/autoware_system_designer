@@ -37,6 +37,9 @@ logger = logging.getLogger(__name__)
 
 DOMAIN_BRIDGE_TYPES_FILE = Path(__file__).resolve().parents[1] / "config" / "domain_bridge_types.yaml"
 
+# QoS policies a bridge needs to take a topic without its publisher, their values from the weakest on.
+_QOS_POLICIES = {"reliability": ("best_effort", "reliable"), "durability": ("volatile", "transient_local")}
+
 # Keys of a domain bridge type: its process and the far-side naming rule of topics and services.
 _TYPE_KEYS = ("package", "executable", "topic_name", "service_name")
 
@@ -311,6 +314,8 @@ def carry_domain_bridges(instance: "Instance") -> DomainBridgeCarriage:
         _mark_debug(topics[bridge.name].setdefault((topic, source), entry), out_port, in_port)
 
     _carry_declared_renames(instance, bridges, unit_domains, topics, services, held, issues)
+    for bridge in bridges:
+        _apply_declared_qos(instance, bridge, unit_domains, list(topics[bridge.name].values()))
     for entry in [
         *(e for t in topics.values() for e in t.values()),
         *(e for v in services.values() for e in v.values()),
@@ -379,6 +384,52 @@ def _populated_domains(instance: "Instance", unit_domains: Dict[str, Optional[st
         for node in instance.iter_tree()
         if node.entity_type == "node" and not node.domain_bridge
     }
+
+
+def bridged_qos(declared: List[Optional[Dict[str, Any]]]) -> Optional[Dict[str, Any]]:
+    """QoS a bridge takes a topic with from the QoS its publishers declare: per policy the weakest one, which
+    receives from every publisher, and the largest depth.
+
+    None unless every publisher declares a reliability and a durability a bridge knows.
+    """
+    if not declared:
+        return None
+    qos: Dict[str, Any] = {}
+    for policy, weakest_first in _QOS_POLICIES.items():
+        values = [(entry or {}).get(policy) for entry in declared]
+        if any(value not in weakest_first for value in values):
+            return None
+        qos[policy] = min(values, key=weakest_first.index)
+    depths = [entry["depth"] for entry in declared if entry and isinstance(entry.get("depth"), int)]
+    if depths:
+        qos["depth"] = max(depths)
+    return qos
+
+
+def _apply_declared_qos(
+    instance: "Instance", bridge: DomainBridge, unit_domains: Dict[str, Optional[str]], entries: List[Dict[str, Any]]
+) -> None:
+    """Give each bridged topic the QoS its publishers declare; the topics without one are logged."""
+    declared: Dict[Tuple[Optional[str], str], List[Optional[Dict[str, Any]]]] = {}
+    for node in instance.iter_tree():
+        if node.entity_type != "node":
+            continue
+        for port in node.link_manager.get_all_out_ports():
+            if port.role == "publisher" and not port.idle:
+                declared.setdefault((unit_domains.get(node.compute_unit), port.get_topic()), []).append(port.qos)
+    undeclared = []
+    for entry in entries:
+        qos = bridged_qos(declared.get((entry["from"], entry["topic"]), []))
+        if qos is None:
+            undeclared.append(entry["topic"])
+        else:
+            entry["qos"] = qos
+    if undeclared:
+        logger.info(
+            f"Domain bridge '{bridge.name}' bridges {len(undeclared)} topic(s) once their publisher is found; not "
+            "every publisher of them declares the reliability and durability of its qos:"
+            + "".join(f"\n  {topic}" for topic in sorted(undeclared))
+        )
 
 
 def _check_one_way(bridge: DomainBridge, entries: List[Dict[str, Any]]) -> None:
