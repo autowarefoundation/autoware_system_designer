@@ -245,15 +245,22 @@ RELIABLE_LATCHED = {"reliability": "reliable", "durability": "transient_local", 
         ([RELIABLE_LATCHED], RELIABLE_LATCHED),
         (
             [RELIABLE_LATCHED, {"reliability": "best_effort", "durability": "volatile", "depth": 5}],
-            {"reliability": "best_effort", "durability": "volatile", "depth": 5},
+            {"reliability": "best_effort", "durability": "volatile", "depth": 10},
         ),
+        ([RELIABLE_LATCHED] * 3, {**RELIABLE_LATCHED, "depth": 10}),
+        ([RELIABLE_LATCHED] * 12, {**RELIABLE_LATCHED, "depth": 12}),
+        (
+            [RELIABLE_LATCHED, {"reliability": "reliable", "durability": "transient_local"}],
+            {**RELIABLE_LATCHED, "depth": 11},
+        ),
+        ([{**RELIABLE_LATCHED, "durability": "volatile"}], {**RELIABLE_LATCHED, "durability": "volatile", "depth": 10}),
         ([RELIABLE_LATCHED, None], None),
         ([{"reliability": "reliable"}], None),
         ([{"reliability": "system_default", "durability": "volatile"}], None),
         ([], None),
     ],
 )
-def test_bridge_takes_the_weakest_qos_of_the_publishers(declared, expected):
+def test_bridge_takes_the_weakest_qos_and_the_history_of_the_publishers(declared, expected):
     assert bridged_qos(declared) == expected
 
 

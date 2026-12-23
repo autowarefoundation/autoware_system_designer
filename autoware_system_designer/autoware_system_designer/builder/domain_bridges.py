@@ -40,6 +40,9 @@ DOMAIN_BRIDGE_TYPES_FILE = Path(__file__).resolve().parents[1] / "config" / "dom
 # QoS policies a bridge needs to take a topic without its publisher, their values from the weakest on.
 _QOS_POLICIES = {"reliability": ("best_effort", "reliable"), "durability": ("volatile", "transient_local")}
 
+# History depth a bridge keeps of a topic whose qos names none.
+_BRIDGE_DEPTH = 10
+
 # Keys of a domain bridge type: its process and the far-side naming rule of topics and services.
 _TYPE_KEYS = ("package", "executable", "topic_name", "service_name")
 
@@ -388,7 +391,8 @@ def _populated_domains(instance: "Instance", unit_domains: Dict[str, Optional[st
 
 def bridged_qos(declared: List[Optional[Dict[str, Any]]]) -> Optional[Dict[str, Any]]:
     """QoS a bridge takes a topic with from the QoS its publishers declare: per policy the weakest one, which
-    receives from every publisher, and the largest depth.
+    receives from every publisher, and a depth that holds the history of all of them, at least the bridge's
+    default. A single latched publisher keeps its own depth, so a late subscriber gets no older message.
 
     None unless every publisher declares a reliability and a durability a bridge knows.
     """
@@ -400,9 +404,11 @@ def bridged_qos(declared: List[Optional[Dict[str, Any]]]) -> Optional[Dict[str, 
         if any(value not in weakest_first for value in values):
             return None
         qos[policy] = min(values, key=weakest_first.index)
-    depths = [entry["depth"] for entry in declared if entry and isinstance(entry.get("depth"), int)]
-    if depths:
-        qos["depth"] = max(depths)
+    depths = [entry.get("depth") for entry in declared if entry]
+    if any(isinstance(depth, int) for depth in depths):
+        depth = sum(depth if isinstance(depth, int) else _BRIDGE_DEPTH for depth in depths)
+        latched = len(declared) == 1 and qos["durability"] == "transient_local"
+        qos["depth"] = depth if latched else max(depth, _BRIDGE_DEPTH)
     return qos
 
 
