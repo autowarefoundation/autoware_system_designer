@@ -400,7 +400,10 @@ def analyze(
 
 
 def _without_bridges(per_process: list[list[Event]], bridges: set[str]) -> list[list[Event]]:
-    """The events of the other nodes, each take of a bridged message matched to the publish it came from."""
+    """The events of the other nodes, each take of a bridged message matched to the publish it came from.
+
+    A take whose way through the bridge was not traced to its end has no publisher and no communication time.
+    """
     # Bridge publish → the take of the message it passes on, made on the same thread.
     relayed: dict[int, TakeEvent] = {}
     kept: list[list[Event]] = []
@@ -425,6 +428,8 @@ def _without_bridges(per_process: list[list[Event]], bridges: set[str]) -> list[
                     break
                 event.source_pub, event.publisher = origin.source_pub, origin.publisher
                 event.source_ts = origin.source_ts
+            if event.publisher is not None and event.publisher.key in bridges:
+                event.source_pub, event.publisher, event.source_ts = None, None, 0
     return kept
 
 

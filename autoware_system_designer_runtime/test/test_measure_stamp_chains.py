@@ -67,3 +67,33 @@ def test_a_stamp_taken_from_an_untraced_publisher_roots_at_the_take(tmp_path):
     assert (chain.source, chain.target) == ("/b:/x", "/b:/y")
     assert chain.from_take and chain.hops == 0 and chain.summary.mean_ms == pytest.approx(2.0)
     assert chain.as_dict()["from_take"] is True
+
+
+@pytest.mark.parametrize("carried", [True, False])
+def test_a_stamp_from_a_node_with_unstamped_agnocast_inputs_roots_at_the_take(tmp_path, carried):
+    """/b publishes /y on agnocast; /c takes it over the bridge and publishes /z with its stamp."""
+    bridge = "/agnocast_bridge_node_1_2"
+    b = TraceBuilder(200).agnocast("pub", 0xB2, "/b", "/y")
+    if carried:
+        b.agnocast("sub", 0xB1, "/b", "/x")
+    relay = TraceBuilder(400).agnocast("sub", 0xD1, bridge, "/y").pub(0xD2, bridge, "/y", G16)
+    c = TraceBuilder(300).sub(0xC1, "/c", "/y").pub(0xC2, "/c", "/z", gid(3))
+    for i in range(10):
+        t = T0 + i * 20 * MS
+        stamp = t - 5 * MS
+        if carried:
+            b.agnocast_take(t, 2, 0xB1, i)
+        b.agnocast_publish(t + 2 * MS, 2, 0xB2, i)
+        relay.agnocast_take(t + 2 * MS + 100 * US, 4, 0xD1, i)
+        relay.publish(t + 2 * MS + 200 * US, t + 2 * MS + 250 * US, 4, 0xD2, stamp=stamp)
+        c.take(t + 3 * MS, 3, 0xC1, t + 2 * MS + 220 * US, G16, stamp=stamp)
+        c.publish(t + 7 * MS, t + 7 * MS + 50 * US, 3, 0xC2, stamp=stamp)
+    (chain,) = trace_stamp_chains(_analysis(tmp_path, b, relay, c))
+
+    assert chain.target == "/c:/z" and chain.summary.count == 10
+    if carried:
+        assert (chain.source, chain.from_take, chain.path) == ("/c:/y", True, ["/c"])
+        assert chain.summary.mean_ms == pytest.approx(4.0)
+    else:
+        assert (chain.source, chain.from_take, chain.path) == ("/b:/y", False, ["/b", "/c"])
+        assert chain.summary.mean_ms == pytest.approx(5.0)
