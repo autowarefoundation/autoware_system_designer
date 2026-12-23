@@ -78,6 +78,8 @@ autoware-system-designer-launch SYSTEM.json \
     --log-dir /tmp/run1 \               # per-node logs land in /tmp/run1/<member>/
     --launch-id 20260521_153012-ab12 \  # launch this run belongs to, recorded in run.json
     --debug-level local \               # off | local | full, at or below the level the mode was built at
+    --agnocast \                        # run on agnocast, --no-agnocast: not; default: as ENABLE_AGNOCAST says
+    --rclcpp-node /planning/planner \   # keep this node on rclcpp while agnocast is on (repeatable)
     --no-respawn \                      # leave a node that exits abnormally (non-zero) exited, end the run at a failed load; default: respawn, retry the load
     --respawn-delay 1.0 \
     --max-respawn-attempts 5 \
@@ -96,6 +98,24 @@ parameters defaulting to `${debug}` take their value of that level; at `local` a
 bridge runs on a copy of its configuration, written to the log directory, without the topics and
 services that carry debug connections only; at `off` debug nodes, and node containers holding debug
 nodes only, are not launched.
+
+With agnocast on, the launcher sets the form each node runs in; the design does not describe it:
+
+| Node                              | Launched as                                                                             |
+| --------------------------------- | --------------------------------------------------------------------------------------- |
+| registered as built with agnocast | a process of its own on agnocast, a composable one too: no container can hold its class |
+| node container                    | its agnocast counterpart; not launched when all its nodes run as processes of their own |
+| pinned by `--rclcpp-node`         | on rclcpp; a composable node keeps its whole container there                            |
+| any other node                    | on rclcpp                                                                               |
+| launch file (`ros2_launch_file`)  | as is: its processes inherit `ENABLE_AGNOCAST` and preload nothing                      |
+
+Nodes built with agnocast are those `autoware_agnocast_wrapper_register_node()` registers in the ament
+index. Before the launch, one short process checks that agnocast starts: its device and the versions of
+its kernel module, heaphook and library. The launch ends with the reason when it does not. `run.json`
+and the `hello` of the control channel give under `agnocast` the `members` on it and, under `moved`, the
+container of each composable node launched outside it. The tracer does not count agnocast publishes and
+takes. A replay runs with agnocast off, since its gate holds `rcl` calls. The names (variable, library,
+index, containers) come from `config/agnocast.yaml`.
 
 A compute unit in a communication domain of the system design is launched in that domain: the
 launcher sets the domain's `id` for itself and its members, over the value of its environment, as
@@ -272,6 +292,7 @@ log base, the manifest, the member directory name and the tail of a member file.
 | `special_topics.py`                   | Roles of the topics no design declares, read from `config/special_topics.yaml` (no ROS import)          |
 | `user_home.py`                        | User home of the tools and the user's config files layered over the package's (no ROS import)           |
 | `communication_domain.py`             | Communication domain of a launch, for tools beside the runtime (no ROS import)                          |
+| `agnocast.py`                         | Launch of a system structure on agnocast: the form of each node, the switch, the preflight              |
 | `debug_level.py`                      | Launch of a system structure below the debug level it was built at (no ROS import)                      |
 | `latency_merge.py`                    | One measurement record of a launch from the parts of its compute units                                  |
 | `measurement_schema.py`               | Schema ids of the measurement record (no ROS import)                                                    |

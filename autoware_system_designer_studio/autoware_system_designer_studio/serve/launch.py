@@ -75,7 +75,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Mapping, Optional
+from typing import Any, Awaitable, Callable, Mapping, Optional, Sequence
 
 from autoware_system_designer_runtime.communication_domain import domain_id_variable
 from autoware_system_designer_runtime.control_protocol import DEFAULT_POLICY
@@ -465,6 +465,8 @@ class LaunchManager:
         respawn: bool = True,
         launch_id: Optional[str] = None,
         debug_level: Optional[str] = None,
+        agnocast: Optional[bool] = None,
+        rclcpp_nodes: Sequence[str] = (),
     ) -> LaunchSession:
         if self.launcher is None:
             raise api.ApiError(api.UNAVAILABLE, f"{LAUNCHER} not found on the launch PATH or under the install tree")
@@ -497,6 +499,10 @@ class LaunchManager:
         argv.append("--respawn" if respawn else "--no-respawn")
         if debug_level:
             argv += ["--debug-level", debug_level]
+        if agnocast is not None:
+            argv.append("--agnocast" if agnocast else "--no-agnocast")
+        for path in rclcpp_nodes:
+            argv += ["--rclcpp-node", path]
         try:
             run_dir = await asyncio.to_thread(new_run_dir, self.storage.launch_logs)
         except OSError as exc:
@@ -516,6 +522,8 @@ class LaunchManager:
             "measure": measure,
             "respawn": respawn,
             "debug_level": debug_level,
+            "agnocast": agnocast,
+            "rclcpp_nodes": list(rclcpp_nodes),
         }
         session.job = await self._jobs.start(self._job_spec(session, argv, params))
         session.runner_started = process_start(session.job.pid)
@@ -843,6 +851,7 @@ class LaunchManager:
                 "monitor": bool(obj.get("monitor")),
                 "resources": bool(obj.get("resources")),
                 "tracer_options": _options(obj.get("tracer_options")),
+                "agnocast": _agnocast(obj.get("agnocast")),
                 "measure": obj.get("measure") if isinstance(obj.get("measure"), dict) else None,
             }
             log_dir = obj.get("log_dir")
@@ -947,6 +956,18 @@ def _options(value: Any) -> Optional[dict[str, bool]]:
     if not isinstance(value, dict):
         return None
     return {name: bool(value.get(name)) for name in TRACER_OPTIONS}
+
+
+def _agnocast(value: Any) -> Optional[dict[str, Any]]:
+    """What a runtime reports to run on agnocast: member paths, and the composable nodes moved out of their
+    containers; None while agnocast is off."""
+    if not isinstance(value, dict):
+        return None
+    members, moved = value.get("members"), value.get("moved")
+    return {
+        "members": [path for path in members if isinstance(path, str)] if isinstance(members, list) else [],
+        "moved": dict(moved) if isinstance(moved, dict) else {},
+    }
 
 
 def _union(wants: Mapping[str, set[str]]) -> dict[str, bool]:

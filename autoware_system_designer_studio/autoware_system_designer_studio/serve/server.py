@@ -896,6 +896,8 @@ class ServeDaemon:
             respawn=api.bool_param(params, "respawn", True),
             launch_id=params["launch"],
             debug_level=debug_level,
+            agnocast=None if params.get("agnocast") is None else api.bool_param(params, "agnocast"),
+            rclcpp_nodes=api.paths_param(params, "rclcpp_nodes"),
         )
         return session.to_view()
 

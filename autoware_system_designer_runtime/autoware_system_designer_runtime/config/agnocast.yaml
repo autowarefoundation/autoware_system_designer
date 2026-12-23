@@ -1,0 +1,22 @@
+# Names of the agnocast shared memory transport, read when a launch runs on it.
+
+# Environment variable that switches a process to agnocast with the value 1.
+switch_variable: ENABLE_AGNOCAST
+
+# Library every process on agnocast preloads; {distro} is the value of ROS_DISTRO.
+heaphook: /opt/ros/{distro}/lib/libagnocast_heaphook.so
+
+# Ament index resource type with one `<package>__<executable>` resource per switchable node, holding
+# `<component class>;<1 when built with agnocast, else 0>`.
+registration_index: autoware_node_plugins
+
+# Environment of the preflight process: agnocast checks its device and versions there, without its daemons.
+preflight_environment:
+  AGNOCAST_BRIDGE_MODE: "off"
+  AGNOCAST_NO_DISCOVERY_AGENT: "1"
+
+# Container executable that takes the place of each `<package>/<executable>` on agnocast.
+containers:
+  rclcpp_components/component_container: agnocast_components/agnocast_component_container
+  rclcpp_components/component_container_mt: agnocast_components/agnocast_component_container_cie
+  rclcpp_components/component_container_isolated: agnocast_components/agnocast_component_container_cie

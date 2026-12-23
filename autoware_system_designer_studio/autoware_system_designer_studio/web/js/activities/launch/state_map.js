@@ -25,6 +25,7 @@
     // Entities of the loaded mode, composables nested under their container.
     let entities = [];
     let entitiesMode = null;
+    let entitiesMoved = "";
     let hidden = true;
     let stale = true;
     let loadSeq = 0;
@@ -94,10 +95,17 @@
       host.replaceChildren(canvas);
       try {
         const mode = store.get("mode");
-        const loaded = await launch.modeEntities(config.dataBase, mode);
+        const { moved, movedKey } = launch.scope(config.systemId, () => mode);
+        const movedNow = movedKey();
+        const loaded = await launch.modeEntities(
+          config.dataBase,
+          mode,
+          moved(),
+        );
         if (seq !== loadSeq) return;
         entities = loaded;
         entitiesMode = mode;
+        entitiesMoved = movedNow;
         const created = new (SD.diagrams.get("treemap"))(canvas, {
           mode,
           dataBase: config.dataBase,
@@ -136,7 +144,12 @@
       if (event.target.closest?.('.tm-block[data-kind="node"]')) onOpen?.();
     });
     SD.on("launch.member", schedule);
-    SD.on("launch.sessions", schedule);
+    SD.on("launch.sessions", () => {
+      const { movedKey } = launch.scope(config.systemId, () => entitiesMode);
+      if (!settled || movedKey() === entitiesMoved) schedule();
+      else if (hidden) stale = true;
+      else load();
+    });
     SD.on("launch.activity", schedule);
     SD.on("launch.resources", schedule);
     store.onChange("entity", () => {

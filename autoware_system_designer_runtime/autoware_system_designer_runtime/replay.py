@@ -102,6 +102,7 @@ from ._impl.replay.scope import (
 )
 from ._impl.replay.verdict import Verdict, compare_outputs, digest, group_by_topic, ros_deserialize
 from ._impl.ros2.common.substitutions import bind_variables
+from .agnocast import set_switch
 from .export_tree import read_manifest
 from .replay_record import (
     BOUNDARY_FILE,
@@ -744,6 +745,8 @@ def _run(plan: _Plan, options: ReplayOptions) -> _Outcome:
         raise _fail("the tracer gates the scope and is not installed: %s", exc) from exc
     # The driver's own endpoints read the process environment, the members inherit it.
     os.environ.update(_middleware_environment(options, replay_middleware()))
+    # The gate holds rcl calls, which the executors of agnocast do not make.
+    set_switch(os.environ, False)
     # A Unix socket path holds about a hundred characters, fewer than a log directory may have.
     socket_dir = Path(tempfile.mkdtemp(prefix="asd_replay_"))
     outcome = _Outcome(result=ReplayResult(start_ns=plan.start_ns))

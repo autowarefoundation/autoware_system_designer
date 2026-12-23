@@ -725,6 +725,17 @@ def test_a_launch_cannot_raise_the_debug_level_of_the_mode(launching):
     assert "off, local" in body["error"]["message"]
 
 
+def test_a_launch_asks_for_agnocast_and_its_pins(launching):
+    options = {"agnocast": True, "rclcpp_nodes": ["/demo/talker"]}
+    status, body = _start(launching, mode="Runtime", args={"behaviour": "nosocket"}, **options)
+    assert status == 200, body
+
+    _, job = launching.rpc({"method": "jobs.get", "params": {"job": body["result"]["job"]}})
+    argv = job["result"]["job"]["argv"]
+    assert "--agnocast" in argv and argv[argv.index("--rclcpp-node") + 1] == "/demo/talker"
+    launching.rpc({"method": "launch.shutdown", "params": {"compute_unit": "main_ecu"}})
+
+
 def test_shutdown_of_a_launch_without_a_channel_cancels_its_job(launching):
     status, body = _start(launching, args={"behaviour": "nosocket"})
     assert status == 200, body
@@ -752,6 +763,8 @@ def test_shutdown_of_a_launch_without_a_channel_cancels_its_job(launching):
         ({"args": "x=1"}, api.INVALID_PARAMS),
         ({"launch": "a/b"}, api.INVALID_PARAMS),
         ({"debug_level": "verbose"}, api.INVALID_PARAMS),
+        ({"agnocast": "on"}, api.INVALID_PARAMS),
+        ({"rclcpp_nodes": "/demo/talker"}, api.INVALID_PARAMS),
         ({"system": "x:y"}, api.NOT_FOUND),
     ],
 )

@@ -105,9 +105,11 @@ def write_run_manifest(
     launch: Optional[str] = None,
     communication_domain: Optional[str] = None,
     domain_id: Optional[int] = None,
+    agnocast: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     """Records what a run's log directory holds: the system structure and unit it ran, the launch the
-    run belongs to, the communication domain the design gave it and the member paths whose directories lie beside it."""
+    run belongs to, the communication domain the design gave it, what of it runs on agnocast (None when it is
+    off) and the member paths whose directories lie beside it."""
     metadata = data.get("metadata")
     if not isinstance(metadata, Mapping):
         metadata = {}
@@ -119,6 +121,7 @@ def write_run_manifest(
         "launch": launch,
         "communication_domain": communication_domain,
         "domain_id": domain_id,
+        "agnocast": agnocast,
         "system_structure": str(Path(json_path).resolve()),
         "started": time.time(),
         "members": list(members),

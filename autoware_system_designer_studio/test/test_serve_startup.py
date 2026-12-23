@@ -104,6 +104,8 @@ def test_flags_alone_name_a_startup_launch_by_its_system():
         f"{{system: '{SYSTEM_ID}', compute_units: main_ecu}}",
         f"{{system: '{SYSTEM_ID}', policy: careless}}",
         f"{{system: '{SYSTEM_ID}', respawn: 1}}",
+        f"{{system: '{SYSTEM_ID}', agnocast: 'on'}}",
+        f"{{system: '{SYSTEM_ID}', rclcpp_nodes: [talker]}}",
         f"{{system: '{SYSTEM_ID}', args: {{'bad name': 1}}}}",
     ],
 )
