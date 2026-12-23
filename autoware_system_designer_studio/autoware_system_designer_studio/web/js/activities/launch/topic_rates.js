@@ -129,6 +129,15 @@
     return chip;
   }
 
+  // Mark of a topic with endpoints on agnocast, hollow for one bridged to ROS.
+  function transportMark(transport) {
+    const bridged = transport === "bridged";
+    return launch.agnocastMark(
+      bridged ? "agnocast, bridged to ROS" : "agnocast",
+      bridged,
+    );
+  }
+
   // View box of the density strip.
   const DENSITY_WIDTH = 1000;
   const DENSITY_HEIGHT = 100;
@@ -839,12 +848,12 @@
       const lines = [];
       row.publishers.forEach((p) =>
         lines.push(
-          `pub ${p.node} [${p.unit}] ${hzLabel(p.hz)} Hz${p.callback_ms !== undefined ? ` · callback ${msLabel(p.callback_ms)}` : ""}${p.age_ms !== undefined ? ` · age ${msLabel(p.age_ms)}` : ""}`,
+          `pub ${p.node} [${p.unit}] ${hzLabel(p.hz)} Hz${p.callback_ms !== undefined ? ` · callback ${msLabel(p.callback_ms)}` : ""}${p.age_ms !== undefined ? ` · age ${msLabel(p.age_ms)}` : ""}${p.transport ? ` · ${p.transport}` : ""}`,
         ),
       );
       row.subscribers.forEach((s) =>
         lines.push(
-          `sub ${s.node} [${s.unit}] ${hzLabel(s.hz)} Hz${s.comm_ms !== undefined ? ` · comm ${msLabel(s.comm_ms)}` : ""}${s.age_ms !== undefined ? ` · age ${msLabel(s.age_ms)}` : ""}`,
+          `sub ${s.node} [${s.unit}] ${hzLabel(s.hz)} Hz${s.comm_ms !== undefined ? ` · comm ${msLabel(s.comm_ms)}` : ""}${s.age_ms !== undefined ? ` · age ${msLabel(s.age_ms)}` : ""}${s.transport ? ` · ${s.transport}` : ""}`,
         ),
       );
       const missing = row.designSubscribers.filter(
@@ -875,14 +884,15 @@
     }
 
     // Cell under the status and name heads: the row's status chip, or its
-    // blank slot, before the name.
-    function nameCell(status, name) {
+    // blank slot, before the name, the mark of its `transport` after it.
+    function nameCell(status, name, transport) {
       const cell = element("td", "topic-name-cell");
       cell.colSpan = 2;
       cell.append(
         status ? statusChip(status) : element("span", "topic-status"),
         name,
       );
+      if (transport) cell.append(transportMark(transport));
       return cell;
     }
 
@@ -902,7 +912,7 @@
         name.title = `${row.node}\nnode container`;
       }
       tr.append(
-        nameCell(row.status, name),
+        nameCell(row.status, name, row.agnocast && "agnocast"),
         element("td", "topic-num", faceCount(row.inputs)),
         element("td", "topic-num", faceCount(row.outputs)),
         element("td", "topic-node", row.unit),
@@ -949,7 +959,7 @@
       );
       pubCell.title = endpointsTitle(row);
       tr.append(
-        nameCell(row.status, topicCell),
+        nameCell(row.status, topicCell, row.transport),
         rate,
         declaredCell(row),
         element("td", "topic-num", msLabel(row.callbackMs)),
@@ -1425,5 +1435,6 @@
     ms: msLabel,
     node: shortNode,
     statusChip,
+    transportMark,
   };
 })();

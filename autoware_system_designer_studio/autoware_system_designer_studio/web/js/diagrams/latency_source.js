@@ -158,6 +158,8 @@
     });
     (json.links || []).forEach((record, index) => {
       checkRecord(record, index, "links", ["topic"]);
+      if (record.transport && record.publisher && record.subscriber)
+        measurement.transports.push(record);
       const key = linkKey(record.topic, record.publisher, record.subscriber);
       if (record.intra_process) {
         measurement.intra.add(key);
@@ -225,6 +227,7 @@
       responses: new Map(),
       links: new Map(),
       intra: new Set(),
+      transports: [],
       unobserved: new Set(),
       chains: [],
       stampChains: [],

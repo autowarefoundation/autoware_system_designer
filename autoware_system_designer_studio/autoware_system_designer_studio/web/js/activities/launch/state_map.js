@@ -1,6 +1,6 @@
 // Launch: the treemap of the mode, coloured and marked by the live states of
-// the system's launched members, their busy logs, restart counts and the
-// levels of their CPU, memory and GPU use, with the caller's controls of each
+// the system's launched members, their busy logs, restart counts, the
+// levels of their CPU, memory and GPU use and their use of agnocast, with the caller's controls of each
 // compute unit and its totals in its section head. The resource feed is
 // wanted while the map is shown. A click on
 // a block selects its node or module as the store's `entity`, shared with
@@ -61,15 +61,29 @@
       return states;
     }
 
+    // Note per unit: the load of its host and its members on agnocast.
+    function unitNotes(states) {
+      const counts = new Map();
+      states.forEach(({ unit, agnocast }) => {
+        if (agnocast) counts.set(unit, (counts.get(unit) || 0) + 1);
+      });
+      const units = new Set([...(resources?.units() || []), ...counts.keys()]);
+      return [...units].map((unit) => [
+        unit,
+        [
+          resources && hostLabel(resources.host(unit)),
+          counts.has(unit) && `${counts.get(unit)} on agnocast`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      ]);
+    }
+
     function applyStates() {
       timer = null;
-      module?.setLiveStates(liveStates());
-      module?.setUnitNotes(
-        (resources?.units() || []).map((unit) => [
-          unit,
-          hostLabel(resources.host(unit)),
-        ]),
-      );
+      const states = liveStates();
+      module?.setLiveStates(states);
+      module?.setUnitNotes(unitNotes(states));
     }
 
     function schedule() {

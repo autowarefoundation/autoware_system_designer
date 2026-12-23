@@ -24,7 +24,8 @@ not seen. Agnocast's bridge repeats the messages of its topics; its endpoints do
 
 Per node: input topics with take rate and mean communication time (take minus
 DDS source timestamp, none on agnocast), output topics with publish rate and mean callback time
-(publish minus the thread's latest take or timer fire), timers with fire rate.
+(publish minus the thread's latest take or timer fire), both with their transport on agnocast,
+timers with fire rate.
 rcl timers belong to no node; a timer is listed under its process until a fire
 of it leads to a publish, from then on under the node of that publish with the
 fires since. Each timer has a key of its own: its label is its period and its
@@ -52,7 +53,7 @@ from ...rates_record import NO_EXTRAS, Counters, Extras, Key, RatesWriter, Sampl
 from ...special_topics import special_topics
 from .node_graph import NodeGraph
 from .stats_reader import ProcessStats, SlotCounters, StatsDir, counts_since
-from .trace_reader import Endpoint, TimerInfo
+from .trace_reader import TRANSPORT_AGNOCAST, Endpoint, TimerInfo
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +115,8 @@ class RateMonitor:
         self._processes: dict[int, _Process] = {}
         # Ranks in use per (owner, period).
         self._ranks: dict[tuple[str, int], set[int]] = {}
+        # Keys of the agnocast endpoints seen over the run.
+        self._agnocast: set[Key] = set()
 
     def close(self) -> None:
         self._dir.close()
@@ -129,6 +132,7 @@ class RateMonitor:
         for proc in procs.values():
             sample.untracked += self._accumulate(proc, sample.totals, sample.extras)
         sample.processes = len(procs)
+        sample.agnocast = set(self._agnocast)
         return sample
 
     def rates(self, before: Sample, after: Sample) -> dict[str, Any]:
@@ -214,7 +218,10 @@ class RateMonitor:
     def _endpoint_key(self, entry: Endpoint) -> Optional[Key]:
         if entry.topic in special_topics().process or is_bridge_node(entry.fqn):
             return None
-        return self.node_key(entry.fqn), "in" if entry.kind == "sub" else "out", entry.topic
+        key = self.node_key(entry.fqn), "in" if entry.kind == "sub" else "out", entry.topic
+        if entry.transport == TRANSPORT_AGNOCAST:
+            self._agnocast.add(key)
+        return key
 
     # ---- timers ------------------------------------------------------------------
 

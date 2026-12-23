@@ -121,7 +121,8 @@ class RunArchive:
 
     def run_members(self, name: str) -> dict[str, Any]:
         """A past run with its members: the manifest's member paths that have a directory, each with its
-        directory name; and the composable nodes among them that ran outside their container (``moved``)."""
+        directory name; those that ran on ``agnocast``; and the composable nodes among them that ran outside
+        their container (``moved``)."""
         run_dir, manifest = self.run(name)
         listed = manifest.get("members")
         paths = [path for path in listed if isinstance(path, str)] if isinstance(listed, list) else []
@@ -130,7 +131,12 @@ class RunArchive:
             for path in paths
             if (run_dir / member_dir_name(path)).is_dir()
         ]
-        return {**_run_summary(run_dir, manifest), "members": members, "moved": _moved(manifest)}
+        return {
+            **_run_summary(run_dir, manifest),
+            "members": members,
+            "agnocast": _on_agnocast(manifest),
+            "moved": _moved(manifest),
+        }
 
     async def run_rates(
         self,
@@ -201,6 +207,13 @@ def _run_of_system(manifest: Mapping[str, Any], system: SystemExport) -> bool:
     except (ValueError, OSError):
         return False
     return True
+
+
+def _on_agnocast(manifest: Mapping[str, Any]) -> list[str]:
+    """Paths of the members of a run on agnocast."""
+    agnocast = manifest.get("agnocast")
+    members = agnocast.get("members") if isinstance(agnocast, dict) else None
+    return [path for path in members if isinstance(path, str)] if isinstance(members, list) else []
 
 
 def _moved(manifest: Mapping[str, Any]) -> list[str]:

@@ -555,6 +555,28 @@
   gap: 4px;
 }
 
+/* Agnocast mark, hollow for a partial use of it */
+.agnocast-mark {
+  flex-shrink: 0;
+  display: inline-block;
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  border: 1px solid var(--agnocast);
+  border-radius: 3px;
+  font:
+    700 9px/11px "Segoe UI",
+    sans-serif;
+  text-align: center;
+  color: var(--agnocast-text);
+  background: var(--agnocast);
+}
+
+.agnocast-mark.partial {
+  color: var(--agnocast);
+  background: none;
+}
+
 /* The same marks drawn on an SVG canvas */
 .state-glyph {
   fill: var(--state-idle);

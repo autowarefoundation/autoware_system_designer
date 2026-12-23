@@ -152,6 +152,10 @@ the width of the bit rate of the output published into it, or of its topic where
 module, on a log scale of a step per decade from 10 kbit/s to 10 Gbit/s; a link without a measured
 rate is pale, and a highlight changes its colour only. The diagram is fed the rates beside the system structure, as a map of
 `<node path>|<topic>` to bit/s (`SD.linkLoad`); the structure data is not changed.
+It marks the links measured on agnocast the same way (`?transports=1`, "Agnocast links of the system
+measurement", offered while the measurement holds one): a filled dot at the start of a link on
+agnocast, a hollow one on a link bridged to ROS or standing for links of several transports, and the
+transports in its tooltip and the inspector (`SD.linkTransport`).
 
 The launch bar is the Launch activity's part of the top bar, shown on every activity: its drawer
 toggle, with a daemon launch of every unit of the shown mode and deploy and shutdown of every
@@ -166,7 +170,8 @@ values set are kept per subsystem and shown in the launch commands.
 
 Launch has three main views. Control is the treemap of the
 mode, every block coloured by its live member state and marked, before its name, with the state, a
-busy log and, on a node, its restart count. Launch and Shutdown of each compute unit (and the
+busy log and, on a node, its restart count, its resource levels and an A when it runs on agnocast;
+the unit's head counts its members on agnocast. Launch and Shutdown of each compute unit (and the
 measurement window of a session whose runtime preloads the tracer) are in the unit's head bar;
 "Start system measurement" records latency, message sizes and stamp ages; the launch option
 "Start system measurement once stable" starts it once every member started and every design node
@@ -206,7 +211,8 @@ Explore diagram selects its topic (the store's `topic`) in Topics. The view foll
 keeps the last rates of a launch that ended until its unit is launched again. A selector beside the
 Topics title shows a past run of the mode instead, from the rates record in its log directory, over
 a span brushed on a strip of the run's event density (counted events per second per 10 s sample
-interval, scaled to the peak): the whole run at first, then any span between two samples. The Sizes & ages
+interval, scaled to the peak): the whole run at first, then any span between two samples. Topics, nodes and endpoints on agnocast carry an A, hollow for
+a topic with endpoints on ROS too, whose messages the bridge carries. The Sizes & ages
 switch of the Topics toolbar adds the mean message size, bandwidth and stamp age columns; it asks the
 runtimes for size sampling and stamp ages, which run inside the nodes, only while it is on and the
 view shows the live sessions, and is never remembered. Resources is the map sized by each process's CPU, memory or
@@ -561,7 +567,8 @@ directory in several runs of the launch, its unit started again within it, shows
 start order, each under its run's label. A run naming no launch is an entry of its own. The Topics
 selector lists the runs, grouped by launch. `launch.run` gives
 a run's members, the manifest's member paths that have a directory, each with its directory name,
-and under `moved` the composable nodes that ran as processes of their own on agnocast;
+under `agnocast` those that ran on agnocast, and under `moved` the composable nodes among them that ran
+as processes of their own;
 `launch.run_tail` the tails of one directory's `out` and `err` files. The tree keeps the mode's
 structure: members the run holds no log for are dimmed, its members outside the mode are listed
 below the tree by path, and a selected member shows its tail. Run states are not recorded, so the
@@ -584,7 +591,9 @@ members. Failed members are listed with their error above the tree, in the order
 stay listed until the unit is launched again; one node failure shuts the whole runtime down, so
 this list is what explains an exited launcher. A member whose output grows by 4 KB/s or more carries
 a busy-log mark (a container's covers its composable nodes, whose output it holds), a folded entry
-the mark of the busiest member within, and the selected member's head shows its rate. The legend at
+the mark of the busiest member within, and the selected member's head shows its rate. A member on
+agnocast carries an A, on a past launch too; its tooltip names the container a composable node runs
+outside of. The legend at
 the foot of the tree gives each mark's shape and colour.
 
 ### Startup launch

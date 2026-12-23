@@ -117,6 +117,31 @@
   transition: all 0.2s;
 }
 
+/* Link measured on agnocast, wholly or in part: a dot at its start, filled or
+   hollow, in the colour of the link while its shade stands for no load */
+.edge-path.agnocast-full,
+.edge-path.agnocast-partial {
+  stroke: var(--agnocast);
+}
+
+.agnocast-dot {
+  fill: var(--agnocast);
+  stroke: var(--agnocast);
+}
+
+.agnocast-dot.partial {
+  fill: var(--bg-secondary);
+}
+
+.agnocast-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 14px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
 /* Link without a measured rate while the widths stand for the load */
 .edge-path.load-unknown {
   stroke: var(--border-hover);

@@ -10,7 +10,8 @@
 // ended, and a follow brings the tail the daemon reads from the runtime's
 // files. Failed members are listed with their errors above the tree. A member
 // whose output grows fast carries a busy-log mark, from the daemon's
-// `member.activity` rates; a composable node's output is its container's. The
+// `member.activity` rates; a composable node's output is its container's. A
+// member on agnocast carries its mark, on a past launch too. The
 // selected node or module is the store's `entity`, shared with Explore; a
 // selected module shows the severest state among its members. A selector
 // beside the title shows a past launch instead, the runs of its compute units
@@ -31,7 +32,7 @@
   function stateMonitor(container, config, store) {
     const daemon = SD.daemon;
     // Live records of the shown mode; a session of another mode or system is not launched here.
-    const { members, sessions, logRate, restartsOf } = launch.scope(
+    const { members, sessions, logRate, restartsOf, agnocast } = launch.scope(
       config.systemId,
       () => store.get("mode"),
     );
@@ -45,6 +46,8 @@
       worstToken,
       tokenSummary,
       runLabel,
+      agnocastMark,
+      agnocastNote,
     } = launch;
     const treePane = element("div", "pane-side monitor-tree");
     const filter = element("input", "panel-search");
@@ -58,7 +61,10 @@
     const busyLegend = element("span", "state-legend-item");
     busyLegend.title = `output growing by ${rateLabel(BUSY_LOG_BPS)} or more`;
     busyLegend.append(busyMark(), element("span", "", "busy log"));
-    legend.appendChild(busyLegend);
+    const agnocastLegend = element("span", "state-legend-item");
+    agnocastLegend.title = "process on agnocast, the shared-memory transport";
+    agnocastLegend.append(agnocastMark(""), element("span", "", "agnocast"));
+    legend.append(busyLegend, agnocastLegend);
     const runNote = element(
       "p",
       "monitor-run-note",
@@ -90,7 +96,9 @@
     badge.append(badgeMark, badgeText);
     const rateText = element("span", "member-rate");
     const restartText = element("span", "member-restarts");
-    view.trailing.append(rateText, restartText, badge);
+    const agnocastText = element("span", "member-agnocast");
+    agnocastText.append(agnocastMark(""), "agnocast");
+    view.trailing.append(agnocastText, rateText, restartText, badge);
     container.append(treePane, view.element);
 
     // The followed member's terminal, refilled per follow; job id -> the launcher's terminal.
@@ -119,9 +127,11 @@
     let memberTokens = new Map();
     // Tree path -> the fastest output growth among the members within; filled per render.
     let logRates = new Map();
+    // Paths of the shown members on agnocast; read per render.
+    let onAgnocast = new Set();
     // The past launch shown instead of the live sessions, or null: its label,
     // its runs oldest first with their members from the daemon, the composable
-    // nodes they had outside their containers, member path ->
+    // nodes they had outside their containers, their members on agnocast, member path ->
     // the member's logs [{ run, slug, label }] for the members of the tree, and
     // { path, logs } of its members outside the tree.
     let run = null;
@@ -167,6 +177,8 @@
 
     function decorate(node, row) {
       const own = memberOf(node);
+      const note = own && agnocastNote(own, onAgnocast);
+      if (note) row.appendChild(agnocastMark(note));
       if (run) {
         if (!own) return;
         if (own.container_path) row.classList.add("ns-composable");
@@ -299,6 +311,7 @@
       }
       memberTokens = new Map();
       logRates = new Map();
+      onAgnocast = shownAgnocast();
       SD.NamespaceTree.render(tree, root, {
         query: filter.value,
         expanded,
@@ -545,6 +558,9 @@
               members: result.members || [],
             })),
             moved: new Set(read.flatMap(({ result }) => result.moved || [])),
+            agnocast: new Set(
+              read.flatMap(({ result }) => result.agnocast || []),
+            ),
             slugs: new Map(),
             extras: [],
           };
@@ -634,6 +650,11 @@
         ? `restarted ×${restarts.restarts}`
         : "";
       restartText.title = restarts ? `${restarts.respawns} respawned` : "";
+      const note =
+        selected?.entity_type === "node" &&
+        agnocastNote(selected, shownAgnocast());
+      agnocastText.hidden = !note;
+      agnocastText.title = note || "";
       badge.hidden = !!run;
       rateText.hidden = !!run;
       restartText.hidden = !!run;
@@ -644,6 +665,11 @@
     function shownMoved() {
       if (run) return run.moved;
       return launch.scope(config.systemId, () => store.get("mode")).moved();
+    }
+
+    // Members on agnocast in the shown run, or in the mode's live sessions.
+    function shownAgnocast() {
+      return run ? run.agnocast : agnocast();
     }
 
     // Loads the tree again when its composable nodes are placed otherwise than

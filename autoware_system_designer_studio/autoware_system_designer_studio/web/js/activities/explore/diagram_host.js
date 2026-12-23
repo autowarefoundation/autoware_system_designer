@@ -10,8 +10,9 @@
 // the mode's window not yet recorded, set on the host, reaches the module
 // shown, now and after each load; so does a measurement reload. A module
 // that draws link loads is fed the bit rates of the mode's system
-// measurement while `setLinkLoads` has them on; the structure it draws stays
-// as exported.
+// measurement while `setLinkLoads` has them on, and one that marks the links on
+// agnocast its link transports while `setLinkTransports` has them on; the
+// structure it draws stays as exported.
 // `saveImage` downloads the drawing of a module that exports one, and
 // `onLoad` reports each finished load.
 (function () {
@@ -77,6 +78,7 @@
     let gateways = new Map();
     // Whether link loads are drawn.
     let loadsOn = false;
+    let transportsOn = false;
     const linkLoadListeners = [];
 
     function showLoading(text) {
@@ -244,8 +246,9 @@
     }
 
     // Hands the shown module the bit rates of the mode's system measurement,
-    // or none while loads are off, and reports whether the module draws loads,
-    // whether the measurement holds sizes and the links drawn and rated;
+    // or none while loads are off, and its link transports the same way, and
+    // reports whether the module draws loads, whether the measurement holds
+    // sizes, the links drawn and rated, and whether it holds links on agnocast;
     // `fresh` reads past the measurement held. A measurement that does not
     // load counts as none: the diagram is drawn from the structure alone.
     async function feedLoads(fresh = false) {
@@ -273,8 +276,15 @@
             rated ? SD.linkLoad.outputPeaks(measurement) : null,
           )
         : { drawn: 0, rated: 0 };
+      const transports = measurement?.transports || [];
+      const agnocast =
+        typeof target?.setLinkTransports === "function" &&
+        SD.linkTransport.hasAgnocast(transports);
+      target?.setLinkTransports?.(
+        agnocast && transportsOn ? SD.linkTransport.byTopic(transports) : null,
+      );
       linkLoadListeners.forEach((listener) =>
-        listener({ supported, measured, ...count }),
+        listener({ supported, measured, agnocast, ...count }),
       );
     }
 
@@ -294,6 +304,13 @@
       return feedLoads().catch((error) => console.warn("link loads:", error));
     }
 
+    function setLinkTransports(on) {
+      transportsOn = !!on;
+      return feedLoads().catch((error) =>
+        console.warn("link transports:", error),
+      );
+    }
+
     return {
       load,
       focus,
@@ -302,6 +319,7 @@
       setMeasuring,
       reloadMeasurement,
       setLinkLoads,
+      setLinkTransports,
       onLinkLoads: (listener) => linkLoadListeners.push(listener),
       canSaveImage,
       saveImage,

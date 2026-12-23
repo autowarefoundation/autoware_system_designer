@@ -100,30 +100,48 @@
     return section("Image", row, note);
   }
 
-  // Switch of the link loads on a diagram that draws them, shown while the
-  // mode's measurement holds message sizes; the diagram draws the legend of
-  // its scales.
-  function linkLoads(host, store) {
-    const toggle = document.createElement("input");
-    toggle.type = "checkbox";
-    toggle.checked = store.get("loads") === "1";
-    const check = element("label", "panel-check");
-    check.append(toggle, "Loads of the system measurement");
-    check.title =
-      "Draws each link at the width and shade of the bit rate the mode's newest system measurement gives it";
-    const group = section("Link loads", check);
-    group.hidden = true;
-    toggle.addEventListener("change", () =>
-      store.set("loads", toggle.checked ? "1" : ""),
+  // Switches of what a system measurement says about the links, on a diagram
+  // that draws it: their loads, shown while the mode's measurement holds
+  // message sizes, and their transports, shown while it holds links on
+  // agnocast; the diagram draws the legend of each.
+  function measuredLinks(host, store) {
+    const check = (key, label, title, apply) => {
+      const toggle = document.createElement("input");
+      toggle.type = "checkbox";
+      toggle.checked = store.get(key) === "1";
+      const node = element("label", "panel-check");
+      node.append(toggle, label);
+      node.title = title;
+      toggle.addEventListener("change", () =>
+        store.set(key, toggle.checked ? "1" : ""),
+      );
+      store.onChange(key, (value) => {
+        toggle.checked = value === "1";
+        apply(toggle.checked);
+      });
+      return node;
+    };
+    const loads = check(
+      "loads",
+      "Loads of the system measurement",
+      "Draws each link at the width and shade of the bit rate the mode's newest system measurement gives it",
+      host.setLinkLoads,
     );
-    store.onChange("loads", (value) => {
-      toggle.checked = value === "1";
-      host.setLinkLoads(toggle.checked);
-    });
+    const transports = check(
+      "transports",
+      "Agnocast links of the system measurement",
+      "Marks the links the mode's newest system measurement saw on agnocast",
+      host.setLinkTransports,
+    );
+    const group = section("Measured links", loads, transports);
+    group.hidden = true;
     host.onLinkLoads((state) => {
-      group.hidden = !state.supported || !state.measured;
+      loads.hidden = !state.supported || !state.measured;
+      transports.hidden = !state.agnocast;
+      group.hidden = loads.hidden && transports.hidden;
     });
-    host.setLinkLoads(toggle.checked);
+    host.setLinkLoads(store.get("loads") === "1");
+    host.setLinkTransports(store.get("transports") === "1");
     return group;
   }
 
@@ -216,6 +234,7 @@
       store.define("depth", "");
       store.define("unlinked", "");
       store.define("loads", "", (v) => v === "" || v === "1");
+      store.define("transports", "", (v) => v === "" || v === "1");
       // Component shown by the subsystems view of a system.
       store.define("subsystem", "");
       // Shared with the E/E activity: the focused peripheral.
@@ -303,7 +322,7 @@
       panes.lower.classList.add("search-pane");
       panes.upper.appendChild(depth);
       panes.lower.append(search.element, search.results);
-      foot.append(linkLoads(host, store), imageSaver(host));
+      foot.append(measuredLinks(host, store), imageSaver(host));
 
       function showDiagramOptions() {
         const current = store.get("diagram");

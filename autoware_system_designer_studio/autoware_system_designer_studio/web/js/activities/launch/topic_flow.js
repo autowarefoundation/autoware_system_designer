@@ -6,7 +6,8 @@
 // tinted ones and services dashed ones of another tint, in the centre as on
 // the cards. Cards and ports share
 // one row pitch, so a card's connector meets its port, or the edge of the
-// topic, on a straight line. A topic card opens the topic, a node card the
+// topic, on a straight line. An interface on agnocast carries its mark on the
+// card. A topic card opens the topic, a node card the
 // node.
 (function () {
   const SD = window.SD;
@@ -60,7 +61,12 @@
   // the declared one, the node's own callback or communication time, its type
   // and the nodes at its other end. A service: its type and those nodes.
   function topicCard(face, side, openTopic) {
-    const { ms, node: shortNode, statusChip } = launch.topicLabels;
+    const {
+      ms,
+      node: shortNode,
+      statusChip,
+      transportMark,
+    } = launch.topicLabels;
     const row = face.row;
     const kind = face.service ? "service" : "topic";
     if (!row) {
@@ -101,7 +107,7 @@
         row.topic,
         row.msgType,
         parts(rate, limitsText(row)),
-        parts(own, time),
+        parts(own, time, face.transport),
         peers.length ? `${toward}\n  ${peers.join("\n  ")}` : "",
       ]
         .filter(Boolean)
@@ -112,7 +118,12 @@
     if (!row.declared || face.port === null) name.classList.add("undeclared");
     const type = row.msgType.split("/").pop();
     node.append(
-      line("", name, statusChip(row.status)),
+      line(
+        "",
+        name,
+        face.transport && transportMark(face.transport),
+        statusChip(row.status),
+      ),
       face.service
         ? line("", span("", type), span("flow-muted", peerText))
         : line(
@@ -127,7 +138,7 @@
   // Node at an end of a topic or service: its unit and path, and at a topic
   // its own rate and callback or communication time.
   function nodeCard(end, side, service, openNode) {
-    const { hz, ms, node: shortNode } = launch.topicLabels;
+    const { hz, ms, node: shortNode, transportMark } = launch.topicLabels;
     const source = side === "in";
     const time =
       end.ms !== null && `${source ? "callback" : "comm"} ${ms(end.ms)}`;
@@ -144,7 +155,7 @@
       [
         end.node,
         end.unit,
-        parts(state, time),
+        parts(state, time, end.transport),
         end.declared ? "" : "outside the design",
       ]
         .filter(Boolean)
@@ -154,7 +165,12 @@
     const name = span("flow-name", shortNode(end.node));
     if (!end.declared) name.classList.add("undeclared");
     node.append(
-      line("", name, end.unit && span("flow-unit", end.unit)),
+      line(
+        "",
+        name,
+        end.transport && transportMark(end.transport),
+        end.unit && span("flow-unit", end.unit),
+      ),
       line(
         "",
         state &&
@@ -284,6 +300,12 @@
       ["Callback", ms(row.callbackMs)],
       ["Comm", ms(row.commMs)],
       ["Age", ms(row.ageMs)],
+      [
+        "Transport",
+        row.transport === "bridged"
+          ? "agnocast, bridged to ROS"
+          : row.transport,
+      ],
       ["Silent", row.silentS ? `${row.silentS} s` : ""],
     ].forEach(([label, value]) => {
       if (!value) return;

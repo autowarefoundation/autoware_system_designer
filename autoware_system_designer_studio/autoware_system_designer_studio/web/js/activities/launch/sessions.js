@@ -304,8 +304,8 @@
   // the last window (0 once quiet), and { unit, restarts, respawns } of a
   // member started again within its launch (`restarts`, the `respawns` among
   // them; null when it never was). `moved` gives the paths of the composable
-  // nodes that run as processes of their own on agnocast, and `movedKey`
-  // changes with them.
+  // nodes that run as processes of their own on agnocast, `movedKey` changes
+  // with them, and `agnocast` gives the paths of every member on agnocast.
   function scope(systemId, mode) {
     const within = (session) =>
       session.system === systemId && session.mode === mode();
@@ -317,14 +317,16 @@
       }
       return null;
     };
-    const agnocast = () =>
+    const launchedOn = () =>
       [...sessions.values()]
         .filter(within)
         .map((session) => session.control?.agnocast)
         .filter(Boolean);
     const moved = () =>
-      new Set(agnocast().flatMap((launched) => Object.keys(launched.moved)));
+      new Set(launchedOn().flatMap((launched) => Object.keys(launched.moved)));
     return {
+      agnocast: () =>
+        new Set(launchedOn().flatMap((launched) => launched.members || [])),
       moved,
       movedKey: () => movedKey(moved()),
       sessions: {

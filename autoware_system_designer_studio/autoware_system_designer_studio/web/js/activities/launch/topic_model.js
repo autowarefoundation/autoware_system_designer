@@ -206,8 +206,8 @@
     return topics;
   }
 
-  // Topic -> { publishers: [{node, unit, hz, callback_ms, age_ms, silent_s}],
-  //   subscribers: [{node, unit, hz, comm_ms, age_ms}] }
+  // Topic -> { publishers: [{node, unit, hz, callback_ms, age_ms, silent_s, transport}],
+  //   subscribers: [{node, unit, hz, comm_ms, age_ms, transport}] }
   // over the monitor snapshots of the running units.
   function observedTopics(snapshots) {
     const topics = new Map();
@@ -227,6 +227,16 @@
       });
     });
     return topics;
+  }
+
+  const onAgnocast = (end) => end.transport === "agnocast";
+
+  // Transport of a topic by its endpoints seen: "agnocast" when every one is
+  // on it, "bridged" when some are, null when none is.
+  function topicTransport(publishers, subscribers) {
+    const ends = [...publishers, ...subscribers];
+    if (!ends.some(onAgnocast)) return null;
+    return ends.every(onAgnocast) ? "agnocast" : "bridged";
   }
 
   function sum(values) {
@@ -356,6 +366,7 @@
         ),
         silentS:
           Math.max(0, ...seen.publishers.map((p) => p.silent_s || 0)) || null,
+        transport: topicTransport(seen.publishers, seen.subscribers),
         ...topicTraffic(seen.publishers),
       };
       row.origin = row.designPublishers[0] || seen.publishers[0]?.node || null;
@@ -488,12 +499,13 @@
 
   // Node rows: one per node of the design, plus, when `undeclared`, the nodes
   // seen outside it and the interfaces seen off the ports:
-  // { node, key, unit, declared, inputs, outputs, status }. An interface is
-  // { port, topic, row, service, seen, hz, ms }: the port's name (null off the
+  // { node, key, unit, declared, inputs, outputs, status, agnocast }. An interface is
+  // { port, topic, row, service, seen, hz, ms, transport }: the port's name (null off the
   // design), its topic's row (null for a port connected to no topic), whether
   // it is a service's, and the node's own take or publish rate with its
-  // communication or callback time; topics come ahead of services. The status
-  // is the worst of the outputs, else of the inputs.
+  // communication or callback time and transport; topics come ahead of
+  // services. The status is the worst of the outputs, else of the inputs, and
+  // `agnocast` tells a node with an interface on agnocast.
   function nodeRows(entities, rows, { undeclared = false } = {}) {
     const byTopic = new Map(rows.map((row) => [row.topic, row]));
     const nodes = new Map();
@@ -509,6 +521,7 @@
       seen: !!end,
       hz: end?.hz ?? null,
       ms: end?.[time] ?? null,
+      transport: end?.transport ?? null,
     });
     entities.forEach((entity) => {
       if (entity.entity_type !== "node") return;
@@ -560,12 +573,13 @@
       record.inputs.sort((a, b) => a.service - b.service);
       record.outputs.sort((a, b) => a.service - b.service);
       record.status = worstStatus(record.outputs) || worstStatus(record.inputs);
+      record.agnocast = [...record.inputs, ...record.outputs].some(onAgnocast);
     });
     return [...nodes.values()];
   }
 
   // Source and consumer nodes of a topic row, declared ones first:
-  // { sources, consumers } of { node, unit, declared, seen, hz, ms }; `unitOf`
+  // { sources, consumers } of { node, unit, declared, seen, hz, ms, transport }; `unitOf`
   // gives the compute unit of a declared node without an endpoint.
   function topicEnds(row, unitOf = () => "") {
     const ends = (declared, seen, time) => {
@@ -582,6 +596,7 @@
           seen: !!end,
           hz: end?.hz ?? null,
           ms: end?.[time] ?? null,
+          transport: end?.transport ?? null,
         };
       });
     };
