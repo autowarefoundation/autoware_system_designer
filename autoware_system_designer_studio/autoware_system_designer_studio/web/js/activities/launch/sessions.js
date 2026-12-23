@@ -303,9 +303,9 @@
   // { unit, job, record }, a member's output growth in bytes per second over
   // the last window (0 once quiet), and { unit, restarts, respawns } of a
   // member started again within its launch (`restarts`, the `respawns` among
-  // them; null when it never was). `onAgnocast` tells whether the member at a
-  // path runs on agnocast, `moved` gives the paths of the composable nodes that
-  // run as processes of their own there, and `movedKey` changes with them.
+  // them; null when it never was). `moved` gives the paths of the composable
+  // nodes that run as processes of their own on agnocast, and `movedKey`
+  // changes with them.
   function scope(systemId, mode) {
     const within = (session) =>
       session.system === systemId && session.mode === mode();
@@ -325,8 +325,6 @@
     const moved = () =>
       new Set(agnocast().flatMap((launched) => Object.keys(launched.moved)));
     return {
-      onAgnocast: (path) =>
-        agnocast().some((launched) => launched.members.includes(path)),
       moved,
       movedKey: () => movedKey(moved()),
       sessions: {

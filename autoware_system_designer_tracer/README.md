@@ -1,6 +1,6 @@
 # autoware_system_designer_tracer
 
-`LD_PRELOAD` recorder of the `rcl` C API for the runtime's live rates and system measurement. It interposes `rcl_publish*`, `rcl_take*`, `rcl_timer_call*`, `rcl_set_ros_time_override` and the publisher, subscription and timer init functions through `dlsym(RTLD_NEXT)`, so it reaches rclcpp and rclpy processes alike without a rebuild, on Humble and Jazzy. It records; every analysis lives in `autoware_system_designer_runtime/_impl/measure/`. Linked to a replay driver it also gates callbacks and sets ROS time (see [Replay](#replay)).
+`LD_PRELOAD` recorder of the `rcl` C API for the runtime's live rates and system measurement. It interposes `rcl_publish*`, `rcl_take*`, `rcl_timer_call*`, `rcl_set_ros_time_override` and the publisher, subscription and timer init functions through `dlsym(RTLD_NEXT)`, so it reaches rclcpp and rclpy processes alike without a rebuild, on Humble and Jazzy. On agnocast, which makes no rcl call, it interposes the functions behind agnocastlib's tracepoints instead (see [Agnocast](#agnocast)). It records; every analysis lives in `autoware_system_designer_runtime/_impl/measure/`. Linked to a replay driver it also gates callbacks and sets ROS time (see [Replay](#replay)).
 
 Two tiers share the hooks:
 
@@ -17,7 +17,7 @@ Two more counters load the nodes and follow the control file, off by default:
 Per traced process, in `$ASD_TRACE_DIR`, opened on the first rcl call it makes (a process that never reaches rcl leaves no file):
 
 - `<pid>.stats`: a 64-byte header followed by fixed 128-byte counter slots in a `MAP_SHARED` mmap. A slot holds the count, the wall time of the latest call and a latency sum and count: for a take, take time minus `message_info.source_timestamp` (communication); for a publish, publish entry minus the thread's latest take or timer fire (callback time). A take or timer slot also holds the slot of the latest publish it led to on its thread, which places a timer under the node that publishes from it; a publisher slot holds the measured bytes and the publishes they were measured on; a publisher or subscription slot holds the sum and count of its stamp ages. The slot of a finalized endpoint serves the next one created, with its counters as they stand and the bytes back at zero.
-- `<pid>.names`: tab-separated lines joining handles and counter slots to node names, topics, publisher gids and timer periods. A line ends with the counters its slot held when the endpoint was created, the base of that endpoint's own counts.
+- `<pid>.names`: tab-separated lines joining handles and counter slots to node names, topics, publisher gids and timer periods. A line ends with the counters its slot held when the endpoint was created, the base of that endpoint's own counts, and for an agnocast endpoint with `agnocast` after them.
 - `<pid>.trace`, created on the first event: a 64-byte header followed by fixed 64-byte records, written into a `MAP_SHARED` mmap with an atomic index and no locks, so the file survives `SIGKILL`. The records are a ring: past the capacity the oldest record is overwritten, so the file holds the latest ones and never grows. Times are `CLOCK_REALTIME` nanoseconds and compare with DDS source timestamps. A take records the thread, the subscription handle, `message_info.source_timestamp`, the publisher gid, `from_intra_process` and, while ages are on, the message's stamp in the gid's last 8 bytes (left zero by every middleware's gid; a take whose gid fills them records no stamp); a timer fire the thread and timer handle; a publish the thread, the publisher handle, the entry and exit time of the call (the DDS source timestamp lies in between) and, while ages are on, the message's stamp; a clock record the wall time at which a ROS time override was set and the ROS time it was set to, one per distinct value plus the last sighting of a value held longer than twice the gap before it (a paused `/clock` keeps publishing its frozen value), so a process on `/clock` (`use_sim_time`) leaves the wall→ROS mapping, plateaus included, in its trace.
 
 In the directory itself, `control` (written by the runtime, mapped read-only by every traced process) switches event recording, size sampling and stamp ages; without it events are always recorded and sizes and ages are off.
@@ -40,6 +40,19 @@ The layout is `include/autoware_system_designer_tracer/trace_format.h`; the Pyth
 | `ASD_REPLAY_GRANTS`          | threads of the process that hold a grant at once (default 4, at most 64)                                 |
 
 The runtime sets `LD_PRELOAD` and `ASD_TRACE_DIR` on every process it spawns and locates the library through the ament index or `ASD_TRACER_LIB`.
+
+## Agnocast
+
+agnocastlib calls a `ros_trace_agnocast_*` function at each of its tracepoints; the hooks observe the call and forward it. Endpoints and timers get the counter slots, name-table lines and event records of the rcl ones:
+
+- A publish or take record is flagged `ASD_FLAG_AGNOCAST` and holds the message's entry id, which counts the messages of its topic, so a take is matched to its publish exactly. A take has no source timestamp: its communication time comes from the matched records, not from the counters.
+- A publish is recorded when its call has returned, so its entry and exit time are the same and a subscriber may take the message before.
+- A callback subscription counts as the message is handed to its callback, a polled one at its take; a message a polled subscription is handed again does not count.
+- A timer counts as its callback starts, on the thread that runs it.
+- The tracepoints give neither the message of a publish nor its type: agnocast endpoints have no sizes and ages. They do not tell when an endpoint ends either: its slot is free again once its address serves another one.
+- The topics of agnocast's services, and the `/clock` subscription a node creates before it is named, are left out.
+
+`test/test_agnocast_hooks.c` runs the hooks in front of a stand-in for agnocastlib, without its kernel module.
 
 ## Replay
 

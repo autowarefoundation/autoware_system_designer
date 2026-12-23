@@ -343,3 +343,58 @@ def test_a_link_without_a_valid_communication_time_keeps_its_stamp_age(tmp_path)
     data, _ = build_latency_file(graph, analysis, [], mode="Test", probe=False)
     link = next(r for r in data["links"] if r["topic"] == "/x" and r["subscriber"] == "/b")
     assert "mean_ms" not in link and link["stamp_age"]["mean_ms"] == 31.0
+
+
+BRIDGE = "/agnocast_bridge_node_1_2"
+
+
+def test_agnocast_links_are_matched_by_entry_and_seen_through_the_bridge(tmp_path):
+    """/a publishes /x on agnocast to /b on agnocast and, over the bridge, to /e on ROS."""
+    from autoware_system_designer_runtime._impl.measure.writer import build_latency_file
+
+    a = TraceBuilder(100).agnocast("pub", 0xA0, "/a", "/x").timer(0xA1, 20 * MS)
+    b = TraceBuilder(200).agnocast("sub", 0xB0, "/b", "/x").pub(0xB1, "/b", "/y", gid(2))
+    e = TraceBuilder(300).sub(0xE0, "/e", "/x")
+    bridge = TraceBuilder(400).agnocast("sub", 0xC0, BRIDGE, "/x").pub(0xC1, BRIDGE, "/x", gid(9))
+    for i in range(20):
+        t = T0 + i * 20 * MS
+        a.fire(t, 1, 0xA1).agnocast_publish(t + 1 * MS, 1, 0xA0, i)
+        # Every second message is taken before its publish call is recorded.
+        b.agnocast_take(t + 1 * MS + (300 * US if i % 2 else -5 * US), 2, 0xB0, i)
+        b.publish(t + 3 * MS, t + 3 * MS + 50 * US, 2, 0xB1)
+        bridge.agnocast_take(t + 1 * MS + 100 * US, 4, 0xC0, i)
+        bridge.publish(t + 1 * MS + 200 * US, t + 1 * MS + 250 * US, 4, 0xC1)
+        e.take(t + 2 * MS, 3, 0xE0, t + 1 * MS + 220 * US, gid(9))
+    for trace in (a, b, e, bridge):
+        trace.write(tmp_path)
+    graph = NodeGraph.from_system_structure(chain_design())
+    analysis = analyze(read_trace_dir(tmp_path), graph, T0, T0 + 1 * S)
+
+    assert BRIDGE not in analysis.nodes
+    assert _labels(analysis.nodes["/a"], "/x") == {"timer(20 ms)"}
+    assert _labels(analysis.nodes["/b"], "/y") == {"input(/x)"}
+    assert sorted(set(analysis.links[("/x", "/a", "/b")])) == [0, 300 * US]
+    assert analysis.links[("/x", "/a", "/e")] == [1 * MS] * 20
+    assert {topic for topic, _, _ in analysis.links} == {"/x"} and len(analysis.links) == 2
+    data, _ = build_latency_file(graph, analysis, [], mode="Test", probe=False)
+    transports = {r["subscriber"]: r.get("transport") for r in data["links"] if r["topic"] == "/x"}
+    assert transports == {"/b": "agnocast", "/e": "bridged"}
+    assert data["summary"]["links_by_transport"] == {"agnocast": 1, "bridged": 1, "intra_process": 1}
+
+
+def test_a_ros_message_bridged_onto_agnocast_comes_from_its_ros_publisher(tmp_path):
+    a = TraceBuilder(100).pub(0xA0, "/a", "/x", gid(1))
+    b = TraceBuilder(200).agnocast("sub", 0xB0, "/b", "/x")
+    bridge = TraceBuilder(400).sub(0xC0, BRIDGE, "/x").agnocast("pub", 0xC1, BRIDGE, "/x")
+    for i in range(10):
+        t = T0 + i * 20 * MS
+        a.publish(t, t + 50 * US, 1, 0xA0)
+        bridge.take(t + 400 * US, 4, 0xC0, t + 20 * US, gid(1)).agnocast_publish(t + 500 * US, 4, 0xC1, i)
+        b.agnocast_take(t + 1 * MS, 2, 0xB0, i)
+    for trace in (a, b, bridge):
+        trace.write(tmp_path)
+    graph = NodeGraph.from_system_structure(chain_design())
+    analysis = analyze(read_trace_dir(tmp_path), graph, T0, T0 + 1 * S)
+
+    assert analysis.links == {("/x", "/a", "/b"): [980 * US] * 10}
+    assert analysis.link_transport("/x", "/a", "/b") == "bridged"

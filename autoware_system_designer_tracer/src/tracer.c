@@ -41,6 +41,15 @@
 //             rcl_timer_init2 (Jazzy+, also reached from rcl_timer_init)
 //   fini      rcl_publisher_fini, rcl_subscription_fini, rcl_timer_fini
 //   clock     rcl_set_ros_time_override
+//   node      rcl_node_init, for the names of the nodes agnocast endpoints belong to
+// Entry points of agnocast, which makes no rcl call: the functions behind its tracepoints,
+// called after the fact with the addresses of its objects.
+//   init      ros_trace_agnocast_node_init, _publisher_init, _subscription_init, _timer_init
+//   publish   ros_trace_agnocast_publish
+//   take      ros_trace_agnocast_take (polled), _create_callable (ahead of the callback)
+//   timer     ros_trace_agnocast_create_timer_callable, then _callable_start on the executing thread
+// They carry no message of a publish, no type and no end of an endpoint: agnocast endpoints have
+// no sizes and ages, and keep their slot until their address serves another one.
 // A process linked to a replay driver (ASD_REPLAY_SOCKET, see replay_link.c) is gated
 // through the same hooks and these:
 //   wait      rcl_wait
@@ -72,6 +81,7 @@
 #include <rcutils/error_handling.h>
 #include <rmw/rmw.h>
 
+#include "key_map.h"
 #include "replay.h"
 #include "size_probe.h"
 #include "stamp_probe.h"
@@ -92,6 +102,7 @@ typedef struct slot_info {
   uint64_t next_size_ns;
   asd_stamp_layout_t stamp;
   int stamp_state;
+  int64_t last_entry;  // agnocast subscription: 1 + entry id of its latest take
 } slot_info_t;
 
 // The process's latest ROS time override and the wall time it was set at, under a
@@ -113,6 +124,9 @@ typedef struct tracer {
   asd_stats_t stats;
   slot_info_t * slot_info;  // one per stats slot
   asd_events_t events;
+  asd_key_map_t node_names;   // rcl_node_t or agnocast node base -> fully qualified name, never freed
+  asd_key_map_t callbacks;    // agnocast callback id -> subscription
+  asd_key_map_t timer_calls;  // agnocast callable of a timer fire that has not run yet -> timer
 } tracer_t;
 
 static tracer_t g;
@@ -126,6 +140,8 @@ static __thread asd_stats_slot_t * tls_trigger_slot = NULL;
 // Set while a timer hook forwards to rcl; Jazzy's rcl_timer_call and rcl_timer_init reach the
 // hooked rcl_timer_call_with_info and rcl_timer_init2, which then only forward.
 static __thread bool tls_in_timer_hook = false;
+// This thread's latest callable of an agnocast subscription callback.
+static __thread const void * tls_take_callable = NULL;
 
 static uint32_t current_tid(void)
 {
@@ -158,6 +174,7 @@ static void on_fork_child(void)
   tls_tid = 0;
   tls_trigger_ns = 0;
   tls_trigger_slot = NULL;
+  tls_take_callable = NULL;
   asd_replay_at_fork_child();
 }
 
@@ -453,6 +470,18 @@ static void note_ros_time(int64_t ros_ns, uint64_t wall_ns)
   __atomic_store_n(&g_ros_time.seq, seq + 2, __ATOMIC_RELEASE);
 }
 
+// Adds the callback time of a publish to its slot and links the thread's trigger to it.
+static void observe_output(asd_stats_slot_t * slot, uint64_t t_in)
+{
+  if (tls_trigger_ns == 0 || t_in < tls_trigger_ns || t_in - tls_trigger_ns > ASD_STATS_LATENCY_LIMIT_NS) {
+    return;
+  }
+  asd_stats_latency(slot, (int64_t)(t_in - tls_trigger_ns));
+  if (tls_trigger_slot != NULL) {
+    asd_stats_link(&g.stats, tls_trigger_slot, slot);
+  }
+}
+
 // `ros_message` is the message of a plain publish, `bytes` the size of a serialized one,
 // `stamp` the message's stamp read before the publish (0: none).
 static void observe_publish(
@@ -469,12 +498,7 @@ static void observe_publish(
     } else if (ros_message != NULL && sizes_on()) {
       sample_size(slot, ros_message, t_in);
     }
-    if (tls_trigger_ns != 0 && t_in >= tls_trigger_ns && t_in - tls_trigger_ns <= ASD_STATS_LATENCY_LIMIT_NS) {
-      asd_stats_latency(slot, (int64_t)(t_in - tls_trigger_ns));
-      if (tls_trigger_slot != NULL) {
-        asd_stats_link(&g.stats, tls_trigger_slot, slot);
-      }
-    }
+    observe_output(slot, t_in);
   }
   if (recording()) {
     asd_trace_record_t * r = claim_record((uint64_t)(uintptr_t)publisher, t_in, asd_now_realtime_ns(), flags);
@@ -528,6 +552,49 @@ static void observe_timer(const void * timer)
     if (r != NULL) {
       asd_events_commit(r, ASD_REC_TIMER);
     }
+  }
+}
+
+static void write_agnocast_record(const void * handle, uint64_t t_ns, uint64_t t2_ns, int64_t entry_id, uint8_t kind)
+{
+  asd_trace_record_t * r = claim_record((uint64_t)(uintptr_t)handle, t_ns, t2_ns, ASD_FLAG_AGNOCAST);
+  if (r != NULL) {
+    r->seq = (uint64_t)entry_id;
+    asd_events_commit(r, kind);
+  }
+}
+
+// The publish has returned: its entry time is not known, and a subscriber may already run.
+static void observe_agnocast_publish(const void * publisher, int64_t entry_id)
+{
+  asd_stats_slot_t * slot = asd_stats_find(&g.stats, publisher);
+  if (slot == NULL) {
+    return;
+  }
+  uint64_t t_ns = asd_now_realtime_ns();
+  asd_stats_count(slot, t_ns);
+  observe_output(slot, t_ns);
+  if (recording()) {
+    write_agnocast_record(publisher, t_ns, t_ns, entry_id, ASD_REC_PUBLISH);
+  }
+}
+
+// A polled subscription may be handed its latest message again; only the first take of it counts.
+static void observe_agnocast_take(const void * subscription, int64_t entry_id)
+{
+  asd_stats_slot_t * slot = asd_stats_find(&g.stats, subscription);
+  if (slot == NULL) {
+    return;
+  }
+  if (g.slot_info != NULL) {
+    int64_t * last = &g.slot_info[slot - g.stats.slots].last_entry;
+    if (__atomic_exchange_n(last, entry_id + 1, __ATOMIC_RELAXED) == entry_id + 1) {
+      return;
+    }
+  }
+  uint64_t t_ns = observe_trigger(subscription, &slot);
+  if (recording()) {
+    write_agnocast_record(subscription, t_ns, 0, entry_id, ASD_REC_TAKE);
   }
 }
 
@@ -614,13 +681,12 @@ static void slot_base(int64_t slot, char out[96])
 }
 
 // Name-table line: time, kind, handle, node, topic, publisher gid, stats slot (-1: none),
-// the slot's counters. Returns the slot.
+// the slot's counters, the transport unless it is rcl (NULL). Returns the slot.
 static int64_t register_endpoint(
-  const char * kind, uint8_t slot_kind, const void * handle, const rcl_node_t * node, const char * topic,
-  const rmw_gid_t * gid)
+  const char * kind, uint8_t slot_kind, const void * handle, const char * fqn, const char * topic,
+  const rmw_gid_t * gid, const char * transport)
 {
   int64_t slot = asd_stats_register(&g.stats, slot_kind, handle);
-  const char * fqn = node != NULL ? rcl_node_get_fully_qualified_name(node) : NULL;
   char gid_text[ASD_TRACE_GID_SIZE * 2 + 1] = "";
   if (gid != NULL) {
     gid_hex(gid, gid_text);
@@ -629,9 +695,9 @@ static int64_t register_endpoint(
   slot_base(slot, base);
   char line[4096];
   snprintf(
-    line, sizeof(line), "%llu\t%s\t%llx\t%s\t%s\t%s\t%lld\t%s", (unsigned long long)asd_now_realtime_ns(), kind,
+    line, sizeof(line), "%llu\t%s\t%llx\t%s\t%s\t%s\t%lld\t%s%s%s", (unsigned long long)asd_now_realtime_ns(), kind,
     (unsigned long long)(uintptr_t)handle, fqn != NULL ? fqn : "?", topic != NULL ? topic : "?", gid_text,
-    (long long)slot, base);
+    (long long)slot, base, transport != NULL ? "\t" : "", transport != NULL ? transport : "");
   asd_names_line(&g.names, line);
   return slot;
 }
@@ -647,6 +713,14 @@ static void register_timer(const void * handle, int64_t period)
     line, sizeof(line), "%llu\ttimer\t%llx\t%lld\t%lld\t%s", (unsigned long long)asd_now_realtime_ns(),
     (unsigned long long)(uintptr_t)handle, (long long)period, (long long)slot, base);
   asd_names_line(&g.names, line);
+}
+
+static void note_node(const void * node, const char * fqn)
+{
+  char * name = fqn != NULL ? strdup(fqn) : NULL;
+  if (name != NULL && !asd_key_map_put(&g.node_names, (uint64_t)(uintptr_t)node, (uint64_t)(uintptr_t)name)) {
+    free(name);
+  }
 }
 
 // ---- real-function lookup ---------------------------------------------------------
@@ -1066,6 +1140,9 @@ rcl_ret_t rcl_node_init(
 {
   FORWARD(node_init_fn, "rcl_node_init");
   rcl_ret_t ret = real(node, name, namespace_, context, options);
+  if (ret == RCL_RET_OK && tracing()) {
+    note_node(node, rcl_node_get_fully_qualified_name(node));
+  }
   if (ret == RCL_RET_OK && asd_replay_armed()) {
     asd_replay_node(node);
   }
@@ -1228,7 +1305,13 @@ static void note_type(int64_t slot, const rosidl_message_type_support_t * type_s
   __atomic_store_n(&info->next_size_ns, 0, __ATOMIC_RELAXED);
   __atomic_store_n(&info->layout_state, LAYOUT_UNSET, __ATOMIC_RELAXED);
   __atomic_store_n(&info->stamp_state, LAYOUT_UNSET, __ATOMIC_RELAXED);
+  __atomic_store_n(&info->last_entry, 0, __ATOMIC_RELAXED);
   __atomic_store_n(&info->type, type_support, __ATOMIC_RELEASE);
+}
+
+static const char * node_name(const rcl_node_t * node)
+{
+  return node != NULL ? rcl_node_get_fully_qualified_name(node) : NULL;
 }
 
 rcl_ret_t rcl_publisher_init(
@@ -1246,7 +1329,8 @@ rcl_ret_t rcl_publisher_init(
       gid_ptr = &gid;
     }
     int64_t slot =
-      register_endpoint("pub", ASD_SLOT_PUB, publisher, node, rcl_publisher_get_topic_name(publisher), gid_ptr);
+      register_endpoint(
+        "pub", ASD_SLOT_PUB, publisher, node_name(node), rcl_publisher_get_topic_name(publisher), gid_ptr, NULL);
     note_type(slot, type_support);
   }
   if (ret == RCL_RET_OK && asd_replay_armed()) {
@@ -1265,7 +1349,7 @@ rcl_ret_t rcl_subscription_init(
   rcl_ret_t ret = real(subscription, node, type_support, topic_name, options);
   if (ret == RCL_RET_OK && tracing()) {
     int64_t slot = register_endpoint(
-      "sub", ASD_SLOT_SUB, subscription, node, rcl_subscription_get_topic_name(subscription), NULL);
+      "sub", ASD_SLOT_SUB, subscription, node_name(node), rcl_subscription_get_topic_name(subscription), NULL, NULL);
     note_type(slot, type_support);
   }
   if (ret == RCL_RET_OK && asd_replay_armed()) {
@@ -1316,4 +1400,164 @@ rcl_ret_t rcl_timer_fini(rcl_timer_t * timer)
   FORWARD(timer_fini_fn, "rcl_timer_fini");
   release_endpoint(timer);
   return real(timer);
+}
+
+// ---- agnocast hooks ----------------------------------------------------------------------
+
+// Calls the next definition of a tracepoint function; without one the tracepoint is only observed.
+#define FORWARD_TRACE(fn_type, name, ...)                          \
+  do {                                                             \
+    static fn_type real_slot = NULL;                               \
+    fn_type real = __atomic_load_n(&real_slot, __ATOMIC_ACQUIRE);  \
+    if (real == NULL) {                                            \
+      real = (fn_type)dlsym(RTLD_NEXT, name);                      \
+      __atomic_store_n(&real_slot, real, __ATOMIC_RELEASE);        \
+    }                                                              \
+    if (real != NULL) {                                            \
+      real(__VA_ARGS__);                                           \
+    }                                                              \
+  } while (0)
+
+// Topics that carry the requests and responses of agnocast's services.
+#define AGNOCAST_SERVICE_PREFIX "/AGNOCAST_SRV_"
+
+typedef void (*agnocast_node_init_fn)(const void *, const char *, const char *);
+typedef void (*agnocast_publisher_init_fn)(const void *, const void *, const char *, size_t);
+typedef void (*agnocast_subscription_init_fn)(
+  const void *, const void *, const void *, const void *, const char *, const char *, size_t, uint64_t);
+typedef void (*agnocast_timer_init_fn)(
+  const void *, const void *, const void *, const void *, const char *, int64_t);
+typedef void (*agnocast_publish_fn)(const void *, int64_t);
+typedef void (*agnocast_take_fn)(const void *, const void *, int64_t);
+typedef void (*agnocast_create_callable_fn)(const void *, int64_t, uint64_t);
+typedef void (*agnocast_create_timer_callable_fn)(const void *, const void *);
+typedef void (*agnocast_callable_start_fn)(const void *);
+
+// Gives the slot of a gone agnocast object back once its address serves a new one.
+static void replace_agnocast(const void * handle)
+{
+  const asd_stats_slot_t * released = asd_stats_unregister(&g.stats, handle);
+  if (released != NULL && released == tls_trigger_slot) {
+    tls_trigger_slot = NULL;
+  }
+}
+
+// Registers an endpoint of a named node. An agnocast node subscribes to /clock before it is named, and
+// its address is no rcl node; that endpoint and those of services stay out.
+static bool register_agnocast(
+  const char * kind, uint8_t slot_kind, const void * handle, const void * node, const char * topic)
+{
+  replace_agnocast(handle);
+  const char * fqn = (const char *)(uintptr_t)asd_key_map_get(&g.node_names, (uint64_t)(uintptr_t)node);
+  if (fqn == NULL || strncmp(topic, AGNOCAST_SERVICE_PREFIX, strlen(AGNOCAST_SERVICE_PREFIX)) == 0) {
+    return false;
+  }
+  int64_t slot = register_endpoint(kind, slot_kind, handle, fqn, topic, NULL, ASD_TRANSPORT_AGNOCAST);
+  note_type(slot, NULL);
+  return true;
+}
+
+void ros_trace_agnocast_node_init(const void * node_handle, const char * node_name_arg, const char * namespace_arg)
+{
+  FORWARD_TRACE(
+    agnocast_node_init_fn, "ros_trace_agnocast_node_init", node_handle, node_name_arg, namespace_arg);
+  if (tracing()) {
+    char fqn[1024];
+    const char * separator = strcmp(namespace_arg, "/") == 0 ? "" : "/";
+    snprintf(fqn, sizeof(fqn), "%s%s%s", namespace_arg, separator, node_name_arg);
+    note_node(node_handle, fqn);
+  }
+}
+
+void ros_trace_agnocast_publisher_init(
+  const void * publisher_handle, const void * node_handle, const char * topic_name, const size_t queue_depth)
+{
+  FORWARD_TRACE(
+    agnocast_publisher_init_fn, "ros_trace_agnocast_publisher_init", publisher_handle, node_handle, topic_name,
+    queue_depth);
+  if (tracing()) {
+    register_agnocast("pub", ASD_SLOT_PUB, publisher_handle, node_handle, topic_name);
+  }
+}
+
+// A polled subscription has no callback id.
+void ros_trace_agnocast_subscription_init(
+  const void * subscription_handle, const void * node_handle, const void * callback, const void * callback_group,
+  const char * function_symbol, const char * topic_name, const size_t queue_depth,
+  const uint64_t pid_callback_info_id)
+{
+  FORWARD_TRACE(
+    agnocast_subscription_init_fn, "ros_trace_agnocast_subscription_init", subscription_handle, node_handle,
+    callback, callback_group, function_symbol, topic_name, queue_depth, pid_callback_info_id);
+  if (
+    tracing() && register_agnocast("sub", ASD_SLOT_SUB, subscription_handle, node_handle, topic_name) &&
+    pid_callback_info_id != 0)
+  {
+    asd_key_map_put(&g.callbacks, pid_callback_info_id, (uint64_t)(uintptr_t)subscription_handle);
+  }
+}
+
+void ros_trace_agnocast_timer_init(
+  const void * timer_handle, const void * node_handle, const void * callback, const void * callback_group,
+  const char * function_symbol, int64_t period)
+{
+  FORWARD_TRACE(
+    agnocast_timer_init_fn, "ros_trace_agnocast_timer_init", timer_handle, node_handle, callback, callback_group,
+    function_symbol, period);
+  if (tracing()) {
+    replace_agnocast(timer_handle);
+    register_timer(timer_handle, period);
+  }
+}
+
+void ros_trace_agnocast_publish(const void * publisher_handle, const int64_t entry_id)
+{
+  FORWARD_TRACE(agnocast_publish_fn, "ros_trace_agnocast_publish", publisher_handle, entry_id);
+  if (tracing()) {
+    observe_agnocast_publish(publisher_handle, entry_id);
+  }
+}
+
+// `message` is NULL when nothing was there to take.
+void ros_trace_agnocast_take(const void * subscription_handle, const void * message, const int64_t entry_id)
+{
+  FORWARD_TRACE(agnocast_take_fn, "ros_trace_agnocast_take", subscription_handle, message, entry_id);
+  if (message != NULL && tracing()) {
+    observe_agnocast_take(subscription_handle, entry_id);
+  }
+}
+
+void ros_trace_agnocast_create_callable(
+  const void * callable, const int64_t entry_id, const uint64_t pid_callback_info_id)
+{
+  FORWARD_TRACE(
+    agnocast_create_callable_fn, "ros_trace_agnocast_create_callable", callable, entry_id, pid_callback_info_id);
+  if (tracing()) {
+    tls_take_callable = callable;
+    uint64_t subscription = asd_key_map_get(&g.callbacks, pid_callback_info_id);
+    if (subscription != 0) {
+      observe_agnocast_take((const void *)(uintptr_t)subscription, entry_id);
+    }
+  }
+}
+
+void ros_trace_agnocast_create_timer_callable(const void * callable, const void * timer_handle)
+{
+  FORWARD_TRACE(
+    agnocast_create_timer_callable_fn, "ros_trace_agnocast_create_timer_callable", callable, timer_handle);
+  if (tracing()) {
+    asd_key_map_put(&g.timer_calls, (uint64_t)(uintptr_t)callable, (uint64_t)(uintptr_t)timer_handle);
+  }
+}
+
+void ros_trace_agnocast_callable_start(const void * callable)
+{
+  FORWARD_TRACE(agnocast_callable_start_fn, "ros_trace_agnocast_callable_start", callable);
+  if (callable == tls_take_callable || !tracing()) {
+    return;
+  }
+  uint64_t timer = asd_key_map_take(&g.timer_calls, (uint64_t)(uintptr_t)callable);
+  if (timer != 0) {
+    observe_timer((const void *)(uintptr_t)timer);
+  }
 }

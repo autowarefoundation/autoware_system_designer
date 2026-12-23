@@ -156,7 +156,8 @@ The runtime writes the file (schema `autoware_system_designer/latency/2`) from a
       "unobserved": 105,
       "undeclared": 169,
       "unknown": 5
-    }
+    },
+    "links_by_transport": { "agnocast": 120, "bridged": 14, "ros": 61 }
   },
   "nodes": [
     {
@@ -216,6 +217,7 @@ The runtime writes the file (schema `autoware_system_designer/latency/2`) from a
       "topic": "...",
       "publisher": "...",
       "subscriber": "...",
+      "transport": "ros",
       "count": 600,
       "min_ms": 0.2,
       "mean_ms": 0.4,
@@ -258,6 +260,7 @@ The runtime writes the file (schema `autoware_system_designer/latency/2`) from a
 - `timelines[]` places the events upstream of a joining gate at their offsets from its runs (see [Timeline placement](#timeline-placement)). `anchor` is the gate's output as `<node_path>:<topic>` and `runs` the publishes walked. Each of `events[]` is a `node`, `topic` and `kind` (`publish` or `take`) with the summary of its offset in ms (negative before the run), `median_ms`, and `inferred`, the samples found past a bridge. A record merged from several compute units keeps, per anchor, the timeline with the most runs.
 - `nodes[].compute_unit` and `links[].compute_unit` name the unit that measured them in a record merged from several compute units; `run.units` holds each unit's run, and the toolbar lists the units. A link with `publisher_unit` crossed units: the taking unit did not trace the publisher, and the merge named the one node of another unit publishing the topic; the hop panel shows both units. A stamp chain with `joined` runs across units: one unit's stamp chain into a topic, the link, and the other unit's chain from the take of that topic, so its spread is composed, never measured.
 - `nodes[].outputs[].size`, present when the run measured sizes (the tracer's `sizes` switch), is the number of publishes measured over the window, their `mean_bytes` and `bytes_per_s`, the load of the output as that mean times the rate of all its publishes in the window, read from the live counters at the window's open and close, and `peak_bytes_per_s`, the highest load over one second of a window read every second. The gate panel shows it with the load, the hop panel as the message size of the link, the Node panel beside the output's stamp age.
+- `links[].transport` is how the messages went from the publisher to the subscriber, by the endpoints the two nodes created: `ros`, `agnocast`, or `bridged` when one of them is on agnocast and the other on ROS. A bridged link is measured from the publish of the publisher to the take of the subscriber; the bridge is no node of the file. `summary.links_by_transport` counts the design links whose two ends were seen, those without a hop as `intra_process`. The hop panel shows a transport other than `ros`.
 - `links[]` supplies the transport cost of a topic between an output and the input it feeds, keyed by `topic`; `publisher` and `subscriber` narrow the match and may be left out. A link marked `intra_process` crossed no DDS hop: it is drawn as a zero-length hop and its time is part of the downstream node's `exec`.
 - `chains[]` is the measured end-to-end time from a detected timer to a publish, following the message flow. A group's title shows the measured record of its clock-root node to its sink beside the total composed from `exec` and `links`; the two are measured separately and never derived from one another.
 - `declared_diff` compares each output's declared trigger (from the node design's process events) with the observed one; the rows appear in a gate's info panel and in the Node panel.

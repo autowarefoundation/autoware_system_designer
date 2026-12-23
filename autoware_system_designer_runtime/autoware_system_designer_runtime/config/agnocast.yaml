@@ -10,6 +10,9 @@ heaphook: /opt/ros/{distro}/lib/libagnocast_heaphook.so
 # `<component class>;<1 when built with agnocast, else 0>`.
 registration_index: autoware_node_plugins
 
+# Start of the names of the nodes that carry messages between agnocast and ROS.
+bridge_node_prefix: agnocast_bridge_node_
+
 # Environment of the preflight process: agnocast checks its device and versions there, without its daemons.
 preflight_environment:
   AGNOCAST_BRIDGE_MODE: "off"

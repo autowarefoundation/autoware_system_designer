@@ -17,7 +17,8 @@
 //                one per publisher, subscription and timer;
 //   <pid>.names  always: the text table that joins record handles and stats slots
 //                to node names, topics, publisher gids and timer periods; a line
-//                ends with the slot's counters as its endpoint starts;
+//                ends with the slot's counters as its endpoint starts, one of an
+//                agnocast endpoint with ASD_TRANSPORT_AGNOCAST after them;
 //   <pid>.trace  while event recording is on: a 64-byte header followed by fixed
 //                64-byte event records.
 // <dir>/control is written by the runtime and read by every traced process; it
@@ -41,6 +42,8 @@ extern "C" {
 // A take flagged ASD_FLAG_STAMP holds its message's stamp in the gid's last 8 bytes,
 // which the middlewares' gids leave zero.
 #define ASD_TRACE_TAKE_STAMP_OFFSET 16u
+// Transport named at the end of an agnocast endpoint's name-table line; a line of rcl names none.
+#define ASD_TRANSPORT_AGNOCAST "agnocast"
 
 // Environment the runtime sets on traced processes.
 #define ASD_TRACE_DIR_ENV "ASD_TRACE_DIR"
@@ -64,6 +67,8 @@ enum asd_record_flags {
   ASD_FLAG_CLOCK_LAST = 16, // clock: last wall time a value was still held (a paused /clock)
   ASD_FLAG_STAMP = 32,      // the message's stamp in ROS time ns: publish, in `seq`; take, in the
                             // gid at ASD_TRACE_TAKE_STAMP_OFFSET
+  ASD_FLAG_AGNOCAST = 64,   // take/publish on agnocast: `seq` is the message's entry id, which counts
+                            // the messages of its topic; a take has no source timestamp and no gid
 };
 
 // The records are a ring: `count` is claimed atomically and claim i lives in slot
@@ -93,7 +98,8 @@ typedef struct asd_trace_record {
   uint64_t handle; // address of the rcl object; joins the name table (clock: rcl_clock_t)
   uint8_t gid[ASD_TRACE_GID_SIZE];  // take: publisher gid, RMW_GID_STORAGE_SIZE bytes then zeros;
                                     // ASD_FLAG_STAMP: the stamp at ASD_TRACE_TAKE_STAMP_OFFSET
-  uint64_t seq;    // take: publication_sequence_number; publish: message stamp (ASD_FLAG_STAMP)
+  uint64_t seq;    // take: publication_sequence_number; publish: message stamp (ASD_FLAG_STAMP);
+                   // ASD_FLAG_AGNOCAST: entry id
 } asd_trace_record_t;
 
 // ---- counters ----------------------------------------------------------------
@@ -135,7 +141,8 @@ typedef struct asd_stats_header {
 // each endpoint carries the counters it started from. A reader takes rates and
 // means from the difference of two reads. `kind` is stored last with release
 // semantics.
-// Latency: take, wall time of the take minus the source timestamp (communication);
+// Latency: take, wall time of the take minus the source timestamp (communication), none on
+// agnocast;
 // publish, entry of the publish minus the thread's latest take or timer fire
 // (callback time up to the publish); timer, none.
 // The next two words differ per kind and start from zero with each endpoint:

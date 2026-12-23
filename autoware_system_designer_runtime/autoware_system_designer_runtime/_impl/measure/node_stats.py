@@ -22,7 +22,10 @@ node's process time and carry no transport of their own.
 
 A take is matched to the publish of its message by topic and source timestamp:
 the DDS source timestamp lies inside the publish call. Publisher gids are not
-comparable across processes under every RMW, so they only break ties.
+comparable across processes under every RMW, so they only break ties. On agnocast
+the topic and the entry id name the message. A message agnocast's bridge carried
+to or from ROS is matched to the publish of the node it came from; the bridge is
+no node of the analysis.
 
 Records are ordered and matched in wall time; every duration is taken through
 the analysis clock, which is ROS time when the system ran on ``/clock``.
@@ -42,10 +45,11 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import Deque, Optional, Union
 
+from ...agnocast import is_bridge_node
 from ...special_topics import special_topics
 from .clock import Clock, WallClock
 from .node_graph import NodeGraph, NodeInfo
-from .trace_reader import Endpoint, TraceSet
+from .trace_reader import TRANSPORT_AGNOCAST, TRANSPORT_ROS, Endpoint, TraceSet
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +71,11 @@ PREROLL_NS = 1 * NS_PER_S
 MATCH_SLACK_NS = 200_000
 # A publish call longer than this is not searched for a source timestamp.
 MATCH_SPAN_LIMIT_NS = 1 * NS_PER_S
+# Bridges a message may cross on its way.
+MAX_BRIDGES = 4
+
+# A link with one end on agnocast and the other on ROS.
+TRANSPORT_BRIDGED = "bridged"
 
 # What became of a node's process over the window.
 STATE_RUNNING = "running"
@@ -134,6 +143,7 @@ class TakeEvent:
     # The publish call this message came out of, when one was traced.
     source_pub: Optional["PubEvent"] = None
     stamp_ns: Optional[int] = None
+    entry_id: Optional[int] = None
 
 
 @dataclass(slots=True)
@@ -180,6 +190,7 @@ class PubEvent:
     trigger: Optional[Trigger] = None
     exec_ns: Optional[int] = None
     stamp_ns: Optional[int] = None
+    entry_id: Optional[int] = None
 
 
 Event = Union[TakeEvent, TimerEvent, PubEvent]
@@ -268,6 +279,18 @@ class Analysis:
     process_last_ns: dict[int, int] = field(default_factory=dict)
     # pid → the exit the runtime reported, when it reported one
     process_exits: dict[int, ProcessExit] = field(default_factory=dict)
+    # (pub | sub, topic, node key) → transports of its endpoints
+    transports: dict[tuple[str, str, str], set[str]] = field(default_factory=dict)
+
+    def link_transport(self, topic: str, publisher: Optional[str], subscriber: str) -> Optional[str]:
+        """Transport between two nodes by the endpoints they created; None while one has none."""
+        ends = self.transports.get(("pub", topic, publisher or "")), self.transports.get(("sub", topic, subscriber))
+        if not ends[0] or not ends[1]:
+            return None
+        common = ends[0] & ends[1]
+        if TRANSPORT_AGNOCAST in common:
+            return TRANSPORT_AGNOCAST
+        return TRANSPORT_ROS if common else TRANSPORT_BRIDGED
 
     @property
     def window_s(self) -> float:
@@ -341,6 +364,7 @@ def analyze(
         for endpoint in proc.endpoints.values():
             node = obs_for(endpoint)
             (node.subscribed if endpoint.kind == "sub" else node.advertised).add(endpoint.topic)
+            analysis.transports.setdefault((endpoint.kind, endpoint.topic, node.key), set()).add(endpoint.transport)
 
     # A gid is process-local under some RMWs, so a publisher is only looked up by gid on its topic.
     gid_owner: dict[tuple[str, str], NodeObs] = {}
@@ -355,6 +379,11 @@ def analyze(
         for event in events:
             if isinstance(event, TakeEvent):
                 _match_take(event, index, gid_owner, graph)
+    bridges = {key for key, node in nodes.items() if node.info is None and is_bridge_node(node.fqn)}
+    if bridges:
+        per_process = _without_bridges(per_process, bridges)
+        for key in bridges:
+            del nodes[key]
     for events in per_process:
         _scan_process(events, analysis)
 
@@ -370,23 +399,61 @@ def analyze(
     return analysis
 
 
+def _without_bridges(per_process: list[list[Event]], bridges: set[str]) -> list[list[Event]]:
+    """The events of the other nodes, each take of a bridged message matched to the publish it came from."""
+    # Bridge publish → the take of the message it passes on, made on the same thread.
+    relayed: dict[int, TakeEvent] = {}
+    kept: list[list[Event]] = []
+    for events in per_process:
+        latest: dict[tuple[int, str], TakeEvent] = {}
+        others: list[Event] = []
+        for event in events:
+            if isinstance(event, TimerEvent) or event.node.key not in bridges:
+                others.append(event)
+            elif isinstance(event, TakeEvent):
+                latest[(event.tid, event.topic)] = event
+            elif (take := latest.get((event.tid, event.topic))) is not None:
+                relayed[id(event)] = take
+        kept.append(others)
+    for events in kept:
+        for event in events:
+            if not isinstance(event, TakeEvent):
+                continue
+            for _ in range(MAX_BRIDGES):
+                origin = relayed.get(id(event.source_pub))
+                if origin is None:
+                    break
+                event.source_pub, event.publisher = origin.source_pub, origin.publisher
+                event.source_ts = origin.source_ts
+    return kept
+
+
 class _PublishIndex:
     """Publishes of every topic ordered by entry time, for placing source timestamps.
 
     Every publish call that contains the source timestamp is a candidate; the
     scan reaches back over the longest call of the topic. A same-process gid
     picks among overlapping candidates, the nearest call midpoint otherwise.
+    Publishes on agnocast are found by their entry id, which starts over when a
+    topic lost all its endpoints: the nearest in time is the one.
     """
 
     def __init__(self, pubs) -> None:
         self._by_topic: dict[str, tuple[list[int], list[PubEvent], int]] = {}
+        self._by_entry: dict[tuple[str, int], list[PubEvent]] = {}
         grouped: dict[str, list[PubEvent]] = {}
         for pub in pubs:
+            if pub.entry_id is not None:
+                self._by_entry.setdefault((pub.topic, pub.entry_id), []).append(pub)
+                continue
             grouped.setdefault(pub.topic, []).append(pub)
         for topic, events in grouped.items():
             events.sort(key=lambda e: e.t_in)
             span = max((e.t_out - e.t_in for e in events), default=0)
             self._by_topic[topic] = ([e.t_in for e in events], events, min(max(span, 0), MATCH_SPAN_LIMIT_NS))
+
+    def entry(self, topic: str, entry_id: int, t: int) -> Optional[PubEvent]:
+        return min(self._by_entry.get((topic, entry_id), ()), key=lambda p: abs(t - p.t_in), default=None)
 
     def match(self, topic: str, source_ts: int, gid: str = "", pid: Optional[int] = None) -> Optional[PubEvent]:
         entry = self._by_topic.get(topic)
@@ -414,6 +481,13 @@ class _PublishIndex:
 def _match_take(
     take: TakeEvent, index: _PublishIndex, gid_owner: dict[tuple[str, str], NodeObs], graph: NodeGraph
 ) -> None:
+    if take.entry_id is not None:
+        pub = index.entry(take.topic, take.entry_id, take.t)
+        if pub is not None:
+            take.source_pub, take.publisher = pub, pub.node
+            # A subscriber may take the message before the publish call is recorded.
+            take.source_ts = min(pub.t_in, take.t)
+        return
     pub = index.match(take.topic, take.source_ts, take.gid, take.pid)
     if pub is not None:
         take.source_pub = pub
@@ -463,6 +537,7 @@ def _process_events(proc, analysis: Analysis, obs_for) -> list[Event]:
                 publisher=None,
                 in_window=take.t >= analysis.window_start_ns,
                 stamp_ns=take.stamp_ns,
+                entry_id=take.entry_id,
             )
         )
 
@@ -502,6 +577,7 @@ def _process_events(proc, analysis: Analysis, obs_for) -> list[Event]:
                 gid=endpoint.gid,
                 in_window=pub.t_in >= analysis.window_start_ns,
                 stamp_ns=pub.stamp_ns,
+                entry_id=pub.entry_id,
             )
         )
 

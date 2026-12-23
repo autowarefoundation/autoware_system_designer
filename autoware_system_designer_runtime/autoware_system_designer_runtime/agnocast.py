@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 AGNOCAST_CONFIG_NAME = "agnocast.yaml"
 PRELOAD_VARIABLE = "LD_PRELOAD"
 PREFLIGHT_TIMEOUT_S = 10.0
-_NAMES = ("switch_variable", "heaphook", "registration_index")
+_NAMES = ("switch_variable", "heaphook", "registration_index", "bridge_node_prefix")
 _MAPPINGS = ("preflight_environment", "containers")
 
 
@@ -57,6 +57,7 @@ class AgnocastConfig:
     switch_variable: str
     heaphook: str
     registration_index: str
+    bridge_node_prefix: str
     preflight_environment: Mapping[str, str] = field(default_factory=dict)
     # `<package>/<executable>` of a container to that of its agnocast counterpart.
     containers: Mapping[str, str] = field(default_factory=dict)
@@ -85,6 +86,11 @@ class AgnocastConfig:
 def agnocast_config() -> AgnocastConfig:
     """The names of the package's config/agnocast.yaml layered with the user's file."""
     return cached_config(AGNOCAST_CONFIG_NAME, AgnocastConfig.from_mapping, AgnocastError)
+
+
+def is_bridge_node(fqn: str) -> bool:
+    """Whether a node of this fully qualified name is agnocast's bridge to ROS."""
+    return fqn.rpartition("/")[2].startswith(agnocast_config().bridge_node_prefix)
 
 
 @dataclass

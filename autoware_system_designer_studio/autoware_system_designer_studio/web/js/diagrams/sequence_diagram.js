@@ -2626,6 +2626,8 @@
         });
       if (info.link) row("link", T.fromRecord(info.link, "measured"));
       if (info.intra) rows.push({ label: "link", value: "intra-process" });
+      if (info.link?.transport && info.link.transport !== "ros")
+        rows.push({ label: "transport", value: info.link.transport });
       if (info.link?.publisher_unit) {
         rows.push({
           label: "units",

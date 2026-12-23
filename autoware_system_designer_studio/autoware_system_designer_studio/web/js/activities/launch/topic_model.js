@@ -48,11 +48,6 @@
       "declared, no traced endpoint although a unit of its nodes runs",
       "idle",
     ],
-    unmeasured: [
-      "not measured",
-      "published on agnocast, whose publishes are not counted",
-      "idle",
-    ],
     offline: [
       "offline",
       "every node of the topic is on a compute unit that is not running",
@@ -71,7 +66,6 @@
     "unseen",
     "new",
     "intra",
-    "unmeasured",
     "once",
     "ok",
     "offline",
@@ -265,10 +259,8 @@
     return { sizeB: hz > 0 ? bps / hz : mean(sized.map((p) => p.size_b)), bps };
   }
 
-  function statusOf(row, design, runningUnits, onAgnocast) {
+  function statusOf(row, design, runningUnits) {
     const observed = row.publishers.length + row.subscribers.length;
-    if (!row.hz && design?.publishers.some((p) => onAgnocast(p.path)))
-      return "unmeasured";
     if (!observed) {
       const reachable =
         !runningUnits ||
@@ -315,12 +307,11 @@
   }
 
   // Table rows: one per declared topic, plus the observed undeclared ones when `undeclared`;
-  // `runningUnits` tells a topic of stopped units from one that should have been seen, `onAgnocast` a
-  // publisher that runs on agnocast.
+  // `runningUnits` tells a topic of stopped units from one that should have been seen.
   function topicRows(
     design,
     observed,
-    { undeclared = false, runningUnits = null, onAgnocast = () => false } = {},
+    { undeclared = false, runningUnits = null } = {},
   ) {
     const names = new Set(design.keys());
     if (undeclared) observed.forEach((_value, topic) => names.add(topic));
@@ -368,7 +359,7 @@
       row.origin = row.designPublishers[0] || seen.publishers[0]?.node || null;
       row.status = row.service
         ? "service"
-        : statusOf(row, declared, runningUnits, onAgnocast);
+        : statusOf(row, declared, runningUnits);
       rows.push(row);
     });
     return rows;
