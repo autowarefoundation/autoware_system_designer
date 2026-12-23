@@ -390,6 +390,7 @@ def analyze(
         per_process = _without_bridges(per_process, bridges)
         for key in bridges:
             del nodes[key]
+    _drop_untraced_bridge_times(per_process, analysis, bridges)
     for events in per_process:
         _scan_process(events, analysis)
 
@@ -421,7 +422,7 @@ def _without_bridges(per_process: list[list[Event]], bridges: set[str]) -> list[
                 others.append(event)
             elif isinstance(event, TakeEvent):
                 latest[(event.tid, event.topic)] = event
-            elif (take := latest.get((event.tid, event.topic))) is not None:
+            elif (take := latest.pop((event.tid, event.topic), None)) is not None:
                 relayed[id(event)] = take
         kept.append(others)
     for events in kept:
@@ -437,6 +438,28 @@ def _without_bridges(per_process: list[list[Event]], bridges: set[str]) -> list[
             if event.publisher is not None and event.publisher.key in bridges:
                 event.source_pub, event.publisher, event.source_ts = None, None, 0
     return kept
+
+
+def _drop_untraced_bridge_times(per_process: list[list[Event]], analysis: Analysis, bridges: set[str]) -> None:
+    """Clears the source time of ROS takes that came over a bridge outside the trace.
+
+    One bridge serves the units of a host, so a unit may not trace it: a take from no traced publisher, of a
+    topic a node of the unit publishes on agnocast, holds the time of the bridge's publish.
+    """
+    topics = {
+        topic
+        for (kind, topic, node), transports in analysis.transports.items()
+        if kind == "pub" and node not in bridges and TRANSPORT_AGNOCAST in transports
+    }
+    for events in per_process:
+        for event in events:
+            if (
+                isinstance(event, TakeEvent)
+                and event.entry_id is None
+                and event.publisher is None
+                and event.topic in topics
+            ):
+                event.source_ts = 0
 
 
 class _PublishIndex:

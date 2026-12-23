@@ -110,7 +110,8 @@
     let followSeq = 0;
     const expanded = new Set();
     let root = null;
-    // Key of the composable nodes the shown tree has outside their containers.
+    // Key of the composable nodes the shown tree has outside their containers;
+    // null after a failed load.
     let rootMoved = "";
     let loadSeq = 0;
     // Entity key -> { entity, node }: the tree entry of every node and module.
@@ -682,11 +683,17 @@
       const seq = ++loadSeq;
       const moved = shownMoved();
       rootMoved = launch.movedKey(moved);
-      const loaded = await launch.modeEntities(
-        config.dataBase,
-        store.get("mode"),
-        moved,
-      );
+      let loaded;
+      try {
+        loaded = await launch.modeEntities(
+          config.dataBase,
+          store.get("mode"),
+          moved,
+        );
+      } catch (error) {
+        if (seq === loadSeq) rootMoved = null;
+        throw error;
+      }
       if (seq !== loadSeq) return;
       root = SD.NamespaceTree.build(loaded);
       byKey = new Map();

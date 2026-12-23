@@ -405,6 +405,65 @@ def test_a_take_past_an_untraced_bridge_event_has_no_publisher(tmp_path, lost):
     assert len(analysis.nodes["/e"].takes_by_topic["/x"]) == 20
 
 
+def test_a_bridge_take_is_the_origin_of_one_publish(tmp_path):
+    a = TraceBuilder(100).agnocast("pub", 0xA0, "/a", "/x")
+    e = TraceBuilder(300).sub(0xE0, "/e", "/x")
+    bridge = TraceBuilder(400).agnocast("sub", 0xC0, BRIDGE, "/x").pub(0xC1, BRIDGE, "/x", gid(9))
+    for i in range(10):
+        t = T0 + i * 20 * MS
+        a.agnocast_publish(t + 1 * MS, 1, 0xA0, i)
+        if i != 5:
+            bridge.agnocast_take(t + 1 * MS + 100 * US, 4, 0xC0, i)
+        bridge.publish(t + 1 * MS + 200 * US, t + 1 * MS + 250 * US, 4, 0xC1)
+        e.take(t + 2 * MS, 3, 0xE0, t + 1 * MS + 220 * US, gid(9))
+    for trace in (a, e, bridge):
+        trace.write(tmp_path)
+    graph = NodeGraph.from_system_structure(chain_design())
+    analysis = analyze(read_trace_dir(tmp_path), graph, T0, T0 + 1 * S)
+
+    assert analysis.links == {("/x", "/a", "/e"): [1 * MS] * 9}
+    assert analysis.comm_invalid == 1
+
+
+@pytest.mark.parametrize("transport", ["agnocast", "ros"])
+def test_a_take_over_a_bridge_outside_the_trace_has_no_time(tmp_path, transport):
+    """Only a topic the unit publishes on agnocast reaches its ROS nodes over the bridge."""
+    a = TraceBuilder(100)
+    if transport == "agnocast":
+        a.agnocast("pub", 0xA0, "/a", "/x")
+    else:
+        a.pub(0xA0, "/a", "/x", gid(1))
+    e = TraceBuilder(300).sub(0xE0, "/e", "/x")
+    for i in range(10):
+        t = T0 + i * 20 * MS
+        if transport == "agnocast":
+            a.agnocast_publish(t + 1 * MS, 1, 0xA0, i)
+        e.take(t + 2 * MS, 3, 0xE0, t + 1 * MS + 220 * US, gid(9))
+    for trace in (a, e):
+        trace.write(tmp_path)
+    graph = NodeGraph.from_system_structure(chain_design())
+    analysis = analyze(read_trace_dir(tmp_path), graph, T0, T0 + 1 * S)
+
+    assert analysis.links == ({} if transport == "agnocast" else {("/x", None, "/e"): [780 * US] * 10})
+    assert analysis.comm_invalid == (10 if transport == "agnocast" else 0)
+    assert len(analysis.nodes["/e"].takes_by_topic["/x"]) == 10
+
+
+def test_a_ros_publisher_outside_the_trace_keeps_its_time_beside_the_bridge(tmp_path):
+    e = TraceBuilder(300).sub(0xE0, "/e", "/x")
+    bridge = TraceBuilder(400).sub(0xC0, BRIDGE, "/x").agnocast("pub", 0xC1, BRIDGE, "/x")
+    for i in range(10):
+        t = T0 + i * 20 * MS
+        bridge.take(t + 400 * US, 4, 0xC0, t, gid(1)).agnocast_publish(t + 500 * US, 4, 0xC1, i)
+        e.take(t + 1 * MS, 3, 0xE0, t, gid(1))
+    for trace in (e, bridge):
+        trace.write(tmp_path)
+    graph = NodeGraph.from_system_structure(chain_design())
+    analysis = analyze(read_trace_dir(tmp_path), graph, T0, T0 + 1 * S)
+
+    assert analysis.links == {("/x", None, "/e"): [1 * MS] * 10}
+
+
 @pytest.mark.parametrize("publisher_traced", [False, True])
 def test_agnocast_takes_from_outside_the_trace_make_a_link_without_a_time(tmp_path, publisher_traced):
     from autoware_system_designer_runtime._impl.measure.writer import build_latency_file
