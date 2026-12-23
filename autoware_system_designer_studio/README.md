@@ -293,7 +293,7 @@ starts, follows and cancels builds. Nothing else of the install tree is served.
 | `launch.follow`                                   | `compute_unit`, `path`, `system` and `mode` (optional: the session of that mode)                                                        | `{"path", "out": [lines], "err": [lines]}`              |
 | `launch.unfollow`                                 | `compute_unit`, `path` (optional: every follow), `system` and `mode` (optional)                                                         | `{"released": [path]}`                                  |
 | `launch.runs`                                     | `system` (optional)                                                                                                                     | `{"runs": [run]}`, newest first                         |
-| `launch.run`                                      | `run`                                                                                                                                   | run with `members: [{"path", "slug"}]`                  |
+| `launch.run`                                      | `run`                                                                                                                                   | run with `members: [{"path", "slug"}]` and `moved`      |
 | `launch.run_tail`                                 | `run`, `member` (its directory name)                                                                                                    | `{"run", "member", "out", "err"}`                       |
 | `launch.run_rates`                                | `run`, `start`, `sample`, `span_s` (optional: the span between two sample numbers)                                                      | run with `times`, `density` and the rates over the span |
 | `launch.shutdown`                                 | `compute_unit`                                                                                                                          | `{"shutting_down": true}`                               |
@@ -560,7 +560,8 @@ one tree; the log files stay per run on their unit and are read from there. A me
 directory in several runs of the launch, its unit started again within it, shows their tails in
 start order, each under its run's label. A run naming no launch is an entry of its own. The Topics
 selector lists the runs, grouped by launch. `launch.run` gives
-a run's members, the manifest's member paths that have a directory, each with its directory name;
+a run's members, the manifest's member paths that have a directory, each with its directory name,
+and under `moved` the composable nodes that ran as processes of their own on agnocast;
 `launch.run_tail` the tails of one directory's `out` and `err` files. The tree keeps the mode's
 structure: members the run holds no log for are dimmed, its members outside the mode are listed
 below the tree by path, and a selected member shows its tail. Run states are not recorded, so the
@@ -620,7 +621,8 @@ exported, or has no unit on the daemon) and per unit `compute_unit`, `state` (`p
 and `error` of each member that failed to start or load. A unit that cannot be started is logged and
 reported, and the daemon keeps serving. A startup launch runs once per daemon start; its sessions are
 stopped, restarted and launched again like any other, and end with a daemon that stops. A unit whose
-system and mode are launched again reports that launch.
+system and mode are launched again reports that launch. A later `launch.start` of the system that leaves
+out `agnocast` or `rclcpp_nodes` takes the startup launch's, of its nodes those the mode launches.
 
 A launcher does not depend on the daemon that started it: its socket and a record of its launch
 (`<daemon port>-<network namespace>-<compute unit>.launch.json` beside the socket) are named by the

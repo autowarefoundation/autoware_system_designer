@@ -33,6 +33,7 @@ from autoware_system_designer_runtime.agnocast import (
     preflight,
     set_switch,
 )
+from autoware_system_designer_runtime.structure import launched_nodes
 from autoware_system_designer_runtime.system_runner import launch_from_json
 
 HEAPHOOK = "/opt/ros/jazzy/lib/libagnocast_heaphook.so"
@@ -186,12 +187,15 @@ def test_a_pin_names_a_launched_node(data):
         check_pinned(data, ["/planer"])
 
 
-def test_a_workspace_built_without_agnocast_runs_as_designed(data, index):
+def test_a_workspace_built_without_agnocast_runs_as_designed_with_the_switch_off(data, index):
     for path in index.iterdir():
         path.write_text(path.read_text().replace(";1", ";0"))
-    before = json.dumps(data)
+    expected = json.loads(json.dumps(data))
+    for node in launched_nodes(expected["data"], "main"):
+        if node["launcher"]["launch_state"] in ("single_node", "node_container"):
+            node["launcher"]["environment"] = OFF
     assert apply_agnocast(data, ENVIRONMENT, ecu="main").members == []
-    assert json.dumps(data) == before
+    assert data == expected
 
 
 def test_builder_and_graph_see_the_launched_form(data, tmp_path, monkeypatch):
