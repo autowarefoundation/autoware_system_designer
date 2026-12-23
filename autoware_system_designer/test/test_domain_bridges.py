@@ -236,7 +236,18 @@ def test_topic_of_declared_qos_is_bridged_at_startup(tmp_path):
     assert entry["wait_for_publisher"] is False and entry["qos"] == qos
 
 
-RELIABLE_LATCHED = {"reliability": "reliable", "durability": "transient_local", "depth": 1}
+@pytest.mark.parametrize("depth", ["-1", "0", "true", "'1'"])
+def test_depth_of_a_bridged_publisher_is_a_positive_integer(tmp_path, depth):
+    workspace = _stage_multi_with_bridge(tmp_path)
+    talker = workspace / "units_pkg" / "Talker.node.yaml"
+    port = "    message_type: std_msgs/msg/String\n"
+    talker.write_text(talker.read_text().replace(port, port + f"    qos:\n      depth: {depth}\n"))
+    with pytest.raises(ValidationError, match="a depth is a positive integer"):
+        run_pipeline(workspace, "units_pkg/Multi.system.yaml", tmp_path)
+
+
+LATCHED_WITHOUT_DEPTH = {"reliability": "reliable", "durability": "transient_local"}
+RELIABLE_LATCHED = {**LATCHED_WITHOUT_DEPTH, "depth": 1}
 
 
 @pytest.mark.parametrize(
@@ -250,9 +261,11 @@ RELIABLE_LATCHED = {"reliability": "reliable", "durability": "transient_local", 
         ([RELIABLE_LATCHED] * 3, {**RELIABLE_LATCHED, "depth": 10}),
         ([RELIABLE_LATCHED] * 12, {**RELIABLE_LATCHED, "depth": 12}),
         (
-            [RELIABLE_LATCHED, {"reliability": "reliable", "durability": "transient_local"}],
+            [RELIABLE_LATCHED, LATCHED_WITHOUT_DEPTH],
             {**RELIABLE_LATCHED, "depth": 11},
         ),
+        ([LATCHED_WITHOUT_DEPTH], LATCHED_WITHOUT_DEPTH),
+        ([LATCHED_WITHOUT_DEPTH] * 12, {**RELIABLE_LATCHED, "depth": 120}),
         ([{**RELIABLE_LATCHED, "durability": "volatile"}], {**RELIABLE_LATCHED, "durability": "volatile", "depth": 10}),
         ([RELIABLE_LATCHED, None], None),
         ([{"reliability": "reliable"}], None),

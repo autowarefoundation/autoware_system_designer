@@ -404,28 +404,41 @@ def bridged_qos(declared: List[Optional[Dict[str, Any]]]) -> Optional[Dict[str, 
         if any(value not in weakest_first for value in values):
             return None
         qos[policy] = min(values, key=weakest_first.index)
-    depths = [entry.get("depth") for entry in declared if entry]
-    if any(isinstance(depth, int) for depth in depths):
-        depth = sum(depth if isinstance(depth, int) else _BRIDGE_DEPTH for depth in depths)
+    depths = [(entry or {}).get("depth") for entry in declared]
+    if len(depths) > 1 or depths[0] is not None:
+        depth = sum(_BRIDGE_DEPTH if depth is None else depth for depth in depths)
         latched = len(declared) == 1 and qos["durability"] == "transient_local"
         qos["depth"] = depth if latched else max(depth, _BRIDGE_DEPTH)
     return qos
+
+
+def _check_declared_depth(port: Any) -> None:
+    """The depth a publisher of a bridged topic declares is a positive integer, the only depth a bridge process reads."""
+    depth = (port.qos or {}).get("depth")
+    if depth is not None and (type(depth) is not int or depth < 1):
+        raise ValidationError(
+            f"Publisher '{port.port_path}' of the bridged topic '{port.get_topic()}' declares the qos depth "
+            f"{depth!r}; a depth is a positive integer"
+        )
 
 
 def _apply_declared_qos(
     instance: "Instance", bridge: DomainBridge, unit_domains: Dict[str, Optional[str]], entries: List[Dict[str, Any]]
 ) -> None:
     """Give each bridged topic the QoS its publishers declare; the topics without one are logged."""
-    declared: Dict[Tuple[Optional[str], str], List[Optional[Dict[str, Any]]]] = {}
+    publishers: Dict[Tuple[Optional[str], str], List[Any]] = {}
     for node in instance.iter_tree():
         if node.entity_type != "node":
             continue
         for port in node.link_manager.get_all_out_ports():
             if port.role == "publisher" and not port.idle:
-                declared.setdefault((unit_domains.get(node.compute_unit), port.get_topic()), []).append(port.qos)
+                publishers.setdefault((unit_domains.get(node.compute_unit), port.get_topic()), []).append(port)
     undeclared = []
     for entry in entries:
-        qos = bridged_qos(declared.get((entry["from"], entry["topic"]), []))
+        ports = publishers.get((entry["from"], entry["topic"]), [])
+        for port in ports:
+            _check_declared_depth(port)
+        qos = bridged_qos([port.qos for port in ports])
         if qos is None:
             undeclared.append(entry["topic"])
         else:
