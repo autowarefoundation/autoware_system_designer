@@ -1000,6 +1000,7 @@ def test_a_past_run_reads_back_its_topic_rates(archived, tmp_path):
     assert result["times"] == [0, 10_000_000_000, 20_000_000_000] and result["interval_s"] == 20.0
     assert (result["start"], result["sample"]) == (0, 2) and result["density"] == [0.0, 1.0, 4.0]
     assert result["mode"] == "Runtime" and result["compute_unit"] == "main_ecu"
+    assert result["moved"] == ["/demo/talker"]
     assert result["nodes"][0]["outputs"] == [{"topic": "/chatter", "hz": 2.5}]
     status, body = archived.rpc(
         {"method": "launch.run_rates", "params": {"run": "20260101_000000", "sample": 1, "span_s": 10}}

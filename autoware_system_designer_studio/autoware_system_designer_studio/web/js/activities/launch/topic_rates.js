@@ -179,6 +179,8 @@
     let entities = [];
     let design = new Map();
     let entitiesMode = null;
+    // Mode and moved composable nodes of the loaded or loading design.
+    let designKey = null;
     // Unit -> { job, data }: the latest snapshot of the unit's launch of the shown mode.
     const snapshots = new Map();
     // The past launch shown instead of the live sessions, or null:
@@ -502,6 +504,7 @@
             start: null,
             sample: null,
             result: null,
+            moved: new Set(),
             shown: new Map(),
             units: new Set(),
             error: "",
@@ -514,7 +517,10 @@
       densityArea.setAttribute("d", "");
       syncFollows();
       if (run) loadRun();
-      else render();
+      else {
+        if (shown) loadDesign();
+        render();
+      }
     }
 
     // Rates of the launch's runs over the span: the whole runs at first, whose records lay out the
@@ -560,6 +566,8 @@
                 density: rates.density || [],
               }),
             );
+            run.moved = new Set(read.flatMap(({ rates }) => rates.moved || []));
+            loadDesign();
             const timeline = launchTimeline([...records.values()]);
             run.result = {
               ...timeline,
@@ -597,12 +605,33 @@
         });
     }
 
+    // Composable nodes outside their containers in the shown run, or in the
+    // mode's live sessions.
+    function shownMoved() {
+      if (run) return run.moved;
+      return launch.scope(config.systemId, () => store.get("mode")).moved();
+    }
+
+    // Loads the design of the mode as the shown run or the live sessions
+    // launched it, unless it is loaded or loading.
     async function loadDesign() {
       const mode = store.get("mode");
-      if (entitiesMode === mode) return;
-      entities = await launch.modeEntities(config.dataBase, mode);
-      design = designTopics(entities);
-      foldDepths.clear();
+      const moved = shownMoved();
+      const key = `${mode}\n${launch.movedKey(moved)}`;
+      if (key === designKey) return;
+      designKey = key;
+      let loaded;
+      try {
+        loaded = await launch.modeEntities(config.dataBase, mode, moved);
+      } catch (error) {
+        if (key === designKey) designKey = null;
+        console.error("topic rates:", error);
+        return;
+      }
+      if (key !== designKey) return;
+      entities = loaded;
+      design = designTopics(entities, moved);
+      if (entitiesMode !== mode) foldDepths.clear();
       entitiesMode = mode;
       followEntity(store.get("entity"));
       openSelection();
@@ -1313,6 +1342,7 @@
     });
     SD.on("launch.sessions", () => {
       if (!shown) return;
+      if (!run) loadDesign();
       syncFollows();
       runs.load();
     });
@@ -1356,13 +1386,14 @@
       nodeEntity = "";
       if (run) setRun("");
       entitiesMode = null;
+      designKey = null;
       followed.forEach((unit) =>
         monitorRpc(unit, "monitor.unfollow").catch(() => {}),
       );
       followed.clear();
       syncOptions();
       if (shown) {
-        loadDesign().catch((error) => console.error("topic rates:", error));
+        loadDesign();
         syncFollows();
         runs.load();
       }
@@ -1375,7 +1406,7 @@
         shown = true;
         opening = true;
         openSelection();
-        loadDesign().catch((error) => console.error("topic rates:", error));
+        loadDesign();
         syncFollows();
         runs.load();
         render();

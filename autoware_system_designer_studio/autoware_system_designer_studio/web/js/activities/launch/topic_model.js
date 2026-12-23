@@ -150,8 +150,9 @@
   // subscribers: [path], units, declaredHz, warnHz, errorHz, once } from the node entities of the
   // mode; `path` is the runtime member path, `units` the compute units of its nodes. The topic's
   // rates are the sums over its publishers that declare one, as its observed rate is the sum of
-  // their publishes; a warn or error rate that one of them lacks is none.
-  function designTopics(entities) {
+  // their publishes; a warn or error rate that one of them lacks is none. A composable node of
+  // `moved` runs as a process of its own, without intra-process communication.
+  function designTopics(entities, moved = new Set()) {
     const topics = new Map();
     const entry = (topic, msgType) => {
       if (!topics.has(topic))
@@ -172,7 +173,8 @@
     entities.forEach((entity) => {
       if (entity.entity_type !== "node") return;
       const path = entity.member_path || entity.path;
-      const intra = !!entity.launcher?.use_intra_process_comms;
+      const intra =
+        !!entity.launcher?.use_intra_process_comms && !moved.has(path);
       (entity.out_ports || []).forEach((port) => {
         const name = portTopic(port);
         if (!name) return;

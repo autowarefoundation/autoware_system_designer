@@ -140,7 +140,7 @@ static __thread asd_stats_slot_t * tls_trigger_slot = NULL;
 // Set while a timer hook forwards to rcl; Jazzy's rcl_timer_call and rcl_timer_init reach the
 // hooked rcl_timer_call_with_info and rcl_timer_init2, which then only forward.
 static __thread bool tls_in_timer_hook = false;
-// This thread's latest callable of an agnocast subscription callback.
+// This thread's callable of an agnocast subscription callback that is yet to start.
 static __thread const void * tls_take_callable = NULL;
 
 static uint32_t current_tid(void)
@@ -1553,7 +1553,12 @@ void ros_trace_agnocast_create_timer_callable(const void * callable, const void 
 void ros_trace_agnocast_callable_start(const void * callable)
 {
   FORWARD_TRACE(agnocast_callable_start_fn, "ros_trace_agnocast_callable_start", callable);
-  if (callable == tls_take_callable || !tracing()) {
+  if (callable == tls_take_callable) {
+    // The address is free for another callable once this one ran.
+    tls_take_callable = NULL;
+    return;
+  }
+  if (!tracing()) {
     return;
   }
   uint64_t timer = asd_key_map_take(&g.timer_calls, (uint64_t)(uintptr_t)callable);

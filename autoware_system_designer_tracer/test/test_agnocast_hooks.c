@@ -99,7 +99,10 @@ int main(void)
   pthread_t thread;
   CHECK(pthread_create(&thread, NULL, run_timer, NULL) == 0);
   pthread_join(thread, NULL);
-  CHECK(fake_agnocast_calls == 18);
+  // A timer's callable at the address of a subscription's that already ran.
+  ros_trace_agnocast_create_timer_callable(&take_call, &timer);
+  ros_trace_agnocast_callable_start(&take_call);
+  CHECK(fake_agnocast_calls == 20);
 
   size_t size = 0;
   unsigned char * bytes = read_file(dir, "stats", &size);
@@ -109,16 +112,16 @@ int main(void)
   CHECK(slots[PUB].count == 2 && slots[PUB].lat_count == 2);
   CHECK(slots[SUB].count == 1 && slots[SUB].lat_count == 0 && slots[SUB].next_slot == 1 + PUB);
   CHECK(slots[POLLED].count == 1 && slots[POLLED].next_slot == 0);
-  CHECK(slots[TIMER].count == 1 && slots[TIMER].next_slot == 1 + PUB);
+  CHECK(slots[TIMER].count == 2 && slots[TIMER].next_slot == 1 + PUB);
   free(bytes);
 
   bytes = read_file(dir, "trace", &size);
   CHECK(bytes != NULL);
-  CHECK(((const asd_trace_header_t *)bytes)->count == 5);
+  CHECK(((const asd_trace_header_t *)bytes)->count == 6);
   const asd_trace_record_t * records = (const asd_trace_record_t *)(bytes + ASD_TRACE_HEADER_SIZE);
-  const uint8_t kinds[] = {ASD_REC_TAKE, ASD_REC_PUBLISH, ASD_REC_TAKE, ASD_REC_TIMER, ASD_REC_PUBLISH};
-  const uint64_t entries[] = {3, 7, 0, 0, 8};
-  for (int i = 0; i < 5; ++i) {
+  const uint8_t kinds[] = {ASD_REC_TAKE, ASD_REC_PUBLISH, ASD_REC_TAKE, ASD_REC_TIMER, ASD_REC_PUBLISH, ASD_REC_TIMER};
+  const uint64_t entries[] = {3, 7, 0, 0, 8, 0};
+  for (int i = 0; i < 6; ++i) {
     CHECK(records[i].kind == kinds[i] && records[i].seq == entries[i]);
     CHECK(records[i].flags == (kinds[i] == ASD_REC_TIMER ? 0 : ASD_FLAG_AGNOCAST));
   }
