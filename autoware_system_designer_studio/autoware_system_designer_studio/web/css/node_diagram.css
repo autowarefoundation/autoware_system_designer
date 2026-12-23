@@ -133,6 +133,16 @@
   fill: var(--bg-secondary);
 }
 
+/* Link whose two ends the measurement did not see, while the transports are marked */
+.edge-path.transport-unseen {
+  stroke: var(--border-hover);
+}
+
+.transport-unseen-mark {
+  width: 10px;
+  border-top: 2px solid var(--border-hover);
+}
+
 .agnocast-legend {
   display: flex;
   align-items: center;

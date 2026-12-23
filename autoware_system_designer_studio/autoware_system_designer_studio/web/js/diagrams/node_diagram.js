@@ -132,25 +132,38 @@
     return head;
   }
 
-  // Legend rows of the marks of the links on agnocast.
+  // Transport of a link whose two ends the measurement did not see.
+  const TRANSPORT_UNSEEN = "not seen";
+
+  // Legend rows of the marks of the links on agnocast and of the links whose
+  // ends the measurement did not see; a link without a mark ran on ROS.
   function agnocastLegendRows() {
     const size = 10;
-    const rows = [
-      ["full", "agnocast"],
-      ["partial", "bridged, or agnocast in part"],
-    ].map(([share, label]) => {
+    const legendRow = (mark, label) => {
       const row = document.createElement("div");
       row.className = "agnocast-legend";
-      const mark = document.createElementNS(SVG_NS, "svg");
-      mark.setAttribute("width", size);
-      mark.setAttribute("height", size);
-      mark.appendChild(agnocastDot(size, share));
       const text = document.createElement("span");
       text.textContent = label;
       row.append(mark, text);
       return row;
+    };
+    const rows = [
+      ["full", "agnocast"],
+      ["partial", "bridged, or agnocast in part"],
+    ].map(([share, label]) => {
+      const mark = document.createElementNS(SVG_NS, "svg");
+      mark.setAttribute("width", size);
+      mark.setAttribute("height", size);
+      mark.appendChild(agnocastDot(size, share));
+      return legendRow(mark, label);
     });
-    return [legendHead("Link transport"), ...rows];
+    const unseen = document.createElement("span");
+    unseen.className = "transport-unseen-mark";
+    return [
+      legendHead("Link transport"),
+      ...rows,
+      legendRow(unseen, TRANSPORT_UNSEEN),
+    ];
   }
 
   class NodeDiagramModule extends ElkCanvas {
@@ -1872,6 +1885,17 @@
       );
     }
 
+    // Whether a topic link has none of its `transports` measured while the
+    // transports are marked.
+    _transportUnseen(edgeData, transports) {
+      return (
+        !!this.linkTransports &&
+        !!edgeData.topic &&
+        !edgeData.service &&
+        !transports.length
+      );
+    }
+
     // Markers of the canvas with the dots of the links on agnocast, one per scale step.
     _buildArrowDefs(arrowColor) {
       const defs = super._buildArrowDefs(arrowColor);
@@ -1943,6 +1967,8 @@
             `url(#agnocast-${share}-step-${step})`,
           );
         else path.removeAttribute("marker-start");
+        const unseen = this._transportUnseen(edgeData, transports);
+        path.classList.toggle("transport-unseen", unseen);
         path.classList.toggle(
           "load-unknown",
           !!this.linkLoads && load === null,
@@ -1959,7 +1985,7 @@
         if (load !== null) count.rated += 1;
         const text = [
           load !== null && `${SD.linkLoad.formatBitrate(load) || "0 "}bit/s`,
-          transports.join(", "),
+          unseen ? `transport ${TRANSPORT_UNSEEN}` : transports.join(", "),
         ]
           .filter(Boolean)
           .join(" · ");
@@ -2589,6 +2615,9 @@
               ? {}
               : { measured_peak: bits(peak) }),
             ...(transports.length ? { transport: transports.join(", ") } : {}),
+            ...(this._transportUnseen(edgeData, transports)
+              ? { transport: TRANSPORT_UNSEEN }
+              : {}),
           },
           "Link",
         );

@@ -534,8 +534,27 @@ def test_agnocast_takes_from_outside_the_trace_make_a_link_without_a_time(tmp_pa
 
     data, _ = build_latency_file(graph, analysis, [], mode="Test", probe=False)
     links = [record for record in data["links"] if record["topic"] == "/x"]
-    assert links == ([] if publisher_traced else [{"topic": "/x", "subscriber": "/b", "untimed_takes": 10}])
+    seen = {"topic": "/x", "publisher": "/a", "subscriber": "/b", "transport": "agnocast"}
+    assert links == [seen if publisher_traced else {"topic": "/x", "subscriber": "/b", "untimed_takes": 10}]
     assert analysis.comm_invalid == 10
+
+
+@pytest.mark.parametrize("transport", ["agnocast", "ros", "bridged"])
+def test_a_link_without_a_message_carries_its_transport(tmp_path, transport):
+    from autoware_system_designer_runtime._impl.measure.writer import build_latency_file
+
+    a, b = TraceBuilder(100), TraceBuilder(200)
+    a = a.pub(0xA0, "/a", "/x", gid(1)) if transport == "ros" else a.agnocast("pub", 0xA0, "/a", "/x")
+    b = b.agnocast("sub", 0xB0, "/b", "/x") if transport == "agnocast" else b.sub(0xB0, "/b", "/x")
+    for trace in (a, b):
+        trace.write(tmp_path)
+    graph = NodeGraph.from_system_structure(chain_design())
+    analysis = analyze(read_trace_dir(tmp_path), graph, T0, T0 + 1 * S)
+
+    data, _ = build_latency_file(graph, analysis, [], mode="Test", probe=False)
+    links = [record for record in data["links"] if not record.get("intra_process")]
+    assert links == [{"topic": "/x", "publisher": "/a", "subscriber": "/b", "transport": transport}]
+    assert data["summary"]["links_by_transport"] == {transport: 1, "intra_process": 1}
 
 
 def test_a_ros_message_bridged_onto_agnocast_comes_from_its_ros_publisher(tmp_path):

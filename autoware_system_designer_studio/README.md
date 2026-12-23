@@ -155,7 +155,8 @@ rate is pale, and a highlight changes its colour only. The diagram is fed the ra
 It marks the links measured on agnocast the same way (`?transports=1`, "Agnocast links of the system
 measurement", offered while the measurement holds one): a filled dot at the start of a link on
 agnocast, a hollow one on a link bridged to ROS or standing for links of several transports, and the
-transports in its tooltip and the inspector (`SD.linkTransport`).
+transports in its tooltip and the inspector (`SD.linkTransport`). A link the measurement saw on ROS
+keeps its colour; a topic link whose two ends it did not see is pale and reads "not seen".
 
 The launch bar is the Launch activity's part of the top bar, shown on every activity: its drawer
 toggle, with a daemon launch of every unit of the shown mode and deploy and shutdown of every

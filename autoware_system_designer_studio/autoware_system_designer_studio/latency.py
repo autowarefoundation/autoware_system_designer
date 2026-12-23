@@ -91,8 +91,10 @@ def _check_record(record: Any, label: str, required: Iterable[str]) -> None:
         raise ValueError(f"{label} has min_ms above max_ms")
 
 
-def _age_only(link: Dict[str, Any]) -> bool:
-    return link.get("stamp_age") is not None and link.get("mean_ms") is None
+def _untimed(link: Dict[str, Any]) -> bool:
+    """A link that carries its stamp age, its number of takes or its transport alone."""
+    held = ("stamp_age", "untimed_takes", "transport")
+    return link.get("mean_ms") is None and any(link.get(field) is not None for field in held)
 
 
 def _check_v2(data: Dict[str, Any]) -> None:
@@ -113,8 +115,7 @@ def _check_v2(data: Dict[str, Any]) -> None:
             raise ValueError("'links' must be a list")
         for index, link in enumerate(links):
             _check_record(link, f"links[{index}]", ("topic",))
-            # An intra-process link has no time; an age-only link carries its stamp age alone.
-            if not link.get("intra_process") and not _age_only(link):
+            if not link.get("intra_process") and not _untimed(link):
                 _check_record(link, f"links[{index}]", _LINK_REQUIRED)
     _check_records(data.get("chains"), "chains", _CHAIN_REQUIRED)
 
