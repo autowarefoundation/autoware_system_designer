@@ -24,6 +24,7 @@ import pytest
 from autoware_system_designer_studio import cli
 from autoware_system_designer_studio.serve import startup
 
+from .test_pages import SUBSYSTEM, _subsystem
 from .test_serve import PKG, SYSTEM, UNITS, _install_tree, _Running
 from .test_serve_launch import _fake_launcher, _launch_env, run_dir  # noqa: F401
 
@@ -205,6 +206,18 @@ def test_a_startup_launch_pins_the_nodes_its_mode_launches(tmp_path, run_dir):  
         (unit,) = _wait_startup(running)["compute_units"]
         params = running.daemon.jobs.get(unit["job"]).spec.params
         assert (params["agnocast"], params["rclcpp_nodes"]) == (True, ["/demo/talker"])
+    finally:
+        running.close()
+
+
+def test_a_startup_launch_pins_a_launch_file_the_subsystem_adds(tmp_path, run_dir):  # noqa: F811
+    install = _install_tree(tmp_path, compute_units=UNITS)
+    _subsystem(install)
+    spec = startup.StartupSpec(system=f"{PKG}:{SUBSYSTEM}", agnocast=True, rclcpp_nodes=("/params", "/other"))
+    running = _Running(install, launch_env=_launch_env(_fake_launcher(tmp_path)), startup_spec=spec, heartbeat_s=60)
+    try:
+        (unit,) = _wait_startup(running)["compute_units"]
+        assert running.daemon.jobs.get(unit["job"]).spec.params["rclcpp_nodes"] == ["/params"]
     finally:
         running.close()
 

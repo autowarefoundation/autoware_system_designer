@@ -165,9 +165,11 @@
         measurement.intra.add(key);
         return;
       }
-      // A link without a communication time carries its stamp age alone.
-      const ageOnly = record.stamp_age && record.mean_ms == null;
-      if (!ageOnly) {
+      // A link without a communication time carries its stamp age or its
+      // number of takes alone.
+      const untimed =
+        record.mean_ms == null && (record.stamp_age || record.untimed_takes);
+      if (!untimed) {
         checkRecord(record, index, "links", ["min_ms", "max_ms"]);
         measurement.links.set(key, record);
       }

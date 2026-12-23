@@ -166,6 +166,8 @@ def _link_records(graph: NodeGraph, analysis: Analysis) -> list[dict[str, Any]]:
         if age_summary is not None:
             record["stamp_age"] = age_summary.as_dict()
         records.append(record)
+    for (topic, subscriber), count in sorted(analysis.untimed_takes.items()):
+        records.append({"topic": topic, "subscriber": _path_of(analysis, subscriber), "untimed_takes": count})
     for link in graph.links:
         if link.intra_process:
             records.append(

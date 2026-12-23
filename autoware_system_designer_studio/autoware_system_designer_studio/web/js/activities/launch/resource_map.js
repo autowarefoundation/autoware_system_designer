@@ -36,6 +36,12 @@
     return instance.launcher?.launch_state === "composable_node";
   }
 
+  // Whether the use of `instance` counts in its container's block: a
+  // composable node that `moved` does not hold.
+  function inContainer(instance, moved) {
+    return isComposable(instance) && !moved.has(instance.path);
+  }
+
   function isContainer(instance) {
     return instance.launcher?.launch_state === "node_container";
   }
@@ -249,7 +255,7 @@
     }
 
     const valueOf = (node) =>
-      isComposable(node) ? 0 : values.get(node.path) || 0;
+      inContainer(node, moved) ? 0 : values.get(node.path) || 0;
 
     function liveStates() {
       const states = launch.memberStates(
@@ -470,8 +476,7 @@
             const kept = new Set();
             const grouped = sections.map((section) =>
               groupLow(nestContainers(section), valueOf, {
-                held: (instance) =>
-                  isComposable(instance) && !moved.has(instance.path),
+                held: (instance) => inContainer(instance, moved),
                 shown,
                 kept,
               }),
@@ -572,6 +577,7 @@
 
   launch.resourceMap = resourceMap;
   launch.resourceMapRules = {
+    inContainer,
     nestContainers,
     groupLow,
   };

@@ -24,7 +24,7 @@ require(path.join(JS_DIR, "activities", "launch", "resources.js"));
 require(path.join(JS_DIR, "activities", "launch", "resource_map.js"));
 const { within, memberUsage, hostUsage, levels, hostLabel } =
   global.window.SD.activities.launch.resourceUsage;
-const { groupLow, nestContainers } =
+const { groupLow, inContainer, nestContainers } =
   global.window.SD.activities.launch.resourceMapRules;
 
 function reading(second, members, host = {}) {
@@ -168,6 +168,30 @@ test("nodes under a share of their unit gather in one low block per module", () 
     held.children[0].children.map((child) => child.name),
     ["busy"],
   );
+});
+
+test("a composable node counts in its container unless it runs on its own", () => {
+  const node = (name, state) => ({
+    entity_type: "node",
+    name,
+    path: `/${name}`,
+    launcher: { launch_state: state },
+  });
+  const section = {
+    name: "ecu",
+    children: [
+      node("container", "node_container"),
+      node("loaded", "composable_node"),
+      node("moved", "composable_node"),
+    ],
+  };
+  const moved = new Set(["/moved"]);
+  const kept = new Set();
+  groupLow(section, (n) => (inContainer(n, moved) ? 0 : 1), {
+    held: (n) => inContainer(n, moved),
+    kept,
+  });
+  assert.deepEqual([...kept], ["/container", "/moved"]);
 });
 
 test("a node container moves into the deepest module of its namespace", () => {

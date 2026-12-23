@@ -266,6 +266,8 @@ class Analysis:
     # same keys → stamp ages of the takes that carried a stamp
     link_ages: dict[tuple[str, Optional[str], str], list[int]] = field(default_factory=dict)
     comm_invalid: int = 0
+    # (topic, subscriber key) → takes on agnocast of a topic no traced process publishes on it
+    untimed_takes: dict[tuple[str, str], int] = field(default_factory=dict)
     timer_fires: dict[tuple[int, int], int] = field(default_factory=dict)
     # (pid, handle) → key of the node first seen publishing after the timer fired
     timer_owner: dict[tuple[int, int], str] = field(default_factory=dict)
@@ -281,6 +283,8 @@ class Analysis:
     process_exits: dict[int, ProcessExit] = field(default_factory=dict)
     # (pub | sub, topic, node key) → transports of its endpoints
     transports: dict[tuple[str, str, str], set[str]] = field(default_factory=dict)
+    # Topics a traced process publishes on agnocast, the bridge included
+    agnocast_outputs: set[str] = field(default_factory=set)
 
     def link_transport(self, topic: str, publisher: Optional[str], subscriber: str) -> Optional[str]:
         """Transport between two nodes by the endpoints they created; None while one has none."""
@@ -365,6 +369,8 @@ def analyze(
             node = obs_for(endpoint)
             (node.subscribed if endpoint.kind == "sub" else node.advertised).add(endpoint.topic)
             analysis.transports.setdefault((endpoint.kind, endpoint.topic, node.key), set()).add(endpoint.transport)
+            if endpoint.kind == "pub" and endpoint.transport == TRANSPORT_AGNOCAST:
+                analysis.agnocast_outputs.add(endpoint.topic)
 
     # A gid is process-local under some RMWs, so a publisher is only looked up by gid on its topic.
     gid_owner: dict[tuple[str, str], NodeObs] = {}
@@ -727,6 +733,9 @@ def _note_link(analysis: Analysis, take: TakeEvent) -> None:
             analysis.link_ages.setdefault((take.topic, publisher_key, take.node.key), []).append(age)
     if take.source_ts <= 0:
         analysis.comm_invalid += 1
+        if take.entry_id is not None and take.topic not in analysis.agnocast_outputs:
+            key = (take.topic, take.node.key)
+            analysis.untimed_takes[key] = analysis.untimed_takes.get(key, 0) + 1
         return
     comm = analysis.clock.elapsed(take.source_ts, take.t)
     if comm < -COMM_LIMIT_NS or comm > COMM_LIMIT_NS:
