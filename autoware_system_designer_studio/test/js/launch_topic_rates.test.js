@@ -594,22 +594,3 @@ test("a record's span covers the times asked, null outside them", () => {
   assert.equal(launch.recordSpan(times, 25, 30), null);
   assert.equal(launch.recordSpan([5], 0, 30), null);
 });
-
-test("a topic published on agnocast without a counted rate is not measured", () => {
-  const design = launch.designTopics([
-    node("/a", { outs: [port("/t", "a.out")] }),
-    node("/b", { outs: [port("/u", "b.out")] }),
-  ]);
-  const status = (observed) =>
-    Object.fromEntries(
-      launch
-        .topicRows(design, observed, { onAgnocast: (path) => path === "/a" })
-        .map((row) => [row.topic, row.status]),
-    );
-  assert.deepEqual(status(new Map()), { "/t": "unmeasured", "/u": "unseen" });
-  // The take of a subscriber off agnocast, over the bridge, gives the rate.
-  const taken = new Map([
-    ["/t", { publishers: [], subscribers: [{ node: "/c", hz: 5 }] }],
-  ]);
-  assert.equal(status(taken)["/t"], "ok");
-});

@@ -426,3 +426,10 @@ def test_tracer_switches_are_on_while_fixed_or_wanted(tmp_path):
     assert [state["sizes"] for state in heard] == [True, True, False]
     fixed = TracerSwitches(control, {"sizes": True})
     assert fixed.want("a", {"sizes": False}) is False and fixed.state() == {"sizes": True, "ages": False}
+
+
+def test_the_endpoints_of_the_agnocast_bridge_do_not_count(tmp_path):
+    proc = _Proc(tmp_path, 100)
+    proc.endpoint("pub", 0xA, "/talker", "/x")
+    proc.endpoint("pub", 0xB, "/agnocast_bridge_node_1_2", "/x")
+    assert set(_monitor(tmp_path).read().totals) == {("/talker", "out", "/x")}

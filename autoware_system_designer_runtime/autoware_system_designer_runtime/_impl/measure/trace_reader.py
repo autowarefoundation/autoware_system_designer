@@ -48,8 +48,12 @@ FLAG_LOANED = 4
 FLAG_NO_INFO = 8
 FLAG_CLOCK_LAST = 16
 FLAG_STAMP = 32
+FLAG_AGNOCAST = 64
 # Gid bytes of a take flagged FLAG_STAMP that hold its message's stamp.
 TAKE_STAMP_OFFSET = 16
+
+TRANSPORT_ROS = "ros"
+TRANSPORT_AGNOCAST = "agnocast"
 
 
 @dataclass(slots=True)
@@ -63,6 +67,11 @@ class Take:
     flags: int
     seq: int
     stamp_ns: Optional[int] = None  # the message's stamp, recorded while stamp ages were on
+
+    @property
+    def entry_id(self) -> Optional[int]:
+        """Number of an agnocast message in its topic; None on another transport."""
+        return self.seq if self.flags & FLAG_AGNOCAST else None
 
 
 @dataclass(slots=True)
@@ -82,6 +91,7 @@ class Publish:
     handle: int
     flags: int
     stamp_ns: Optional[int] = None  # the message's stamp, recorded while stamp ages were on
+    entry_id: Optional[int] = None  # number of an agnocast message in its topic
 
 
 @dataclass(slots=True)
@@ -112,6 +122,7 @@ class Endpoint:
     slot: Optional[int] = None  # counter slot in <pid>.stats
     # count, lat_sum_ns, lat_count, last_ns of the slot when the endpoint was created
     base: tuple[int, int, int, int] = (0, 0, 0, 0)
+    transport: str = TRANSPORT_ROS
 
 
 @dataclass(slots=True)
@@ -270,7 +281,9 @@ def read_trace_file(path: Union[str, Path]) -> ProcessTrace:
         elif kind == REC_TIMER:
             proc.timers.append(TimerFire(t, tid, pid, handle))
         elif kind == REC_PUBLISH:
-            proc.publishes.append(Publish(t, t2, tid, pid, handle, flags, _signed(seq) if flags & FLAG_STAMP else None))
+            stamp = _signed(seq) if flags & FLAG_STAMP else None
+            entry_id = seq if flags & FLAG_AGNOCAST else None
+            proc.publishes.append(Publish(t, t2, tid, pid, handle, flags, stamp, entry_id))
         elif kind == REC_CLOCK:
             proc.clocks.append(ClockSample(t, tid, pid, handle, t2, flags))
     proc.takes.sort(key=lambda r: r.t)
@@ -300,7 +313,8 @@ def parse_name_line(line: str, pid: int) -> Union[Endpoint, TimerInfo, None]:
     if kind in ("pub", "sub") and len(fields) >= 5:
         gid = fields[5] if len(fields) > 5 else ""
         slot = _slot(fields[6]) if len(fields) > 6 else None
-        return Endpoint(pid, kind, obj, fields[3], fields[4], gid, t_init, slot, _base(fields[7:11]))
+        transport = fields[11] if len(fields) > 11 else TRANSPORT_ROS
+        return Endpoint(pid, kind, obj, fields[3], fields[4], gid, t_init, slot, _base(fields[7:11]), transport)
     if kind == "timer":
         try:
             period = int(fields[3])

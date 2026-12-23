@@ -19,10 +19,11 @@ A reading sums the counts of every endpoint per key (node, ``in`` / ``out`` /
 so the totals of a key never fall over a run; rates and mean latencies are the
 difference of two readings (``rates_record.rates_between``).
 Nothing subscribes to a topic: publishes and takes are the ones the nodes make
-through rcl, so a publish that reaches intra-process readers only is not seen.
+through rcl or on agnocast, so a publish that reaches intra-process readers only is
+not seen. Agnocast's bridge repeats the messages of its topics; its endpoints do not count.
 
 Per node: input topics with take rate and mean communication time (take minus
-DDS source timestamp), output topics with publish rate and mean callback time
+DDS source timestamp, none on agnocast), output topics with publish rate and mean callback time
 (publish minus the thread's latest take or timer fire), timers with fire rate.
 rcl timers belong to no node; a timer is listed under its process until a fire
 of it leads to a publish, from then on under the node of that publish with the
@@ -46,6 +47,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional, Union
 
+from ...agnocast import is_bridge_node
 from ...rates_record import NO_EXTRAS, Counters, Extras, Key, RatesWriter, Sample, rates_between
 from ...special_topics import special_topics
 from .node_graph import NodeGraph
@@ -210,7 +212,7 @@ class RateMonitor:
             self._end_extras(state, entry, key)
 
     def _endpoint_key(self, entry: Endpoint) -> Optional[Key]:
-        if entry.topic in special_topics().process:
+        if entry.topic in special_topics().process or is_bridge_node(entry.fqn):
             return None
         return self.node_key(entry.fqn), "in" if entry.kind == "sub" else "out", entry.topic
 

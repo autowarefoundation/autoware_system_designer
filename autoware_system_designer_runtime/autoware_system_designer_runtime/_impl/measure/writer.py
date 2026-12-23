@@ -158,6 +158,9 @@ def _link_records(graph: NodeGraph, analysis: Analysis) -> list[dict[str, Any]]:
         if publisher is not None:
             record["publisher"] = _path_of(analysis, publisher)
         record["subscriber"] = _path_of(analysis, subscriber)
+        transport = analysis.link_transport(topic, publisher, subscriber)
+        if transport is not None:
+            record["transport"] = transport
         if summary is not None:
             record.update(summary.as_dict())
         if age_summary is not None:
@@ -169,6 +172,16 @@ def _link_records(graph: NodeGraph, analysis: Analysis) -> list[dict[str, Any]]:
                 {"topic": link.topic, "publisher": link.publisher, "subscriber": link.subscriber, "intra_process": True}
             )
     return records
+
+
+def _links_by_transport(graph: NodeGraph, analysis: Analysis) -> dict[str, int]:
+    """Design links per transport, those whose two ends were seen; ``intra_process`` for the ones without."""
+    counts = Counter(
+        "intra_process" if link.intra_process else analysis.link_transport(link.topic, link.publisher, link.subscriber)
+        for link in graph.links
+    )
+    counts.pop(None, None)
+    return dict(sorted(counts.items()))
 
 
 def _path_of(analysis: Analysis, key: str) -> str:
@@ -231,6 +244,7 @@ def build_latency_file(
             "nodes_not_initialized": node_states[STATE_NOT_INITIALIZED],
             "nodes_not_in_design": len(unmatched),
             "outputs_by_status": dict(sorted(output_status.items())),
+            "links_by_transport": _links_by_transport(graph, analysis),
         },
         "nodes": nodes,
         "links": _link_records(graph, analysis),

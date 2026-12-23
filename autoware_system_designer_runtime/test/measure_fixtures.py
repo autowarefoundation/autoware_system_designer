@@ -22,6 +22,7 @@ from pathlib import Path
 HEADER = struct.Struct("<8sIIIIQQQ16s")
 RECORD = struct.Struct("<BBHIQQQ24sQ")
 FLAG_STAMP = 32
+FLAG_AGNOCAST = 64
 
 MS = 1_000_000
 S = 1_000_000_000
@@ -58,6 +59,18 @@ class TraceBuilder:
             flags |= FLAG_STAMP
             raw = raw[:16] + stamp.to_bytes(8, "little", signed=True)
         self.records.append(RECORD.pack(1, flags, 0, tid, t, source_ts, handle, raw, seq))
+        return self
+
+    def agnocast(self, kind: str, handle: int, fqn: str, topic: str, t: int = T0) -> "TraceBuilder":
+        self.names.append(f"{t}\t{kind}\t{handle:x}\t{fqn}\t{topic}\t\t-1\t0\t0\t0\t0\tagnocast")
+        return self
+
+    def agnocast_take(self, t: int, tid: int, handle: int, entry_id: int) -> "TraceBuilder":
+        self.records.append(RECORD.pack(1, FLAG_AGNOCAST, 0, tid, t, 0, handle, bytes(24), entry_id))
+        return self
+
+    def agnocast_publish(self, t: int, tid: int, handle: int, entry_id: int) -> "TraceBuilder":
+        self.records.append(RECORD.pack(3, FLAG_AGNOCAST, 0, tid, t, t, handle, bytes(24), entry_id))
         return self
 
     def fire(self, t: int, tid: int, handle: int) -> "TraceBuilder":

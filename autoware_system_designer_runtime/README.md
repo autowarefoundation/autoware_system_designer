@@ -113,9 +113,10 @@ Nodes built with agnocast are those `autoware_agnocast_wrapper_register_node()` 
 index. Before the launch, one short process checks that agnocast starts: its device and the versions of
 its kernel module, heaphook and library. The launch ends with the reason when it does not. `run.json`
 and the `hello` of the control channel give under `agnocast` the `members` on it and, under `moved`, the
-container of each composable node launched outside it. The tracer does not count agnocast publishes and
-takes. A replay runs with agnocast off, since its gate holds `rcl` calls. The names (variable, library,
-index, containers) come from `config/agnocast.yaml`.
+container of each composable node launched outside it. The tracer counts
+agnocast publishes, takes and timers like those of `rcl`; agnocast's bridge to ROS, which repeats the messages
+of its topics, does not count. A replay runs with agnocast off, since its gate holds `rcl` calls. The names (variable, library,
+index, containers, bridge nodes) come from `config/agnocast.yaml`.
 
 A compute unit in a communication domain of the system design is launched in that domain: the
 launcher sets the domain's `id` for itself and its members, over the value of its environment, as

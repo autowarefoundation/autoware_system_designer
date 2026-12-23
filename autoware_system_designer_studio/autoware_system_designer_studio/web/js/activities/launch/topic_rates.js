@@ -1181,8 +1181,6 @@
       const rows = topicRows(design, observedTopics(view.shown), {
         undeclared,
         runningUnits: view.units,
-        onAgnocast: launch.scope(config.systemId, () => entitiesMode)
-          .onAgnocast,
       });
       const counts = new Map();
       rows.forEach((row) =>
