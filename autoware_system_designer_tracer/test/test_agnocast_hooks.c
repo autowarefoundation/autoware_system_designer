@@ -136,8 +136,13 @@ int main(void)
 
   // An address that serves a new endpoint keeps no slot of the old one.
   ros_trace_agnocast_publisher_init(&pub, &node, "/other", 1);
+  // Nor does its callback id name the subscription that took its address.
+  ros_trace_agnocast_subscription_init(&sub, &node, NULL, NULL, "", "/in", 1, 9);
+  ros_trace_agnocast_create_callable(&take_call, 4, 6);
+  ros_trace_agnocast_callable_start(&take_call);
   bytes = read_file(dir, "stats", &size);
   CHECK(bytes != NULL && ((const asd_stats_header_t *)bytes)->claimed == SLOTS);
+  CHECK(((const asd_stats_slot_t *)(bytes + ASD_STATS_HEADER_SIZE))[SUB].count == 1);
   free(bytes);
 
   char command[128];

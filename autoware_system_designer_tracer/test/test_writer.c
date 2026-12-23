@@ -47,8 +47,8 @@ static int read_file(const char * path, unsigned char ** out, size_t * size)
   return 0;
 }
 
-// Counters land in the slot of their handle; a re-registered handle moves to a
-// fresh slot; claims past capacity are counted and get none; a finalized handle
+// Counters land in the slot of their handle; a re-registered handle gives its
+// slot back; claims past capacity are counted and get none; a finalized handle
 // resolves to nothing and its slot serves the next one with its counters kept.
 static int check_stats(const char * dir)
 {
@@ -69,9 +69,12 @@ static int check_stats(const char * dir)
   asd_stats_age(slot, -1);
   asd_stats_age(slot, (int64_t)ASD_STATS_AGE_LIMIT_NS + 1);
   asd_stats_link(&s, &s.slots[1], slot);
-  CHECK(asd_stats_register(&s, ASD_SLOT_PUB, &a) == 2);
-  CHECK(asd_stats_find(&s, &a) == &s.slots[2]);
+  CHECK(slot->age_sum_ns == 7 && slot->age_count == 1);
+  CHECK(asd_stats_register(&s, ASD_SLOT_PUB, &a) == 0);
+  CHECK(asd_stats_find(&s, &a) == &s.slots[0]);
   CHECK(asd_stats_find(&s, &b) == &s.slots[1]);
+  int d = 0;
+  CHECK(asd_stats_register(&s, ASD_SLOT_PUB, &d) == 2);
   CHECK(asd_stats_register(&s, ASD_SLOT_TIMER, &c) == -1);
   CHECK(asd_stats_find(&s, &c) == NULL);
   asd_stats_count(&s.slots[1], 300);
@@ -80,9 +83,10 @@ static int check_stats(const char * dir)
   CHECK(asd_stats_find(&s, &b) == NULL);
   CHECK(asd_stats_register(&s, ASD_SLOT_TIMER, &c) == 1);
   CHECK(asd_stats_find(&s, &c) == &s.slots[1]);
-  // Full again: the address of a live handle registered anew loses its slot.
-  CHECK(asd_stats_register(&s, ASD_SLOT_SUB, &a) == -1);
-  CHECK(asd_stats_find(&s, &a) == NULL);
+  // Full again: a new handle gets none, the address of a live handle registered anew keeps one.
+  int e = 0;
+  CHECK(asd_stats_register(&s, ASD_SLOT_SUB, &e) == -1);
+  CHECK(asd_stats_register(&s, ASD_SLOT_PUB, &a) == 0);
   asd_stats_close(&s);
 
   char path[4200];
@@ -98,7 +102,7 @@ static int check_stats(const char * dir)
   CHECK(slots[0].kind == ASD_SLOT_PUB && slots[0].handle == (uint64_t)(uintptr_t)&a);
   CHECK(slots[0].count == 2 && slots[0].last_ns == 200);
   CHECK(slots[0].lat_sum_ns == 5 && slots[0].lat_count == 1);
-  CHECK(slots[0].age_sum_ns == 7 && slots[0].age_count == 1);
+  CHECK(slots[0].age_sum_ns == 0 && slots[0].age_count == 0);
   CHECK(slots[1].kind == ASD_SLOT_TIMER && slots[1].handle == (uint64_t)(uintptr_t)&c);
   CHECK(slots[1].count == 1 && slots[1].last_ns == 300 && slots[1].next_slot == 0);
   CHECK(slots[2].kind == ASD_SLOT_PUB && slots[2].count == 0);

@@ -126,6 +126,7 @@ typedef struct tracer {
   asd_events_t events;
   asd_key_map_t node_names;   // rcl_node_t or agnocast node base -> fully qualified name, never freed
   asd_key_map_t callbacks;    // agnocast callback id -> subscription
+  asd_key_map_t callback_ids; // agnocast subscription -> callback id
   asd_key_map_t timer_calls;  // agnocast callable of a timer fire that has not run yet -> timer
 } tracer_t;
 
@@ -1433,9 +1434,13 @@ typedef void (*agnocast_create_callable_fn)(const void *, int64_t, uint64_t);
 typedef void (*agnocast_create_timer_callable_fn)(const void *, const void *);
 typedef void (*agnocast_callable_start_fn)(const void *);
 
-// Gives the slot of a gone agnocast object back once its address serves a new one.
+// Gives the slot and the callback id of a gone agnocast object back once its address serves a new one.
 static void replace_agnocast(const void * handle)
 {
+  uint64_t callback_id = asd_key_map_take(&g.callback_ids, (uint64_t)(uintptr_t)handle);
+  if (callback_id != 0) {
+    asd_key_map_take(&g.callbacks, callback_id);
+  }
   const asd_stats_slot_t * released = asd_stats_unregister(&g.stats, handle);
   if (released != NULL && released == tls_trigger_slot) {
     tls_trigger_slot = NULL;
@@ -1493,7 +1498,10 @@ void ros_trace_agnocast_subscription_init(
     tracing() && register_agnocast("sub", ASD_SLOT_SUB, subscription_handle, node_handle, topic_name) &&
     pid_callback_info_id != 0)
   {
-    asd_key_map_put(&g.callbacks, pid_callback_info_id, (uint64_t)(uintptr_t)subscription_handle);
+    uint64_t subscription = (uint64_t)(uintptr_t)subscription_handle;
+    if (asd_key_map_put(&g.callbacks, pid_callback_info_id, subscription)) {
+      asd_key_map_put(&g.callback_ids, subscription, pid_callback_info_id);
+    }
   }
 }
 

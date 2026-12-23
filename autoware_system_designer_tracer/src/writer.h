@@ -96,7 +96,8 @@ typedef struct asd_stats {
 int asd_stats_open(asd_stats_t * s, const char * dir, uint32_t pid, uint32_t capacity);
 void asd_stats_close(asd_stats_t * s);
 // Gives `handle` a slot of `kind`: the slot of a finalized handle with its counters
-// as they stand, else a fresh one. Returns the slot, -1 when none is left.
+// as they stand, else a fresh one. A slot the handle still holds is released first.
+// Returns the slot, -1 when none is left.
 int64_t asd_stats_register(asd_stats_t * s, uint8_t kind, const void * handle);
 // Ends the tracking of a finalized `handle`. Returns its slot, NULL when it had none.
 asd_stats_slot_t * asd_stats_unregister(asd_stats_t * s, const void * handle);
