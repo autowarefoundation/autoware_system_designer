@@ -165,8 +165,8 @@ before. A double click on a box opens its inside or closes it, which sets the de
 component. A pointer resting on a mark shows its card: name, topic, message type and what is
 measured on it. "Dim all but" fades every mark the words typed do not all match: the name, path,
 package, compute unit and domain of a box, the name, topic, message type and domain of a port and a
-link. A map of the whole drawing in the lower right corner frames the part in view, and a press or
-drag on it moves the view. Keys: F or 0 fits the drawing, + and - zoom, the arrows move the view,
+link. A map of the whole drawing in the lower right corner, sized with the diagram down to a least
+size, frames the part in view, and a press or drag on it moves the view. Keys: F or 0 fits the drawing, + and - zoom, the arrows move the view,
 Escape drops the selection.
 
 The node diagram draws the same loads on request (`?loads=1`, "Loads of the system measurement" in
