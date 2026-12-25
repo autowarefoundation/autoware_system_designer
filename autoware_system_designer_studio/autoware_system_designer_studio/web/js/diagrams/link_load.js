@@ -160,6 +160,7 @@
   }
 
   SD.linkLoad = {
+    LEVELS,
     outputKey,
     formatBitrate,
     outputBitrates,

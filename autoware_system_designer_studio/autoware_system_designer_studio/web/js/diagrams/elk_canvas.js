@@ -883,17 +883,19 @@
       e.preventDefault();
       const zoomIntensity = 0.1;
       const delta = e.deltaY > 0 ? -zoomIntensity : zoomIntensity;
+      const rect = svgRoot.getBoundingClientRect();
+      this.zoomAt(1 + delta, e.clientX - rect.left, e.clientY - rect.top);
+    }
+
+    // Zooms by `factor` within the zoom limits, the viewport point
+    // (anchorX, anchorY) staying on the same spot of the drawing.
+    zoomAt(factor, anchorX, anchorY) {
       const oldScale = this.transform.k;
       const newScale = Math.min(
-        Math.max(oldScale * (1 + delta), this.getMinZoom()),
+        Math.max(oldScale * factor, this.getMinZoom()),
         MAX_ZOOM,
       );
       const scaleRatio = newScale / oldScale;
-
-      const rect = svgRoot.getBoundingClientRect();
-      const anchorX = e.clientX - rect.left;
-      const anchorY = e.clientY - rect.top;
-
       this.transform.x = anchorX - (anchorX - this.transform.x) * scaleRatio;
       this.transform.y = anchorY - (anchorY - this.transform.y) * scaleRatio;
       this.transform.k = newScale;

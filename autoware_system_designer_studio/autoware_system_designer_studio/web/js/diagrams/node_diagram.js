@@ -3,7 +3,11 @@
 
   // Scripts of the scene and of its renderer, loaded from beside this one.
   const SCRIPT_BASE = (document.currentScript?.src || "").replace(/[^/]*$/, "");
-  const SCENE_SCRIPTS = ["node_scene.js", "node_renderers/canvas.js"];
+  const SCENE_SCRIPTS = [
+    "node_scene.js",
+    "node_renderers/canvas.js",
+    "node_minimap.js",
+  ];
   // Rest of the pointer over a mark before its card shows, in milliseconds.
   const HOVER_REST_MS = 250;
   // Offset of the card of a mark from the pointer, in pixels.
@@ -105,6 +109,25 @@
   const CANVAS_ID = "__canvas__";
   // Layout graph around a component laid out alone.
   const COMPONENT_GRAPH_ID = "__component__";
+  // Hop counts the trace of a selected box offers, Infinity for every hop,
+  // and the share of its colour a hop keeps of the one before.
+  const TRACE_HOPS = [1, 2, 3, Infinity];
+  const TRACE_HOP_SHARE = 0.7;
+  const TRACE_LEAST_SHARE = 0.35;
+  // Speed of the flow marks of a rated link, at the floor of the load scale
+  // and at its top, over the speed on a link without a rate.
+  const FLOW_SPEED = [0.5, 3];
+  // Least share of its scale the gauge of a rated box side shows.
+  const GAUGE_LEAST_SHARE = 0.04;
+  // Step of a zoom key, and px of a pan key.
+  const KEY_ZOOM = 1.25;
+  const KEY_PAN_PX = 80;
+  // Fields of a box, a port and a link the filter reads.
+  const FILTER_FIELDS = {
+    boxes: ["name", "path", "compute_unit", "package", "communication_domain"],
+    ports: ["name", "topic", "message_type", "communication_domain"],
+    links: ["topic", "name", "message_type", "communication_domain"],
+  };
   // Links one level of a graph may hold for NETWORK_SIMPLEX node placement,
   // whose run time climbs steeply with them.
   const PLACEMENT_LINK_LIMIT = 120;
@@ -226,6 +249,18 @@
       // Kind and id of the mark selected, and the latest drawing started.
       this.selected = null;
       this.drawCount = 0;
+      // Hops lit up and down from a selected box, the share of its colour
+      // the hop being lit takes, and the text of the filter.
+      this.traceHops = 1;
+      this.litShare = 1;
+      this.filterText = "";
+      // Whether the lit links show their flow, and whether a frame of it
+      // is due.
+      this.flowOn = !window.matchMedia?.("(prefers-reduced-motion: reduce)")
+        .matches;
+      this.flowing = false;
+      // Boxes, ports and links the filter keeps, null without a filter.
+      this.kept = null;
       // Entities whose inside the limit leaves out, and parent id of every
       // entity in the structure, drawn or not.
       this.collapsedIds = new Set();
@@ -274,7 +309,202 @@
       await this.initElk();
       for (const script of SCENE_SCRIPTS)
         await DiagramBase.loadScript(SCRIPT_BASE + script);
+      this._buildControls();
+      this._bindKeys();
       await this.loadAndRender();
+    }
+
+    // ── Controls ──────────────────────────────────────────────────────────────────
+
+    // Controls of the diagram: the hops of the trace and the filter.
+    _buildControls() {
+      const bar = document.createElement("div");
+      bar.className = "node-controls";
+
+      const hops = document.createElement("div");
+      hops.className = "node-segment";
+      hops.title = "Hops lit up and down from the selected box ( [ and ] )";
+      TRACE_HOPS.forEach((count) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = Number.isFinite(count) ? String(count) : "all";
+        button.addEventListener("click", () => this.setTraceHops(count));
+        hops.appendChild(button);
+      });
+      const trace = document.createElement("div");
+      trace.className = "panel-row";
+      const traceLabel = document.createElement("span");
+      traceLabel.className = "panel-row-label";
+      traceLabel.textContent = "Trace hops";
+      trace.append(traceLabel, hops);
+
+      const field = document.createElement("label");
+      field.className = "panel-field";
+      const input = document.createElement("input");
+      input.type = "search";
+      input.className = "node-filter";
+      input.placeholder = "name, topic, type, unit...";
+      input.value = this.filterText;
+      input.addEventListener("input", () => this.setFilter(input.value));
+      const count = document.createElement("span");
+      count.className = "panel-hint";
+      field.append("Dim all but", input, count);
+
+      const flow = document.createElement("label");
+      flow.className = "panel-check";
+      const flowBox = document.createElement("input");
+      flowBox.type = "checkbox";
+      flowBox.checked = this.flowOn;
+      flowBox.addEventListener("change", () => {
+        this.flowOn = flowBox.checked;
+        this._startFlow();
+      });
+      flow.append(flowBox, "Flow on the selected links");
+
+      bar.append(trace, flow, field);
+      this.controls = { hops, count };
+      this._markControls();
+      this.mountControls(bar);
+    }
+
+    _markControls(kept = null) {
+      if (!this.controls) return;
+      [...this.controls.hops.children].forEach((button, index) =>
+        button.classList.toggle("active", TRACE_HOPS[index] === this.traceHops),
+      );
+      this.controls.count.textContent = kept
+        ? `${kept.boxes.size} boxes · ${kept.links.size} links`
+        : "";
+    }
+
+    // Keys of the diagram while it is shown and no field has the focus: F
+    // or 0 fits the drawing, + and - zoom on the middle of the view, the
+    // arrows move it, [ and ] take a hop off and add one to the trace.
+    _bindKeys() {
+      this._keyHandler = (event) => {
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        if (!this.sceneRenderer || !this.container.offsetParent) return;
+        const target = event.target;
+        if (
+          target?.isContentEditable ||
+          ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName)
+        )
+          return;
+        const pan = {
+          ArrowLeft: [KEY_PAN_PX, 0],
+          ArrowRight: [-KEY_PAN_PX, 0],
+          ArrowUp: [0, KEY_PAN_PX],
+          ArrowDown: [0, -KEY_PAN_PX],
+        }[event.key];
+        const at = TRACE_HOPS.indexOf(this.traceHops);
+        if (pan) {
+          this.transform.x += pan[0];
+          this.transform.y += pan[1];
+          this.updateTransform();
+        } else if (event.key === "f" || event.key === "0") this.fitToScreen();
+        else if (event.key === "+" || event.key === "=")
+          this.zoomAt(KEY_ZOOM, ...this._viewMiddle());
+        else if (event.key === "-")
+          this.zoomAt(1 / KEY_ZOOM, ...this._viewMiddle());
+        else if (event.key === "[")
+          this.setTraceHops(TRACE_HOPS[Math.max(0, at - 1)]);
+        else if (event.key === "]")
+          this.setTraceHops(
+            TRACE_HOPS[Math.min(TRACE_HOPS.length - 1, at + 1)],
+          );
+        else return;
+        event.preventDefault();
+      };
+      document.addEventListener("keydown", this._keyHandler);
+    }
+
+    // The flow marks move while a link is lit and the diagram is on screen;
+    // each frame asks for the next.
+    _startFlow() {
+      this.flowing =
+        this.flowOn && this.litMarks.some((mark) => mark.lines !== undefined);
+      this._requestDraw();
+    }
+
+    _viewMiddle() {
+      return [this.sceneSize.width / 2, this.sceneSize.height / 2];
+    }
+
+    // Lights `hops` hops up and down from a selected box.
+    setTraceHops(hops) {
+      this.traceHops = TRACE_HOPS.includes(hops) ? hops : 1;
+      this._markControls(this.kept);
+      if (this.selected?.kind === "box" && this.scene)
+        this._reselect(this.selected);
+    }
+
+    // Dims every mark the words of `text` do not all match: a box by its
+    // name, path, package, compute unit or domain, with what it holds; a
+    // port and a link by name, topic, message type or domain. A box stays
+    // with a port of its own that matches, a box holding one that stays
+    // stays, and so does a link between two ports that stay. An empty text
+    // dims none.
+    setFilter(text) {
+      this.filterText = String(text || "").trim();
+      this._applyFilter();
+    }
+
+    _applyFilter() {
+      if (!this.scene) return;
+      const words = this.filterText.toLowerCase().split(/\s+/).filter(Boolean);
+      this.kept = words.length ? this._keptBy(words) : null;
+      this.scene.dim(this.kept);
+      this._markControls(this.kept);
+      this.minimap?.paint();
+      this._requestDraw();
+    }
+
+    // Indices of the boxes, ports and links that stay with the filter `words`.
+    _keptBy(words) {
+      const { boxes, ports, links, indexOf } = this.scene;
+      const matches = (kind, data) => {
+        const text = FILTER_FIELDS[kind]
+          .map((field) => data?.[field])
+          .flat()
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return words.every((word) => text.includes(word));
+      };
+      const kept = { boxes: new Set(), ports: new Set(), links: new Set() };
+      const named = new Set();
+      boxes.forEach((box, index) => {
+        if (
+          named.has(box.parent) ||
+          (box.depth > 0 && matches("boxes", box.data))
+        )
+          named.add(index);
+      });
+      ports.forEach((port, index) => {
+        if (named.has(port.box) || matches("ports", port.data)) {
+          kept.ports.add(index);
+          kept.boxes.add(port.box);
+        }
+      });
+      named.forEach((index) => kept.boxes.add(index));
+      [...kept.boxes].forEach((index) => {
+        for (
+          let parent = boxes[index].parent;
+          parent >= 0 && !kept.boxes.has(parent);
+          parent = boxes[parent].parent
+        )
+          kept.boxes.add(parent);
+      });
+      links.forEach((link, index) => {
+        const from = indexOf.ports.get(String(link.data?.from_port_id));
+        const to = indexOf.ports.get(String(link.data?.to_port_id));
+        if (
+          matches("links", link.data) ||
+          (kept.ports.has(from) && kept.ports.has(to))
+        )
+          kept.links.add(index);
+      });
+      return kept;
     }
 
     // Draws the structure again with the depth limits and the hidden
@@ -2103,6 +2333,7 @@
       this.pickedBox = null;
       this.litMarks = [];
       this.sceneRenderer?.destroy();
+      this.minimap?.destroy();
       this._sceneResize?.disconnect();
       this.container.innerHTML = "";
       this._colors?.clear();
@@ -2138,8 +2369,13 @@
       };
       this.sceneRenderer = SD.nodeRenderers.canvas(surface, this.scene, {
         fontFamily: this._measureFontFamily || "sans-serif",
+        flowColor: this._cssColor("var(--bg-primary)"),
       });
       surface.appendChild(this._buildOverlay());
+      this.minimap = SD.nodeMinimap(surface, this.scene, {
+        fontFamily: this._measureFontFamily || "sans-serif",
+        onMove: (x, y) => this._centreOn(x, y),
+      });
       this.setupZoomPan(surface, null);
       this._bindPointer(surface);
       this._sceneResize = new ResizeObserver(() => {
@@ -2153,6 +2389,7 @@
 
       this.currentGraph = graph;
       this._applyLinkLoads();
+      this._applyFilter();
     }
 
     // ── Scene drawing ─────────────────────────────────────────────────────────────
@@ -2543,9 +2780,11 @@
         if (!this.hasDragged) this._selectMark(markAt(event));
       });
       surface.addEventListener("dblclick", (event) => {
-        const peripherals = markAt(event)?.mark.data?.peripherals;
+        const hit = markAt(event);
+        const peripherals = hit?.mark.data?.peripherals;
         if (peripherals?.length)
           this.options.onOpenPeripheral?.(peripherals[0]);
+        else if (hit?.kind === "box") this._toggleInside(hit.mark);
       });
       surface.addEventListener("mousemove", (event) => {
         if (this.isDragging) this._hideHoverCard();
@@ -2557,12 +2796,36 @@
       });
     }
 
+    // Asks the host to open the inside of the entity of `box`, drawn closed,
+    // or to close it, drawn open: the depth limit of its component moves to
+    // the level under it, or to its own. The component is level 1.
+    _toggleInside(box) {
+      const top = new Map(
+        (this.structureRoot?.children || []).map((child) => [
+          String(child.unique_id),
+          child,
+        ]),
+      );
+      let level = 1;
+      let id = box.id;
+      while (id && !top.has(id)) {
+        id = this.parentOf.get(id);
+        level += 1;
+      }
+      const closed = this.collapsedIds.has(box.id);
+      if (!id || !(closed || box.holds)) return;
+      this.options.onComponentDepth?.(top.get(id), closed ? level + 1 : level);
+    }
+
     destroy() {
       if (this._drawRequest) cancelAnimationFrame(this._drawRequest);
       this._hideHoverCard();
       this._sceneResize?.disconnect();
+      document.removeEventListener("keydown", this._keyHandler);
       this.sceneRenderer?.destroy();
       this.sceneRenderer = null;
+      this.minimap?.destroy();
+      this.minimap = null;
       super.destroy();
     }
 
@@ -2579,14 +2842,18 @@
       if (!this.sceneRenderer) return;
       const started = performance.now();
       const { x, y, k } = this.transform;
+      const flows = this.flowing && !!this.container.offsetParent;
       this.timings.marks = this.sceneRenderer.draw({
         ...this.transform,
         ...this.sceneSize,
+        flow: flows ? started / 1000 : undefined,
       });
+      if (flows) this._requestDraw();
       this.globalOverlay.setAttribute(
         "transform",
         `translate(${x},${y}) scale(${k})`,
       );
+      this.minimap.update({ ...this.transform, ...this.sceneSize });
       this.timings.frame = performance.now() - started;
     }
 
@@ -2594,6 +2861,17 @@
       if (!this.sceneRenderer) return;
       this._requestDraw();
       this.onTransform();
+    }
+
+    // Moves the scene point (x, y) to the middle of the viewport.
+    _centreOn(x, y) {
+      const { k } = this.transform;
+      this.transform = {
+        k,
+        x: this.sceneSize.width / 2 - x * k,
+        y: this.sceneSize.height / 2 - y * k,
+      };
+      this.updateTransform();
     }
 
     fitToScreen() {
@@ -2655,6 +2933,9 @@
         hit.kind === "port" || hit.kind === "link"
           ? { kind: hit.kind, id: hit.mark.id }
           : { kind: "box", id: this.scene.boxes[index].id };
+      this.scene.sink(this.litMarks.length > 0);
+      this.minimap?.paint();
+      this._startFlow();
     }
 
     // A box is lit with the chains into its inputs in green and out of its
@@ -2705,8 +2986,7 @@
           .map((port) => String(port.unique_id));
       const inputs = idsOf(data.in_ports);
       const outputs = idsOf(data.out_ports);
-      if (inputs.length)
-        this.highlightBoundaryChain(inputs, "upstream", "green");
+      this._trace(box.id, inputs, "upstream", "green");
       this.highlightObservationsIn(box.id);
       this.highlightObserversOf(box.id);
       if (bridge)
@@ -2715,14 +2995,51 @@
             String(port.unique_id),
           ),
         );
-      if (outputs.length)
-        this.highlightBoundaryChain(outputs, "downstream", "orange");
+      this._trace(box.id, outputs, "downstream", "orange");
       if (this.activeObservations.length)
         this.updateInfoPanel(
           { ...data, observations: this.observationList() },
           kind,
           data,
         );
+    }
+
+    // Lights the chains into the input `ports` of the box `id` ("upstream")
+    // or out of its outputs ("downstream"), then the chains of the boxes
+    // those end on, for the hops of the trace. A hop is paler than the one
+    // before, and a box is traced once.
+    _trace(id, ports, direction, colorPreset) {
+      const far = direction === "upstream" ? "out_ports" : "in_ports";
+      const near = direction === "upstream" ? "in_ports" : "out_ports";
+      const idsOf = (list) =>
+        (list || [])
+          .filter((port) => port.unique_id)
+          .map((port) => String(port.unique_id));
+      const traced = new Set([id]);
+      let starts = ports;
+      for (let hop = 1; starts.length && hop <= this.traceHops; hop += 1) {
+        this.litShare = Math.max(
+          TRACE_LEAST_SHARE,
+          Math.round(TRACE_HOP_SHARE ** (hop - 1) * 100) / 100,
+        );
+        const reached = this.highlightBoundaryChain(
+          starts,
+          direction,
+          colorPreset,
+        );
+        starts = [];
+        for (const portId of reached) {
+          const boxId = this.portToNode.get(portId);
+          const index = this.scene.indexOf.boxes.get(boxId);
+          if (index === undefined || traced.has(boxId)) continue;
+          const data = this.scene.boxes[index].data;
+          if (this.scene.boxes[index].holds || data.domain_bridge) continue;
+          if (!idsOf(data[far]).includes(portId)) continue;
+          traced.add(boxId);
+          starts.push(...idsOf(data[near]));
+        }
+      }
+      this.litShare = 1;
     }
 
     // A port is lit with everything linked to it, the star of its global
@@ -2835,6 +3152,7 @@
           `${tag}${data.name || "Port"}`,
           !hub && data.topic?.length ? `${data.topic}` : "",
           data.message_type,
+          mark.note,
         ];
       }
       if (kind === "link")
@@ -2849,6 +3167,7 @@
         this._boxName(mark.id),
         data.path && data.path !== data.name ? data.path : "",
         inputs + outputs ? `${inputs} in · ${outputs} out` : "",
+        mark.note,
       ];
     }
 
@@ -2961,6 +3280,12 @@
           rated ? SD.linkLoad.width(load, base, base * LOAD_STEP) : null,
           color,
         );
+        link.flow =
+          rated && load !== null
+            ? FLOW_SPEED[0] +
+              (SD.linkLoad.level(load) / SD.linkLoad.LEVELS) *
+                (FLOW_SPEED[1] - FLOW_SPEED[0])
+            : 1;
         link.dot = share
           ? {
               size: AGNOCAST_DOT * this.getLayerStyle(link.step).arrowH,
@@ -2977,6 +3302,8 @@
         count.drawn += 1;
         if (load !== null) count.rated += 1;
       });
+      this._applyBoxLoads();
+      this.minimap?.paint();
       this.loadLegendStep = [...steps].reduce(
         (most, entry) => (entry[1] > most[1] ? entry : most),
         [0, 0],
@@ -2985,6 +3312,68 @@
       this._requestDraw();
       this._drawLoadLegend();
       return count;
+    }
+
+    // Bit rate into and out of each box drawn without an inside, as its
+    // gauge and on its card, and of each port on its card: the rate of a
+    // port is the highest of its rated links, the rate of a box side the sum
+    // of its ports. None without loads.
+    _applyBoxLoads() {
+      const { boxes, ports, links, indexOf } = this.scene;
+      const rated = !!this.linkLoads;
+      const rates = new Map();
+      if (rated)
+        links.forEach((link) => {
+          const load = this._linkLoad(link.data);
+          if (load === null) return;
+          [link.data.from_port_id, link.data.to_port_id].forEach((id) => {
+            const port = indexOf.ports.get(String(id));
+            if (port !== undefined)
+              rates.set(port, Math.max(rates.get(port) ?? 0, load));
+          });
+        });
+      ports.forEach((port, index) => {
+        port.note = rates.has(index) ? bitsOf(rates.get(index)) : "";
+      });
+      const sums = new Map();
+      rates.forEach((rate, index) => {
+        const port = ports[index];
+        const data = boxes[port.box].data;
+        const side = (data.in_ports || []).some(
+          (entry) => String(entry.unique_id) === port.id,
+        )
+          ? "in"
+          : "out";
+        const sum = sums.get(port.box) || { in: null, out: null };
+        sum[side] = (sum[side] ?? 0) + rate;
+        sums.set(port.box, sum);
+      });
+      const share = (rate) =>
+        rate === null
+          ? null
+          : Math.max(
+              GAUGE_LEAST_SHARE,
+              SD.linkLoad.level(rate) / SD.linkLoad.LEVELS,
+            );
+      const colors = {
+        inColor: this._cssColor(this.colorPresets.green.edge),
+        outColor: this._cssColor(this.colorPresets.orange.edge),
+        track: this._cssColor("var(--border-color)"),
+      };
+      boxes.forEach((box, index) => {
+        const sum = !box.holds && sums.get(index);
+        box.gauge = sum
+          ? { in: share(sum.in), out: share(sum.out), ...colors }
+          : null;
+        box.note = sum
+          ? [
+              sum.in !== null && `in ${bitsOf(sum.in)}`,
+              sum.out !== null && `out ${bitsOf(sum.out)}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : "";
+      });
     }
 
     // Legend of the load scales, its sample widths at the zoom the links are
@@ -3021,7 +3410,29 @@
         legendHead("Link load"),
         SD.linkLoad.legend(base, base * LOAD_STEP, zoom),
         unknown,
+        this._gaugeLegendRow(),
       ];
+    }
+
+    // Legend row of the gauge of a box: the colours of its two sides.
+    _gaugeLegendRow() {
+      const row = document.createElement("div");
+      row.className = "gauge-legend";
+      [
+        ["in", this.colorPresets.green.edge],
+        ["out", this.colorPresets.orange.edge],
+      ].forEach(([text, color]) => {
+        const swatch = document.createElement("span");
+        swatch.className = "gauge-legend-swatch";
+        swatch.style.background = color;
+        const name = document.createElement("span");
+        name.textContent = text;
+        row.append(swatch, name);
+      });
+      const rest = document.createElement("span");
+      rest.textContent = "of a box, same scale";
+      row.append(rest);
+      return row;
     }
 
     // Fill and outline colours of a box, from its visualization guide and the theme.
@@ -3142,6 +3553,8 @@
         mark.litWide = false;
       });
       this.litMarks = [];
+      this.flowing = false;
+      this.scene?.sink(false);
       this._requestDraw();
     }
 
@@ -3150,10 +3563,26 @@
     _light(kind, index, color, wide = false) {
       const mark = this.scene?.[kind][index];
       if (!mark) return;
+      // A mark a nearer hop of the trace lit keeps its colour.
+      if (mark.lit && this.litShare < 1) return;
       if (!mark.lit) this.litMarks.push(mark);
-      mark.lit = this._cssColor(color);
+      mark.lit = this._paler(this._cssColor(color), this.litShare);
       mark.litWide = mark.litWide || wide;
       this._requestDraw();
+    }
+
+    // `color`, as `_cssColor` gives it, at `share` of its opacity.
+    _paler(color, share) {
+      if (!color || share >= 1) return color;
+      const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+      if (hex)
+        return `rgba(${hex
+          .slice(1)
+          .map((part) => parseInt(part, 16))
+          .join(", ")}, ${share})`;
+      const parts = /^rgba\(([^)]+)\)$/.exec(color)?.[1].split(",");
+      if (!parts) return color;
+      return `rgba(${parts.slice(0, 3).join(",")}, ${Number(parts[3]) * share})`;
     }
 
     // Lights a box holding others: its outline, the links laid out in it and
@@ -3212,12 +3641,14 @@
     // "upstream"  – in-ports:  external publisher → boundary in-port
     // "downstream"– out-ports: boundary out-port → external consumer
     // connected_ids is intentionally not followed here to avoid fan-out across unrelated topic subscribers.
+    // Returns the ids of the ports on the chains.
     highlightBoundaryChain(startIds, direction, colorPreset = "default") {
       if (!this.colorPresets[colorPreset]) colorPreset = "default";
       if (!Array.isArray(startIds)) startIds = [startIds];
 
       const queue = [...startIds];
       const visited = new Set();
+      const ports = [];
 
       while (queue.length > 0) {
         const currentId = queue.shift();
@@ -3228,6 +3659,7 @@
         if (!data) continue;
 
         if (this._isPort(data)) {
+          ports.push(currentId);
           this._applyPortHighlight(currentId, colorPreset, direction);
           // A topic entering a domain bridge leaves it on the paired port.
           if (data.bridge_peer && !visited.has(data.bridge_peer))
@@ -3256,6 +3688,7 @@
           }
         }
       }
+      return ports;
     }
 
     // ── Global topics ─────────────────────────────────────────────────────────────
@@ -4004,20 +4437,22 @@
       return null;
     }
 
-    // Outline of the node of a lit port: green for a lit input, orange for a
-    // lit output, purple for both; the selected node keeps its own colour.
+    // Outline of the box of a lit port, a node or an entity drawn without
+    // its inside: green for a lit input, orange for a lit output, purple for
+    // both; the selected box keeps its own colour.
     _applyNodeConnectionHighlight(portId, directionHint = null) {
       const nodeId = this.portToNode.get(String(portId));
       if (!nodeId) return;
-
-      const nodeData = this.elementData.get(nodeId);
-      if (!nodeData || nodeData.entity_type !== "node") return;
 
       const direction = directionHint || this._getPortDirection(portId);
       if (direction !== "upstream" && direction !== "downstream") return;
 
       const index = this.scene?.indexOf.boxes.get(nodeId);
       if (index === undefined) return;
+      const drawn = this.scene.boxes[index];
+      const closed =
+        !drawn.holds && ["node", "module"].includes(drawn.data.entity_type);
+      if (!closed) return;
 
       const state = this.nodeConnectionDirections.get(nodeId) || {
         upstream: false,

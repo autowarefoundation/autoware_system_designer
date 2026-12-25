@@ -160,6 +160,15 @@
             if (peripherals.length) store.set("peripheral", peripherals[0]);
           },
           onOpenPeripheral: openPeripheral,
+          // The store takes the depth limit the diagram asks for a component.
+          onComponentDepth(component, level) {
+            const next = parseDepths(store.get("depth"));
+            next.set(component.name, level);
+            store.set(
+              "depth",
+              explore.depthSelector.formatDepths(next, defaultLevel(config)),
+            );
+          },
           controlsSlot: controls,
         });
         const current = module;

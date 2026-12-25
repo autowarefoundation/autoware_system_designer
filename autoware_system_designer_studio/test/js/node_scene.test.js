@@ -1,7 +1,8 @@
 // Unit tests for the node scene: the marks of a laid-out graph in one
 // coordinate space, the marks a view shows by position and least zoom, the
 // mark under a point, the port bundles and labels of the far zooms, the
-// restyling of a link, the fading by debug level and the SVG document of a
+// restyling of a link, the fading by debug level, by a filter and by a
+// selection, the shadow and the gauge of a box and the SVG document of a
 // scene, on a stub window.
 
 const test = require("node:test");
@@ -27,6 +28,8 @@ const {
   dotOf,
   boxLine,
   linkLine,
+  liftOf,
+  gaugeBars,
   dashAt,
   clipSegment,
   distanceToLine,
@@ -512,6 +515,95 @@ test("a debug level fades what it does not run", () => {
   assert.deepEqual(alphas(), { ...full, in: 0.2, label: 0.2 });
   scene.fade(null);
   assert.deepEqual(alphas(), { ...full, label: 1 });
+});
+
+test("a selection sinks the marks that are not lit", () => {
+  const scene = build(graph(), source());
+  scene.boxes[3].lit = "#f00";
+  scene.ports[0].lit = "#f00";
+  scene.sink(true);
+  const title = (name) => scene.texts.find((text) => text.text === name);
+  assert.deepEqual(
+    [
+      scene.boxes[0].alpha,
+      scene.boxes[3].alpha,
+      scene.boxes[4].alpha,
+      scene.ports[0].alpha,
+      scene.ports[1].alpha,
+      scene.links[0].alpha,
+      scene.glyphs[0].alpha,
+      title("a").alpha,
+      title("b").alpha,
+    ],
+    [1, 1, 0.45, 1, 0.45, 0.45, 1, 1, 0.45],
+  );
+  // A mark the debug level does not run stays fainter than a sunk one.
+  scene.dim({ boxes: new Set(), ports: new Set(), links: new Set() });
+  assert.equal(scene.boxes[4].alpha, 0.2);
+  scene.dim(null);
+  scene.sink(false);
+  assert.equal(scene.boxes[4].alpha, 1);
+});
+
+test("a box without an inside casts a shadow, deeper when lit", () => {
+  const scene = build(graph(), source());
+  assert.equal(liftOf(scene.boxes[0]), 0);
+  assert.equal(liftOf(scene.boxes[3]), 2);
+  assert.equal(liftOf({ ...scene.boxes[3], lit: "#f00" }), 5);
+  assert.equal(liftOf({ ...scene.boxes[3], hollow: true }), 0);
+});
+
+test("the gauge of a box is a track and its share per rated side", () => {
+  const box = { x: 100, y: 50, w: 200, h: 50 };
+  assert.deepEqual(gaugeBars(box), []);
+  const gauge = { inColor: "#0a0", outColor: "#f80", track: "#ccc" };
+  const bars = gaugeBars({ ...box, gauge: { ...gauge, in: 0.5, out: null } });
+  // Pad 2.5, height 4, each half (200 - 7.5) / 2 wide.
+  assert.deepEqual(bars, [
+    { x: 102.5, y: 93.5, w: 96.25, h: 4, fill: "#ccc" },
+    { x: 102.5, y: 93.5, w: 48.125, h: 4, fill: "#0a0" },
+  ]);
+  const both = gaugeBars({ ...box, gauge: { ...gauge, in: 0, out: 1 } });
+  assert.equal(both.length, 4);
+  assert.deepEqual(both[3], {
+    x: 201.25,
+    y: 93.5,
+    w: 96.25,
+    h: 4,
+    fill: "#f80",
+  });
+});
+
+test("a filter fades the marks outside the kept ones, on top of the debug fade", () => {
+  const scene = build(graph(), source({ "b.in": { debug_bridged: true } }));
+  const alphas = () => ({
+    a: scene.boxes[3].alpha,
+    b: scene.boxes[4].alpha,
+    out: scene.ports[0].alpha,
+    in: scene.ports[1].alpha,
+    link: scene.links[0].alpha,
+    glyph: scene.glyphs[0].alpha,
+    title: scene.texts.find((text) => text.text === "a").alpha,
+  });
+  const full = { a: 1, b: 1, out: 1, in: 1, link: 1, glyph: 1, title: 1 };
+  // The glyph and the title of the box `a` follow it.
+  scene.dim({ boxes: new Set([3]), ports: new Set([0]), links: new Set() });
+  assert.deepEqual(alphas(), { ...full, b: 0.2, in: 0.2, link: 0.2 });
+  scene.dim({ boxes: new Set([4]), ports: new Set([1]), links: new Set([0]) });
+  assert.deepEqual(alphas(), {
+    ...full,
+    a: 0.2,
+    out: 0.2,
+    glyph: 0.2,
+    title: 0.2,
+  });
+  // A kept mark the debug level does not run stays faded.
+  scene.fade("local");
+  assert.equal(scene.ports[1].alpha, 0.2);
+  scene.dim(null);
+  assert.deepEqual(alphas(), { ...full, in: 0.2 });
+  scene.fade(null);
+  assert.deepEqual(alphas(), full);
 });
 
 test("the SVG document of a scene holds every mark, with a margin", () => {

@@ -13,6 +13,19 @@
 
   // Opacity of a port bundle over the ports it stands for.
   const BUNDLE_ALPHA = 0.7;
+  // Flow marks on the lit links: the period of the marks on screen in
+  // pixels, the share of it a mark takes, its width as a share of the
+  // link's, its opacity, the pixels a mark moves in a second at flow 1, and
+  // the most links in view the marks are drawn on.
+  const FLOW_PERIOD_PX = 18;
+  const FLOW_MARK = 0.35;
+  const FLOW_WIDTH = 0.6;
+  const FLOW_ALPHA = 0.8;
+  const FLOW_PX_S = 30;
+  const FLOW_MOST = 600;
+  // Colour and opacity of the shadow of a box.
+  const SHADOW = "#000";
+  const SHADOW_ALPHA = 0.22;
   // Steps of opacity a mark comes in by.
   const FADE_STEPS = 8;
   // Width of the halo of a label over its font size.
@@ -57,17 +70,30 @@
   function paintBoxes(ctx, scene, shown, k, scale) {
     for (let n = 0; n < shown.length; n += 1) {
       const box = scene.boxes[shown[n]];
-      const outline = () => {
+      const outline = (shift = 0) => {
         ctx.beginPath();
-        if (box.radius) ctx.roundRect(box.x, box.y, box.w, box.h, box.radius);
-        else ctx.rect(box.x, box.y, box.w, box.h);
+        if (box.radius)
+          ctx.roundRect(box.x + shift, box.y + shift, box.w, box.h, box.radius);
+        else ctx.rect(box.x + shift, box.y + shift, box.w, box.h);
       };
+      const lift = scenes.liftOf(box);
+      if (lift && Math.min(box.w, box.h) * k >= scenes.MIN_PX.shadow) {
+        outline(lift / k);
+        ctx.globalAlpha = box.alpha * SHADOW_ALPHA;
+        ctx.fillStyle = SHADOW;
+        ctx.fill();
+      }
       outline();
       ctx.globalAlpha = box.alpha;
       if (box.fill && !box.hollow) {
         ctx.fillStyle = box.fill;
         ctx.fill();
       }
+      if (box.gauge && box.h * k >= scenes.MIN_PX.gauge)
+        scenes.gaugeBars(box).forEach((bar) => {
+          ctx.fillStyle = bar.fill;
+          ctx.fillRect(bar.x, bar.y, bar.w, bar.h);
+        });
       if (box.tone) {
         ctx.fillStyle = box.tone.fill;
         ctx.fillRect(
@@ -125,8 +151,9 @@
   }
 
   // Strokes the part of the dashed polyline `line` inside `box`, each segment
-  // from its place in the dash pattern of the whole line.
-  function strokeDashed(ctx, line, box) {
+  // from its place in the dash pattern of the whole line, the pattern
+  // starting `phase` into its period.
+  function strokeDashed(ctx, line, box, phase = 0) {
     let before = 0;
     for (let i = 0; i + 3 < line.length; i += 2) {
       const ax = line[i];
@@ -136,7 +163,7 @@
       const length = Math.hypot(dx, dy);
       const part = scenes.clipSegment(ax, ay, ax + dx, ay + dy, box);
       if (part && length) {
-        ctx.lineDashOffset = before + part[0] * length;
+        ctx.lineDashOffset = phase + before + part[0] * length;
         ctx.beginPath();
         ctx.moveTo(ax + dx * part[0], ay + dy * part[0]);
         ctx.lineTo(ax + dx * part[1], ay + dy * part[1]);
@@ -216,6 +243,41 @@
         ctx.lineWidth = line;
       });
     });
+    ctx.globalAlpha = 1;
+  }
+
+  // Marks moving along the lit links of `shown` towards their ends, where
+  // they are at `view.flow` seconds: a link of a higher `flow` moves its
+  // marks faster, and one drawn dashed shows none.
+  function paintFlow(ctx, scene, shown, view, scale, color) {
+    const { links } = scene;
+    const { k } = view;
+    const picked = [];
+    for (let n = 0; n < shown.length; n += 1) {
+      const link = links[shown[n]];
+      if (link.lit && !link.dash) picked.push(link);
+    }
+    if (!picked.length || picked.length > FLOW_MOST) return;
+    const period = FLOW_PERIOD_PX / k;
+    const box = {
+      left: -view.x / k - period,
+      top: -view.y / k - period,
+      right: (view.width - view.x) / k + period,
+      bottom: (view.height - view.y) / k + period,
+    };
+    ctx.strokeStyle = color;
+    ctx.setLineDash([period * FLOW_MARK, period * (1 - FLOW_MARK)]);
+    picked.forEach((link) => {
+      const [line] = stroked(scenes.linkLine(link).width, scale);
+      const moved = (view.flow * FLOW_PX_S * (link.flow ?? 1)) / k;
+      ctx.lineWidth = line * FLOW_WIDTH;
+      ctx.globalAlpha = link.alpha * FLOW_ALPHA;
+      link.lines.forEach((path) =>
+        strokeDashed(ctx, path, box, -(moved % period)),
+      );
+    });
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
     ctx.globalAlpha = 1;
   }
 
@@ -314,7 +376,14 @@
     ctx.globalAlpha = 1;
   }
 
-  function canvasRenderer(surface, scene, { fontFamily }) {
+  // Renderer of `scene` on a canvas of its own in `surface`. Without
+  // `labels` the names of screen size are left out; `flowColor` is the
+  // colour of the flow marks.
+  function canvasRenderer(
+    surface,
+    scene,
+    { fontFamily, labels = true, flowColor = "#fff" },
+  ) {
     const canvas = document.createElement("canvas");
     surface.appendChild(canvas);
     const ctx = canvas.getContext("2d");
@@ -332,7 +401,8 @@
 
     return {
       // Draws the frame of `view` ({x, y, k} of the transform and the width
-      // and height of the viewport) and returns the count of its marks.
+      // and height of the viewport, with `flow`, the seconds the flow marks
+      // have moved, to draw them) and returns the count of its marks.
       draw(view) {
         const ratio = fit(canvas, view);
         const scale = view.k * ratio;
@@ -340,7 +410,7 @@
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.setTransform(scale, 0, 0, scale, ratio * view.x, ratio * view.y);
         const shown = scene.visible(view);
-        const labels = scene.labels(view, shown.boxes, widthOf);
+        const names = labels ? scene.labels(view, shown.boxes, widthOf) : [];
         paintBoxes(ctx, scene, shown.boxes, view.k, scale);
         paintGlyphs(ctx, scene, shown.glyphs, scale);
         paintBundles(ctx, scene, shown.bundles, scale);
@@ -348,7 +418,9 @@
         paintPorts(ctx, scene, shown.ports, view.k);
         paintTexts(ctx, scene, shown.texts, view.k, fontFamily);
         paintLinks(ctx, scene, shown.links, view, scale, true);
-        paintLabels(ctx, labels, fontFamily);
+        if (view.flow !== undefined)
+          paintFlow(ctx, scene, shown.links, view, scale, flowColor);
+        paintLabels(ctx, names, fontFamily);
         return (
           shown.boxes.length +
           shown.glyphs.length +
@@ -356,7 +428,7 @@
           shown.links.length +
           shown.ports.length +
           shown.texts.length +
-          labels.length
+          names.length
         );
       },
       // Returns once the frame drawn last is rasterized.

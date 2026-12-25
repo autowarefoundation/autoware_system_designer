@@ -12,7 +12,8 @@
   // Least on-screen size of a mark, in pixels: the longer side of a box or a
   // glyph, the side of a port, the font size of a text, the width of a link
   // and the longer side of its extent, the length of an arrowhead, the period
-  // of a dash pattern and the length of a port bundle.
+  // of a dash pattern, the length of a port bundle, and the shorter side of a
+  // box that casts a shadow and the height of one that shows its gauge.
   const MIN_PX = {
     box: 1,
     glyph: 3,
@@ -23,6 +24,8 @@
     arrow: 2,
     dash: 3,
     bundle: 2,
+    shadow: 12,
+    gauge: 14,
   };
   // Size of a label on screen, in pixels: the least size the laid-out title
   // of a box is read at, and the size its name is drawn at under it.
@@ -43,6 +46,15 @@
   const EXPORT_MARGIN_RATIO = 0.01;
   // Opacity of a mark the debug level does not run.
   const FADED = 0.2;
+  // Opacity of a mark outside the selection while there is one.
+  const SUNK = 0.45;
+  // Shadow a box drawn without an inside casts, in pixels: plain, and lit.
+  const LIFT_PX = [2, 5];
+  // Gauge of a box: its height as a share of the box's and at most, and its
+  // distance to the outline as a share of the box's shorter side.
+  const GAUGE_HEIGHT = 0.08;
+  const GAUGE_MOST = 6;
+  const GAUGE_PAD = 0.05;
   // Kinds of marks, in the order they are drawn.
   const KINDS = ["boxes", "glyphs", "bundles", "links", "ports", "texts"];
   // Reach of a click around a port or a link, in pixels.
@@ -158,6 +170,7 @@
         piers: paint.piers && paint.piers.map((pier) => x + pier),
         label: source.labelOf(node, data, depth, style),
         holds: !!node.children?.length,
+        gauge: null,
       });
       (source.textMarks(node, data, depth, style) || []).forEach((mark) =>
         addText(mark, index, x, y, debug),
@@ -479,20 +492,69 @@
       return out;
     }
 
+    // A mark is faded while the debug level does not run it or the filter
+    // leaves it out.
+    const settle = () =>
+      KINDS.forEach((kind) =>
+        lists[kind].forEach((mark) => {
+          mark.alpha = mark.off || mark.dimmed ? FADED : mark.sunk ? SUNK : 1;
+        }),
+      );
+
     // Fades the marks the debug `level` does not run.
     function fade(level) {
       KINDS.forEach((kind) =>
         lists[kind].forEach((mark) => {
-          const out =
+          mark.off =
             (level === "off" && mark.debug > 0) ||
             (level === "local" && mark.debug === 2);
-          mark.alpha = out ? FADED : 1;
         }),
       );
+      settle();
+    }
+
+    // Fades the marks outside `kept`, the sets of the indices of the boxes,
+    // ports and links to keep; the glyphs, bundles and texts of a box follow
+    // it. Null fades none.
+    function dim(kept) {
+      KINDS.forEach((kind) =>
+        lists[kind].forEach((mark, index) => {
+          mark.dimmed =
+            !!kept &&
+            !(kept[kind] ? kept[kind].has(index) : kept.boxes.has(mark.box));
+        }),
+      );
+      settle();
+    }
+
+    // Sinks the marks outside the selection while `on`: the boxes, ports and
+    // links not lit, and the glyphs, bundles and texts of a box not lit. The
+    // outermost box stays.
+    function sink(on) {
+      KINDS.forEach((kind) =>
+        lists[kind].forEach((mark) => {
+          const lit =
+            kind === "boxes" || kind === "ports" || kind === "links"
+              ? mark.lit || mark.depth === 0
+              : boxes[mark.box]?.lit;
+          mark.sunk = !!on && !lit;
+        }),
+      );
+      settle();
     }
     fade(null);
 
-    return { ...scene, indexOf, visible, labels, hit, styleLink, fade };
+    return {
+      ...scene,
+      indexOf,
+      visible,
+      labels,
+      hit,
+      styleLink,
+      fade,
+      dim,
+      sink,
+    };
   }
 
   // `text` cut to `room`, an ellipsis standing for the cut; null when fewer
@@ -667,6 +729,35 @@
   // The whole scene as a standalone SVG document in scene units, every mark
   // drawn whatever its size, on `background`; `over` is SVG markup drawn over
   // the marks. Returns the text of the document and its width and height.
+  // Offset in pixels of the shadow of `box`, 0 for a box that casts none: one
+  // that holds others or is an outline only.
+  const liftOf = (box) =>
+    box.holds || box.hollow || !box.fill ? 0 : LIFT_PX[box.lit ? 1 : 0];
+
+  // Bars of the gauge of a box ({in, out} as shares of the scale, null for a
+  // side without a value, with `inColor`, `outColor` and the `track`
+  // colour), along the bottom of the box: the input side on the left half,
+  // the output side on the right, each a track with its share filled.
+  function gaugeBars(box) {
+    const gauge = box.gauge;
+    if (!gauge) return [];
+    const pad = Math.min(box.w, box.h) * GAUGE_PAD;
+    const h = Math.min(box.h * GAUGE_HEIGHT, GAUGE_MOST);
+    const w = (box.w - pad * 3) / 2;
+    const y = box.y + box.h - pad - h;
+    return [
+      ["in", box.x + pad],
+      ["out", box.x + pad * 2 + w],
+    ].flatMap(([side, x]) =>
+      gauge[side] === null || gauge[side] === undefined
+        ? []
+        : [
+            { x, y, w, h, fill: gauge.track },
+            { x, y, w: w * gauge[side], h, fill: gauge[`${side}Color`] },
+          ],
+    );
+  }
+
   function toSvg(scene, { fontFamily, background, over = "" }) {
     const { bounds } = scene;
     const margin = Math.max(bounds.width, bounds.height) * EXPORT_MARGIN_RATIO;
@@ -701,6 +792,17 @@
             fill: box.tone.fill,
           }),
         );
+      gaugeBars(box).forEach((bar) =>
+        parts.push(
+          tag("rect", {
+            x: bar.x,
+            y: bar.y,
+            width: bar.w,
+            height: bar.h,
+            fill: bar.fill,
+          }),
+        ),
+      );
       if (box.piers)
         parts.push(
           tag("path", {
@@ -864,6 +966,8 @@
     dotOf,
     boxLine,
     linkLine,
+    liftOf,
+    gaugeBars,
     dashAt,
     clipSegment,
     distanceToLine,

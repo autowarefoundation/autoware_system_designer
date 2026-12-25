@@ -73,13 +73,13 @@ mode was built at (store key `debug`, empty for the built level): the node and l
 what that level does not run, whether the mode was built at it or a launch lowers it, debug nodes and their links at `off`, the bridge entries carrying
 debug connections only at `local` and `off`, and a launch runs at it.
 
-| Activity | Rail items                                                   | Side panel                                                                                    | Main area                                                                                     |
-| -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | component list with depth per component, entity search, link loads, image download (PNG, SVG) | diagram canvas; inspector shows the selected element, else the system and its definition file |
-| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                                                                          | the view of the mode                                                                          |
-| Replay   | Replay                                                       | scope tree (`?scope=`)                                                                        | boundary, bag match, configuration, run (daemon)                                              |
-| E/E      | Wiring, Flows (`?ee=`)                                       | architecture, highlight, flows, environments                                                  | wiring or flows diagram; inspector shows the selected element                                 |
-| Build    | Build                                                        | target, compute unit, start; job list (daemon)                                                | log of the selected job (`?job=`)                                                             |
+| Activity | Rail items                                                   | Side panel                                                                                                      | Main area                                                                                     |
+| -------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Explore  | Diagrams: Nodes, Logic, Sequence (`?diagram=`)               | diagram controls, component list with depth per component, entity search, link loads, image download (PNG, SVG) | diagram canvas; inspector shows the selected element, else the system and its definition file |
+| Launch   | Launch: Control; Monitor: Logs, Topics, Resources (`?view=`) | none                                                                                                            | the view of the mode                                                                          |
+| Replay   | Replay                                                       | scope tree (`?scope=`)                                                                                          | boundary, bag match, configuration, run (daemon)                                              |
+| E/E      | Wiring, Flows (`?ee=`)                                       | architecture, highlight, flows, environments                                                                    | wiring or flows diagram; inspector shows the selected element                                 |
+| Build    | Build                                                        | target, compute unit, start; job list (daemon)                                                                  | log of the selected job (`?job=`)                                                             |
 
 The E/E activity draws an E/E architecture the system is declared for (`?architecture=`) from the
 record in the system's `deployment.json`, laid out from the record alone. Devices hosting an
@@ -151,20 +151,32 @@ texts of the laid-out graph as flat marks in one coordinate space, each with the
 is drawn from. A frame draws the marks in the viewport that are large enough to read; under that
 size the ports of a box side are one bar, a name is a label of fixed size on screen, and a dash
 pattern is a faint line. The topic stars and observation lines of a selection are an SVG layer
-over the canvas. A click selects a box, a port or a link and lights what it connects to, and a
-pointer resting on a mark shows its card: name, topic, message type and what is measured on it.
+over the canvas. The layout runs in stages: each component, an entity directly in the system or
+in a compute unit, is laid out alone, several side by side on workers, and the system then places
+the components as boxes of that size. The layouts are cached per component, so a change of depth
+lays out the changed component and the system only, and the drawing is redrawn in place: the
+selection stays, and the changed component stays where it was on the screen.
 
-The layout of the node diagram runs in stages: each component, an entity directly in the system
-or in a compute unit, is laid out alone, several side by side on workers, and the system then
-places the components as boxes of that size. The layouts are cached per component, so a change of
-depth lays out the changed component and the system only, and the drawing is redrawn in place:
-the selection stays, and the changed component stays where it was on the screen.
+A click selects a box, a port or a link and lights what it connects to; the marks outside the
+selection sink behind it, and marks move along the lit links towards their ends ("Flow on the
+selected links" in the side panel, off under the reduced-motion preference). A selected box lights
+1, 2, 3 or all hops up and down ("Trace hops", keys `[` and `]`), each hop paler than the one
+before. A double click on a box opens its inside or closes it, which sets the depth of its
+component. A pointer resting on a mark shows its card: name, topic, message type and what is
+measured on it. "Dim all but" fades every mark the words typed do not all match: the name, path,
+package, compute unit and domain of a box, the name, topic, message type and domain of a port and a
+link. A map of the whole drawing in the lower right corner frames the part in view, and a press or
+drag on it moves the view. Keys: F or 0 fits the drawing, + and - zoom, the arrows move the view,
+Escape drops the selection.
 
 The node diagram draws the same loads on request (`?loads=1`, "Loads of the system measurement" in
 the Explore side panel, offered while the mode's measurement holds message sizes): each link takes
 the width of the bit rate of the output published into it, or of its topic where it leaves a
 module, on a log scale of a step per decade from 10 kbit/s to 10 Gbit/s; a link without a measured
-rate is pale, and a highlight changes its colour only. The diagram is fed the rates beside the system structure, as a map of
+rate is pale, and a highlight changes its colour only. A box drawn without its inside shows a gauge
+along its bottom on the same scale, the bit rate into it on the left and out of it on the right,
+each the sum of its rated ports; the cards of boxes and ports state the rates, and the marks on a
+lit link move faster the higher its bit rate. The diagram is fed the rates beside the system structure, as a map of
 `<node path>|<topic>` to bit/s (`SD.linkLoad`); the structure data is not changed.
 It marks the links measured on agnocast the same way (`?transports=1`, "Agnocast links of the system
 measurement", offered while the measurement holds one): a filled dot at the start of a link on
