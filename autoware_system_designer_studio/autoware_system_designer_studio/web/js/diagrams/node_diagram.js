@@ -309,6 +309,9 @@
       // lit, and the id of the selected box that holds no other.
       this.scene = null;
       this.sceneRenderer = null;
+      // View to place once the container has a size: {} for the whole
+      // drawing, {focus} for the box of an entity; null when placed.
+      this.pendingView = null;
       // Depth limit of each component of the drawing on screen, by id.
       this.drawnLevels = new Map();
       this.sceneSurface = null;
@@ -631,6 +634,7 @@
       this.litMarks = [];
       this.flowing = false;
       this.drawnLevels = new Map();
+      this.pendingView = null;
     }
 
     // Box to hold the view on and its corner on the screen: the first of
@@ -665,6 +669,10 @@
     // that is drawn, has its corner where the anchor had it; fits the
     // drawing when none is drawn.
     _holdView(anchor) {
+      if (this.pendingView) {
+        this._placePendingView();
+        return;
+      }
       const index = this._drawnBox(anchor.id);
       if (index === undefined) {
         this.fitToScreen();
@@ -2452,6 +2460,7 @@
           width: surface.clientWidth,
           height: surface.clientHeight,
         };
+        this._placePendingView();
         this._requestDraw();
       });
       this._sceneResize.observe(surface);
@@ -2941,8 +2950,30 @@
       this.updateTransform();
     }
 
+    // True while the container has a size to place a view in.
+    _hasRoom() {
+      const view = this.container.getBoundingClientRect();
+      return view.width > 0 && view.height > 0;
+    }
+
+    // Places the view asked for while the container had no size, once it has one.
+    _placePendingView() {
+      const pending = this.pendingView;
+      if (!pending || !this._hasRoom()) return;
+      this.pendingView = null;
+      if (pending.focus === undefined) this.fitToScreen();
+      else this._frameBox(pending.focus);
+    }
+
+    // Fits the whole drawing in the viewport; a container without a size is
+    // fitted once it has one.
     fitToScreen() {
       if (!this.scene) return;
+      if (!this._hasRoom()) {
+        this.pendingView = {};
+        return;
+      }
+      this.pendingView = null;
       const { x, y, width, height } = this.scene.bounds;
       const view = this.container.getBoundingClientRect();
       const k = this.getMinZoom();
@@ -3577,7 +3608,25 @@
       if (index === undefined) return false;
       const box = this.scene.boxes[index];
       this._selectMark({ kind: "box", index, mark: box });
-      const view = this.sceneSize;
+      this._frameBox(box.id);
+      return true;
+    }
+
+    // Centres the box of the entity `id` in the viewport, zoomed to show it;
+    // a container without a size is placed once it has one.
+    _frameBox(id) {
+      if (!this._hasRoom()) {
+        this.pendingView = { focus: id };
+        return;
+      }
+      this.pendingView = null;
+      const index = this._drawnBox(id);
+      if (index === undefined) {
+        this.fitToScreen();
+        return;
+      }
+      const box = this.scene.boxes[index];
+      const view = this.container.getBoundingClientRect();
       const fit = Math.min(
         (view.width * FOCUS_VIEW_FRACTION) / box.w,
         (view.height * FOCUS_VIEW_FRACTION) / box.h,
@@ -3589,7 +3638,6 @@
         y: view.height / 2 - (box.y + box.h / 2) * k,
       };
       this.updateTransform();
-      return true;
     }
 
     onTransform() {

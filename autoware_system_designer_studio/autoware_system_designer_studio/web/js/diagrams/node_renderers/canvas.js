@@ -89,11 +89,6 @@
         ctx.fillStyle = box.fill;
         ctx.fill();
       }
-      if (box.gauge && box.h * k >= scenes.MIN_PX.gauge)
-        scenes.gaugeBars(box).forEach((bar) => {
-          ctx.fillStyle = bar.fill;
-          ctx.fillRect(bar.x, bar.y, bar.w, bar.h);
-        });
       if (box.tone) {
         ctx.fillStyle = box.tone.fill;
         ctx.fillRect(
@@ -103,6 +98,11 @@
           box.h,
         );
       }
+      if (box.gauge && box.h * k >= scenes.MIN_PX.gauge)
+        scenes.gaugeBars(box).forEach((bar) => {
+          ctx.fillStyle = bar.fill;
+          ctx.fillRect(bar.x, bar.y, bar.w, bar.h);
+        });
       const { color, width } = scenes.boxLine(box);
       const { dash, alpha } = scenes.dashAt(box.dash, k);
       const [line, faint] = stroked(width, scale);
