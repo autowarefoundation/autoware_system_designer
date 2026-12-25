@@ -261,13 +261,14 @@
         config.diagrams.find((d) => d.type === store.get("diagram"))?.layered;
       // Selects the entity drawn with `id`, on the diagram shown and on the
       // one a reload started within the same task draws. The id tells apart
-      // entities that share a key.
+      // entities that share a key. With `drawn` false the entity is not on
+      // the diagram shown, and only the reload focuses it.
       let selectedId = null;
-      function select(entity) {
+      function select(entity, drawn = true) {
         selectedId = String(entity.unique_id);
         queueMicrotask(() => (selectedId = null));
         store.set("entity", SD.NamespaceTree.entityKey(entity));
-        host.focus(selectedId);
+        if (drawn) host.focus(selectedId);
       }
       // A located entity is drawn first: its component opens down to it, the
       // unlinked direct nodes of its unit show.
@@ -288,7 +289,11 @@
             depthSelector.defaultLevel(config),
           );
           if (entity) {
-            select(entity);
+            const redrawn =
+              !main.hidden &&
+              (drawn.depth !== store.get("depth") ||
+                drawn.unlinked !== store.get("unlinked"));
+            select(entity, !redrawn);
             store.set("depth", drawn.depth);
             store.set("unlinked", drawn.unlinked);
             return;
@@ -359,12 +364,12 @@
       }
 
       // Draws the store's depths in place; an entity selected within the
-      // same task is focused once drawn.
+      // same task is focused once drawn, by the latest redraw.
       function redraw() {
         const id = selectedId;
         host
           .redraw()
-          .then(() => id && host.focus(id))
+          .then((drawn) => drawn !== false && id && host.focus(id))
           .catch((error) => console.warn("explore:", error));
       }
 

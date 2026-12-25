@@ -147,6 +147,25 @@
 
   const topicName = (port) => port.topic || "";
 
+  // Whether `element` or a box around it, the page aside, scrolls its
+  // content.
+  function inScrollingPane(element) {
+    for (
+      let pane = element;
+      pane && pane !== document.body;
+      pane = pane.parentElement
+    ) {
+      const { overflowX, overflowY } = getComputedStyle(pane);
+      if (
+        (pane.scrollHeight > pane.clientHeight &&
+          /auto|scroll/.test(overflowY)) ||
+        (pane.scrollWidth > pane.clientWidth && /auto|scroll/.test(overflowX))
+      )
+        return true;
+    }
+    return false;
+  }
+
   // Dot of a link on agnocast, `size` wide; hollow for a "partial" `share`.
   function agnocastDot(size, share) {
     const dot = document.createElementNS(SVG_NS, "circle");
@@ -249,6 +268,8 @@
       // Kind and id of the mark selected, and the latest drawing started.
       this.selected = null;
       this.drawCount = 0;
+      // Set by destroy; a step still waiting then draws nothing.
+      this.destroyed = false;
       // Hops lit up and down from a selected box, the share of its colour
       // the hop being lit takes, and the text of the filter.
       this.traceHops = 1;
@@ -309,6 +330,7 @@
       await this.initElk();
       for (const script of SCENE_SCRIPTS)
         await DiagramBase.loadScript(SCRIPT_BASE + script);
+      if (this.destroyed) return;
       this._buildControls();
       this._bindKeys();
       await this.loadAndRender();
@@ -377,13 +399,20 @@
         : "";
     }
 
-    // Keys of the diagram while it is shown and no field has the focus: F
+    // Keys of the diagram while it is shown, no popup is open, no field has
+    // the focus and no other handler took the key; an arrow is left to a
+    // focused element in a scrolling pane outside the diagram. F
     // or 0 fits the drawing, + and - zoom on the middle of the view, the
     // arrows move it, [ and ] take a hop off and add one to the trace.
     _bindKeys() {
       this._keyHandler = (event) => {
         if (event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.defaultPrevented) return;
         if (!this.sceneRenderer || !this.container.offsetParent) return;
+        if (
+          document.querySelector(".popup-overlay.open, #settings-overlay.open")
+        )
+          return;
         const target = event.target;
         if (
           target?.isContentEditable ||
@@ -397,6 +426,8 @@
           ArrowDown: [0, -KEY_PAN_PX],
         }[event.key];
         const at = TRACE_HOPS.indexOf(this.traceHops);
+        if (pan && !this.container.contains(target) && inScrollingPane(target))
+          return;
         if (pan) {
           this.transform.x += pan[0];
           this.transform.y += pan[1];
@@ -514,6 +545,7 @@
     // drawn, false when a later call took over.
     async redraw({ componentDepth, hiddenIds }) {
       await this.ready;
+      if (this.destroyed) return false;
       const levels = new Map(
         (this.structureRoot?.children || []).map((child) => [
           String(child.unique_id),
@@ -552,8 +584,11 @@
         const started = performance.now();
         const elkGraph = this.transformDataToElk(data);
         this.timings.transform = performance.now() - started;
-        const graph = await this.layoutNodeDiagram(elkGraph);
-        if (count !== this.drawCount) return false;
+        const graph = await this.layoutNodeDiagram(
+          elkGraph,
+          () => count !== this.drawCount,
+        );
+        if (!graph || count !== this.drawCount) return false;
         const laidOut = performance.now();
         const anchor = held && this._viewAnchor(held.changed);
         const selected = held && this.selected;
@@ -564,6 +599,7 @@
         this.timings.render = performance.now() - laidOut;
         return true;
       } catch (error) {
+        if (count !== this.drawCount) return false;
         console.error("Error loading node diagram:", error);
         this.showError(`Error loading node diagram: ${error.message}`);
       }
@@ -2148,8 +2184,9 @@
 
     // ── Layout + render ──────────────────────────────────────────────────────────
 
-    // `graphData` laid out.
-    async layoutNodeDiagram(graphData) {
+    // `graphData` laid out; null once `superseded()` tells a later drawing
+    // took over.
+    async layoutNodeDiagram(graphData, superseded = () => false) {
       if (!this.elk) throw new Error("ELK instance not initialized");
 
       const placedBy = (strategy, constraints = "QUADRATIC") => ({
@@ -2171,7 +2208,8 @@
         },
       });
       const started = performance.now();
-      const graph = await this._layoutStaged(graphData, placedBy);
+      const graph = await this._layoutStaged(graphData, placedBy, superseded);
+      if (!graph) return null;
       this.timings.layout = performance.now() - started;
       return graph;
     }
@@ -2185,8 +2223,9 @@
     // The sizing layout takes the fastest node placement: the widths it
     // gives are close to the placed ones, and a title is held by the minimum
     // width set from it. A compute unit and the root take the width of their
-    // widest member for the sizing of theirs.
-    async _layoutStaged(graphData, placedBy) {
+    // widest member for the sizing of theirs. The title layouts belong to
+    // the latest drawing, so a superseded one stops ahead of sizing them.
+    async _layoutStaged(graphData, placedBy, superseded) {
       const root =
         graphData.id === CANVAS_ID ? graphData.children[0] : graphData;
       const isUnit = (node) =>
@@ -2224,6 +2263,7 @@
       const sized = new Map(
         (await alone(() => "SIMPLE")).map((node) => [node.id, node]),
       );
+      if (superseded()) return null;
       const widthOf = (node) => sized.get(node.id)?.width ?? node.width ?? 0;
       const widest = (nodes) => Math.max(0, ...nodes.map(widthOf));
       const sizedRoot = {
@@ -2787,7 +2827,8 @@
         else if (hit?.kind === "box") this._toggleInside(hit.mark);
       });
       surface.addEventListener("mousemove", (event) => {
-        if (this.isDragging) this._hideHoverCard();
+        if (this.isDragging || event.target.closest?.(".node-minimap"))
+          this._hideHoverCard();
         else this._hover(markAt(event), event);
       });
       surface.addEventListener("mouseleave", () => this._hideHoverCard());
@@ -2818,6 +2859,8 @@
     }
 
     destroy() {
+      this.destroyed = true;
+      this.drawCount += 1;
       if (this._drawRequest) cancelAnimationFrame(this._drawRequest);
       this._hideHoverCard();
       this._sceneResize?.disconnect();

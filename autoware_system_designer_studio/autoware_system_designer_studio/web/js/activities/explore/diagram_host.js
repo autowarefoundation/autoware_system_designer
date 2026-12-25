@@ -194,7 +194,8 @@
     }
 
     // Draws the depths and the unlinked nodes of the store on the module
-    // shown, in place when it can, else by a load.
+    // shown, in place when it can, else by a load. False when a later
+    // redraw took over.
     async function redraw() {
       const current = module;
       if (typeof current?.redraw !== "function") return load();
@@ -209,7 +210,7 @@
         const { parseDepths, levelOf, defaultLevel, parseUnits, hiddenNodes } =
           explore.depthSelector;
         const depths = parseDepths(store.get("depth"));
-        await current.redraw({
+        return await current.redraw({
           componentDepth: (component) =>
             levelOf(depths, component, defaultLevel(config)),
           hiddenIds: new Set(
@@ -221,7 +222,6 @@
       } finally {
         if (loadId === loadCount) showLoading("");
       }
-      return undefined;
     }
 
     function canSaveImage() {

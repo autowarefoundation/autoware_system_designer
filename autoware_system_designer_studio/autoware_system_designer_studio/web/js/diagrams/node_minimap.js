@@ -74,8 +74,10 @@
       pressed = true;
       move(event);
     });
-    // A click or a wheel turn on the map stays off the diagram under it.
-    ["click", "dblclick", "wheel", "mousemove"].forEach((type) =>
+    // A click or a wheel turn on the map stays off the diagram under it. A
+    // pointer move passes on: the drags of the map and of the diagram follow
+    // it on the window.
+    ["click", "dblclick", "wheel"].forEach((type) =>
       map.addEventListener(type, (event) => event.stopPropagation()),
     );
     window.addEventListener("mousemove", onDrag);
