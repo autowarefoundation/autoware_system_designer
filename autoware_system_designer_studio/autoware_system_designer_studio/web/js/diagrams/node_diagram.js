@@ -424,7 +424,7 @@
     }
 
     // The flow marks move while a link is lit and the diagram is on screen;
-    // each frame asks for the next.
+    // each frame that draws some asks for the next.
     _startFlow() {
       this.flowing =
         this.flowOn && this.litMarks.some((mark) => mark.lines !== undefined);
@@ -2377,6 +2377,8 @@
       this.nodeConnectionDirections.clear();
       this.pickedBox = null;
       this.litMarks = [];
+      this.selected = null;
+      this.flowing = false;
       this.sceneRenderer?.destroy();
       this.minimap?.destroy();
       this._sceneResize?.disconnect();
@@ -2826,7 +2828,8 @@
       });
       surface.addEventListener("dblclick", (event) => {
         const hit = markAt(event);
-        const peripherals = hit?.mark.data?.peripherals;
+        const peripherals =
+          hit?.kind === "glyph" ? hit.mark.data?.peripherals : null;
         if (peripherals?.length)
           this.options.onOpenPeripheral?.(peripherals[0]);
         else if (hit?.kind === "box") this._toggleInside(hit.mark);
@@ -2896,7 +2899,7 @@
         ...this.sceneSize,
         flow: flows ? started / 1000 : undefined,
       });
-      if (flows) this._requestDraw();
+      if (flows && this.sceneRenderer.flowed) this._requestDraw();
       this.globalOverlay.setAttribute(
         "transform",
         `translate(${x},${y}) scale(${k})`,
@@ -2941,6 +2944,7 @@
     setDebugLevel(level) {
       this.debugLevel = level ?? null;
       this.scene?.fade(this.debugLevel);
+      this.minimap?.paint();
       this._requestDraw();
     }
 
@@ -2972,7 +2976,10 @@
     // diagram lights it with what it connects to; none clears the selection.
     _selectMark(hit) {
       this.clearHighlights();
-      if (!hit) return;
+      if (!hit) {
+        this.minimap?.paint();
+        return;
+      }
       const index = hit.kind === "glyph" ? hit.mark.box : hit.index;
       if (hit.kind === "port") this._selectPort(hit.mark);
       else if (hit.kind === "link") this._selectLink(hit.mark);
@@ -3577,7 +3584,9 @@
 
     updateTheme() {
       if (!this.currentGraph || !this.scene) return;
+      const selected = this.selected;
       this.renderNodeDiagram(this.currentGraph);
+      if (selected) this._reselect(selected);
       this.drawScene();
     }
 
@@ -3586,6 +3595,7 @@
     // The selection is its highlights.
     clearSelection() {
       this.clearHighlights();
+      this.minimap?.paint();
     }
 
     clearHighlights() {

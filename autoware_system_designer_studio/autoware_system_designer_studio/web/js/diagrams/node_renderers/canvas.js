@@ -248,7 +248,8 @@
 
   // Marks moving along the lit links of `shown` towards their ends, where
   // they are at `view.flow` seconds: a link of a higher `flow` moves its
-  // marks faster, and one drawn dashed shows none.
+  // marks faster, and one drawn dashed shows none. Returns whether a link
+  // shows marks.
   function paintFlow(ctx, scene, shown, view, scale, color) {
     const { links } = scene;
     const { k } = view;
@@ -257,7 +258,7 @@
       const link = links[shown[n]];
       if (link.lit && !link.dash) picked.push(link);
     }
-    if (!picked.length || picked.length > FLOW_MOST) return;
+    if (!picked.length || picked.length > FLOW_MOST) return false;
     const period = FLOW_PERIOD_PX / k;
     const box = {
       left: -view.x / k - period,
@@ -279,6 +280,7 @@
     ctx.setLineDash([]);
     ctx.lineDashOffset = 0;
     ctx.globalAlpha = 1;
+    return true;
   }
 
   function paintBundles(ctx, scene, shown, scale) {
@@ -400,6 +402,8 @@
     };
 
     return {
+      // Whether the last frame drew flow marks.
+      flowed: false,
       // Draws the frame of `view` ({x, y, k} of the transform and the width
       // and height of the viewport, with `flow`, the seconds the flow marks
       // have moved, to draw them) and returns the count of its marks.
@@ -418,7 +422,8 @@
         paintPorts(ctx, scene, shown.ports, view.k);
         paintTexts(ctx, scene, shown.texts, view.k, fontFamily);
         paintLinks(ctx, scene, shown.links, view, scale, true);
-        if (view.flow !== undefined)
+        this.flowed =
+          view.flow !== undefined &&
           paintFlow(ctx, scene, shown.links, view, scale, flowColor);
         paintLabels(ctx, names, fontFamily);
         return (

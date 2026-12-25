@@ -197,6 +197,11 @@
         feedLoads().catch((error) => console.warn("link loads:", error));
       } catch (error) {
         console.error("Error loading diagram:", error);
+        // A module that did not draw is dropped: the next change loads anew.
+        if (loadId === loadCount) {
+          module?.destroy();
+          module = null;
+        }
         container.replaceChildren(
           element(
             "div",
