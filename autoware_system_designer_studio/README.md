@@ -146,6 +146,14 @@ bound its own peak stays under;
 a check in the side panel takes the rates off, with the count of measured topics beside it and the
 reading of the rates in its tooltip.
 
+The node diagram is drawn on a canvas from a scene (`SD.nodeScene`): the boxes, ports, links and
+texts of the laid-out graph as flat marks in one coordinate space, each with the least zoom it
+is drawn from. A frame draws the marks in the viewport that are large enough to read, and a dash
+pattern under that size is a faint line. The topic stars and observation lines of a selection
+are an SVG layer over the canvas. A click selects a box, a port or a link and lights what it
+connects to, and a pointer resting on a mark shows its card: name, topic, message type and what
+is measured on it.
+
 The node diagram draws the same loads on request (`?loads=1`, "Loads of the system measurement" in
 the Explore side panel, offered while the mode's measurement holds message sizes): each link takes
 the width of the bit rate of the output published into it, or of its topic where it leaves a
@@ -155,7 +163,7 @@ rate is pale, and a highlight changes its colour only. The diagram is fed the ra
 It marks the links measured on agnocast the same way (`?transports=1`, "Agnocast links of the system
 measurement", offered while the measurement holds one): a filled dot at the start of a link on
 agnocast, a hollow one on a link bridged to ROS or standing for links of several transports, and the
-transports in its tooltip and the inspector (`SD.linkTransport`). A link the measurement saw on ROS
+transports in its card and the inspector (`SD.linkTransport`). A link the measurement saw on ROS
 keeps its colour; a topic link whose two ends it did not see is pale and reads "not seen".
 
 The launch bar is the Launch activity's part of the top bar, shown on every activity: its drawer

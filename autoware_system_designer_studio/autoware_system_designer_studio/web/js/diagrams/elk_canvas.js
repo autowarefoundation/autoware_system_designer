@@ -626,10 +626,12 @@
     }
 
     _truncateSVGText(textEl, text, maxWidth, fontSize) {
-      if (this.measureTextWidth(text, fontSize) <= maxWidth) {
-        textEl.textContent = text;
-        return;
-      }
+      textEl.textContent = this.truncatedText(text, maxWidth, fontSize);
+    }
+
+    // `text` cut to `maxWidth` at `fontSize`, an ellipsis standing for the cut.
+    truncatedText(text, maxWidth, fontSize) {
+      if (this.measureTextWidth(text, fontSize) <= maxWidth) return text;
       let lo = 0,
         hi = text.length - 1;
       while (lo < hi) {
@@ -642,7 +644,7 @@
           hi = mid - 1;
         }
       }
-      textEl.textContent = lo > 0 ? text.slice(0, lo) + "…" : "…";
+      return lo > 0 ? text.slice(0, lo) + "…" : "…";
     }
 
     // ── Image export ────────────────────────────────────────────────────────────
@@ -657,6 +659,20 @@
       return this.isDarkMode() ? "#000" : "#fff";
     }
 
+    // Copy of the drawn `element` whose elements carry their presentation.
+    styledCopy(element) {
+      const copy = element.cloneNode(true);
+      const sources = [element, ...element.querySelectorAll("*")];
+      [copy, ...copy.querySelectorAll("*")].forEach((target, i) => {
+        const computed = getComputedStyle(sources[i]);
+        EXPORT_STYLE_PROPERTIES.forEach((name) => {
+          const value = computed.getPropertyValue(name);
+          if (value) target.style.setProperty(name, value);
+        });
+      });
+      return copy;
+    }
+
     // The whole drawing as a standalone SVG document in drawing units, whatever
     // the viewport shows; null before the first render.
     exportSvg() {
@@ -666,15 +682,7 @@
       const bbox = layer.getBBox();
       if (!bbox.width || !bbox.height) return null;
 
-      const copy = root.cloneNode(true);
-      const sources = root.querySelectorAll("*");
-      copy.querySelectorAll("*").forEach((target, i) => {
-        const computed = getComputedStyle(sources[i]);
-        EXPORT_STYLE_PROPERTIES.forEach((name) => {
-          const value = computed.getPropertyValue(name);
-          if (value) target.style.setProperty(name, value);
-        });
-      });
+      const copy = this.styledCopy(root);
 
       const margin = Math.max(bbox.width, bbox.height) * EXPORT_MARGIN_RATIO;
       const x = bbox.x - margin;

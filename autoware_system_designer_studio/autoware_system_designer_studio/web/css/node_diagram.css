@@ -1,37 +1,46 @@
 /* Node diagram. */
 
-.node-rect {
-  /* stroke-width set per-depth by JS via SVG attribute (getLayerStyle().borderW) */
-  transition: all 0.2s;
+/* Surface of a diagram drawn from its scene: the canvas of its renderer under
+   the layer of the topic stars and observation lines */
+.node-scene {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  cursor: grab;
 }
 
-.node-label {
-  font-family: "Segoe UI", sans-serif;
-  font-size: 12px;
+.node-scene > canvas,
+.node-scene > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.node-overlay {
   pointer-events: none;
-  text-anchor: middle;
-  dominant-baseline: middle;
 }
 
-.port-rect {
-  stroke: var(--text-muted);
-  stroke-width: 1px;
-  fill: var(--bg-tertiary);
-  transition: all 0.1s;
-}
-
-.port-label {
-  font-family: "Segoe UI", sans-serif;
-  font-size: 9px;
+/* Card of the mark under the pointer */
+.node-hover-card {
+  position: absolute;
+  z-index: 10;
+  max-width: 420px;
+  padding: 4px 8px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  box-shadow: 0 1px 4px var(--shadow);
   pointer-events: none;
-  text-anchor: middle;
-  dominant-baseline: middle;
+  font-size: 11px;
+  color: var(--text-secondary);
+  word-break: break-all;
 }
 
-/* Port whose topic is fixed by a node-level global key */
-.port-global {
-  stroke: #20c997;
-  fill: rgba(32, 201, 151, 0.3);
+.node-hover-head {
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 /* Global topic star: shown only while one of its ports is selected.
@@ -117,13 +126,7 @@
   transition: all 0.2s;
 }
 
-/* Link measured on agnocast, wholly or in part: a dot at its start, filled or
-   hollow, in the colour of the link while its shade stands for no load */
-.edge-path.agnocast-full,
-.edge-path.agnocast-partial {
-  stroke: var(--agnocast);
-}
-
+/* Dot of a link measured on agnocast, hollow for one on it in part */
 .agnocast-dot {
   fill: var(--agnocast);
   stroke: var(--agnocast);
@@ -134,10 +137,6 @@
 }
 
 /* Link whose two ends the measurement did not see, while the transports are marked */
-.edge-path.transport-unseen {
-  stroke: var(--border-hover);
-}
-
 .transport-unseen-mark {
   width: 10px;
   border-top: 2px solid var(--border-hover);
@@ -150,34 +149,6 @@
   height: 14px;
   font-size: 11px;
   color: var(--text-secondary);
-}
-
-/* Link without a measured rate while the widths stand for the load */
-.edge-path.load-unknown {
-  stroke: var(--border-hover);
-}
-
-/* Rated link: the shade of its bit rate's decade */
-.edge-path.load-shade-0 {
-  stroke: var(--load-0);
-}
-.edge-path.load-shade-1 {
-  stroke: var(--load-1);
-}
-.edge-path.load-shade-2 {
-  stroke: var(--load-2);
-}
-.edge-path.load-shade-3 {
-  stroke: var(--load-3);
-}
-.edge-path.load-shade-4 {
-  stroke: var(--load-4);
-}
-.edge-path.load-shade-5 {
-  stroke: var(--load-5);
-}
-.edge-path.load-shade-6 {
-  stroke: var(--load-6);
 }
 
 /* Legend of the load scales over the canvas, drawn at the canvas zoom */
@@ -200,92 +171,7 @@
   color: var(--text-secondary);
 }
 
-/* Service link: a call from a client and the response of its server */
-.edge-path.service {
-  stroke-dasharray: 1 3;
-  stroke-linecap: round;
-}
-
 /* Debug link: into debug inputs only */
 .edge-path.debug {
   stroke-dasharray: 4 3;
-}
-
-/* What the debug level does not run: debug nodes, ports and links at off,
-   bridge entries carrying debug connections only at local and off */
-.debug-level-off .node-group.debug,
-.debug-level-off .edge-path.debug,
-.debug-level-off g.debug > .port-rect,
-.debug-level-off .debug-bridged,
-.debug-level-local .debug-bridged {
-  opacity: 0.2;
-}
-
-/* Cross-domain link no domain bridge carries */
-.edge-path.cross-domain.unbridged {
-  stroke: var(--error-color);
-}
-
-/* Node group highlighting - similar to module-highlighted */
-.node-group.highlighted {
-  stroke: none !important;
-  stroke-width: 0 !important;
-}
-
-.node-group.highlighted > .node-rect {
-  stroke: var(--highlight) !important;
-  /* stroke-width set by JS inline style (_applyNodeConnectionHighlight / leaf click) */
-}
-
-.node-group.highlighted > .edge-path {
-  /* stroke color and width set by JS inline style (_applyEdgeHighlight) */
-}
-
-.edge-path.highlighted {
-  /* stroke color and width set by JS inline style (_applyEdgeHighlight / highlightModule) */
-}
-
-/* Module highlighting - only direct children, not descendants */
-.module-highlighted > .node-rect {
-  stroke: var(--highlight) !important;
-  /* stroke-width set by JS inline style via highlightModule() */
-}
-
-.module-highlighted > .edge-path {
-  stroke: var(--highlight) !important;
-  /* stroke-width set by JS inline style via highlightModule() */
-}
-
-/* Child highlighting - only the boundary, not edges */
-.child-highlighted {
-  stroke: var(--highlight) !important;
-  /* stroke-width set by JS inline style via highlightModule() */
-}
-
-.port-highlighted {
-  stroke: var(--highlight) !important;
-  stroke-width: 2px;
-  fill: var(--highlight-bg);
-}
-
-/* Gateway node: talks to a peripheral's hardware; opens the peripheral in E/E. */
-.gateway-icon {
-  cursor: pointer;
-}
-
-.gateway-icon-back {
-  fill: var(--bg-secondary);
-  stroke: var(--state-ok);
-  stroke-width: 1px;
-}
-
-.gateway-icon-glyph {
-  fill: none;
-  stroke: var(--state-ok);
-  stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.gateway-icon:hover .gateway-icon-back {
-  fill: var(--highlight-bg);
 }

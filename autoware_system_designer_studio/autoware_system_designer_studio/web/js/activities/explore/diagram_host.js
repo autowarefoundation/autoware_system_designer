@@ -163,6 +163,8 @@
           controlsSlot: controls,
         });
         const current = module;
+        // Module on the canvas, for tooling.
+        SD.diagrams.shown = current;
         applyMeasuring(current);
         // The overlay stays until the first layout is drawn.
         await current.ready;
@@ -295,6 +297,7 @@
       ["off", "local"].forEach((name) =>
         container.classList.toggle(`debug-level-${name}`, level === name),
       );
+      module?.setDebugLevel?.(level);
     }
     ["mode", "debug"].forEach((key) => store.onChange(key, applyDebugLevel));
     applyDebugLevel();
