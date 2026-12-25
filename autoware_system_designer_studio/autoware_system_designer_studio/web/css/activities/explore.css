@@ -274,13 +274,111 @@
   border-color: var(--border-color);
 }
 
-.image-save {
+/* Switches of the links, side by side */
+.link-options {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 6px 14px;
 }
 
-.image-save .panel-button {
-  flex: 1;
+.link-options > .disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Image download: an icon in the corner of the canvas under its menu */
+.image-save {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.image-save-toggle {
+  display: flex;
+  padding: 4px;
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  box-shadow: 0 1px 4px var(--shadow);
+  cursor: pointer;
+}
+
+.image-save-toggle:hover,
+.image-save-toggle[aria-expanded="true"] {
+  color: var(--text-primary);
+  border-color: var(--border-active);
+}
+
+.image-save-toggle svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.image-save-menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 72px;
+  max-width: 240px;
+  padding: 4px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  box-shadow: 0 1px 4px var(--shadow);
+}
+
+.image-save-menu[hidden],
+.image-save[hidden] {
+  display: none;
+}
+
+.image-save-item {
+  padding: 4px 8px;
+  font-size: 12px;
+  text-align: left;
+  color: var(--text-primary);
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.image-save-item:hover:not(:disabled) {
+  background: var(--bg-tertiary);
+}
+
+.image-save-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Topics, message types and compute units the search keeps on the diagram */
+.search-kept {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.search-kept-title {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.search-kept .panel-list-item {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Subsystem interface: one scrolling sheet of the launch-file interface */

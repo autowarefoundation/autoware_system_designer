@@ -12,7 +12,10 @@
 // that draws link loads is fed the bit rates of the mode's system
 // measurement while `setLinkLoads` has them on, and one that marks the links on
 // agnocast its link transports while `setLinkTransports` has them on; the
-// structure it draws stays as exported.
+// structure it draws stays as exported. A module that filters fades what
+// the text of `setFilter` does not match and reports what it keeps through
+// `onFilter`; one that shows the flow of the selected links follows
+// `setLinkFlow`.
 // `saveImage` downloads the drawing of a module that exports one, and
 // `onLoad` reports each finished load.
 (function () {
@@ -80,6 +83,16 @@
     let loadsOn = false;
     let transportsOn = false;
     const linkLoadListeners = [];
+    // Whether the selected links show their flow, the text of the filter, and
+    // what the module shown keeps with it.
+    let flowOn = false;
+    let filterText = "";
+    let filterMatches = null;
+    const filterListeners = [];
+    function reportFilter(matches) {
+      filterMatches = matches;
+      filterListeners.forEach((listener) => listener(matches));
+    }
 
     function showLoading(text) {
       loading.hidden = !text;
@@ -105,6 +118,7 @@
       const mode = store.get("mode");
       module?.destroy();
       module = null;
+      reportFilter(null);
       // A module renders asynchronously, so each one gets its own canvas: the
       // switch detaches the previous canvas and a late render lands off-page.
       const canvas = element("div", "diagram-canvas");
@@ -160,15 +174,34 @@
             if (peripherals.length) store.set("peripheral", peripherals[0]);
           },
           onOpenPeripheral: openPeripheral,
+          // The store takes the depth limit the diagram asks for a component.
+          onComponentDepth(component, level) {
+            const next = parseDepths(store.get("depth"));
+            next.set(component.name, level);
+            store.set(
+              "depth",
+              explore.depthSelector.formatDepths(next, defaultLevel(config)),
+            );
+          },
+          onFilter: (matches) => current === module && reportFilter(matches),
           controlsSlot: controls,
         });
         const current = module;
+        current.setFlow?.(flowOn);
+        current.setFilter?.(filterText);
+        // Module on the canvas, for tooling.
+        SD.diagrams.shown = current;
         applyMeasuring(current);
         // The overlay stays until the first layout is drawn.
         await current.ready;
         feedLoads().catch((error) => console.warn("link loads:", error));
       } catch (error) {
         console.error("Error loading diagram:", error);
+        // A module that did not draw is dropped: the next change loads anew.
+        if (loadId === loadCount) {
+          module?.destroy();
+          module = null;
+        }
         container.replaceChildren(
           element(
             "div",
@@ -180,6 +213,37 @@
         if (loadId === loadCount) showLoading("");
       }
       loadListeners.forEach((listener) => listener());
+    }
+
+    // Draws the depths and the unlinked nodes of the store on the module
+    // shown, in place. False when a later redraw took over or the drawing
+    // failed, null when no module shown redraws in place: the caller loads.
+    async function redraw() {
+      const current = module;
+      if (typeof current?.redraw !== "function") return null;
+      const loadId = ++loadCount;
+      showLoading("Updating...");
+      try {
+        await painted();
+        const structure = await SD.NamespaceTree.loadStructure(
+          config.dataBase,
+          store.get("mode"),
+        );
+        const { parseDepths, levelOf, defaultLevel, parseUnits, hiddenNodes } =
+          explore.depthSelector;
+        const depths = parseDepths(store.get("depth"));
+        return await current.redraw({
+          componentDepth: (component) =>
+            levelOf(depths, component, defaultLevel(config)),
+          hiddenIds: new Set(
+            hiddenNodes(structure, parseUnits(store.get("unlinked"))).map(
+              (node) => String(node.unique_id),
+            ),
+          ),
+        });
+      } finally {
+        if (loadId === loadCount) showLoading("");
+      }
     }
 
     function canSaveImage() {
@@ -283,8 +347,9 @@
       target?.setLinkTransports?.(
         agnocast && transportsOn ? SD.linkTransport.byTopic(transports) : null,
       );
+      const flow = typeof target?.setFlow === "function";
       linkLoadListeners.forEach((listener) =>
-        listener({ supported, measured, agnocast, ...count }),
+        listener({ supported, measured, agnocast, flow, ...count }),
       );
     }
 
@@ -295,6 +360,7 @@
       ["off", "local"].forEach((name) =>
         container.classList.toggle(`debug-level-${name}`, level === name),
       );
+      module?.setDebugLevel?.(level);
     }
     ["mode", "debug"].forEach((key) => store.onChange(key, applyDebugLevel));
     applyDebugLevel();
@@ -311,8 +377,20 @@
       );
     }
 
+    function setLinkFlow(on) {
+      flowOn = !!on;
+      module?.setFlow?.(flowOn);
+    }
+
+    // Fades what the words of `text` do not match on a module that filters.
+    function setFilter(text) {
+      filterText = String(text || "").trim();
+      module?.setFilter?.(filterText);
+    }
+
     return {
       load,
+      redraw,
       focus,
       clearSelection,
       updateTheme,
@@ -320,6 +398,9 @@
       reloadMeasurement,
       setLinkLoads,
       setLinkTransports,
+      setLinkFlow,
+      setFilter,
+      onFilter: (listener) => filterListeners.push(listener),
       onLinkLoads: (listener) => linkLoadListeners.push(listener),
       canSaveImage,
       saveImage,

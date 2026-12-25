@@ -1,11 +1,11 @@
 // Explore activity: the diagrams as rail items, entity search, component
-// list and image download beside the diagram canvas, with the inspector
+// list beside the diagram canvas and image download on it, with the inspector
 // showing the selected element. Search is offered for diagrams that locate
 // entities, the component list with its depth meters for diagrams that draw
 // the hierarchy cut at a level; the two share the side panel's height by a
 // draggable divider. The controls of the diagram shown, when it has any, sit
-// above them. A diagram that draws link loads gets a switch for the
-// loads of the mode's system measurement. The subsystems view of a system
+// above them. The switches of what the diagram draws on its links sit in the
+// foot. The subsystems view of a system
 // lists the components the mode declares as subsystems, per compute unit, and
 // shows the selected one. With a daemon, the mode's measurement follows the
 // launches that record it.
@@ -62,86 +62,154 @@
     };
   }
 
-  // Download buttons of the shown diagram's whole drawing, one per image
-  // format; disabled while the diagram exports none or a download is rendering.
-  // A failed download is reported under the buttons.
+  const IMAGE_ICON = "M10 3v9m-4-4l4 4 4-4M4 16h12";
+
+  // Image download of the shown diagram's whole drawing: an icon in the
+  // corner of the canvas whose menu lists the image formats, shown while the
+  // diagram exports one. The menu closes on a pick, a press outside it and
+  // Escape; a failed download is reported in it.
   function imageSaver(host) {
-    const row = element("div", "image-save");
+    const box = element("div", "image-save");
+    const toggle = element("button", "image-save-toggle");
+    toggle.type = "button";
+    toggle.title = "Save the whole diagram as an image";
+    toggle.setAttribute("aria-label", toggle.title);
+    toggle.setAttribute("aria-haspopup", "menu");
+    toggle.appendChild(SD.workbench.svgIcon(IMAGE_ICON));
+    const menu = element("div", "image-save-menu");
+    menu.setAttribute("role", "menu");
+    const note = element("p", "panel-banner-error");
+    const open = (on) => {
+      menu.hidden = !on;
+      toggle.setAttribute("aria-expanded", String(on));
+      if (!on) note.hidden = true;
+    };
     const buttons = ["png", "svg"].map((format) => {
-      const button = element("button", "panel-button", format.toUpperCase());
+      const button = element("button", "image-save-item", format.toUpperCase());
       button.type = "button";
-      button.title = `Save the whole diagram as a ${format.toUpperCase()} image`;
+      button.setAttribute("role", "menuitem");
       button.addEventListener("click", async () => {
         enable(false);
         note.hidden = true;
         try {
           await host.saveImage(format);
+          open(false);
         } catch (error) {
           console.error("explore image:", error);
           note.textContent = `Image not saved: ${error.message}`;
           note.hidden = false;
         } finally {
-          enable(host.canSaveImage());
+          enable(true);
         }
       });
-      row.appendChild(button);
+      menu.appendChild(button);
       return button;
     });
     function enable(on) {
       buttons.forEach((button) => (button.disabled = !on));
     }
-    const note = element("p", "panel-banner-error");
-    note.hidden = true;
-    enable(false);
-    host.onLoad(() => {
-      note.hidden = true;
-      enable(host.canSaveImage());
+    menu.appendChild(note);
+    box.append(menu, toggle);
+    box.hidden = true;
+    open(false);
+    toggle.addEventListener("click", () => open(menu.hidden));
+    document.addEventListener("pointerdown", (event) => {
+      if (!box.contains(event.target)) open(false);
     });
-    return section("Image", row, note);
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key !== "Escape" || menu.hidden) return;
+        event.preventDefault();
+        open(false);
+      },
+      true,
+    );
+    host.onLoad(() => {
+      open(false);
+      box.hidden = !host.canSaveImage();
+    });
+    return box;
   }
 
-  // Switches of what a system measurement says about the links, on a diagram
-  // that draws it: their loads, shown while the mode's measurement holds
-  // message sizes, and their transports, shown while it holds links on
-  // agnocast; the diagram draws the legend of each.
-  function measuredLinks(host, store) {
-    const check = (key, label, title, apply) => {
+  // Switches of what the diagram draws on its links: the loads a system
+  // measurement gives them, offered while the mode's measurement holds
+  // message sizes, the transports it saw, offered while it holds links on
+  // agnocast, and the flow along the selected links, on a diagram that shows
+  // it. A switch not offered is grayed out, its tooltip saying why. The
+  // diagram draws the legend of the loads and the transports.
+  function linkOptions(host, store) {
+    const NOT_DRAWN = "Not drawn by this diagram";
+    // A switch stores "1" or "0" where it leaves the state `usual` it has
+    // with nothing stored.
+    const check = (key, label, title, apply, usual = false) => {
+      const on = () => (store.get(key) ? store.get(key) === "1" : usual);
       const toggle = document.createElement("input");
       toggle.type = "checkbox";
-      toggle.checked = store.get(key) === "1";
+      toggle.checked = on();
       const node = element("label", "panel-check");
       node.append(toggle, label);
       node.title = title;
       toggle.addEventListener("change", () =>
-        store.set(key, toggle.checked ? "1" : ""),
+        store.set(
+          key,
+          toggle.checked === usual ? "" : toggle.checked ? "1" : "0",
+        ),
       );
-      store.onChange(key, (value) => {
-        toggle.checked = value === "1";
+      store.onChange(key, () => {
+        toggle.checked = on();
         apply(toggle.checked);
       });
+      node.on = on;
+      // Grays the switch out with `reason` as its tooltip, or offers it.
+      node.offer = (reason) => {
+        toggle.disabled = !!reason;
+        node.classList.toggle("disabled", !!reason);
+        node.title = reason || title;
+      };
+      node.offer(NOT_DRAWN);
       return node;
     };
     const loads = check(
       "loads",
-      "Loads of the system measurement",
+      "Loads",
       "Draws each link at the width and shade of the bit rate the mode's newest system measurement gives it",
       host.setLinkLoads,
     );
     const transports = check(
       "transports",
-      "Agnocast links of the system measurement",
+      "Agnocast",
       "Marks the links the mode's newest system measurement saw on agnocast",
       host.setLinkTransports,
     );
-    const group = section("Measured links", loads, transports);
-    group.hidden = true;
+    const flow = check(
+      "flow",
+      "Flow",
+      "Moves marks along the selected links towards their ends",
+      host.setLinkFlow,
+      !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
+    );
+    const row = element("div", "link-options");
+    row.append(loads, transports, flow);
+    const group = section("Links", row);
     host.onLinkLoads((state) => {
-      loads.hidden = !state.supported || !state.measured;
-      transports.hidden = !state.agnocast;
-      group.hidden = loads.hidden && transports.hidden;
+      loads.offer(
+        !state.supported
+          ? NOT_DRAWN
+          : !state.measured &&
+              "The mode has no system measurement with message sizes",
+      );
+      transports.offer(
+        !state.supported
+          ? NOT_DRAWN
+          : !state.agnocast &&
+              "The mode's system measurement holds no link on agnocast",
+      );
+      flow.offer(!state.flow && NOT_DRAWN);
     });
-    host.setLinkLoads(store.get("loads") === "1");
-    host.setLinkTransports(store.get("transports") === "1");
+    host.setLinkLoads(loads.on());
+    host.setLinkTransports(transports.on());
+    host.setLinkFlow(flow.on());
     return group;
   }
 
@@ -235,6 +303,7 @@
       store.define("unlinked", "");
       store.define("loads", "", (v) => v === "" || v === "1");
       store.define("transports", "", (v) => v === "" || v === "1");
+      store.define("flow", "", (v) => ["", "0", "1"].includes(v));
       // Component shown by the subsystems view of a system.
       store.define("subsystem", "");
       // Shared with the E/E activity: the focused peripheral.
@@ -261,13 +330,14 @@
         config.diagrams.find((d) => d.type === store.get("diagram"))?.layered;
       // Selects the entity drawn with `id`, on the diagram shown and on the
       // one a reload started within the same task draws. The id tells apart
-      // entities that share a key.
+      // entities that share a key. With `drawn` false the entity is not on
+      // the diagram shown, and only the reload focuses it.
       let selectedId = null;
-      function select(entity) {
+      function select(entity, drawn = true) {
         selectedId = String(entity.unique_id);
         queueMicrotask(() => (selectedId = null));
         store.set("entity", SD.NamespaceTree.entityKey(entity));
-        host.focus(selectedId);
+        if (drawn) host.focus(selectedId);
       }
       // A located entity is drawn first: its component opens down to it, the
       // unlinked direct nodes of its unit show.
@@ -288,7 +358,11 @@
             depthSelector.defaultLevel(config),
           );
           if (entity) {
-            select(entity);
+            const redrawn =
+              !main.hidden &&
+              (drawn.depth !== store.get("depth") ||
+                drawn.unlinked !== store.get("unlinked"));
+            select(entity, !redrawn);
             store.set("depth", drawn.depth);
             store.set("unlinked", drawn.unlinked);
             return;
@@ -307,8 +381,11 @@
         );
         if (entity) await locate(entity.unique_id);
       }
-      const search = entitySearch(config, store, (id) =>
-        locate(id).catch((error) => console.warn("explore:", error)),
+      const search = entitySearch(
+        config,
+        store,
+        (id) => locate(id).catch((error) => console.warn("explore:", error)),
+        host,
       );
       const depth = depthSelector(config, store, select);
       measureFollow(config, store, host);
@@ -322,7 +399,8 @@
       panes.lower.classList.add("search-pane");
       panes.upper.appendChild(depth);
       panes.lower.append(search.element, search.results);
-      foot.append(measuredLinks(host, store), imageSaver(host));
+      foot.append(linkOptions(host, store));
+      main.append(imageSaver(host));
 
       function showDiagramOptions() {
         const current = store.get("diagram");
@@ -358,6 +436,20 @@
         });
       }
 
+      // Draws the store's depths in place, or by a load when the host holds
+      // no module to redraw; an entity selected within the same task is
+      // focused once drawn, by the latest redraw.
+      function redraw() {
+        const id = selectedId;
+        host
+          .redraw()
+          .then((drawn) => {
+            if (drawn === null) return load();
+            return drawn !== false && id && host.focus(id);
+          })
+          .catch((error) => console.warn("explore:", error));
+      }
+
       // The canvas lays out only while visible; a change made while hidden reloads on the next show.
       let stale = false;
       const reload = () => {
@@ -374,7 +466,9 @@
       });
       ["depth", "unlinked"].forEach((key) =>
         store.onChange(key, () => {
-          if (layered()) reload();
+          if (!layered()) return;
+          if (main.hidden) stale = true;
+          else redraw();
         }),
       );
       store.onChange("entity", (key) => {

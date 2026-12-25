@@ -1,6 +1,21 @@
 (function () {
   const SVG_NS = ElkCanvas.SVG_NS;
 
+  // Scripts of the scene and of its renderer, loaded from beside this one.
+  const SCRIPT_BASE = (document.currentScript?.src || "").replace(/[^/]*$/, "");
+  const SCENE_SCRIPTS = [
+    "node_scene.js",
+    "node_renderers/canvas.js",
+    "node_minimap.js",
+  ];
+  // Rest of the pointer over a mark before its card shows, in milliseconds.
+  const HOVER_REST_MS = 250;
+  // Offset of the card of a mark from the pointer, in pixels.
+  const HOVER_OFFSET_PX = 14;
+  // Plug of a gateway node on a 10-unit grid: cable from the left, prongs to
+  // the right.
+  const GATEWAY_GLYPH = "M0.5 5H3M7 3v4H5a2 2 0 0 1 0-4zM7 4h2.5M7 6h2.5";
+
   // Topic stars span the whole graph, so they are sized in screen pixels and
   // redrawn against the live zoom instead of a layer scale.
   const STAR_LINE_WIDTH = 1.4;
@@ -28,14 +43,6 @@
       topic: entry.service,
     })),
   ];
-
-  // Debug marks of a drawn element: `debug` for a debug node, port or link,
-  // `debug-bridged` for a bridge entry that carries debug connections only.
-  // The debug level the diagram host sets fades what that level does not run.
-  const debugClasses = (element, data) => {
-    if (data.debug) element.classList.add("debug");
-    if (data.debug_bridged) element.classList.add("debug-bridged");
-  };
 
   // Direction priority of one link per pair of linked boxes. Cycle breaking
   // weighs links by it, so the boxes are ordered by the peers they feed and
@@ -98,20 +105,66 @@
   // The system root title stands back further.
   const SYSTEM_TITLE_OPACITY = 0.5;
 
-  // Scale step a drawn box or edge carries.
-  const stepAttr = (element) =>
-    parseInt(element.getAttribute("data-step") || "0", 10);
-
   // Layout graph around a root that carries boundary ports; it is not drawn.
   const CANVAS_ID = "__canvas__";
+  // Layout graph around a component laid out alone.
+  const COMPONENT_GRAPH_ID = "__component__";
+  // Hop counts the trace of a selected box offers, Infinity for every hop,
+  // and the share of its colour a hop keeps of the one before.
+  const TRACE_HOPS = [1, 2, 3, Infinity];
+  const TRACE_HOP_SHARE = 0.7;
+  const TRACE_LEAST_SHARE = 0.35;
+  // Speed of the flow marks of a rated link, at the floor of the load scale
+  // and at its top, over the speed on a link without a rate.
+  const FLOW_SPEED = [0.5, 3];
+  // Least share of its scale the gauge of a rated box side shows.
+  const GAUGE_LEAST_SHARE = 0.04;
+  // Step of a zoom key, and px of a pan key.
+  const KEY_ZOOM = 1.25;
+  const KEY_PAN_PX = 80;
+  // Fields of a box, a port and a link the filter reads.
+  const FILTER_FIELDS = {
+    boxes: ["name", "path", "compute_unit", "package", "communication_domain"],
+    ports: ["name", "topic", "message_type", "communication_domain"],
+    links: ["topic", "name", "message_type", "communication_domain"],
+  };
+  // Links one level of a graph may hold for NETWORK_SIMPLEX node placement,
+  // whose run time climbs steeply with them.
+  const PLACEMENT_LINK_LIMIT = 120;
+  // Links of the busiest level of a graph, and of all its levels.
+  const busiestLinks = (node) =>
+    Math.max(
+      node.edges?.length || 0,
+      ...(node.children || []).map(busiestLinks),
+    );
+  const allLinks = (node) =>
+    (node.edges?.length || 0) +
+    (node.children || []).reduce((sum, child) => sum + allLinks(child), 0);
   // Growth of a link's width per decade of its bit rate, in its plain width.
   const LOAD_STEP = 0.8;
   // Width of the dot of a link on agnocast, in heights of its arrowhead.
   const AGNOCAST_DOT = 2.5;
-  // Shades of the load scale, one per decade.
-  const LOAD_SHADES = 7;
 
   const topicName = (port) => port.topic || "";
+
+  // Whether `element` or a box around it, the page aside, scrolls its
+  // content.
+  function inScrollingPane(element) {
+    for (
+      let pane = element;
+      pane && pane !== document.body;
+      pane = pane.parentElement
+    ) {
+      const { overflowX, overflowY } = getComputedStyle(pane);
+      if (
+        (pane.scrollHeight > pane.clientHeight &&
+          /auto|scroll/.test(overflowY)) ||
+        (pane.scrollWidth > pane.clientWidth && /auto|scroll/.test(overflowX))
+      )
+        return true;
+    }
+    return false;
+  }
 
   // Dot of a link on agnocast, `size` wide; hollow for a "partial" `share`.
   function agnocastDot(size, share) {
@@ -131,6 +184,9 @@
     head.textContent = text;
     return head;
   }
+
+  // Bit rate as the inspector and the cards show it.
+  const bitsOf = (rate) => `${SD.linkLoad.formatBitrate(rate) || "0 "}bit/s`;
 
   // Transport of a link whose two ends the measurement did not see.
   const TRANSPORT_UNSEEN = "not seen";
@@ -209,6 +265,23 @@
           : () => Infinity;
       // Top-level entities left out of the drawing.
       this.hiddenIds = options.hiddenIds || new Set();
+      // Kind and id of the mark selected, and the latest drawing started.
+      this.selected = null;
+      this.drawCount = 0;
+      // Set by destroy; a step still waiting then draws nothing.
+      this.destroyed = false;
+      // Hops lit up and down from a selected box, the share of its colour
+      // the hop being lit takes, and the text of the filter.
+      this.traceHops = 1;
+      this.litShare = 1;
+      this.filterText = "";
+      // Whether the lit links show their flow, and whether a frame of it
+      // is due.
+      this.flowOn = !window.matchMedia?.("(prefers-reduced-motion: reduce)")
+        .matches;
+      this.flowing = false;
+      // Boxes, ports and links the filter keeps, null without a filter.
+      this.kept = null;
       // Entities whose inside the limit leaves out, and parent id of every
       // entity in the structure, drawn or not.
       this.collapsedIds = new Set();
@@ -232,16 +305,277 @@
       this.loadLegendZoom = null;
       this.loadLegend = null;
 
+      // The scene drawn, its renderer and surface, the marks a selection
+      // lit, and the id of the selected box that holds no other.
+      this.scene = null;
+      this.sceneRenderer = null;
+      // View to place once the container has a size: {} for the whole
+      // drawing, {focus} for the box of an entity; null when placed.
+      this.pendingView = null;
+      // Depth limit of each component of the drawing on screen, by id.
+      this.drawnLevels = new Map();
+      this.sceneSurface = null;
+      this.sceneSize = { width: 0, height: 0 };
+      this.litMarks = [];
+      this.pickedBox = null;
+      // Debug level whose marks are drawn in full; the others are faded.
+      this.debugLevel = SD.debugLevel?.effective?.() ?? null;
+      // Mark under the pointer, and its card once the pointer rests.
+      this.hoverMark = null;
+      this.hoverCard = null;
+      // Milliseconds of the last transform, layout, scene build and frame,
+      // and the marks the last frame drew.
+      this.timings = {};
+
       // Settles once the first layout is drawn.
       this.ready = this.init();
     }
 
     async init() {
       await this.initElk();
+      for (const script of SCENE_SCRIPTS)
+        await DiagramBase.loadScript(SCRIPT_BASE + script);
+      if (this.destroyed) return;
+      this._buildControls();
+      this._bindKeys();
       await this.loadAndRender();
     }
 
-    async loadAndRender() {
+    // ── Controls ──────────────────────────────────────────────────────────────────
+
+    // Controls of the diagram: the hops of the trace.
+    _buildControls() {
+      const bar = document.createElement("div");
+      bar.className = "node-controls";
+
+      const hops = document.createElement("div");
+      hops.className = "node-segment";
+      hops.title = "Hops lit up and down from the selected box ( [ and ] )";
+      TRACE_HOPS.forEach((count) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = Number.isFinite(count) ? String(count) : "all";
+        button.addEventListener("click", () => this.setTraceHops(count));
+        hops.appendChild(button);
+      });
+      const trace = document.createElement("div");
+      trace.className = "panel-row";
+      const traceLabel = document.createElement("span");
+      traceLabel.className = "panel-row-label";
+      traceLabel.textContent = "Trace hops";
+      trace.append(traceLabel, hops);
+
+      bar.append(trace);
+      this.controls = { hops };
+      this._markControls();
+      this.mountControls(bar);
+    }
+
+    _markControls() {
+      if (!this.controls) return;
+      [...this.controls.hops.children].forEach((button, index) =>
+        button.classList.toggle("active", TRACE_HOPS[index] === this.traceHops),
+      );
+    }
+
+    // Keys of the diagram while it is shown, no popup is open, no field has
+    // the focus and no other handler took the key; an arrow is left to a
+    // focused element in a scrolling pane outside the diagram. F
+    // or 0 fits the drawing, + and - zoom on the middle of the view, the
+    // arrows move it, [ and ] take a hop off and add one to the trace.
+    _bindKeys() {
+      this._keyHandler = (event) => {
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.defaultPrevented) return;
+        if (!this.sceneRenderer || !this.container.offsetParent) return;
+        if (
+          document.querySelector(".popup-overlay.open, #settings-overlay.open")
+        )
+          return;
+        const target = event.target;
+        if (
+          target?.isContentEditable ||
+          ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName)
+        )
+          return;
+        const pan = {
+          ArrowLeft: [KEY_PAN_PX, 0],
+          ArrowRight: [-KEY_PAN_PX, 0],
+          ArrowUp: [0, KEY_PAN_PX],
+          ArrowDown: [0, -KEY_PAN_PX],
+        }[event.key];
+        const at = TRACE_HOPS.indexOf(this.traceHops);
+        if (pan && !this.container.contains(target) && inScrollingPane(target))
+          return;
+        if (pan) {
+          this.transform.x += pan[0];
+          this.transform.y += pan[1];
+          this.updateTransform();
+        } else if (event.key === "f" || event.key === "0") this.fitToScreen();
+        else if (event.key === "+" || event.key === "=")
+          this.zoomAt(KEY_ZOOM, ...this._viewMiddle());
+        else if (event.key === "-")
+          this.zoomAt(1 / KEY_ZOOM, ...this._viewMiddle());
+        else if (event.key === "[")
+          this.setTraceHops(TRACE_HOPS[Math.max(0, at - 1)]);
+        else if (event.key === "]")
+          this.setTraceHops(
+            TRACE_HOPS[Math.min(TRACE_HOPS.length - 1, at + 1)],
+          );
+        else return;
+        event.preventDefault();
+      };
+      document.addEventListener("keydown", this._keyHandler);
+    }
+
+    // The flow marks move while a link is lit and the diagram is on screen;
+    // each frame that draws some asks for the next.
+    _startFlow() {
+      this.flowing =
+        this.flowOn && this.litMarks.some((mark) => mark.lines !== undefined);
+      this._requestDraw();
+    }
+
+    // Whether the lit links show their flow.
+    setFlow(on) {
+      this.flowOn = !!on;
+      this._startFlow();
+    }
+
+    _viewMiddle() {
+      return [this.sceneSize.width / 2, this.sceneSize.height / 2];
+    }
+
+    // Lights `hops` hops up and down from a selected box.
+    setTraceHops(hops) {
+      this.traceHops = TRACE_HOPS.includes(hops) ? hops : 1;
+      this._markControls();
+      if (this.selected?.kind === "box" && this.scene)
+        this._reselect(this.selected);
+    }
+
+    // Dims every mark the words of `text` do not all match: a box by its
+    // name, path, package, compute unit or domain, with what it holds; a
+    // port and a link by name, topic, message type or domain. A box stays
+    // with a port of its own that matches, a box holding one that stays
+    // stays, and so does a link between two ports that stay. An empty text
+    // dims none.
+    setFilter(text) {
+      this.filterText = String(text || "").trim();
+      this._applyFilter();
+    }
+
+    _applyFilter() {
+      if (!this.scene) return;
+      const words = this.filterText.toLowerCase().split(/\s+/).filter(Boolean);
+      this.kept = words.length ? this._keptBy(words) : null;
+      this.scene.dim(this.kept);
+      this.minimap?.paint();
+      this._requestDraw();
+      this.options.onFilter?.(this.filterMatches());
+    }
+
+    // What the filter keeps: the counts of its boxes and links, and the
+    // topics, message types and compute units among them that hold one of
+    // its words, sorted; null without a filter.
+    filterMatches() {
+      if (!this.kept || !this.scene) return null;
+      const words = this.filterText.toLowerCase().split(/\s+/).filter(Boolean);
+      const named = (values) =>
+        [...new Set(values.flat().filter(Boolean).map(String))]
+          .filter((value) =>
+            words.some((word) => value.toLowerCase().includes(word)),
+          )
+          .sort();
+      const { boxes, ports } = this.scene;
+      const keptPorts = [...this.kept.ports].map((index) => ports[index].data);
+      return {
+        boxes: this.kept.boxes.size,
+        links: this.kept.links.size,
+        topics: named(keptPorts.map((data) => data?.topic)),
+        types: named(keptPorts.map((data) => data?.message_type)),
+        units: named(
+          [...this.kept.boxes].map((index) => boxes[index].data?.compute_unit),
+        ),
+      };
+    }
+
+    // Indices of the boxes, ports and links that stay with the filter `words`.
+    _keptBy(words) {
+      const { boxes, ports, links, indexOf } = this.scene;
+      const matches = (kind, data) => {
+        const text = FILTER_FIELDS[kind]
+          .map((field) => data?.[field])
+          .flat()
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return words.every((word) => text.includes(word));
+      };
+      const kept = { boxes: new Set(), ports: new Set(), links: new Set() };
+      const named = new Set();
+      boxes.forEach((box, index) => {
+        if (
+          named.has(box.parent) ||
+          (box.depth > 0 && matches("boxes", box.data))
+        )
+          named.add(index);
+      });
+      ports.forEach((port, index) => {
+        if (named.has(port.box) || matches("ports", port.data)) {
+          kept.ports.add(index);
+          kept.boxes.add(port.box);
+        }
+      });
+      named.forEach((index) => kept.boxes.add(index));
+      [...kept.boxes].forEach((index) => {
+        for (
+          let parent = boxes[index].parent;
+          parent >= 0 && !kept.boxes.has(parent);
+          parent = boxes[parent].parent
+        )
+          kept.boxes.add(parent);
+      });
+      links.forEach((link, index) => {
+        const from = indexOf.ports.get(String(link.data?.from_port_id));
+        const to = indexOf.ports.get(String(link.data?.to_port_id));
+        if (
+          matches("links", link.data) ||
+          (kept.ports.has(from) && kept.ports.has(to))
+        )
+          kept.links.add(index);
+      });
+      return kept;
+    }
+
+    // Draws the structure again with the depth limits and the hidden
+    // entities of `options`, in place: the selection stays, and so does the
+    // spot of the screen where the component with a changed limit, or
+    // without one the box in the middle of the view, is drawn. Settles once
+    // drawn, false when a later call took over or the drawing failed.
+    async redraw({ componentDepth, hiddenIds }) {
+      await this.ready;
+      if (this.destroyed) return false;
+      const levels = this.drawnLevels;
+      if (typeof componentDepth === "function")
+        this.componentDepth = (component) =>
+          Math.max(1, componentDepth(component));
+      this.hiddenIds = hiddenIds || new Set();
+      const changed = (this.structureRoot?.children || [])
+        .filter(
+          (child) =>
+            levels.get(String(child.unique_id)) !== this.componentDepth(child),
+        )
+        .map((child) => String(child.unique_id));
+      return this.loadAndRender({ changed });
+    }
+
+    // Loads the mode's structure and draws it fitted to the viewport. With
+    // `held`, the ids of the boxes to hold the view on, the view and the
+    // selection are kept. False when a later drawing took over or this one
+    // failed, which leaves the error message and no drawing.
+    async loadAndRender(held = null) {
+      const count = ++this.drawCount;
       try {
         const loaded = await this.loadModeData(this.options.mode);
         const data = this.hiddenIds.size
@@ -253,12 +587,125 @@
             }
           : loaded;
         this.structureRoot = data;
+        const started = performance.now();
         const elkGraph = this.transformDataToElk(data);
-        await this.layoutAndRenderNodeDiagram(elkGraph);
+        this.timings.transform = performance.now() - started;
+        const graph = await this.layoutNodeDiagram(
+          elkGraph,
+          () => count !== this.drawCount,
+        );
+        if (!graph || count !== this.drawCount) return false;
+        const laidOut = performance.now();
+        const anchor = held && this._viewAnchor(held.changed);
+        const selected = held && this.selected;
+        this.renderNodeDiagram(graph);
+        this.drawnLevels = new Map(
+          (data.children || []).map((child) => [
+            String(child.unique_id),
+            this.componentDepth(child),
+          ]),
+        );
+        if (anchor) this._holdView(anchor);
+        else this.fitToScreen();
+        if (selected) this._reselect(selected);
+        this.timings.render = performance.now() - laidOut;
+        return true;
       } catch (error) {
+        if (count !== this.drawCount) return false;
         console.error("Error loading node diagram:", error);
+        this._dropDrawing();
         this.showError(`Error loading node diagram: ${error.message}`);
+        return false;
       }
+    }
+
+    // Releases the scene and what draws it; the diagram holds no drawing after.
+    _dropDrawing() {
+      if (this._drawRequest) cancelAnimationFrame(this._drawRequest);
+      this._drawRequest = null;
+      this._hideHoverCard();
+      this._sceneResize?.disconnect();
+      this.sceneRenderer?.destroy();
+      this.sceneRenderer = null;
+      this.minimap?.destroy();
+      this.minimap = null;
+      this.scene = null;
+      this.selected = null;
+      this.litMarks = [];
+      this.flowing = false;
+      this.drawnLevels = new Map();
+      this.pendingView = null;
+    }
+
+    // Box to hold the view on and its corner on the screen: the first of
+    // `ids` drawn in the view, else the innermost box over the middle of the
+    // view; null without a drawing or a box there.
+    _viewAnchor(ids) {
+      if (!this.scene) return null;
+      const { x, y, k } = this.transform;
+      const { width, height } = this.sceneSize;
+      const { boxes } = this.scene;
+      const inView = (box) =>
+        box.x * k + x < width &&
+        (box.x + box.w) * k + x > 0 &&
+        box.y * k + y < height &&
+        (box.y + box.h) * k + y > 0;
+      const middle = { x: (width / 2 - x) / k, y: (height / 2 - y) / k };
+      const over = (box) =>
+        box.depth > 0 &&
+        box.x <= middle.x &&
+        middle.x <= box.x + box.w &&
+        box.y <= middle.y &&
+        middle.y <= box.y + box.h;
+      const box =
+        ids
+          .map((id) => boxes[this.scene.indexOf.boxes.get(id)])
+          .find((found) => found && inView(found)) ||
+        boxes.filter(over).sort((a, b) => b.depth - a.depth)[0];
+      return box && { id: box.id, x: box.x * k + x, y: box.y * k + y };
+    }
+
+    // Moves the view so the box of `anchor`, or the nearest box around it
+    // that is drawn, has its corner where the anchor had it; fits the
+    // drawing when none is drawn.
+    _holdView(anchor) {
+      if (this.pendingView) {
+        this._placePendingView();
+        return;
+      }
+      const index = this._drawnBox(anchor.id);
+      if (index === undefined) {
+        this.fitToScreen();
+        return;
+      }
+      const box = this.scene.boxes[index];
+      const { k } = this.transform;
+      this.transform = {
+        k,
+        x: anchor.x - box.x * k,
+        y: anchor.y - box.y * k,
+      };
+      this.updateTransform();
+    }
+
+    // Index of the box drawn for the entity `id`, or for the nearest entity
+    // around it that is drawn; undefined when none is.
+    _drawnBox(id) {
+      const { boxes } = this.scene.indexOf;
+      let drawnId = String(id);
+      while (drawnId && !boxes.has(drawnId))
+        drawnId = this.parentOf.get(drawnId);
+      return drawnId ? boxes.get(drawnId) : undefined;
+    }
+
+    // Selects the mark of `selected` as a click would, a box closed since by
+    // the box that stands in for it.
+    _reselect({ kind, id }) {
+      const list = { box: "boxes", port: "ports", link: "links" }[kind];
+      const index =
+        kind === "box" ? this._drawnBox(id) : this.scene.indexOf[list].get(id);
+      if (index === undefined) return;
+      this._selectMark({ kind, index, mark: this.scene[list][index] });
     }
 
     // ── Data transformation ─────────────────────────────────────────────────────
@@ -1772,10 +2219,12 @@
 
     // ── Layout + render ──────────────────────────────────────────────────────────
 
-    async layoutAndRenderNodeDiagram(graphData) {
+    // `graphData` laid out; null once `superseded()` tells a later drawing
+    // took over.
+    async layoutNodeDiagram(graphData, superseded = () => false) {
       if (!this.elk) throw new Error("ELK instance not initialized");
 
-      const placedBy = (strategy) => ({
+      const placedBy = (strategy, constraints = "QUADRATIC") => ({
         layoutOptions: {
           algorithm: "layered",
           "org.eclipse.elk.direction": "RIGHT",
@@ -1785,66 +2234,1043 @@
           "org.eclipse.elk.layered.layering.strategy": "NETWORK_SIMPLEX",
           "org.eclipse.elk.layered.nodePlacement.strategy": strategy,
           // Horizontal compaction pass over the placed graph. SCANLINE
-          // constraints reject this graph's hitboxes.
+          // constraints are the fast ones, and reject the hitboxes of a
+          // graph with nested levels.
           "org.eclipse.elk.layered.compaction.postCompaction.strategy": "LEFT",
           "org.eclipse.elk.layered.compaction.postCompaction.constraints":
-            "QUADRATIC",
+            constraints,
           "org.eclipse.elk.padding": "[top=50,left=50,bottom=50,right=50]",
         },
       });
-      // A box's width is known once laid out, and its title is sized from the
-      // widths; the second layout makes room for the titles. The sizing layout
-      // takes the fastest node placement: the widths it gives are close to the
-      // placed ones, and a title is held by the minimum width set from it.
-      const sized = await this.elk.layout(
-        structuredClone(graphData),
-        placedBy("SIMPLE"),
-      );
-      this._sizeContainerTitles(sized, graphData);
-      const graph = await this._layoutPlaced(graphData, placedBy);
-
-      this.renderNodeDiagram(graph);
-      this.fitToScreen();
+      const started = performance.now();
+      const graph = await this._layoutStaged(graphData, placedBy, superseded);
+      if (!graph) return null;
+      this.timings.layout = performance.now() - started;
+      return graph;
     }
 
-    // NETWORK_SIMPLEX placement minimizes the vertical run of the links between
-    // ports, which keeps a chain of boxes level. A graph with a level too large
-    // for it, or one it fails on, is placed by LINEAR_SEGMENTS.
-    async _layoutPlaced(graphData, placedBy) {
-      if (ElkCanvas.fitsCompactPlacement(graphData)) {
+    // Lays the graph out in stages. Each component, an entity directly in the
+    // root or in a compute unit that holds others, is laid out alone, side
+    // by side with the others; the root then places the components as boxes
+    // of that size, their ports where the inner layout put them. A component
+    // is laid out twice: its widths are known once laid out and its titles
+    // are sized from them, so the second layout makes room for the titles.
+    // The sizing layout takes the fastest node placement: the widths it
+    // gives are close to the placed ones, and a title is held by the minimum
+    // width set from it. A compute unit and the root take the width of their
+    // widest member for the sizing of theirs. The title layouts belong to
+    // the latest drawing, so a superseded one stops ahead of sizing them.
+    async _layoutStaged(graphData, placedBy, superseded) {
+      const root =
+        graphData.id === CANVAS_ID ? graphData.children[0] : graphData;
+      const isUnit = (node) =>
+        this.elementData.get(node.id)?.entity_type === "compute_unit";
+      const holders = [root, ...(root.children || []).filter(isUnit)];
+      // Each component with the box holding it and its place in that box,
+      // the largest first.
+      const components = holders
+        .flatMap((holder) =>
+          (holder.children || []).map((child, index) => ({
+            holder,
+            index,
+            node: child,
+          })),
+        )
+        .filter(({ node }) => !isUnit(node) && node.children?.length)
+        .sort(
+          (a, b) =>
+            ElkCanvas.graphElements(b.node) - ElkCanvas.graphElements(a.node),
+        );
+      // Each component laid out alone, placed by `pick` of it and compacted
+      // with SCANLINE constraints; one that fails so is placed by SIMPLE.
+      const alone = async (pick) =>
+        (
+          await this.elk.layoutEach(
+            components.map(({ node }) => [
+              { id: COMPONENT_GRAPH_ID, children: [node] },
+              placedBy(pick(node), "SCANLINE"),
+              placedBy("SIMPLE"),
+            ]),
+          )
+        ).map((graph) => graph.children[0]);
+
+      const marks = [performance.now()];
+      const sized = new Map(
+        (await alone(() => "SIMPLE")).map((node) => [node.id, node]),
+      );
+      if (superseded()) return null;
+      const widthOf = (node) => sized.get(node.id)?.width ?? node.width ?? 0;
+      const widest = (nodes) => Math.max(0, ...nodes.map(widthOf));
+      const sizedRoot = {
+        ...root,
+        children: (root.children || []).map((child) =>
+          isUnit(child)
+            ? {
+                ...child,
+                width: widest(child.children || []),
+                children: (child.children || []).map(
+                  (member) => sized.get(member.id) || member,
+                ),
+              }
+            : sized.get(child.id) || child,
+        ),
+      };
+      sizedRoot.width = widest(sizedRoot.children);
+      this._sizeContainerTitles(
+        root === graphData
+          ? sizedRoot
+          : { ...graphData, children: [sizedRoot] },
+        graphData,
+      );
+
+      marks.push(performance.now());
+      // NETWORK_SIMPLEX placement minimizes the vertical run of the links
+      // between ports, which keeps a chain of boxes level. A component with
+      // a level too large for it is placed by SIMPLE, which packs the boxes
+      // closest.
+      const laid = await alone((node) =>
+        ElkCanvas.fitsCompactPlacement(node) &&
+        busiestLinks(node) <= PLACEMENT_LINK_LIMIT
+          ? "NETWORK_SIMPLEX"
+          : "SIMPLE",
+      );
+      const inside = new Map();
+      components.forEach(({ holder, index, node }, at) => {
+        const placed = laid[at];
+        inside.set(node.id, placed);
+        holder.children[index] = {
+          ...node,
+          children: undefined,
+          edges: undefined,
+          width: placed.width,
+          height: placed.height,
+          ports: placed.ports,
+          properties: {
+            ...node.properties,
+            "org.eclipse.elk.nodeSize.constraints": "",
+            "org.eclipse.elk.portConstraints": "FIXED_POS",
+          },
+        };
+      });
+
+      marks.push(performance.now());
+      const graph = await this._layoutRoot(graphData, placedBy);
+      marks.push(performance.now());
+      const fill = (node) =>
+        (node.children || []).forEach((child, index) => {
+          const placed = inside.get(child.id);
+          if (placed)
+            node.children[index] = { ...placed, x: child.x, y: child.y };
+          else fill(child);
+        });
+      fill(graph);
+      // Milliseconds of the sizing and the placing of the components, and
+      // of the root.
+      this.timings.stages = {
+        sizing: marks[1] - marks[0],
+        components: marks[2] - marks[1],
+        root: marks[3] - marks[2],
+      };
+      return graph;
+    }
+
+    // Layout of the root with its components as boxes, which the root and
+    // its compute units place as one level: by NETWORK_SIMPLEX within the
+    // links it takes, else by SIMPLE, compacted with SCANLINE constraints. A
+    // root one of them fails on takes the next, QUADRATIC constraints last.
+    async _layoutRoot(graphData, placedBy) {
+      const attempts = [
+        ...(allLinks(graphData) <= PLACEMENT_LINK_LIMIT
+          ? [placedBy("NETWORK_SIMPLEX", "SCANLINE")]
+          : []),
+        placedBy("SIMPLE", "SCANLINE"),
+      ];
+      for (const options of attempts) {
         try {
-          return await this.elk.layout(
-            structuredClone(graphData),
-            placedBy("NETWORK_SIMPLEX"),
-          );
-        } catch (error) {
-          console.warn("Node placement failed, placing by segments:", error);
+          return await this.elk.layout(structuredClone(graphData), options);
+        } catch {
+          // The next attempt lays it out.
         }
       }
-      return this.elk.layout(graphData, placedBy("LINEAR_SEGMENTS"));
+      return this.elk.layout(graphData, placedBy("SIMPLE"));
     }
 
+    // Draws `graph` as a scene on the canvas renderer, with the topic stars
+    // and observation lines on an SVG layer over it. The surface takes the
+    // pointer: a click selects the mark the scene finds under it, and a
+    // pointer resting on a mark shows its card.
     renderNodeDiagram(graph) {
       this._closeObservationPopup();
-      this.globalOverlay = null;
+      this._hideHoverCard();
       this.activeGlobalTopics = [];
       this.activeObservations = [];
+      this.nodeConnectionDirections.clear();
+      this.pickedBox = null;
+      this.litMarks = [];
+      this.selected = null;
+      this.flowing = false;
+      this.sceneRenderer?.destroy();
+      this.minimap?.destroy();
+      this._sceneResize?.disconnect();
+      this.container.innerHTML = "";
+      this._colors?.clear();
+      this._computeThemeStyles();
 
-      const { layer: svg } = this.createCanvas();
+      const started = performance.now();
+      this.scene = SD.nodeScene.build(
+        graph.id === CANVAS_ID ? graph.children[0] : graph,
+        {
+          dataOf: (id) => this.elementData.get(id),
+          stepOf: (id) => this._stepOf(id),
+          styleOf: (step) => this.getLayerStyle(step),
+          boxPaint: (...args) => this._boxPaint(...args),
+          labelOf: (...args) => this._labelOf(...args),
+          textMarks: (...args) => this._textMarks(...args),
+          glyphMarks: (...args) => this._glyphMarks(...args),
+          portMark: (...args) => this._portMark(...args),
+          linkMark: (...args) => this._linkMark(...args),
+        },
+      );
+      this.scene.fade(this.debugLevel);
+      this.timings.scene = performance.now() - started;
+      this.graphBBox = this.scene.bounds;
+      this._indexPositions();
 
-      this.portAbsPos.clear();
-      this.boxAbsPos.clear();
-      this.renderNode(graph.id === CANVAS_ID ? graph.children[0] : graph, svg);
-
-      // Topic stars are drawn last so straight lines cross over the boxes they
-      // connect; the layer never takes pointer events.
-      this.globalOverlay = document.createElementNS(SVG_NS, "g");
-      this.globalOverlay.setAttribute("id", "global-topic-overlay");
-      this.globalOverlay.setAttribute("pointer-events", "none");
-      svg.appendChild(this.globalOverlay);
+      const surface = document.createElement("div");
+      surface.className = "node-scene";
+      this.container.appendChild(surface);
+      this.sceneSurface = surface;
+      this.sceneSize = {
+        width: surface.clientWidth,
+        height: surface.clientHeight,
+      };
+      this.sceneRenderer = SD.nodeRenderers.canvas(surface, this.scene, {
+        fontFamily: this._measureFontFamily || "sans-serif",
+        flowColor: this._cssColor("var(--bg-primary)"),
+      });
+      surface.appendChild(this._buildOverlay());
+      this.minimap = SD.nodeMinimap(surface, this.scene, {
+        fontFamily: this._measureFontFamily || "sans-serif",
+        onMove: (x, y) => this._centreOn(x, y),
+      });
+      this.setupZoomPan(surface, null);
+      this._bindPointer(surface);
+      this._sceneResize = new ResizeObserver(() => {
+        this.sceneSize = {
+          width: surface.clientWidth,
+          height: surface.clientHeight,
+        };
+        this._placePendingView();
+        this._requestDraw();
+      });
+      this._sceneResize.observe(surface);
 
       this.currentGraph = graph;
       this._applyLinkLoads();
+      this._applyFilter();
+    }
+
+    // ── Scene drawing ─────────────────────────────────────────────────────────────
+
+    // Colour as the canvas reads it, "#rrggbb" or "rgba(r, g, b, a)", with the
+    // custom properties of the page resolved; null for none.
+    _cssColor(value) {
+      if (!value || value === "none") return null;
+      this._colorCtx ||= document.createElement("canvas").getContext("2d");
+      this._colors ||= new Map();
+      if (!this._colors.has(value)) {
+        const page = getComputedStyle(document.documentElement);
+        this._colorCtx.fillStyle = "#000";
+        this._colorCtx.fillStyle = value.replace(
+          /var\((--[\w-]+)\)/g,
+          (_, name) => page.getPropertyValue(name).trim(),
+        );
+        this._colors.set(value, this._colorCtx.fillStyle);
+      }
+      return this._colors.get(value);
+    }
+    // Paint of a box. A domain bridge is a box with a pier inside each port
+    // side, between the ports and their labels, filled with the grey tone of
+    // the source domain before its split and of the destination domain after.
+    _boxPaint(node, data, depth, style) {
+      const { fillColor, strokeColor } = this._boxColors(data, depth);
+      const line = parseFloat(style.borderW);
+      const unit = data.entity_type === "compute_unit";
+      const bridge = data.domain_bridge;
+      const tones = BRIDGE_TONES[this.isDarkMode() ? "dark" : "light"];
+      const [from, to] = (bridge?.tones || []).map(
+        (index) => tones[index] || tones[0],
+      );
+      const pier = style.portLabelOffset * BRIDGE_PIER_INSET;
+      return {
+        fill: this._cssColor(bridge ? from || tones[0] : fillColor),
+        stroke: this._cssColor(strokeColor),
+        line,
+        radius: bridge ? 0 : style.cornerR,
+        dash: unit
+          ? [line * 6, line * 4]
+          : data.entity_type === "remap_hub"
+            ? [line * 5, line * 2.5]
+            : null,
+        hollow: unit,
+        tone: bridge
+          ? {
+              split: this._bridgeSplit(data, node.width, style),
+              fill: this._cssColor(to || tones[0]),
+            }
+          : null,
+        piers: bridge ? [pier, node.width - pier] : null,
+      };
+    }
+
+    // Name of a box as its title lays it out: its size, the height of its
+    // middle under the top of the box and its paint, with the fill around it
+    // for the halo; null for a box without a title.
+    _labelOf(node, data, depth, style) {
+      const title = this.titles.get(node.id);
+      if (!title || !node.labels?.length) return null;
+      const bold = isBoldTitle(depth, data.entity_type);
+      const layout =
+        this.titleLayouts.get(node.id) ||
+        this._layoutTitle(title, style.fontSize, node.width, bold);
+      const visGuide = data.vis_guide || {};
+      const dark = this.isDarkMode();
+      const last = layout.lines[layout.lines.length - 1];
+      const captionHeight = title.caption
+        ? layout.captionSize * TITLE_LINE_HEIGHT
+        : 0;
+      const { fillColor } = this._boxColors(data, depth);
+      return {
+        text: title.tokens[title.tokens.length - 1],
+        size: layout.fontSize,
+        y:
+          layout.fontSize * 0.5 +
+          captionHeight +
+          (last ? last.top + (last.size * TITLE_LINE_HEIGHT) / 2 : 0),
+        fill: this._cssColor(
+          dark
+            ? visGuide.dark_text_color || "#e9ecef"
+            : visGuide.text_color || "#333",
+        ),
+        halo: this._cssColor(
+          data.domain_bridge
+            ? BRIDGE_TONES[dark ? "dark" : "light"][0]
+            : fillColor !== "none"
+              ? fillColor
+              : this.styleDefaults[dark ? "dark" : "light"].rootBg,
+        ),
+        bold,
+        opacity: data.entity_type === "system" ? SYSTEM_TITLE_OPACITY : 1,
+      };
+    }
+
+    // Rectangle and text of the badge at the foot of a node, naming the
+    // container it is loaded into; null for a node outside a container.
+    _badgeOf(node, data, style) {
+      const target = String(this.getContainerTarget(data));
+      if (!target) return null;
+      const h = style.badgeH;
+      const pad = style.badgePad;
+      const w = Math.min(
+        node.width - pad * 2,
+        Math.max(
+          h * 2,
+          this.measureTextWidth(target, style.badgeFontSz) + pad * 2,
+        ),
+      );
+      return {
+        x: (node.width - w) / 2,
+        y: node.height - h - pad,
+        w,
+        h,
+        text: this.truncatedText(target, w - pad * 2, style.badgeFontSz),
+      };
+    }
+
+    // Texts of a box, from its corner: its title and the name on its badge.
+    _textMarks(node, data, depth, style) {
+      const marks = this._titleMarks(node, data, depth, style);
+      const badge = this._badgeOf(node, data, style);
+      if (badge)
+        marks.push({
+          x: node.width / 2,
+          y: badge.y + badge.h / 2 + 0.5,
+          text: badge.text,
+          size: style.badgeFontSz,
+          fill: this._cssColor(this.isDarkMode() ? "#dee2e6" : "#495057"),
+          opacity: 1,
+          bold: false,
+          anchor: "middle",
+          width: this.measureTextWidth(badge.text, style.badgeFontSz),
+        });
+      return marks;
+    }
+
+    // Glyphs of a box, from its corner: the back of its badge, and the
+    // hardware mark of a gateway node on its input side, above its inputs, so
+    // hardware reads as the source of the node in the left-to-right flow. The
+    // hardware mark carries the peripherals of the node.
+    _glyphMarks(node, data, style) {
+      const marks = [];
+      const dark = this.isDarkMode();
+      const radius = Math.max(1, Math.round(style.cornerR * 0.6));
+      const badge = this._badgeOf(node, data, style);
+      if (badge)
+        marks.push({
+          x: badge.x,
+          y: badge.y,
+          w: badge.w,
+          h: badge.h,
+          radius,
+          line: parseFloat(style.borderW),
+          fill: this._cssColor(dark ? "rgba(0,0,0,0.25)" : "#e9ecef"),
+          stroke: this._cssColor(dark ? "#6c757d" : "#adb5bd"),
+        });
+      if (this._isGateway(data)) {
+        const size = this._gatewayIconSize(style);
+        const pad = style.badgePad;
+        const westTops = (node.ports || [])
+          .filter((port) => (port.x || 0) + port.width / 2 <= node.width / 2)
+          .map((port) => port.y || 0);
+        const tone = this._cssColor("var(--state-ok)");
+        marks.push({
+          x: pad * 2,
+          y: westTops.length
+            ? Math.min(...westTops) - style.portSpacing - pad - size
+            : Math.round(style.nodeBaseH / 2),
+          w: size,
+          h: size,
+          radius,
+          line: 1,
+          fill: this._cssColor("var(--bg-secondary)"),
+          stroke: tone,
+          path: GATEWAY_GLYPH,
+          pathScale: size / 10,
+          pathStroke: tone,
+          data: { peripherals: this.gateways.get(data.path) },
+        });
+      }
+      return marks;
+    }
+
+    // Texts of a box's title, from the corner of the box: the caption, then
+    // the tokens of each line side by side around the middle of the box.
+    _titleMarks(node, data, depth, style) {
+      const title = this.titles.get(node.id);
+      if (!title || !node.labels?.length) return [];
+      const visGuide = data.vis_guide || {};
+      const bold = isBoldTitle(depth, data.entity_type);
+      const layout =
+        this.titleLayouts.get(node.id) ||
+        this._layoutTitle(title, style.fontSize, node.width, bold);
+      const { fontSize, captionSize } = layout;
+      const dark = this.isDarkMode();
+      const muted = this._cssColor(
+        dark
+          ? visGuide.dark_text_color || "#adb5bd"
+          : visGuide.text_color || "#6c757d",
+      );
+      const name = this._cssColor(
+        dark
+          ? visGuide.dark_text_color || "#e9ecef"
+          : visGuide.text_color || "#333",
+      );
+      const isSystem = data.entity_type === "system";
+      const centre = node.width / 2;
+      const marks = [];
+      let y = fontSize * 0.5;
+      if (title.caption) {
+        marks.push({
+          x: centre,
+          y: y + (captionSize * TITLE_LINE_HEIGHT) / 2,
+          text: title.caption,
+          size: captionSize,
+          fill: muted,
+          opacity: 1,
+          bold: false,
+          anchor: "middle",
+          width: this.measureTextWidth(title.caption, captionSize),
+          title: true,
+        });
+        y += captionSize * TITLE_LINE_HEIGHT;
+      }
+      layout.lines.forEach((line) => {
+        const middle = y + line.top + (line.size * TITLE_LINE_HEIGHT) / 2;
+        const widths = line.tokens.map(
+          (token) =>
+            this.measureTextWidth(token.text, token.size) *
+            (bold && token.own ? BOLD_WIDTH_FACTOR : 1),
+        );
+        let x = centre - widths.reduce((sum, width) => sum + width, 0) / 2;
+        line.tokens.forEach((token, index) => {
+          marks.push({
+            x,
+            y: middle + (line.size - token.size) * MIDDLE_OVER_BASELINE,
+            text: token.text,
+            size: token.size,
+            fill: token.own ? name : muted,
+            opacity: isSystem
+              ? SYSTEM_TITLE_OPACITY
+              : token.own
+                ? 1
+                : PREFIX_OPACITY,
+            bold: token.own && bold,
+            anchor: "start",
+            width: widths[index],
+            title: true,
+          });
+          x += widths[index];
+        });
+      });
+      return marks;
+    }
+    // Glyph of a port and its labels, from the corner of the port.
+    _portMark(port, node, data, style) {
+      const portData = this.elementData.get(port.id) || {};
+      const remapped = portData.is_remapped === true;
+      const global = portData.is_global === true && !remapped;
+      const visGuide = data.vis_guide || {};
+      const fill = this._cssColor(
+        this.isDarkMode()
+          ? visGuide.dark_text_color || "#e9ecef"
+          : visGuide.text_color || "#333",
+      );
+      const split = data.domain_bridge
+        ? this._bridgeSplit(data, node.width, style)
+        : null;
+      const labels = (port.labels || []).map((label) => {
+        const lx = (label.x || 0) + (label.width || 0) / 2;
+        const west = lx >= 0;
+        const mark = {
+          y: (label.y || 0) + (label.height || 0) / 2,
+          text: label.text,
+          size: style.portLabelFontSz,
+          fill,
+          opacity: 1,
+          bold: false,
+          width: label.width || 0,
+        };
+        if (split === null)
+          return {
+            ...mark,
+            x: lx + (west ? 1 : -1) * style.portLabelOffset,
+            anchor: "middle",
+          };
+        const gap = style.portLabelOffset * BRIDGE_SPLIT_GAP;
+        return {
+          ...mark,
+          x: split - (port.x || 0) + (west ? -gap : gap),
+          anchor: west ? "end" : "start",
+        };
+      });
+      return {
+        shape: remapped ? "circle" : global ? "diamond" : "square",
+        fill: this._cssColor(
+          global ? "rgba(32, 201, 151, 0.3)" : "var(--bg-tertiary)",
+        ),
+        stroke: this._cssColor(global ? "#20c997" : "var(--text-muted)"),
+        data: portData,
+        labels,
+      };
+    }
+    // Line of a link; null for an edge that only orders the layout. A service
+    // link carries a call and its response: no arrow of a data flow. A
+    // cross-domain link no domain bridge carries keeps its colour whatever is
+    // measured on it.
+    _linkMark(edge, step, style) {
+      if (edge.id.startsWith("__observes__")) return null;
+      const data = this.elementData.get(edge.id) || {};
+      const width = parseFloat(style.edgeW);
+      const unbridged = !!data.communication_domains && !data.domain_bridge;
+      return {
+        width,
+        color: this._cssColor(
+          unbridged ? "var(--error-color)" : "var(--text-secondary)",
+        ),
+        pinned: unbridged,
+        arrow: data.service
+          ? null
+          : {
+              length: parseFloat(style.arrowW),
+              width: parseFloat(style.arrowH),
+            },
+        dash: data.is_remap_edge
+          ? [width, width * 6]
+          : data.service
+            ? [1, 3]
+            : data.debug
+              ? [4, 3]
+              : null,
+        cap: data.is_remap_edge || data.service ? "round" : "butt",
+        data,
+      };
+    }
+
+    // Centre and side of each drawn port and rectangle of each drawn box, in
+    // the space of the scene, for the lines drawn across the hierarchy.
+    _indexPositions() {
+      this.portAbsPos.clear();
+      this.boxAbsPos.clear();
+      this.scene.boxes.forEach((box) =>
+        this.boxAbsPos.set(box.id, {
+          x: box.x,
+          y: box.y,
+          width: box.w,
+          height: box.h,
+        }),
+      );
+      this.scene.ports.forEach((port) => {
+        const box = this.scene.boxes[port.box];
+        const half = port.size / 2;
+        const x = port.x + half;
+        this.portAbsPos.set(port.id, {
+          x,
+          y: port.y + half,
+          r: half,
+          side: x - box.x > box.w / 2 ? "EAST" : "WEST",
+        });
+      });
+    }
+
+    // SVG layer over the scene, in its space, for the topic stars and the
+    // observation lines; only their badges take the pointer.
+    _buildOverlay() {
+      const svg = document.createElementNS(SVG_NS, "svg");
+      svg.classList.add("node-overlay");
+      svg.appendChild(this._buildArrowDefs("none"));
+      this.globalOverlay = document.createElementNS(SVG_NS, "g");
+      this.globalOverlay.setAttribute("id", "global-topic-overlay");
+      svg.appendChild(this.globalOverlay);
+      return svg;
+    }
+
+    _bindPointer(surface) {
+      const markAt = (event) => {
+        const rect = surface.getBoundingClientRect();
+        const { x, y, k } = this.transform;
+        return this.scene.hit(
+          (event.clientX - rect.left - x) / k,
+          (event.clientY - rect.top - y) / k,
+          k,
+        );
+      };
+      surface.addEventListener("click", (event) => {
+        if (!this.hasDragged) this._selectMark(markAt(event));
+      });
+      surface.addEventListener("dblclick", (event) => {
+        const hit = markAt(event);
+        const peripherals =
+          hit?.kind === "glyph" ? hit.mark.data?.peripherals : null;
+        if (peripherals?.length)
+          this.options.onOpenPeripheral?.(peripherals[0]);
+        else if (hit?.kind === "box") this._toggleInside(hit.mark);
+      });
+      surface.addEventListener("mousemove", (event) => {
+        if (this.isDragging || event.target.closest?.(".node-minimap"))
+          this._hideHoverCard();
+        else this._hover(markAt(event), event);
+      });
+      surface.addEventListener("mouseleave", () => this._hideHoverCard());
+      surface.addEventListener("wheel", () => this._hideHoverCard(), {
+        passive: true,
+      });
+    }
+
+    // Asks the host to open the inside of the entity of `box`, drawn closed,
+    // or to close it, drawn open: the depth limit of its component moves to
+    // the level under it, or to its own. The component is level 1.
+    _toggleInside(box) {
+      const top = new Map(
+        (this.structureRoot?.children || []).map((child) => [
+          String(child.unique_id),
+          child,
+        ]),
+      );
+      let level = 1;
+      let id = box.id;
+      while (id && !top.has(id)) {
+        id = this.parentOf.get(id);
+        level += 1;
+      }
+      const closed = this.collapsedIds.has(box.id);
+      if (!id || !(closed || box.holds)) return;
+      this.options.onComponentDepth?.(top.get(id), closed ? level + 1 : level);
+    }
+
+    destroy() {
+      this.destroyed = true;
+      this.drawCount += 1;
+      this._dropDrawing();
+      document.removeEventListener("keydown", this._keyHandler);
+      super.destroy();
+    }
+
+    // One frame of the scene per animation frame, however often the view changes.
+    _requestDraw() {
+      if (!this.sceneRenderer || this._drawRequest) return;
+      this._drawRequest = requestAnimationFrame(() => {
+        this._drawRequest = 0;
+        this.drawScene();
+      });
+    }
+
+    drawScene() {
+      if (!this.sceneRenderer) return;
+      const started = performance.now();
+      const { x, y, k } = this.transform;
+      const flows = this.flowing && !!this.container.offsetParent;
+      this.timings.marks = this.sceneRenderer.draw({
+        ...this.transform,
+        ...this.sceneSize,
+        flow: flows ? started / 1000 : undefined,
+      });
+      if (flows && this.sceneRenderer.flowed) this._requestDraw();
+      this.globalOverlay.setAttribute(
+        "transform",
+        `translate(${x},${y}) scale(${k})`,
+      );
+      this.minimap.update({ ...this.transform, ...this.sceneSize });
+      this.timings.frame = performance.now() - started;
+    }
+
+    updateTransform() {
+      if (!this.sceneRenderer) return;
+      this._requestDraw();
+      this.onTransform();
+    }
+
+    // Moves the scene point (x, y) to the middle of the viewport.
+    _centreOn(x, y) {
+      const { k } = this.transform;
+      this.transform = {
+        k,
+        x: this.sceneSize.width / 2 - x * k,
+        y: this.sceneSize.height / 2 - y * k,
+      };
+      this.updateTransform();
+    }
+
+    // True while the container has a size to place a view in.
+    _hasRoom() {
+      const view = this.container.getBoundingClientRect();
+      return view.width > 0 && view.height > 0;
+    }
+
+    // Places the view asked for while the container had no size, once it has one.
+    _placePendingView() {
+      const pending = this.pendingView;
+      if (!pending || !this._hasRoom()) return;
+      this.pendingView = null;
+      if (pending.focus === undefined) this.fitToScreen();
+      else this._frameBox(pending.focus);
+    }
+
+    // Fits the whole drawing in the viewport; a container without a size is
+    // fitted once it has one.
+    fitToScreen() {
+      if (!this.scene) return;
+      if (!this._hasRoom()) {
+        this.pendingView = {};
+        return;
+      }
+      this.pendingView = null;
+      const { x, y, width, height } = this.scene.bounds;
+      const view = this.container.getBoundingClientRect();
+      const k = this.getMinZoom();
+      this.transform = {
+        k,
+        x: (view.width - width * k) / 2 - x * k,
+        y: (view.height - height * k) / 2 - y * k,
+      };
+      this.updateTransform();
+    }
+
+    // Fades the marks the debug `level` does not run: debug nodes, ports and
+    // links at "off", bridge entries carrying debug connections only at
+    // "local" and "off".
+    setDebugLevel(level) {
+      this.debugLevel = level ?? null;
+      this.scene?.fade(this.debugLevel);
+      this.minimap?.paint();
+      this._requestDraw();
+    }
+
+    // The whole drawing as a standalone SVG document in scene units, whatever
+    // the viewport shows, with the stars and lines of the selection as the
+    // viewport shows them; null before the first render.
+    exportSvg() {
+      if (!this.scene) return null;
+      const overlay = this.globalOverlay;
+      let over = "";
+      if (overlay.childElementCount) {
+        const copy = this.styledCopy(overlay);
+        copy.removeAttribute("transform");
+        const serializer = new XMLSerializer();
+        over =
+          serializer.serializeToString(overlay.previousElementSibling) +
+          serializer.serializeToString(copy);
+      }
+      return SD.nodeScene.toSvg(this.scene, {
+        fontFamily: this._measureFontFamily || "sans-serif",
+        background: this._canvasBackground(),
+        over,
+      });
+    }
+
+    // ── Selection ─────────────────────────────────────────────────────────────────
+
+    // Selection of the mark a click found: the inspector shows it and the
+    // diagram lights it with what it connects to; none clears the selection.
+    _selectMark(hit) {
+      this.clearHighlights();
+      if (!hit) {
+        this.minimap?.paint();
+        return;
+      }
+      const index = hit.kind === "glyph" ? hit.mark.box : hit.index;
+      if (hit.kind === "port") this._selectPort(hit.mark);
+      else if (hit.kind === "link") this._selectLink(hit.mark);
+      else this._selectBox(index);
+      this.selected =
+        hit.kind === "port" || hit.kind === "link"
+          ? { kind: hit.kind, id: hit.mark.id }
+          : { kind: "box", id: this.scene.boxes[index].id };
+      this.scene.sink(this.litMarks.length > 0);
+      this.minimap?.paint();
+      this._startFlow();
+    }
+
+    // A box is lit with the chains into its inputs in green and out of its
+    // outputs in orange, and with the observations into, out of and through it.
+    _selectBox(index) {
+      const box = this.scene.boxes[index];
+      const data = box.data;
+      const unit = data.entity_type === "compute_unit";
+      const bridge = !!data.domain_bridge;
+      const kind = unit ? "Compute unit" : bridge ? "Domain bridge" : "Node";
+      this.updateInfoPanel(data, kind, data);
+      if (unit) {
+        this._lightModule(index);
+        return;
+      }
+      if (box.depth === 0) return;
+
+      const highlight = this.colorPresets.default.edge;
+      if (data.entity_type === "remap_hub") {
+        this._light("boxes", index, highlight);
+        for (const [portId, nodeId] of this.portToNode) {
+          if (nodeId !== box.id) continue;
+          this._applyPortHighlight(portId, "orange");
+          for (const edgeId of this.portToEdges.get(portId) || []) {
+            const edgeData = this.elementData.get(edgeId);
+            if (!edgeData?.is_remap_edge) continue;
+            this._applyEdgeHighlight(edgeId, "orange");
+            const fromId = String(edgeData.from_port_id ?? "");
+            const toId = String(edgeData.to_port_id ?? "");
+            const originalPortId = fromId === portId ? toId : fromId;
+            if (originalPortId)
+              this._applyPortHighlight(originalPortId, "orange");
+          }
+        }
+        return;
+      }
+
+      if (this.scene.boxes.some((other) => other.parent === index))
+        this._lightModule(index);
+      else {
+        this.pickedBox = box.id;
+        this._light("boxes", index, highlight);
+      }
+
+      const idsOf = (ports) =>
+        (ports || [])
+          .filter((port) => port.unique_id)
+          .map((port) => String(port.unique_id));
+      const inputs = idsOf(data.in_ports);
+      const outputs = idsOf(data.out_ports);
+      this._trace(box.id, inputs, "upstream", "green");
+      this.highlightObservationsIn(box.id);
+      this.highlightObserversOf(box.id);
+      if (bridge)
+        this.highlightObservationsVia(
+          [...(data.in_ports || []), ...(data.out_ports || [])].map((port) =>
+            String(port.unique_id),
+          ),
+        );
+      this._trace(box.id, outputs, "downstream", "orange");
+      if (this.activeObservations.length)
+        this.updateInfoPanel(
+          { ...data, observations: this.observationList() },
+          kind,
+          data,
+        );
+    }
+
+    // Lights the chains into the input `ports` of the box `id` ("upstream")
+    // or out of its outputs ("downstream"), then the chains of the boxes
+    // those end on, for the hops of the trace. A hop is paler than the one
+    // before, and a box is traced once.
+    _trace(id, ports, direction, colorPreset) {
+      const far = direction === "upstream" ? "out_ports" : "in_ports";
+      const near = direction === "upstream" ? "in_ports" : "out_ports";
+      const idsOf = (list) =>
+        (list || [])
+          .filter((port) => port.unique_id)
+          .map((port) => String(port.unique_id));
+      const traced = new Set([id]);
+      let starts = ports;
+      for (let hop = 1; starts.length && hop <= this.traceHops; hop += 1) {
+        this.litShare = Math.max(
+          TRACE_LEAST_SHARE,
+          Math.round(TRACE_HOP_SHARE ** (hop - 1) * 100) / 100,
+        );
+        const reached = this.highlightBoundaryChain(
+          starts,
+          direction,
+          colorPreset,
+        );
+        starts = [];
+        for (const portId of reached) {
+          const boxId = this.portToNode.get(portId);
+          const index = this.scene.indexOf.boxes.get(boxId);
+          if (index === undefined || traced.has(boxId)) continue;
+          const data = this.scene.boxes[index].data;
+          if (this.scene.boxes[index].holds || data.domain_bridge) continue;
+          if (!idsOf(data[far]).includes(portId)) continue;
+          traced.add(boxId);
+          starts.push(...idsOf(data[near]));
+        }
+      }
+      this.litShare = 1;
+    }
+
+    // A port is lit with everything linked to it, the star of its global
+    // topic and the observations it takes or carries.
+    _selectPort(port) {
+      const data = port.data;
+      const topicEntry = this._globalTopicOf(data);
+      this.updateInfoPanel(
+        topicEntry
+          ? { ...data, global_topic: this._describeGlobalTopic(topicEntry) }
+          : data,
+        "Port",
+      );
+      this.highlightConnected(port.id);
+      if (topicEntry) this.highlightGlobalTopic(topicEntry);
+      if (data.observed) this.highlightObservations([port.id]);
+      if (data.domain_bridge)
+        this.highlightObservationsVia([port.id, data.bridge_peer]);
+      if (data.observed && this.activeObservations.length)
+        this.updateInfoPanel(
+          { ...data, observations: this.observationList() },
+          "Port",
+        );
+    }
+
+    _selectLink(link) {
+      const data = link.data;
+      const { load, peak } = this._linkRate(data);
+      const transports = this._linkTransports(data);
+      this.updateInfoPanel(
+        {
+          ...data,
+          ...(load === null ? {} : { measured_load: bitsOf(load) }),
+          ...(load === null || peak === null
+            ? {}
+            : { measured_peak: bitsOf(peak) }),
+          ...(transports.length ? { transport: transports.join(", ") } : {}),
+          ...(this._transportUnseen(data, transports)
+            ? { transport: TRANSPORT_UNSEEN }
+            : {}),
+        },
+        "Link",
+      );
+      this.highlightConnected(link.id);
+    }
+
+    // ── Hover card ────────────────────────────────────────────────────────────────
+
+    // Card of the mark under the pointer, shown once the pointer rests on it.
+    _hover(hit, event) {
+      const held = hit && !(hit.kind === "box" && hit.mark.depth === 0);
+      const mark = held ? hit.mark : null;
+      this.sceneSurface.style.cursor = mark ? "pointer" : "grab";
+      this.hoverPoint = { x: event.clientX, y: event.clientY };
+      if (mark === this.hoverMark) return;
+      this._hideHoverCard();
+      this.hoverMark = mark;
+      if (mark)
+        this.hoverTimer = setTimeout(
+          () => this._showHoverCard(hit),
+          HOVER_REST_MS,
+        );
+    }
+
+    _hideHoverCard() {
+      clearTimeout(this.hoverTimer);
+      this.hoverCard?.remove();
+      this.hoverCard = null;
+      this.hoverMark = null;
+    }
+
+    _showHoverCard(hit) {
+      const [head, ...rows] = this._cardLines(hit).filter(Boolean);
+      if (!head) return;
+      const card = document.createElement("div");
+      card.className = "node-hover-card";
+      [head, ...rows].forEach((text, index) => {
+        const row = document.createElement("div");
+        row.className = index ? "node-hover-row" : "node-hover-head";
+        row.textContent = text;
+        card.appendChild(row);
+      });
+      this.container.appendChild(card);
+      const bounds = this.container.getBoundingClientRect();
+      const left = this.hoverPoint.x - bounds.left + HOVER_OFFSET_PX;
+      const top = this.hoverPoint.y - bounds.top + HOVER_OFFSET_PX;
+      card.style.left = `${Math.max(0, Math.min(left, bounds.width - card.offsetWidth))}px`;
+      card.style.top = `${Math.max(0, Math.min(top, bounds.height - card.offsetHeight))}px`;
+      this.hoverCard = card;
+    }
+
+    // Lines of the card of a mark, its name first.
+    _cardLines({ kind, mark }) {
+      const data = mark.data || {};
+      if (kind === "glyph")
+        return [
+          `Gateway of ${data.peripherals.join(", ")}`,
+          "Double-click to open in E/E",
+        ];
+      if (kind === "port") {
+        const hub = data.is_remap_hub_port === true;
+        const tag = hub
+          ? "[remap-topic] "
+          : data.is_remapped === true
+            ? "[remap] "
+            : data.is_global === true
+              ? "[global] "
+              : "";
+        return [
+          `${tag}${data.name || "Port"}`,
+          !hub && data.topic?.length ? `${data.topic}` : "",
+          data.message_type,
+          mark.note,
+        ];
+      }
+      if (kind === "link")
+        return [
+          data.topic || data.name || "Link",
+          data.message_type,
+          mark.note,
+        ];
+      const inputs = (data.in_ports || []).length;
+      const outputs = (data.out_ports || []).length;
+      return [
+        this._boxName(mark.id),
+        data.path && data.path !== data.name ? data.path : "",
+        inputs + outputs ? `${inputs} in · ${outputs} out` : "",
+        mark.note,
+      ];
     }
 
     // ── Link loads ────────────────────────────────────────────────────────────────
@@ -1896,29 +3322,6 @@
       );
     }
 
-    // Markers of the canvas with the dots of the links on agnocast, one per scale step.
-    _buildArrowDefs(arrowColor) {
-      const defs = super._buildArrowDefs(arrowColor);
-      for (let step = 0; step <= (this.maxStep || 0); step += 1) {
-        const size = AGNOCAST_DOT * this.getLayerStyle(step).arrowH;
-        ["full", "partial"].forEach((share) => {
-          const marker = document.createElementNS(SVG_NS, "marker");
-          Object.entries({
-            id: `agnocast-${share}-step-${step}`,
-            markerWidth: size,
-            markerHeight: size,
-            refX: 0,
-            refY: size / 2,
-            orient: "auto",
-            markerUnits: "userSpaceOnUse",
-          }).forEach(([name, value]) => marker.setAttribute(name, value));
-          marker.appendChild(agnocastDot(size, share));
-          defs.appendChild(marker);
-        });
-      }
-      return defs;
-    }
-
     // Bit rate of a link: the output of the node publishing into it, the sum
     // of the outputs on its topic when it leaves a module; null when unknown.
     _linkLoad(edgeData) {
@@ -1944,63 +3347,135 @@
       };
     }
 
+    // Widths, colours and transport dots of the links by what is measured on
+    // them: the width and shade of its load on a rated link, the dot of
+    // agnocast at the start of a link measured on it, filled for a link
+    // wholly on it. Returns the count of links drawn and of those rated.
     _applyLinkLoads() {
       const count = { drawn: 0, rated: 0 };
-      const scope = this.currentSvgRoot;
-      if (!scope) return count;
+      if (!this.scene) return count;
+      const rated = !!this.linkLoads;
+      const agnocast = this._cssColor("var(--agnocast)");
+      const unknown = this._cssColor("var(--border-hover)");
+      const plain = this._cssColor("var(--bg-secondary)");
       // Links per scale step; the legend follows the step most are drawn at.
       const steps = new Map();
-      scope.querySelectorAll(".edge-path").forEach((path) => {
-        const step = stepAttr(path);
-        steps.set(step, (steps.get(step) || 0) + 1);
-        const base = parseFloat(this.getLayerStyle(step).edgeW);
-        const edgeData = this.elementData.get(path.id) || {};
-        const load = this._linkLoad(edgeData);
-        const transports = this._linkTransports(edgeData);
+      this.scene.links.forEach((link, index) => {
+        steps.set(link.step, (steps.get(link.step) || 0) + 1);
+        const data = link.data;
+        const load = this._linkLoad(data);
+        const transports = this._linkTransports(data);
         const share = SD.linkTransport.share(transports);
-        ["full", "partial"].forEach((name) =>
-          path.classList.toggle(`agnocast-${name}`, share === name),
+        const unseen = this._transportUnseen(data, transports);
+        const base = link.baseWidth;
+        const color = link.pinned
+          ? null
+          : rated
+            ? this._cssColor(SD.linkLoad.shadeColor(SD.linkLoad.shade(load)))
+            : unseen
+              ? unknown
+              : share
+                ? agnocast
+                : null;
+        this.scene.styleLink(
+          index,
+          rated ? SD.linkLoad.width(load, base, base * LOAD_STEP) : null,
+          color,
         );
-        if (share)
-          path.setAttribute(
-            "marker-start",
-            `url(#agnocast-${share}-step-${step})`,
-          );
-        else path.removeAttribute("marker-start");
-        const unseen = this._transportUnseen(edgeData, transports);
-        path.classList.toggle("transport-unseen", unseen);
-        path.classList.toggle(
-          "load-unknown",
-          !!this.linkLoads && load === null,
-        );
-        const shade = this.linkLoads ? SD.linkLoad.shade(load) : null;
-        for (let index = 0; index < LOAD_SHADES; index += 1)
-          path.classList.toggle(`load-shade-${index}`, shade === index);
-        path.setAttribute(
-          "stroke-width",
-          SD.linkLoad.width(load, base, base * LOAD_STEP),
-        );
-        path.querySelector("title")?.remove();
-        count.drawn += 1;
-        if (load !== null) count.rated += 1;
-        const text = [
-          load !== null && `${SD.linkLoad.formatBitrate(load) || "0 "}bit/s`,
+        link.flow =
+          rated && load !== null
+            ? FLOW_SPEED[0] +
+              (SD.linkLoad.level(load) / SD.linkLoad.LEVELS) *
+                (FLOW_SPEED[1] - FLOW_SPEED[0])
+            : 1;
+        link.dot = share
+          ? {
+              size: AGNOCAST_DOT * this.getLayerStyle(link.step).arrowH,
+              color: agnocast,
+              fill: share === "full" ? agnocast : plain,
+            }
+          : null;
+        link.note = [
+          load !== null && bitsOf(load),
           unseen ? `transport ${TRANSPORT_UNSEEN}` : transports.join(", "),
         ]
           .filter(Boolean)
           .join(" · ");
-        if (!text) return;
-        const title = document.createElementNS(SVG_NS, "title");
-        title.textContent = text;
-        path.appendChild(title);
+        count.drawn += 1;
+        if (load !== null) count.rated += 1;
       });
+      this._applyBoxLoads();
+      this.minimap?.paint();
       this.loadLegendStep = [...steps].reduce(
         (most, entry) => (entry[1] > most[1] ? entry : most),
         [0, 0],
       )[0];
       this.loadLegendZoom = null;
+      this._requestDraw();
       this._drawLoadLegend();
       return count;
+    }
+
+    // Bit rate into and out of each box drawn without an inside, as its
+    // gauge and on its card, and of each port on its card: the rate of a
+    // port is the highest of its rated links, the rate of a box side the sum
+    // of its ports. None without loads.
+    _applyBoxLoads() {
+      const { boxes, ports, links, indexOf } = this.scene;
+      const rated = !!this.linkLoads;
+      const rates = new Map();
+      if (rated)
+        links.forEach((link) => {
+          const load = this._linkLoad(link.data);
+          if (load === null) return;
+          [link.data.from_port_id, link.data.to_port_id].forEach((id) => {
+            const port = indexOf.ports.get(String(id));
+            if (port !== undefined)
+              rates.set(port, Math.max(rates.get(port) ?? 0, load));
+          });
+        });
+      ports.forEach((port, index) => {
+        port.note = rates.has(index) ? bitsOf(rates.get(index)) : "";
+      });
+      const sums = new Map();
+      rates.forEach((rate, index) => {
+        const port = ports[index];
+        const data = boxes[port.box].data;
+        const side = (data.in_ports || []).some(
+          (entry) => String(entry.unique_id) === port.id,
+        )
+          ? "in"
+          : "out";
+        const sum = sums.get(port.box) || { in: null, out: null };
+        sum[side] = (sum[side] ?? 0) + rate;
+        sums.set(port.box, sum);
+      });
+      const share = (rate) =>
+        rate === null
+          ? null
+          : Math.max(
+              GAUGE_LEAST_SHARE,
+              SD.linkLoad.level(rate) / SD.linkLoad.LEVELS,
+            );
+      const colors = {
+        inColor: this._cssColor(this.colorPresets.green.edge),
+        outColor: this._cssColor(this.colorPresets.orange.edge),
+        track: this._cssColor("var(--border-color)"),
+      };
+      boxes.forEach((box, index) => {
+        const sum = !box.holds && sums.get(index);
+        box.gauge = sum
+          ? { in: share(sum.in), out: share(sum.out), ...colors }
+          : null;
+        box.note = sum
+          ? [
+              sum.in !== null && `in ${bitsOf(sum.in)}`,
+              sum.out !== null && `out ${bitsOf(sum.out)}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : "";
+      });
     }
 
     // Legend of the load scales, its sample widths at the zoom the links are
@@ -2037,86 +3512,33 @@
         legendHead("Link load"),
         SD.linkLoad.legend(base, base * LOAD_STEP, zoom),
         unknown,
+        this._gaugeLegendRow(),
       ];
     }
 
-    renderNode(node, parentGroup, depth = 0, originX = 0, originY = 0) {
-      const step = this._stepOf(node.id);
-      const style = this.getLayerStyle(step);
-      const userData = this.elementData.get(node.id) || {};
-      // ELK coordinates are parent-relative; the topic star draws straight lines
-      // across the hierarchy and needs them in the zoom layer's own space.
-      const absX = originX + (node.x || 0);
-      const absY = originY + (node.y || 0);
-      this.boxAbsPos.set(node.id, {
-        x: absX,
-        y: absY,
-        width: node.width || 0,
-        height: node.height || 0,
+    // Legend row of the gauge of a box: the colours of its two sides.
+    _gaugeLegendRow() {
+      const row = document.createElement("div");
+      row.className = "gauge-legend";
+      [
+        ["in", this.colorPresets.green.edge],
+        ["out", this.colorPresets.orange.edge],
+      ].forEach(([text, color]) => {
+        const swatch = document.createElement("span");
+        swatch.className = "gauge-legend-swatch";
+        swatch.style.background = color;
+        const name = document.createElement("span");
+        name.textContent = text;
+        row.append(swatch, name);
       });
-
-      const g = document.createElementNS(SVG_NS, "g");
-      g.setAttribute("transform", `translate(${node.x},${node.y})`);
-      g.setAttribute("id", node.id);
-      g.setAttribute("data-step", step);
-      g.classList.add("node-group");
-      debugClasses(g, userData);
-
-      if (userData.domain_bridge)
-        g.appendChild(this._buildBridgeTone(node, userData, style));
-      g.appendChild(this._buildNodeRect(node, depth, userData, style));
-
-      const containerTarget = this.getContainerTarget(userData);
-      if (containerTarget) {
-        this._appendBadge(g, node, style, containerTarget);
-      }
-      if (this._isGateway(userData)) {
-        this._appendGatewayIcon(
-          g,
-          node,
-          style,
-          this.gateways.get(userData.path),
-        );
-      }
-
-      if (node.labels?.length > 0) {
-        this._appendLabels(g, node, userData, style, depth);
-      }
-
-      if (node.ports) {
-        node.ports.forEach((port) => {
-          const cx = (port.x || 0) + port.width / 2;
-          this.portAbsPos.set(port.id, {
-            x: absX + cx,
-            y: absY + (port.y || 0) + port.height / 2,
-            r: port.width / 2,
-            side: cx > (node.width || 0) / 2 ? "EAST" : "WEST",
-          });
-          g.appendChild(this._buildPortGroup(port, userData, style, node));
-        });
-      }
-
-      // A compute unit cluster is not a design level; its members keep the
-      // level the cluster sits in.
-      if (node.children) {
-        node.children.forEach((child) => {
-          const isCluster =
-            this.elementData.get(child.id)?.entity_type === "compute_unit";
-          this.renderNode(child, g, isCluster ? depth : depth + 1, absX, absY);
-        });
-      }
-
-      if (node.edges) {
-        node.edges.forEach((edge) => {
-          if (!edge.sections || edge.id.startsWith("__observes__")) return;
-          g.appendChild(this._buildEdgePath(edge, step, style));
-        });
-      }
-
-      parentGroup.appendChild(g);
+      const rest = document.createElement("span");
+      rest.textContent = "of a box, same scale";
+      row.append(rest);
+      return row;
     }
 
-    _buildNodeRect(node, depth, userData, style) {
+    // Fill and outline colours of a box, from its visualization guide and the theme.
+    _boxColors(userData, depth) {
       const visGuide = userData.vis_guide || {};
       const defaults = this.styleDefaults;
 
@@ -2151,125 +3573,13 @@
           : defaults.light.stroke;
       }
 
-      const isComputeUnit = userData.entity_type === "compute_unit";
-      if (isComputeUnit) {
+      if (userData.entity_type === "compute_unit") {
         fillColor = "none";
         strokeColor = this.isDarkMode()
           ? defaults.dark.stroke
           : defaults.light.stroke;
       }
-
-      // A domain bridge is a box with a pier inside each port side, between
-      // the ports and their labels.
-      const isBridge = !!userData.domain_bridge;
-      const rect = document.createElementNS(SVG_NS, isBridge ? "path" : "rect");
-      if (isBridge) {
-        const w = node.width;
-        const h = node.height;
-        const pier = style.portLabelOffset * BRIDGE_PIER_INSET;
-        rect.setAttribute(
-          "d",
-          `M0,0H${w}V${h}H0Z M${pier},0V${h} M${w - pier},0V${h}`,
-        );
-        rect.classList.add("domain-bridge");
-        fillColor = `url(#${this._bridgeToneId(node.id)})`;
-      } else {
-        rect.setAttribute("width", node.width);
-        rect.setAttribute("height", node.height);
-        rect.setAttribute("rx", style.cornerR);
-      }
-      rect.setAttribute("fill", fillColor);
-      rect.setAttribute("stroke", strokeColor);
-      rect.setAttribute("stroke-width", style.borderW);
-      if (isComputeUnit) {
-        const dw = parseFloat(style.borderW);
-        rect.setAttribute("stroke-dasharray", `${dw * 6} ${dw * 4}`);
-        // Only the outline is clickable, so members inside stay selectable.
-        rect.setAttribute("pointer-events", "stroke");
-      } else if (userData.entity_type === "remap_hub") {
-        const dw = parseFloat(style.borderW);
-        rect.setAttribute("stroke-dasharray", `${dw * 5} ${dw * 2.5}`);
-        rect.setAttribute("stroke-linecap", "round");
-      }
-      rect.classList.add("node-rect");
-
-      rect.onclick = (e) => {
-        if (this.hasDragged) return;
-        e.stopPropagation();
-        this.updateInfoPanel(
-          userData,
-          isComputeUnit ? "Compute unit" : isBridge ? "Domain bridge" : "Node",
-          userData,
-        );
-        this.clearHighlights();
-        const nodeGroup = this.elementById(node.id);
-        if (isComputeUnit) {
-          if (nodeGroup) this.highlightModule(node, nodeGroup);
-          return;
-        }
-        if (depth === 0) return;
-
-        if (userData.entity_type === "remap_hub") {
-          nodeGroup?.classList.add("highlighted");
-          for (const [portId, nodeId] of this.portToNode) {
-            if (nodeId !== node.id) continue;
-            this._applyPortHighlight(portId, "orange");
-            for (const edgeId of this.portToEdges.get(portId) || []) {
-              const edgeData = this.elementData.get(edgeId);
-              if (!edgeData?.is_remap_edge) continue;
-              this._applyEdgeHighlight(edgeId, "orange");
-              const fromId = String(edgeData.from_port_id ?? "");
-              const toId = String(edgeData.to_port_id ?? "");
-              const originalPortId = fromId === portId ? toId : fromId;
-              if (originalPortId)
-                this._applyPortHighlight(originalPortId, "orange");
-            }
-          }
-          return;
-        }
-
-        if (node.children?.length) {
-          this.highlightModule(node, nodeGroup);
-        } else {
-          nodeGroup?.classList.add("highlighted");
-        }
-
-        const outwardInPortIds = (userData.in_ports || [])
-          .filter((p) => p.unique_id)
-          .map((p) => String(p.unique_id));
-        const outwardOutPortIds = (userData.out_ports || [])
-          .filter((p) => p.unique_id)
-          .map((p) => String(p.unique_id));
-
-        if (outwardInPortIds.length > 0)
-          this.highlightBoundaryChain(outwardInPortIds, "upstream", "green");
-        this.highlightObservationsIn(node.id);
-        this.highlightObserversOf(node.id);
-        if (isBridge)
-          this.highlightObservationsVia(
-            [...(userData.in_ports || []), ...(userData.out_ports || [])].map(
-              (p) => String(p.unique_id),
-            ),
-          );
-        if (outwardOutPortIds.length > 0)
-          this.highlightBoundaryChain(
-            outwardOutPortIds,
-            "downstream",
-            "orange",
-          );
-        if (this.activeObservations.length)
-          this.updateInfoPanel(
-            { ...userData, observations: this.observationList() },
-            isBridge ? "Domain bridge" : "Node",
-            userData,
-          );
-      };
-
-      return rect;
-    }
-
-    _bridgeToneId(nodeId) {
-      return `bridge-tone-${nodeId}`;
+      return { fillColor, strokeColor };
     }
 
     // x of the split between the two domains of a domain bridge box: its
@@ -2287,378 +3597,47 @@
       );
     }
 
-    // Fill of a domain bridge box: the grey tone of the source domain before
-    // the split, of the destination domain after it.
-    _buildBridgeTone(node, userData, style) {
-      const tones = BRIDGE_TONES[this.isDarkMode() ? "dark" : "light"];
-      const [from, to] = (userData.domain_bridge.tones || []).map(
-        (index) => tones[index] || tones[0],
-      );
-      const split = this._bridgeSplit(userData, node.width, style);
-      const offset = String(node.width ? split / node.width : 0.5);
-      const gradient = document.createElementNS(SVG_NS, "linearGradient");
-      gradient.setAttribute("id", this._bridgeToneId(node.id));
-      [
-        [0, from],
-        [offset, from],
-        [offset, to],
-        [1, to],
-      ].forEach(([at, color]) => {
-        const stop = document.createElementNS(SVG_NS, "stop");
-        stop.setAttribute("offset", String(at));
-        stop.setAttribute("stop-color", color || tones[0]);
-        gradient.appendChild(stop);
-      });
-      return gradient;
-    }
-
-    // Hardware mark on the input side of a gateway node, above its inputs, so
-    // hardware reads as the node's source in the left-to-right flow; a double
-    // click opens its first peripheral in the E/E view.
-    _appendGatewayIcon(g, node, style, peripherals) {
-      const size = this._gatewayIconSize(style);
-      const pad = style.badgePad;
-      const westTops = (node.ports || [])
-        .filter((port) => (port.x || 0) + port.width / 2 <= node.width / 2)
-        .map((port) => port.y || 0);
-      const y = westTops.length
-        ? Math.min(...westTops) - style.portSpacing - pad - size
-        : Math.round(style.nodeBaseH / 2);
-      const icon = document.createElementNS(SVG_NS, "g");
-      icon.setAttribute("transform", `translate(${pad * 2},${y})`);
-      icon.classList.add("gateway-icon");
-      icon.dataset.peripherals = peripherals.join(" ");
-      const title = document.createElementNS(SVG_NS, "title");
-      title.textContent = `Gateway of ${peripherals.join(", ")}; double-click to open in E/E`;
-      const back = document.createElementNS(SVG_NS, "rect");
-      back.setAttribute("width", size);
-      back.setAttribute("height", size);
-      back.setAttribute("rx", Math.max(1, Math.round(style.cornerR * 0.6)));
-      back.classList.add("gateway-icon-back");
-      // Plug on a 10-unit grid: cable from the left, prongs to the right.
-      const glyph = document.createElementNS(SVG_NS, "path");
-      glyph.setAttribute(
-        "d",
-        "M0.5 5H3M7 3v4H5a2 2 0 0 1 0-4zM7 4h2.5M7 6h2.5",
-      );
-      glyph.setAttribute("transform", `scale(${size / 10})`);
-      glyph.setAttribute("stroke-width", 1);
-      glyph.classList.add("gateway-icon-glyph");
-      icon.append(title, back, glyph);
-      icon.addEventListener("dblclick", (event) => {
-        event.stopPropagation();
-        if (this.hasDragged) return;
-        this.options.onOpenPeripheral?.(peripherals[0]);
-      });
-      g.appendChild(icon);
-    }
-
-    _appendBadge(g, node, style, containerTarget) {
-      const badgeText = String(containerTarget);
-      const badgeH = style.badgeH;
-      const badgePad = style.badgePad;
-      const badgeWidth = Math.min(
-        node.width - badgePad * 2,
-        Math.max(
-          badgeH * 2,
-          this.measureTextWidth(badgeText, style.badgeFontSz) + badgePad * 2,
-        ),
-      );
-      const badgeX = (node.width - badgeWidth) / 2;
-      const badgeY = node.height - badgeH - badgePad;
-
-      const badgeRect = document.createElementNS(SVG_NS, "rect");
-      badgeRect.setAttribute("x", badgeX);
-      badgeRect.setAttribute("y", badgeY);
-      badgeRect.setAttribute("width", badgeWidth);
-      badgeRect.setAttribute("height", badgeH);
-      badgeRect.setAttribute(
-        "rx",
-        Math.max(1, Math.round(style.cornerR * 0.6)),
-      );
-      badgeRect.setAttribute("stroke-width", style.borderW);
-      badgeRect.style.fill = this.isDarkMode() ? "rgba(0,0,0,0.25)" : "#e9ecef";
-      badgeRect.style.stroke = this.isDarkMode() ? "#6c757d" : "#adb5bd";
-      g.appendChild(badgeRect);
-
-      const badgeLabel = document.createElementNS(SVG_NS, "text");
-      badgeLabel.setAttribute("x", node.width / 2);
-      badgeLabel.setAttribute("y", badgeY + badgeH / 2 + 0.5);
-      this._truncateSVGText(
-        badgeLabel,
-        badgeText,
-        badgeWidth - badgePad * 2,
-        style.badgeFontSz,
-      );
-      badgeLabel.classList.add("node-label");
-      badgeLabel.style.fontSize = style.badgeFontSz + "px";
-      badgeLabel.style.fill = this.isDarkMode() ? "#dee2e6" : "#495057";
-      g.appendChild(badgeLabel);
-    }
-
-    _appendLabels(g, node, userData, style, depth) {
-      const visGuide = userData.vis_guide || {};
-      const title = this.titles.get(node.id);
-      if (!title) return;
-      const bold = isBoldTitle(depth, userData.entity_type);
-      const layout =
-        this.titleLayouts.get(node.id) ||
-        this._layoutTitle(title, style.fontSize, node.width, bold);
-      const { fontSize, captionSize } = layout;
-      const mutedFill = this.isDarkMode()
-        ? visGuide.dark_text_color || "#adb5bd"
-        : visGuide.text_color || "#6c757d";
-      const nameFill = this.isDarkMode()
-        ? visGuide.dark_text_color || "#e9ecef"
-        : visGuide.text_color || "#333";
-      const isSystem = userData.entity_type === "system";
-      let y = fontSize * 0.5;
-
-      if (title.caption) {
-        const caption = document.createElementNS(SVG_NS, "text");
-        caption.setAttribute("x", node.width / 2);
-        caption.setAttribute("y", y + (captionSize * TITLE_LINE_HEIGHT) / 2);
-        caption.textContent = title.caption;
-        caption.classList.add("node-label");
-        caption.style.fontSize = `${captionSize}px`;
-        caption.style.fill = mutedFill;
-        g.appendChild(caption);
-        y += captionSize * TITLE_LINE_HEIGHT;
-      }
-
-      const text = document.createElementNS(SVG_NS, "text");
-      text.classList.add("node-label");
-      text.style.fontSize = `${fontSize}px`;
-      layout.lines.forEach((line) => {
-        const middle = y + line.top + (line.size * TITLE_LINE_HEIGHT) / 2;
-        // Tokens of a line share its baseline; `drop` is a token's middle
-        // under the middle of the line.
-        let dropped = 0;
-        line.tokens.forEach((token, tokenIndex) => {
-          const span = document.createElementNS(SVG_NS, "tspan");
-          const drop = (line.size - token.size) * MIDDLE_OVER_BASELINE;
-          if (tokenIndex === 0) {
-            span.setAttribute("x", node.width / 2);
-            span.setAttribute("y", middle + drop);
-          } else if (drop !== dropped) {
-            span.setAttribute("dy", drop - dropped);
-          }
-          dropped = drop;
-          if (token.size !== fontSize) span.style.fontSize = `${token.size}px`;
-          span.textContent = token.text;
-          span.style.fill = token.own ? nameFill : mutedFill;
-          if (isSystem) span.style.fillOpacity = SYSTEM_TITLE_OPACITY;
-          else if (!token.own) span.style.fillOpacity = PREFIX_OPACITY;
-          if (token.own && bold) span.style.fontWeight = "bold";
-          text.appendChild(span);
-        });
-      });
-      g.appendChild(text);
-    }
-
-    _buildPortGroup(port, userData, style, node) {
-      const portData = this.elementData.get(port.id) || {};
-      const isRemapHub = portData.is_remap_hub_port === true;
-      const isRemapped = portData.is_remapped === true;
-      const isGlobal = portData.is_global === true;
-      const visGuide = userData.vis_guide || {};
-
-      let prect;
-      if (isRemapped) {
-        // Circle: topic overridden by a system remap entry
-        prect = document.createElementNS(SVG_NS, "circle");
-        const r = port.width / 2;
-        prect.setAttribute("cx", r);
-        prect.setAttribute("cy", r);
-        prect.setAttribute("r", r);
-      } else if (isGlobal) {
-        // Diamond: topic fixed by node-level global key
-        prect = document.createElementNS(SVG_NS, "polygon");
-        const ps = port.width;
-        const h = ps / 2;
-        prect.setAttribute(
-          "points",
-          `${h},${-h * 0.4} ${ps + h * 0.4},${h} ${h},${ps + h * 0.4} ${-h * 0.4},${h}`,
-        );
-      } else {
-        prect = document.createElementNS(SVG_NS, "rect");
-        prect.setAttribute("width", port.width);
-        prect.setAttribute("height", port.height);
-      }
-      prect.classList.add("port-rect");
-      if (isGlobal && !isRemapped) prect.classList.add("port-global");
-
-      const topicHint =
-        !isRemapHub && portData.topic?.length ? " → " + portData.topic : "";
-      const titlePrefix = isRemapHub
-        ? "[remap-topic]"
-        : isRemapped
-          ? "[remap]"
-          : isGlobal
-            ? "[global]"
-            : "";
-      const title = document.createElementNS(SVG_NS, "title");
-      title.textContent = titlePrefix
-        ? `${titlePrefix} ${portData.name || "Port"}${topicHint}`
-        : portData.name || "Port";
-      prect.appendChild(title);
-
-      const pg = document.createElementNS(SVG_NS, "g");
-      debugClasses(pg, portData);
-      pg.setAttribute("id", port.id);
-      pg.setAttribute("transform", `translate(${port.x},${port.y})`);
-      pg.style.cursor = "pointer";
-      pg.appendChild(prect);
-
-      pg.onclick = (e) => {
-        if (this.hasDragged) return;
-        e.stopPropagation();
-        const topicEntry = this._globalTopicOf(portData);
-        this.updateInfoPanel(
-          topicEntry
-            ? {
-                ...portData,
-                global_topic: this._describeGlobalTopic(topicEntry),
-              }
-            : portData,
-          "Port",
-        );
-        this.highlightConnected(port.id);
-        if (topicEntry) this.highlightGlobalTopic(topicEntry);
-        if (portData.observed) this.highlightObservations([port.id]);
-        if (portData.domain_bridge)
-          this.highlightObservationsVia([port.id, portData.bridge_peer]);
-        if (portData.observed && this.activeObservations.length)
-          this.updateInfoPanel(
-            { ...portData, observations: this.observationList() },
-            "Port",
-          );
-      };
-
-      if (port.labels) {
-        port.labels.forEach((label) => {
-          const text = document.createElementNS(SVG_NS, "text");
-          const lx = (label.x || 0) + (label.width || 0) / 2;
-          const offsetDir = lx >= 0 ? 1 : -1;
-          // A domain bridge lines its inputs up before the split, its outputs
-          // after it.
-          const split = userData.domain_bridge
-            ? this._bridgeSplit(userData, node.width, style)
-            : null;
-          if (split === null)
-            text.setAttribute("x", lx + offsetDir * style.portLabelOffset);
-          else {
-            const gap = style.portLabelOffset * BRIDGE_SPLIT_GAP;
-            const west = offsetDir > 0;
-            text.setAttribute("x", split - (port.x || 0) + (west ? -gap : gap));
-            text.style.textAnchor = west ? "end" : "start";
-          }
-          text.setAttribute("y", (label.y || 0) + (label.height || 0) / 2);
-          text.textContent = label.text;
-          text.classList.add("port-label");
-          text.style.fontSize = style.portLabelFontSz + "px";
-          text.style.fill = this.isDarkMode()
-            ? visGuide.dark_text_color || "#e9ecef"
-            : visGuide.text_color || "#333";
-          pg.appendChild(text);
-        });
-      }
-
-      return pg;
-    }
-
-    _buildEdgePath(edge, step, style) {
-      let d = "";
-      edge.sections.forEach((section) => {
-        d += `M ${section.startPoint.x} ${section.startPoint.y} `;
-        if (section.bendPoints) {
-          section.bendPoints.forEach((bp) => (d += `L ${bp.x} ${bp.y} `));
-        }
-        d += `L ${section.endPoint.x} ${section.endPoint.y} `;
-      });
-
-      const edgeData = this.elementData.get(edge.id) || {};
-
-      const path = document.createElementNS(SVG_NS, "path");
-      path.setAttribute("id", edge.id);
-      path.setAttribute("d", d);
-      path.classList.add("edge-path");
-      debugClasses(path, edgeData);
-      path.setAttribute("data-step", String(step));
-      path.setAttribute("stroke-width", style.edgeW);
-
-      // A service link carries a call and its response: no arrow of a data flow.
-      if (edgeData.service) path.classList.add("service");
-      else path.setAttribute("marker-end", `url(#arrowhead-step-${step})`);
-      if (edgeData.is_remap_edge) {
-        const ew = parseFloat(style.edgeW);
-        path.setAttribute("stroke-dasharray", `${ew} ${ew * 6}`);
-        path.setAttribute("stroke-linecap", "round");
-      }
-      if (edgeData.communication_domains) {
-        path.classList.add("cross-domain");
-        if (!edgeData.domain_bridge) path.classList.add("unbridged");
-      }
-
-      path.onclick = (e) => {
-        if (this.hasDragged) return;
-        e.stopPropagation();
-        const { load, peak } = this._linkRate(edgeData);
-        const bits = (rate) =>
-          `${SD.linkLoad.formatBitrate(rate) || "0 "}bit/s`;
-        const transports = this._linkTransports(edgeData);
-        this.updateInfoPanel(
-          {
-            ...edgeData,
-            ...(load === null ? {} : { measured_load: bits(load) }),
-            ...(load === null || peak === null
-              ? {}
-              : { measured_peak: bits(peak) }),
-            ...(transports.length ? { transport: transports.join(", ") } : {}),
-            ...(this._transportUnseen(edgeData, transports)
-              ? { transport: TRANSPORT_UNSEEN }
-              : {}),
-          },
-          "Link",
-        );
-        this.highlightConnected(edge.id);
-      };
-
-      return path;
-    }
-
     // ── Viewport / navigation ─────────────────────────────────────────────────────
 
-    // Selects the entity drawn with `id` as a click would and centres it in the
-    // viewport. An entity inside a box the depth limit closed is stood in for
-    // by that box; false when this diagram draws neither.
+    // Selects the box drawn for the entity `id` as a click would and centres
+    // it in the viewport. An entity inside a box the depth limit closed is
+    // stood in for by that box; false when this diagram draws neither.
     focusEntity(id) {
-      let drawnId = String(id);
-      while (drawnId && !this.elementById(drawnId))
-        drawnId = this.parentOf.get(drawnId);
-      const group = this.elementById(drawnId);
-      const rect = group?.querySelector(":scope > .node-rect");
-      if (!rect || !this.zoomLayer) return false;
-      this.hasDragged = false;
-      rect.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      if (!this.scene) return false;
+      const index = this._drawnBox(id);
+      if (index === undefined) return false;
+      const box = this.scene.boxes[index];
+      this._selectMark({ kind: "box", index, mark: box });
+      this._frameBox(box.id);
+      return true;
+    }
 
-      const toLayer = this.zoomLayer
-        .getCTM()
-        .inverse()
-        .multiply(group.getCTM());
-      const width = parseFloat(rect.getAttribute("width")) || 0;
-      const height = parseFloat(rect.getAttribute("height")) || 0;
+    // Centres the box of the entity `id` in the viewport, zoomed to show it;
+    // a container without a size is placed once it has one.
+    _frameBox(id) {
+      if (!this._hasRoom()) {
+        this.pendingView = { focus: id };
+        return;
+      }
+      this.pendingView = null;
+      const index = this._drawnBox(id);
+      if (index === undefined) {
+        this.fitToScreen();
+        return;
+      }
+      const box = this.scene.boxes[index];
       const view = this.container.getBoundingClientRect();
       const fit = Math.min(
-        (view.width * FOCUS_VIEW_FRACTION) / width,
-        (view.height * FOCUS_VIEW_FRACTION) / height,
+        (view.width * FOCUS_VIEW_FRACTION) / box.w,
+        (view.height * FOCUS_VIEW_FRACTION) / box.h,
       );
       const k = Math.min(Math.max(fit, this.getMinZoom()), MAX_FOCUS_ZOOM);
-      this.transform.k = k;
-      this.transform.x = view.width / 2 - (toLayer.e + width / 2) * k;
-      this.transform.y = view.height / 2 - (toLayer.f + height / 2) * k;
+      this.transform = {
+        k,
+        x: view.width / 2 - (box.x + box.w / 2) * k,
+        y: view.height / 2 - (box.y + box.h / 2) * k,
+      };
       this.updateTransform();
-      return true;
     }
 
     onTransform() {
@@ -2668,9 +3647,11 @@
     }
 
     updateTheme() {
-      if (this.currentGraph && this.currentSvgRoot) {
-        this.renderNodeDiagram(this.currentGraph);
-      }
+      if (!this.currentGraph || !this.scene) return;
+      const selected = this.selected;
+      this.renderNodeDiagram(this.currentGraph);
+      if (selected) this._reselect(selected);
+      this.drawScene();
     }
 
     // ── Highlighting ──────────────────────────────────────────────────────────────
@@ -2678,93 +3659,67 @@
     // The selection is its highlights.
     clearSelection() {
       this.clearHighlights();
+      this.minimap?.paint();
     }
 
     clearHighlights() {
       this.nodeConnectionDirections.clear();
       this.activeGlobalTopics = [];
       this.activeObservations = [];
+      this.pickedBox = null;
+      this.selected = null;
       this._closeObservationPopup();
-      if (this.globalOverlay) this.globalOverlay.replaceChildren();
-
-      const scope = this.currentSvgRoot || this.container;
-      if (!scope) return;
-
-      scope.querySelectorAll(".highlighted").forEach((el) => {
-        el.classList.remove("highlighted");
-        if (el.tagName === "path") {
-          const d = stepAttr(el);
-          if (!el.classList.contains("service"))
-            el.setAttribute("marker-end", `url(#arrowhead-step-${d})`);
-          el.style.stroke = "";
-          el.style.strokeWidth = "";
-        }
+      this.globalOverlay?.replaceChildren();
+      this.litMarks.forEach((mark) => {
+        mark.lit = null;
+        mark.litWide = false;
       });
-      scope.querySelectorAll(".module-highlighted").forEach((el) => {
-        el.classList.remove("module-highlighted");
-        const rect = el.querySelector(":scope > .node-rect");
-        if (rect) rect.style.strokeWidth = "";
-      });
-      scope.querySelectorAll(".child-highlighted").forEach((el) => {
-        el.classList.remove("child-highlighted");
-        el.style.strokeWidth = "";
-      });
-      scope.querySelectorAll(".port-highlighted").forEach((el) => {
-        el.classList.remove("port-highlighted");
-        el.style.fill = "";
-        el.style.stroke = "";
-      });
-      scope.querySelectorAll(".node-connection-highlight").forEach((el) => {
-        el.classList.remove("node-connection-highlight");
-        el.style.stroke = "";
-        el.style.strokeWidth = "";
-      });
+      this.litMarks = [];
+      this.flowing = false;
+      this.scene?.sink(false);
+      this._requestDraw();
     }
 
-    highlightModule(node, moduleGroup) {
-      moduleGroup.classList.add("module-highlighted");
+    // Lights mark `index` of `kind` in `color` until the selection changes,
+    // its line twice as wide with `wide`.
+    _light(kind, index, color, wide = false) {
+      const mark = this.scene?.[kind][index];
+      if (!mark) return;
+      // A mark a nearer hop of the trace lit keeps its colour.
+      if (mark.lit && this.litShare < 1) return;
+      if (!mark.lit) this.litMarks.push(mark);
+      mark.lit = this._paler(this._cssColor(color), this.litShare);
+      mark.litWide = mark.litWide || wide;
+      this._requestDraw();
+    }
 
-      const moduleRect = moduleGroup.querySelector(":scope > .node-rect");
-      if (moduleRect) {
-        const currentBorderW = parseFloat(
-          moduleRect.getAttribute("stroke-width") || "1",
-        );
-        moduleRect.style.strokeWidth = (currentBorderW * 2).toFixed(1) + "px";
-      }
+    // `color`, as `_cssColor` gives it, at `share` of its opacity.
+    _paler(color, share) {
+      if (!color || share >= 1) return color;
+      const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+      if (hex)
+        return `rgba(${hex
+          .slice(1)
+          .map((part) => parseInt(part, 16))
+          .join(", ")}, ${share})`;
+      const parts = /^rgba\(([^)]+)\)$/.exec(color)?.[1].split(",");
+      if (!parts) return color;
+      return `rgba(${parts.slice(0, 3).join(",")}, ${Number(parts[3]) * share})`;
+    }
 
-      Array.from(moduleGroup.children)
-        .filter(
-          (child) =>
-            child.tagName === "path" && child.classList.contains("edge-path"),
-        )
-        .forEach((path) => {
-          path.classList.add("highlighted");
-          // A width that stands for the load is left to it.
-          if (this.linkLoads) return;
-          const d = stepAttr(path);
-          path.style.strokeWidth =
-            (parseFloat(this.getLayerStyle(d).edgeW) * 2).toFixed(1) + "px";
-        });
-
-      if (node.children?.length > 0) {
-        node.children.forEach((childNode) => {
-          const childGroup = Array.from(moduleGroup.children).find(
-            (child) =>
-              child.tagName === "g" &&
-              child.classList.contains("node-group") &&
-              child.id === childNode.id,
-          );
-          const childRect = childGroup?.querySelector(".node-rect");
-          if (childRect) {
-            childRect.classList.add("child-highlighted");
-            const currentBorderW = parseFloat(
-              childRect.getAttribute("stroke-width") || "1",
-            );
-            childRect.style.strokeWidth =
-              (currentBorderW * 2).toFixed(1) + "px";
-          }
-        });
-      }
+    // Lights a box holding others: its outline, the links laid out in it and
+    // the outlines of the boxes directly inside it. A link whose width
+    // stands for its load keeps it.
+    _lightModule(index) {
+      const color = this.colorPresets.default.edge;
+      this._light("boxes", index, color, true);
+      this.scene.links.forEach((link, at) => {
+        if (link.box === index)
+          this._light("links", at, color, !this.linkLoads);
+      });
+      this.scene.boxes.forEach((box, at) => {
+        if (box.parent === index) this._light("boxes", at, color, true);
+      });
     }
 
     highlightConnected(
@@ -2808,12 +3763,14 @@
     // "upstream"  – in-ports:  external publisher → boundary in-port
     // "downstream"– out-ports: boundary out-port → external consumer
     // connected_ids is intentionally not followed here to avoid fan-out across unrelated topic subscribers.
+    // Returns the ids of the ports on the chains.
     highlightBoundaryChain(startIds, direction, colorPreset = "default") {
       if (!this.colorPresets[colorPreset]) colorPreset = "default";
       if (!Array.isArray(startIds)) startIds = [startIds];
 
       const queue = [...startIds];
       const visited = new Set();
+      const ports = [];
 
       while (queue.length > 0) {
         const currentId = queue.shift();
@@ -2824,6 +3781,7 @@
         if (!data) continue;
 
         if (this._isPort(data)) {
+          ports.push(currentId);
           this._applyPortHighlight(currentId, colorPreset, direction);
           // A topic entering a domain bridge leaves it on the paired port.
           if (data.bridge_peer && !visited.has(data.bridge_peer))
@@ -2852,6 +3810,7 @@
           }
         }
       }
+      return ports;
     }
 
     // ── Global topics ─────────────────────────────────────────────────────────────
@@ -3600,20 +4559,22 @@
       return null;
     }
 
+    // Outline of the box of a lit port, a node or an entity drawn without
+    // its inside: green for a lit input, orange for a lit output, purple for
+    // both; the selected box keeps its own colour.
     _applyNodeConnectionHighlight(portId, directionHint = null) {
       const nodeId = this.portToNode.get(String(portId));
       if (!nodeId) return;
 
-      const nodeData = this.elementData.get(nodeId);
-      if (!nodeData || nodeData.entity_type !== "node") return;
-
       const direction = directionHint || this._getPortDirection(portId);
       if (direction !== "upstream" && direction !== "downstream") return;
 
-      const nodeGroup = this.elementById(nodeId);
-      if (!nodeGroup) return;
-      const rect = nodeGroup.querySelector(".node-rect");
-      if (!rect) return;
+      const index = this.scene?.indexOf.boxes.get(nodeId);
+      if (index === undefined) return;
+      const drawn = this.scene.boxes[index];
+      const closed =
+        !drawn.holds && ["node", "module"].includes(drawn.data.entity_type);
+      if (!closed) return;
 
       const state = this.nodeConnectionDirections.get(nodeId) || {
         upstream: false,
@@ -3622,48 +4583,34 @@
       state[direction] = true;
       this.nodeConnectionDirections.set(nodeId, state);
 
-      const strokeColor =
-        state.upstream && state.downstream
-          ? this.colorPresets.purple.edge
-          : state.upstream
-            ? this.colorPresets.green.edge
-            : this.colorPresets.orange.edge;
-
-      rect.classList.add("node-connection-highlight");
-      rect.style.stroke = strokeColor;
-      const currentBorderW = parseFloat(
-        rect.getAttribute("stroke-width") || "1",
-      );
-      rect.style.strokeWidth = (currentBorderW * 2).toFixed(1) + "px";
+      const color =
+        nodeId === this.pickedBox
+          ? this.colorPresets.default.edge
+          : state.upstream && state.downstream
+            ? this.colorPresets.purple.edge
+            : state.upstream
+              ? this.colorPresets.green.edge
+              : this.colorPresets.orange.edge;
+      this._light("boxes", index, color, true);
     }
 
     _applyPortHighlight(id, colorPreset, directionHint = null) {
-      const portGroup = this.elementById(id);
-      if (!portGroup) return;
-      const rect = portGroup.querySelector(".port-rect");
-      if (!rect) return;
-      rect.classList.add("port-highlighted");
-      rect.style.fill = this.colorPresets[colorPreset].port;
-      rect.style.stroke = this.colorPresets[colorPreset].port;
+      const index = this.scene?.indexOf.ports.get(String(id));
+      if (index === undefined) return;
+      this._light("ports", index, this.colorPresets[colorPreset].port);
       this._applyNodeConnectionHighlight(id, directionHint);
     }
 
+    // A link whose width stands for its load keeps it.
     _applyEdgeHighlight(id, colorPreset) {
-      const edgePath = this.elementById(id);
-      if (!edgePath) return;
-      edgePath.classList.add("highlighted");
-      const step = stepAttr(edgePath);
-      if (!edgePath.classList.contains("service"))
-        edgePath.setAttribute(
-          "marker-end",
-          `url(#arrowhead-highlighted-${colorPreset}-step-${step})`,
-        );
-      edgePath.style.stroke = this.colorPresets[colorPreset].edge;
-      // A width that stands for the load is left to it.
-      if (!this.linkLoads)
-        edgePath.style.strokeWidth =
-          (parseFloat(this.getLayerStyle(step).edgeW) * 2).toFixed(1) + "px";
-      if (edgePath.parentNode) edgePath.parentNode.appendChild(edgePath);
+      const index = this.scene?.indexOf.links.get(String(id));
+      if (index === undefined) return;
+      this._light(
+        "links",
+        index,
+        this.colorPresets[colorPreset].edge,
+        !this.linkLoads,
+      );
     }
   }
 
