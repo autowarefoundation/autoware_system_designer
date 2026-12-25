@@ -309,6 +309,8 @@
       // lit, and the id of the selected box that holds no other.
       this.scene = null;
       this.sceneRenderer = null;
+      // Depth limit of each component of the drawing on screen, by id.
+      this.drawnLevels = new Map();
       this.sceneSurface = null;
       this.sceneSize = { width: 0, height: 0 };
       this.litMarks = [];
@@ -547,16 +549,11 @@
     // entities of `options`, in place: the selection stays, and so does the
     // spot of the screen where the component with a changed limit, or
     // without one the box in the middle of the view, is drawn. Settles once
-    // drawn, false when a later call took over.
+    // drawn, false when a later call took over or the drawing failed.
     async redraw({ componentDepth, hiddenIds }) {
       await this.ready;
       if (this.destroyed) return false;
-      const levels = new Map(
-        (this.structureRoot?.children || []).map((child) => [
-          String(child.unique_id),
-          this.componentDepth(child),
-        ]),
-      );
+      const levels = this.drawnLevels;
       if (typeof componentDepth === "function")
         this.componentDepth = (component) =>
           Math.max(1, componentDepth(component));
@@ -572,7 +569,8 @@
 
     // Loads the mode's structure and draws it fitted to the viewport. With
     // `held`, the ids of the boxes to hold the view on, the view and the
-    // selection are kept. False when a later drawing took over.
+    // selection are kept. False when a later drawing took over or this one
+    // failed, which leaves the error message and no drawing.
     async loadAndRender(held = null) {
       const count = ++this.drawCount;
       try {
@@ -598,6 +596,12 @@
         const anchor = held && this._viewAnchor(held.changed);
         const selected = held && this.selected;
         this.renderNodeDiagram(graph);
+        this.drawnLevels = new Map(
+          (data.children || []).map((child) => [
+            String(child.unique_id),
+            this.componentDepth(child),
+          ]),
+        );
         if (anchor) this._holdView(anchor);
         else this.fitToScreen();
         if (selected) this._reselect(selected);
@@ -606,9 +610,27 @@
       } catch (error) {
         if (count !== this.drawCount) return false;
         console.error("Error loading node diagram:", error);
+        this._dropDrawing();
         this.showError(`Error loading node diagram: ${error.message}`);
+        return false;
       }
-      return true;
+    }
+
+    // Releases the scene and what draws it; the diagram holds no drawing after.
+    _dropDrawing() {
+      if (this._drawRequest) cancelAnimationFrame(this._drawRequest);
+      this._drawRequest = null;
+      this._hideHoverCard();
+      this._sceneResize?.disconnect();
+      this.sceneRenderer?.destroy();
+      this.sceneRenderer = null;
+      this.minimap?.destroy();
+      this.minimap = null;
+      this.scene = null;
+      this.selected = null;
+      this.litMarks = [];
+      this.flowing = false;
+      this.drawnLevels = new Map();
     }
 
     // Box to hold the view on and its corner on the screen: the first of
@@ -2869,14 +2891,8 @@
     destroy() {
       this.destroyed = true;
       this.drawCount += 1;
-      if (this._drawRequest) cancelAnimationFrame(this._drawRequest);
-      this._hideHoverCard();
-      this._sceneResize?.disconnect();
+      this._dropDrawing();
       document.removeEventListener("keydown", this._keyHandler);
-      this.sceneRenderer?.destroy();
-      this.sceneRenderer = null;
-      this.minimap?.destroy();
-      this.minimap = null;
       super.destroy();
     }
 

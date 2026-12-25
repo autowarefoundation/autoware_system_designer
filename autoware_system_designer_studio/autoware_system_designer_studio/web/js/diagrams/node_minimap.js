@@ -65,9 +65,23 @@
     const onDrag = (event) => {
       if (pressed) move(event);
     };
+    // A press on the map released over the diagram ends in a click on the
+    // surface, which is dropped: it belongs to the map's drag.
+    let released = false;
     const onRelease = () => {
+      released = pressed;
       pressed = false;
     };
+    const onPress = () => {
+      released = false;
+    };
+    const onSurfaceClick = (event) => {
+      if (!released) return;
+      released = false;
+      event.stopImmediatePropagation();
+    };
+    window.addEventListener("mousedown", onPress, true);
+    surface.addEventListener("click", onSurfaceClick, true);
     map.addEventListener("mousedown", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -126,6 +140,8 @@
       destroy() {
         window.removeEventListener("mousemove", onDrag);
         window.removeEventListener("mouseup", onRelease);
+        window.removeEventListener("mousedown", onPress, true);
+        surface.removeEventListener("click", onSurfaceClick, true);
         renderer.destroy();
         map.remove();
       },

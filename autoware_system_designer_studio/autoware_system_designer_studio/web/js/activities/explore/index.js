@@ -436,13 +436,17 @@
         });
       }
 
-      // Draws the store's depths in place; an entity selected within the
-      // same task is focused once drawn, by the latest redraw.
+      // Draws the store's depths in place, or by a load when the host holds
+      // no module to redraw; an entity selected within the same task is
+      // focused once drawn, by the latest redraw.
       function redraw() {
         const id = selectedId;
         host
           .redraw()
-          .then((drawn) => drawn !== false && id && host.focus(id))
+          .then((drawn) => {
+            if (drawn === null) return load();
+            return drawn !== false && id && host.focus(id);
+          })
           .catch((error) => console.warn("explore:", error));
       }
 

@@ -216,11 +216,11 @@
     }
 
     // Draws the depths and the unlinked nodes of the store on the module
-    // shown, in place when it can, else by a load. False when a later
-    // redraw took over.
+    // shown, in place. False when a later redraw took over or the drawing
+    // failed, null when no module shown redraws in place: the caller loads.
     async function redraw() {
       const current = module;
-      if (typeof current?.redraw !== "function") return load();
+      if (typeof current?.redraw !== "function") return null;
       const loadId = ++loadCount;
       showLoading("Updating...");
       try {
