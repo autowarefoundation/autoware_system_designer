@@ -338,7 +338,7 @@
 
     // ── Controls ──────────────────────────────────────────────────────────────────
 
-    // Controls of the diagram: the hops of the trace and the filter.
+    // Controls of the diagram: the hops of the trace.
     _buildControls() {
       const bar = document.createElement("div");
       bar.className = "node-controls";
@@ -360,43 +360,17 @@
       traceLabel.textContent = "Trace hops";
       trace.append(traceLabel, hops);
 
-      const field = document.createElement("label");
-      field.className = "panel-field";
-      const input = document.createElement("input");
-      input.type = "search";
-      input.className = "node-filter";
-      input.placeholder = "name, topic, type, unit...";
-      input.value = this.filterText;
-      input.addEventListener("input", () => this.setFilter(input.value));
-      const count = document.createElement("span");
-      count.className = "panel-hint";
-      field.append("Dim all but", input, count);
-
-      const flow = document.createElement("label");
-      flow.className = "panel-check";
-      const flowBox = document.createElement("input");
-      flowBox.type = "checkbox";
-      flowBox.checked = this.flowOn;
-      flowBox.addEventListener("change", () => {
-        this.flowOn = flowBox.checked;
-        this._startFlow();
-      });
-      flow.append(flowBox, "Flow on the selected links");
-
-      bar.append(trace, flow, field);
-      this.controls = { hops, count };
+      bar.append(trace);
+      this.controls = { hops };
       this._markControls();
       this.mountControls(bar);
     }
 
-    _markControls(kept = null) {
+    _markControls() {
       if (!this.controls) return;
       [...this.controls.hops.children].forEach((button, index) =>
         button.classList.toggle("active", TRACE_HOPS[index] === this.traceHops),
       );
-      this.controls.count.textContent = kept
-        ? `${kept.boxes.size} boxes · ${kept.links.size} links`
-        : "";
     }
 
     // Keys of the diagram while it is shown, no popup is open, no field has
@@ -457,6 +431,12 @@
       this._requestDraw();
     }
 
+    // Whether the lit links show their flow.
+    setFlow(on) {
+      this.flowOn = !!on;
+      this._startFlow();
+    }
+
     _viewMiddle() {
       return [this.sceneSize.width / 2, this.sceneSize.height / 2];
     }
@@ -464,7 +444,7 @@
     // Lights `hops` hops up and down from a selected box.
     setTraceHops(hops) {
       this.traceHops = TRACE_HOPS.includes(hops) ? hops : 1;
-      this._markControls(this.kept);
+      this._markControls();
       if (this.selected?.kind === "box" && this.scene)
         this._reselect(this.selected);
     }
@@ -485,9 +465,34 @@
       const words = this.filterText.toLowerCase().split(/\s+/).filter(Boolean);
       this.kept = words.length ? this._keptBy(words) : null;
       this.scene.dim(this.kept);
-      this._markControls(this.kept);
       this.minimap?.paint();
       this._requestDraw();
+      this.options.onFilter?.(this.filterMatches());
+    }
+
+    // What the filter keeps: the counts of its boxes and links, and the
+    // topics, message types and compute units among them that hold one of
+    // its words, sorted; null without a filter.
+    filterMatches() {
+      if (!this.kept || !this.scene) return null;
+      const words = this.filterText.toLowerCase().split(/\s+/).filter(Boolean);
+      const named = (values) =>
+        [...new Set(values.flat().filter(Boolean).map(String))]
+          .filter((value) =>
+            words.some((word) => value.toLowerCase().includes(word)),
+          )
+          .sort();
+      const { boxes, ports } = this.scene;
+      const keptPorts = [...this.kept.ports].map((index) => ports[index].data);
+      return {
+        boxes: this.kept.boxes.size,
+        links: this.kept.links.size,
+        topics: named(keptPorts.map((data) => data?.topic)),
+        types: named(keptPorts.map((data) => data?.message_type)),
+        units: named(
+          [...this.kept.boxes].map((index) => boxes[index].data?.compute_unit),
+        ),
+      };
     }
 
     // Indices of the boxes, ports and links that stay with the filter `words`.

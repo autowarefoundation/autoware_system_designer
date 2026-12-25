@@ -90,15 +90,6 @@
   color: white;
 }
 
-.node-filter {
-  padding: 4px 6px;
-  font-size: 12px;
-  color: var(--text-primary);
-  background: var(--bg-primary);
-  border: 1px solid var(--border-color);
-  border-radius: 4px;
-}
-
 /* Card of the mark under the pointer */
 .node-hover-card {
   position: absolute;
