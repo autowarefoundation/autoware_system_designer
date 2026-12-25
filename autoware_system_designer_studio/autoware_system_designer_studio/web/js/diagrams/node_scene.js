@@ -2,23 +2,41 @@
 // ports, glyphs and texts) in one coordinate space, parents before the boxes
 // they hold. Each mark carries the least zoom it is drawn at, so a renderer draws
 // the marks `visible` gives for a view and `hit` finds the mark under a
-// point; both read the same rule. A scene holds no DOM: the `source` of
+// point; both read the same rule. Under the zoom its ports are drawn at, a
+// box shows them gathered into one bundle per side, and under the zoom its
+// title is read at, its name as a label of a fixed size on screen (`labels`). A scene holds no DOM: the `source` of
 // `build` gives the data, sizes and paint of each laid-out element.
 (function () {
   const SD = window.SD;
 
   // Least on-screen size of a mark, in pixels: the longer side of a box or a
-  // glyph, the side of a port, the font size of a text, the width of a link,
-  // the length of an arrowhead and the period of a dash pattern.
+  // glyph, the side of a port, the font size of a text, the width of a link
+  // and the longer side of its extent, the length of an arrowhead, the period
+  // of a dash pattern and the length of a port bundle.
   const MIN_PX = {
     box: 1,
     glyph: 3,
     port: 1.5,
     text: 3,
     link: 0.02,
+    span: 2,
     arrow: 2,
     dash: 3,
+    bundle: 2,
   };
+  // Size of a label on screen, in pixels: the least size the laid-out title
+  // of a box is read at, and the size its name is drawn at under it.
+  const LABEL_PX = 9;
+  // Room a label keeps to the sides of its box, in pixels, the least count of
+  // characters a cut name keeps, and the height of a box over the size of
+  // its label: a box that holds others, and one that holds none.
+  const LABEL_PAD_PX = 3;
+  const LABEL_MIN_CHARS = 3;
+  const LABEL_ROOM = { holder: 2.5, leaf: 1.3 };
+  // Height of the line of a label over its size.
+  const LABEL_LINE = 1.2;
+  // A mark comes in over this share of its least zoom.
+  const FADE_IN = 0.3;
   // Width of the line of a mark lit wide over its own.
   const LIT_WIDTH = 2;
   // Margin around an exported drawing, as a fraction of its longer side.
@@ -26,11 +44,15 @@
   // Opacity of a mark the debug level does not run.
   const FADED = 0.2;
   // Kinds of marks, in the order they are drawn.
-  const KINDS = ["boxes", "glyphs", "links", "ports", "texts"];
+  const KINDS = ["boxes", "glyphs", "bundles", "links", "ports", "texts"];
   // Reach of a click around a port or a link, in pixels.
   const HIT_REACH_PX = 3;
 
   const minScale = (kind, size) => (size > 0 ? MIN_PX[kind] / size : Infinity);
+
+  // Least zoom of a link of `width` whose extent is `across` by `down`.
+  const linkMin = (width, across, down) =>
+    Math.max(minScale("link", width), minScale("span", Math.max(across, down)));
 
   const debugOf = (data) => (data?.debug_bridged ? 2 : data?.debug ? 1 : 0);
 
@@ -51,22 +73,60 @@
   // text mark carries its `width` and `anchor` (start, middle or end). `debug`
   // of a mark is 1 for one the debug level "off" does not run, 2 for one
   // "local" does not run either, by the data of its element; what a box holds
-  // takes the mark of the box.
+  // takes the mark of the box. `labelOf(node, data, depth, style)` gives the
+  // name of a box with its laid-out size, the height `y` of its middle under
+  // the top of the box and its paint, or null; the text marks of the box with
+  // `title` set are the laid-out title the label stands in for.
   function build(graph, source) {
     const boxes = [];
     const links = [];
     const ports = [];
     const glyphs = [];
+    const bundles = [];
     const texts = [];
 
+    // A laid-out title is drawn from the zoom its name is read at.
     const addText = (mark, box, ox, oy, debug) => {
+      const label = mark.title && boxes[box].label;
       texts.push({
         ...mark,
         x: ox + mark.x,
         y: oy + mark.y,
         box,
         debug,
-        min: minScale("text", mark.size),
+        min: Math.max(
+          minScale("text", mark.size),
+          label ? LABEL_PX / label.size : 0,
+        ),
+      });
+    };
+
+    // One bundle per side of a box for the ports on it, from the first to
+    // the last, drawn under the zoom the ports are.
+    const addBundles = (index, debug) => {
+      const box = boxes[index];
+      const sides = [[], []];
+      for (let i = ports.length - 1; i >= 0 && ports[i].box === index; i -= 1) {
+        const port = ports[i];
+        sides[port.x + port.size / 2 - box.x > box.w / 2 ? 1 : 0].push(port);
+      }
+      sides.forEach((side) => {
+        if (!side.length) return;
+        const top = Math.min(...side.map((port) => port.y));
+        const bottom = Math.max(...side.map((port) => port.y + port.size));
+        const size = side[0].size;
+        bundles.push({
+          x: Math.min(...side.map((port) => port.x)),
+          y: top,
+          w: size,
+          h: bottom - top,
+          count: side.length,
+          fill: side[0].stroke,
+          box: index,
+          debug,
+          min: minScale("bundle", bottom - top),
+          max: minScale("port", size),
+        });
       });
     };
 
@@ -96,6 +156,8 @@
         ...paint,
         tone: paint.tone && { ...paint.tone, split: x + paint.tone.split },
         piers: paint.piers && paint.piers.map((pier) => x + pier),
+        label: source.labelOf(node, data, depth, style),
+        holds: !!node.children?.length,
       });
       (source.textMarks(node, data, depth, style) || []).forEach((mark) =>
         addText(mark, index, x, y, debug),
@@ -139,6 +201,8 @@
         );
       });
 
+      addBundles(index, debug);
+
       // A compute unit cluster is not a design level.
       (node.children || []).forEach((child) => {
         const cluster =
@@ -178,7 +242,7 @@
           debug: Math.max(debug, debugOf(mark.data)),
           baseWidth: mark.width,
           baseColor: mark.color,
-          min: minScale("link", mark.width),
+          min: linkMin(mark.width, right - left, bottom - top),
         });
       });
     };
@@ -190,6 +254,7 @@
       links,
       ports,
       glyphs,
+      bundles,
       texts,
       bounds: { x: root.x, y: root.y, width: root.w, height: root.h },
     });
@@ -203,12 +268,13 @@
   }
 
   function sceneOf(scene) {
-    const { boxes, links, ports, glyphs, texts } = scene;
+    const { boxes, links, ports, glyphs, bundles, texts } = scene;
     const extent = {
       boxes: extents(boxes, (b) => [b.x, b.y, b.x + b.w, b.y + b.h]),
       links: extents(links, (l) => [l.left, l.top, l.right, l.bottom]),
       ports: extents(ports, (p) => [p.x, p.y, p.x + p.size, p.y + p.size]),
       glyphs: extents(glyphs, (g) => [g.x, g.y, g.x + g.w, g.y + g.h]),
+      bundles: extents(bundles, (b) => [b.x, b.y, b.x + b.w, b.y + b.h]),
       texts: extents(texts, (t) => {
         const left =
           t.anchor === "middle"
@@ -219,7 +285,7 @@
         return [left, t.y - t.size, left + t.width, t.y + t.size];
       }),
     };
-    const lists = { boxes, links, ports, glyphs, texts };
+    const lists = { boxes, links, ports, glyphs, bundles, texts };
     // Index of each box, port and link by the id of its element.
     const byId = (marks) =>
       new Map(marks.map((mark, index) => [mark.id, index]));
@@ -233,8 +299,9 @@
     );
 
     // Indices of the marks drawn in `view` ({x, y, k} of the transform and
-    // the width and height of the viewport), per kind in scene order. The
-    // arrays are reused by the next call.
+    // the width and height of the viewport), per kind in scene order: the
+    // marks inside it from their least zoom, and under their `max` zoom for
+    // the ones that have one. The arrays are reused by the next call.
     function visible(view) {
       const k = view.k;
       const left = -view.x / k;
@@ -250,6 +317,7 @@
         for (let i = 0, o = 0; i < marks.length; i += 1, o += 4) {
           if (
             marks[i].min <= k &&
+            !(marks[i].max <= k) &&
             box[o] <= right &&
             box[o + 2] >= left &&
             box[o + 1] <= bottom &&
@@ -334,7 +402,81 @@
       const link = links[index];
       link.width = width ?? link.baseWidth;
       link.color = color ?? link.baseColor;
-      link.min = minScale("link", link.width);
+      link.min = linkMin(
+        link.width,
+        link.right - link.left,
+        link.bottom - link.top,
+      );
+    }
+
+    // Names drawn at a fixed size on screen in `view`, for the boxes among
+    // `shownBoxes` whose laid-out title is under the size it is read at: the
+    // name of a box that holds others at the top of the box, of one that
+    // holds none in its middle, across the part of the box in the view, cut
+    // to it. `widthOf(text, bold)` is the width of a text over its font
+    // size. An outer box places its label first, and a label that would
+    // cover one already placed is left out. Each label carries its place and
+    // size in the scene.
+    function labels(view, shownBoxes, widthOf) {
+      const { k } = view;
+      const order = Array.from(shownBoxes)
+        .filter((index) => {
+          const { label } = boxes[index];
+          return label && label.size * k < LABEL_PX;
+        })
+        .sort(
+          (a, b) =>
+            boxes[a].depth - boxes[b].depth ||
+            boxes[b].w * boxes[b].h - boxes[a].w * boxes[a].h,
+        );
+      const placed = [];
+      const out = [];
+      const half = (LABEL_PX * LABEL_LINE) / 2;
+      for (const index of order) {
+        const box = boxes[index];
+        const { label } = box;
+        const room = LABEL_ROOM[box.holds ? "holder" : "leaf"];
+        if (box.h * k < LABEL_PX * room) continue;
+        const left = Math.max(box.x * k + view.x, 0);
+        const right = Math.min((box.x + box.w) * k + view.x, view.width);
+        const text = cutTo(
+          label.text,
+          (right - left - LABEL_PAD_PX * 2) / LABEL_PX,
+          (piece) => widthOf(piece, label.bold),
+        );
+        if (!text) continue;
+        const width = widthOf(text, label.bold) * LABEL_PX;
+        const x = (left + right) / 2;
+        const y =
+          view.y +
+          box.y * k +
+          (box.holds ? Math.max(half + 1, label.y * k) : (box.h * k) / 2);
+        const rect = [x - width / 2, y - half, x + width / 2, y + half];
+        if (rect[3] < 0 || rect[1] > view.height) continue;
+        if (
+          placed.some(
+            (other) =>
+              rect[0] < other[2] &&
+              rect[2] > other[0] &&
+              rect[1] < other[3] &&
+              rect[3] > other[1],
+          )
+        )
+          continue;
+        placed.push(rect);
+        out.push({
+          text,
+          x: (x - view.x) / k,
+          y: (y - view.y) / k,
+          size: LABEL_PX / k,
+          fill: label.fill,
+          halo: label.halo,
+          bold: label.bold,
+          opacity: (label.opacity ?? 1) * box.alpha,
+          box: index,
+        });
+      }
+      return out;
     }
 
     // Fades the marks the debug `level` does not run.
@@ -350,8 +492,26 @@
     }
     fade(null);
 
-    return { ...scene, indexOf, visible, hit, styleLink, fade };
+    return { ...scene, indexOf, visible, labels, hit, styleLink, fade };
   }
+
+  // `text` cut to `room`, an ellipsis standing for the cut; null when fewer
+  // than the least count of its characters fit. `widthOf(piece)` measures.
+  function cutTo(text, room, widthOf) {
+    if (widthOf(text) <= room) return text;
+    let low = 0;
+    let high = text.length - 1;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (widthOf(`${text.slice(0, middle)}…`) <= room) low = middle;
+      else high = middle - 1;
+    }
+    return low >= LABEL_MIN_CHARS ? `${text.slice(0, low)}…` : null;
+  }
+
+  // Opacity a mark of least zoom `min` comes in with at zoom `k`.
+  const fadeIn = (min, k) =>
+    min > 0 ? Math.min(1, Math.max(0, (k / min - 1) / FADE_IN)) : 1;
 
   // Distance of (x, y) to the polyline `line`, a flat list of coordinates.
   function distanceToLine(line, x, y) {
@@ -694,7 +854,9 @@
 
   SD.nodeScene = {
     MIN_PX,
+    LABEL_PX,
     LIT_WIDTH,
+    fadeIn,
     build,
     arrowOf,
     arrowCorners,

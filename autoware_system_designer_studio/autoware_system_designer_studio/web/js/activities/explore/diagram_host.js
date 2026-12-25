@@ -184,6 +184,37 @@
       loadListeners.forEach((listener) => listener());
     }
 
+    // Draws the depths and the unlinked nodes of the store on the module
+    // shown, in place when it can, else by a load.
+    async function redraw() {
+      const current = module;
+      if (typeof current?.redraw !== "function") return load();
+      const loadId = ++loadCount;
+      showLoading("Updating...");
+      try {
+        await painted();
+        const structure = await SD.NamespaceTree.loadStructure(
+          config.dataBase,
+          store.get("mode"),
+        );
+        const { parseDepths, levelOf, defaultLevel, parseUnits, hiddenNodes } =
+          explore.depthSelector;
+        const depths = parseDepths(store.get("depth"));
+        await current.redraw({
+          componentDepth: (component) =>
+            levelOf(depths, component, defaultLevel(config)),
+          hiddenIds: new Set(
+            hiddenNodes(structure, parseUnits(store.get("unlinked"))).map(
+              (node) => String(node.unique_id),
+            ),
+          ),
+        });
+      } finally {
+        if (loadId === loadCount) showLoading("");
+      }
+      return undefined;
+    }
+
     function canSaveImage() {
       return typeof module?.exportImage === "function";
     }
@@ -316,6 +347,7 @@
 
     return {
       load,
+      redraw,
       focus,
       clearSelection,
       updateTheme,

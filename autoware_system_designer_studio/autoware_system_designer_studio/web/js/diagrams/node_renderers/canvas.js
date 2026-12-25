@@ -1,13 +1,24 @@
 // Node scene renderer on a 2D canvas: every frame draws the marks the scene
-// gives for the view, boxes first, then glyphs, links, ports and texts, the
-// lit links over the others. Marks of one paint share a path, and texts of
-// one font a font setting. A line under a pixel wide is drawn a pixel wide and
+// gives for the view, boxes first, then glyphs, port bundles, links, ports
+// and texts, the lit links over the others, and last the labels of the boxes
+// whose title is too small to read. Marks of one paint share a path, and
+// texts of one font a font setting. A port and a text come in over a stretch
+// of zoom above their least one. A line under a pixel wide is drawn a pixel wide and
 // as faint as its width, a dash pattern too short to see as a faint solid
 // line, and a dashed link only where the view shows it.
 (function () {
   const SD = window.SD;
   const renderers = (SD.nodeRenderers ||= {});
   const scenes = SD.nodeScene;
+
+  // Opacity of a port bundle over the ports it stands for.
+  const BUNDLE_ALPHA = 0.7;
+  // Steps of opacity a mark comes in by.
+  const FADE_STEPS = 8;
+  // Width of the halo of a label over its font size.
+  const HALO_WIDTH = 0.35;
+  // Font size texts are measured at.
+  const MEASURE_PX = 100;
 
   // Sizes `canvas` to `view` and returns its pixels per CSS pixel.
   function fit(canvas, view) {
@@ -208,19 +219,41 @@
     ctx.globalAlpha = 1;
   }
 
-  function paintPorts(ctx, scene, shown) {
+  function paintBundles(ctx, scene, shown, scale) {
+    for (let n = 0; n < shown.length; n += 1) {
+      const bundle = scene.bundles[shown[n]];
+      const [width, faint] = stroked(bundle.w, scale);
+      ctx.globalAlpha = bundle.alpha * faint * BUNDLE_ALPHA;
+      ctx.fillStyle = bundle.fill;
+      ctx.fillRect(
+        bundle.x + (bundle.w - width) / 2,
+        bundle.y,
+        width,
+        bundle.h,
+      );
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Opacity of a mark coming in at zoom `k`, in steps coarse enough for the
+  // marks of one size to share a path.
+  const comeIn = (mark, k) =>
+    Math.round(scenes.fadeIn(mark.min, k) * FADE_STEPS) / FADE_STEPS;
+
+  function paintPorts(ctx, scene, shown, k) {
     const { ports } = scene;
     ctx.lineWidth = 1;
+    const alphaOf = (port) => port.alpha * (port.lit ? 1 : comeIn(port, k));
     grouped(
       ports,
       shown,
       (port) =>
-        `${port.lit || port.fill}|${port.lit || port.stroke}|${port.alpha}`,
+        `${port.lit || port.fill}|${port.lit || port.stroke}|${alphaOf(port)}`,
     ).forEach((indices) => {
       const first = ports[indices[0]];
       ctx.fillStyle = first.lit || first.fill;
       ctx.strokeStyle = first.lit || first.stroke;
-      ctx.globalAlpha = first.alpha;
+      ctx.globalAlpha = alphaOf(first);
       ctx.beginPath();
       indices.forEach((index) => {
         const port = ports[index];
@@ -240,7 +273,8 @@
     ctx.globalAlpha = 1;
   }
 
-  function paintTexts(ctx, scene, shown, fontFamily) {
+  // A laid-out title comes in whole where the label of its box goes out.
+  function paintTexts(ctx, scene, shown, k, fontFamily) {
     ctx.textBaseline = "middle";
     grouped(
       scene.texts,
@@ -252,10 +286,30 @@
         const text = scene.texts[index];
         ctx.textAlign =
           text.anchor === "middle" ? "center" : text.anchor || "start";
-        ctx.globalAlpha = (text.opacity ?? 1) * text.alpha;
+        ctx.globalAlpha =
+          (text.opacity ?? 1) * text.alpha * (text.title ? 1 : comeIn(text, k));
         ctx.fillStyle = text.fill;
         ctx.fillText(text.text, text.x, text.y);
       });
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  // Labels over the drawing, each on a halo of the fill under it.
+  function paintLabels(ctx, labels, fontFamily) {
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
+    ctx.lineJoin = "round";
+    labels.forEach((label) => {
+      ctx.font = `${label.bold ? "bold " : ""}${label.size}px ${fontFamily}`;
+      ctx.globalAlpha = label.opacity;
+      if (label.halo) {
+        ctx.lineWidth = label.size * HALO_WIDTH;
+        ctx.strokeStyle = label.halo;
+        ctx.strokeText(label.text, label.x, label.y);
+      }
+      ctx.fillStyle = label.fill;
+      ctx.fillText(label.text, label.x, label.y);
     });
     ctx.globalAlpha = 1;
   }
@@ -264,6 +318,17 @@
     const canvas = document.createElement("canvas");
     surface.appendChild(canvas);
     const ctx = canvas.getContext("2d");
+
+    // Width of a text over its font size.
+    const widths = new Map();
+    const widthOf = (text, bold) => {
+      const key = `${bold ? "b" : "r"}${text}`;
+      if (!widths.has(key)) {
+        ctx.font = `${bold ? "bold " : ""}${MEASURE_PX}px ${fontFamily}`;
+        widths.set(key, ctx.measureText(text).width / MEASURE_PX);
+      }
+      return widths.get(key);
+    };
 
     return {
       // Draws the frame of `view` ({x, y, k} of the transform and the width
@@ -275,18 +340,23 @@
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.setTransform(scale, 0, 0, scale, ratio * view.x, ratio * view.y);
         const shown = scene.visible(view);
+        const labels = scene.labels(view, shown.boxes, widthOf);
         paintBoxes(ctx, scene, shown.boxes, view.k, scale);
         paintGlyphs(ctx, scene, shown.glyphs, scale);
+        paintBundles(ctx, scene, shown.bundles, scale);
         paintLinks(ctx, scene, shown.links, view, scale, false);
-        paintPorts(ctx, scene, shown.ports);
-        paintTexts(ctx, scene, shown.texts, fontFamily);
+        paintPorts(ctx, scene, shown.ports, view.k);
+        paintTexts(ctx, scene, shown.texts, view.k, fontFamily);
         paintLinks(ctx, scene, shown.links, view, scale, true);
+        paintLabels(ctx, labels, fontFamily);
         return (
           shown.boxes.length +
           shown.glyphs.length +
+          shown.bundles.length +
           shown.links.length +
           shown.ports.length +
-          shown.texts.length
+          shown.texts.length +
+          labels.length
         );
       },
       // Returns once the frame drawn last is rasterized.

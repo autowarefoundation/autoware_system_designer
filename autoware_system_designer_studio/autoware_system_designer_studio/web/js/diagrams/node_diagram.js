@@ -103,6 +103,20 @@
 
   // Layout graph around a root that carries boundary ports; it is not drawn.
   const CANVAS_ID = "__canvas__";
+  // Layout graph around a component laid out alone.
+  const COMPONENT_GRAPH_ID = "__component__";
+  // Links one level of a graph may hold for NETWORK_SIMPLEX node placement,
+  // whose run time climbs steeply with them.
+  const PLACEMENT_LINK_LIMIT = 120;
+  // Links of the busiest level of a graph, and of all its levels.
+  const busiestLinks = (node) =>
+    Math.max(
+      node.edges?.length || 0,
+      ...(node.children || []).map(busiestLinks),
+    );
+  const allLinks = (node) =>
+    (node.edges?.length || 0) +
+    (node.children || []).reduce((sum, child) => sum + allLinks(child), 0);
   // Growth of a link's width per decade of its bit rate, in its plain width.
   const LOAD_STEP = 0.8;
   // Width of the dot of a link on agnocast, in heights of its arrowhead.
@@ -209,6 +223,9 @@
           : () => Infinity;
       // Top-level entities left out of the drawing.
       this.hiddenIds = options.hiddenIds || new Set();
+      // Kind and id of the mark selected, and the latest drawing started.
+      this.selected = null;
+      this.drawCount = 0;
       // Entities whose inside the limit leaves out, and parent id of every
       // entity in the structure, drawn or not.
       this.collapsedIds = new Set();
@@ -260,7 +277,37 @@
       await this.loadAndRender();
     }
 
-    async loadAndRender() {
+    // Draws the structure again with the depth limits and the hidden
+    // entities of `options`, in place: the selection stays, and so does the
+    // spot of the screen where the component with a changed limit, or
+    // without one the box in the middle of the view, is drawn. Settles once
+    // drawn, false when a later call took over.
+    async redraw({ componentDepth, hiddenIds }) {
+      await this.ready;
+      const levels = new Map(
+        (this.structureRoot?.children || []).map((child) => [
+          String(child.unique_id),
+          this.componentDepth(child),
+        ]),
+      );
+      if (typeof componentDepth === "function")
+        this.componentDepth = (component) =>
+          Math.max(1, componentDepth(component));
+      this.hiddenIds = hiddenIds || new Set();
+      const changed = (this.structureRoot?.children || [])
+        .filter(
+          (child) =>
+            levels.get(String(child.unique_id)) !== this.componentDepth(child),
+        )
+        .map((child) => String(child.unique_id));
+      return this.loadAndRender({ changed });
+    }
+
+    // Loads the mode's structure and draws it fitted to the viewport. With
+    // `held`, the ids of the boxes to hold the view on, the view and the
+    // selection are kept. False when a later drawing took over.
+    async loadAndRender(held = null) {
+      const count = ++this.drawCount;
       try {
         const loaded = await this.loadModeData(this.options.mode);
         const data = this.hiddenIds.size
@@ -275,11 +322,89 @@
         const started = performance.now();
         const elkGraph = this.transformDataToElk(data);
         this.timings.transform = performance.now() - started;
-        await this.layoutAndRenderNodeDiagram(elkGraph);
+        const graph = await this.layoutNodeDiagram(elkGraph);
+        if (count !== this.drawCount) return false;
+        const laidOut = performance.now();
+        const anchor = held && this._viewAnchor(held.changed);
+        const selected = held && this.selected;
+        this.renderNodeDiagram(graph);
+        if (anchor) this._holdView(anchor);
+        else this.fitToScreen();
+        if (selected) this._reselect(selected);
+        this.timings.render = performance.now() - laidOut;
+        return true;
       } catch (error) {
         console.error("Error loading node diagram:", error);
         this.showError(`Error loading node diagram: ${error.message}`);
       }
+      return true;
+    }
+
+    // Box to hold the view on and its corner on the screen: the first of
+    // `ids` drawn in the view, else the innermost box over the middle of the
+    // view; null without a drawing or a box there.
+    _viewAnchor(ids) {
+      if (!this.scene) return null;
+      const { x, y, k } = this.transform;
+      const { width, height } = this.sceneSize;
+      const { boxes } = this.scene;
+      const inView = (box) =>
+        box.x * k + x < width &&
+        (box.x + box.w) * k + x > 0 &&
+        box.y * k + y < height &&
+        (box.y + box.h) * k + y > 0;
+      const middle = { x: (width / 2 - x) / k, y: (height / 2 - y) / k };
+      const over = (box) =>
+        box.depth > 0 &&
+        box.x <= middle.x &&
+        middle.x <= box.x + box.w &&
+        box.y <= middle.y &&
+        middle.y <= box.y + box.h;
+      const box =
+        ids
+          .map((id) => boxes[this.scene.indexOf.boxes.get(id)])
+          .find((found) => found && inView(found)) ||
+        boxes.filter(over).sort((a, b) => b.depth - a.depth)[0];
+      return box && { id: box.id, x: box.x * k + x, y: box.y * k + y };
+    }
+
+    // Moves the view so the box of `anchor`, or the nearest box around it
+    // that is drawn, has its corner where the anchor had it; fits the
+    // drawing when none is drawn.
+    _holdView(anchor) {
+      const index = this._drawnBox(anchor.id);
+      if (index === undefined) {
+        this.fitToScreen();
+        return;
+      }
+      const box = this.scene.boxes[index];
+      const { k } = this.transform;
+      this.transform = {
+        k,
+        x: anchor.x - box.x * k,
+        y: anchor.y - box.y * k,
+      };
+      this.updateTransform();
+    }
+
+    // Index of the box drawn for the entity `id`, or for the nearest entity
+    // around it that is drawn; undefined when none is.
+    _drawnBox(id) {
+      const { boxes } = this.scene.indexOf;
+      let drawnId = String(id);
+      while (drawnId && !boxes.has(drawnId))
+        drawnId = this.parentOf.get(drawnId);
+      return drawnId ? boxes.get(drawnId) : undefined;
+    }
+
+    // Selects the mark of `selected` as a click would, a box closed since by
+    // the box that stands in for it.
+    _reselect({ kind, id }) {
+      const list = { box: "boxes", port: "ports", link: "links" }[kind];
+      const index =
+        kind === "box" ? this._drawnBox(id) : this.scene.indexOf[list].get(id);
+      if (index === undefined) return;
+      this._selectMark({ kind, index, mark: this.scene[list][index] });
     }
 
     // ── Data transformation ─────────────────────────────────────────────────────
@@ -1793,10 +1918,11 @@
 
     // ── Layout + render ──────────────────────────────────────────────────────────
 
-    async layoutAndRenderNodeDiagram(graphData) {
+    // `graphData` laid out.
+    async layoutNodeDiagram(graphData) {
       if (!this.elk) throw new Error("ELK instance not initialized");
 
-      const placedBy = (strategy) => ({
+      const placedBy = (strategy, constraints = "QUADRATIC") => ({
         layoutOptions: {
           algorithm: "layered",
           "org.eclipse.elk.direction": "RIGHT",
@@ -1806,47 +1932,162 @@
           "org.eclipse.elk.layered.layering.strategy": "NETWORK_SIMPLEX",
           "org.eclipse.elk.layered.nodePlacement.strategy": strategy,
           // Horizontal compaction pass over the placed graph. SCANLINE
-          // constraints reject this graph's hitboxes.
+          // constraints are the fast ones, and reject the hitboxes of a
+          // graph with nested levels.
           "org.eclipse.elk.layered.compaction.postCompaction.strategy": "LEFT",
           "org.eclipse.elk.layered.compaction.postCompaction.constraints":
-            "QUADRATIC",
+            constraints,
           "org.eclipse.elk.padding": "[top=50,left=50,bottom=50,right=50]",
         },
       });
-      // A box's width is known once laid out, and its title is sized from the
-      // widths; the second layout makes room for the titles. The sizing layout
-      // takes the fastest node placement: the widths it gives are close to the
-      // placed ones, and a title is held by the minimum width set from it.
       const started = performance.now();
-      const sized = await this.elk.layout(
-        structuredClone(graphData),
-        placedBy("SIMPLE"),
-      );
-      this._sizeContainerTitles(sized, graphData);
-      const graph = await this._layoutPlaced(graphData, placedBy);
+      const graph = await this._layoutStaged(graphData, placedBy);
       this.timings.layout = performance.now() - started;
-
-      const laidOut = performance.now();
-      this.renderNodeDiagram(graph);
-      this.fitToScreen();
-      this.timings.render = performance.now() - laidOut;
+      return graph;
     }
 
-    // NETWORK_SIMPLEX placement minimizes the vertical run of the links between
-    // ports, which keeps a chain of boxes level. A graph with a level too large
-    // for it, or one it fails on, is placed by LINEAR_SEGMENTS.
-    async _layoutPlaced(graphData, placedBy) {
-      if (ElkCanvas.fitsCompactPlacement(graphData)) {
+    // Lays the graph out in stages. Each component, an entity directly in the
+    // root or in a compute unit that holds others, is laid out alone, side
+    // by side with the others; the root then places the components as boxes
+    // of that size, their ports where the inner layout put them. A component
+    // is laid out twice: its widths are known once laid out and its titles
+    // are sized from them, so the second layout makes room for the titles.
+    // The sizing layout takes the fastest node placement: the widths it
+    // gives are close to the placed ones, and a title is held by the minimum
+    // width set from it. A compute unit and the root take the width of their
+    // widest member for the sizing of theirs.
+    async _layoutStaged(graphData, placedBy) {
+      const root =
+        graphData.id === CANVAS_ID ? graphData.children[0] : graphData;
+      const isUnit = (node) =>
+        this.elementData.get(node.id)?.entity_type === "compute_unit";
+      const holders = [root, ...(root.children || []).filter(isUnit)];
+      // Each component with the box holding it and its place in that box,
+      // the largest first.
+      const components = holders
+        .flatMap((holder) =>
+          (holder.children || []).map((child, index) => ({
+            holder,
+            index,
+            node: child,
+          })),
+        )
+        .filter(({ node }) => !isUnit(node) && node.children?.length)
+        .sort(
+          (a, b) =>
+            ElkCanvas.graphElements(b.node) - ElkCanvas.graphElements(a.node),
+        );
+      // Each component laid out alone, placed by `pick` of it and compacted
+      // with SCANLINE constraints; one that fails so is placed by SIMPLE.
+      const alone = async (pick) =>
+        (
+          await this.elk.layoutEach(
+            components.map(({ node }) => [
+              { id: COMPONENT_GRAPH_ID, children: [node] },
+              placedBy(pick(node), "SCANLINE"),
+              placedBy("SIMPLE"),
+            ]),
+          )
+        ).map((graph) => graph.children[0]);
+
+      const marks = [performance.now()];
+      const sized = new Map(
+        (await alone(() => "SIMPLE")).map((node) => [node.id, node]),
+      );
+      const widthOf = (node) => sized.get(node.id)?.width ?? node.width ?? 0;
+      const widest = (nodes) => Math.max(0, ...nodes.map(widthOf));
+      const sizedRoot = {
+        ...root,
+        children: (root.children || []).map((child) =>
+          isUnit(child)
+            ? {
+                ...child,
+                width: widest(child.children || []),
+                children: (child.children || []).map(
+                  (member) => sized.get(member.id) || member,
+                ),
+              }
+            : sized.get(child.id) || child,
+        ),
+      };
+      sizedRoot.width = widest(sizedRoot.children);
+      this._sizeContainerTitles(
+        root === graphData
+          ? sizedRoot
+          : { ...graphData, children: [sizedRoot] },
+        graphData,
+      );
+
+      marks.push(performance.now());
+      // NETWORK_SIMPLEX placement minimizes the vertical run of the links
+      // between ports, which keeps a chain of boxes level. A component with
+      // a level too large for it is placed by SIMPLE, which packs the boxes
+      // closest.
+      const laid = await alone((node) =>
+        ElkCanvas.fitsCompactPlacement(node) &&
+        busiestLinks(node) <= PLACEMENT_LINK_LIMIT
+          ? "NETWORK_SIMPLEX"
+          : "SIMPLE",
+      );
+      const inside = new Map();
+      components.forEach(({ holder, index, node }, at) => {
+        const placed = laid[at];
+        inside.set(node.id, placed);
+        holder.children[index] = {
+          ...node,
+          children: undefined,
+          edges: undefined,
+          width: placed.width,
+          height: placed.height,
+          ports: placed.ports,
+          properties: {
+            ...node.properties,
+            "org.eclipse.elk.nodeSize.constraints": "",
+            "org.eclipse.elk.portConstraints": "FIXED_POS",
+          },
+        };
+      });
+
+      marks.push(performance.now());
+      const graph = await this._layoutRoot(graphData, placedBy);
+      marks.push(performance.now());
+      const fill = (node) =>
+        (node.children || []).forEach((child, index) => {
+          const placed = inside.get(child.id);
+          if (placed)
+            node.children[index] = { ...placed, x: child.x, y: child.y };
+          else fill(child);
+        });
+      fill(graph);
+      // Milliseconds of the sizing and the placing of the components, and
+      // of the root.
+      this.timings.stages = {
+        sizing: marks[1] - marks[0],
+        components: marks[2] - marks[1],
+        root: marks[3] - marks[2],
+      };
+      return graph;
+    }
+
+    // Layout of the root with its components as boxes, which the root and
+    // its compute units place as one level: by NETWORK_SIMPLEX within the
+    // links it takes, else by SIMPLE, compacted with SCANLINE constraints. A
+    // root one of them fails on takes the next, QUADRATIC constraints last.
+    async _layoutRoot(graphData, placedBy) {
+      const attempts = [
+        ...(allLinks(graphData) <= PLACEMENT_LINK_LIMIT
+          ? [placedBy("NETWORK_SIMPLEX", "SCANLINE")]
+          : []),
+        placedBy("SIMPLE", "SCANLINE"),
+      ];
+      for (const options of attempts) {
         try {
-          return await this.elk.layout(
-            structuredClone(graphData),
-            placedBy("NETWORK_SIMPLEX"),
-          );
-        } catch (error) {
-          console.warn("Node placement failed, placing by segments:", error);
+          return await this.elk.layout(structuredClone(graphData), options);
+        } catch {
+          // The next attempt lays it out.
         }
       }
-      return this.elk.layout(graphData, placedBy("LINEAR_SEGMENTS"));
+      return this.elk.layout(graphData, placedBy("SIMPLE"));
     }
 
     // Draws `graph` as a scene on the canvas renderer, with the topic stars
@@ -1875,6 +2116,7 @@
           stepOf: (id) => this._stepOf(id),
           styleOf: (step) => this.getLayerStyle(step),
           boxPaint: (...args) => this._boxPaint(...args),
+          labelOf: (...args) => this._labelOf(...args),
           textMarks: (...args) => this._textMarks(...args),
           glyphMarks: (...args) => this._glyphMarks(...args),
           portMark: (...args) => this._portMark(...args),
@@ -1963,6 +2205,47 @@
             }
           : null,
         piers: bridge ? [pier, node.width - pier] : null,
+      };
+    }
+
+    // Name of a box as its title lays it out: its size, the height of its
+    // middle under the top of the box and its paint, with the fill around it
+    // for the halo; null for a box without a title.
+    _labelOf(node, data, depth, style) {
+      const title = this.titles.get(node.id);
+      if (!title || !node.labels?.length) return null;
+      const bold = isBoldTitle(depth, data.entity_type);
+      const layout =
+        this.titleLayouts.get(node.id) ||
+        this._layoutTitle(title, style.fontSize, node.width, bold);
+      const visGuide = data.vis_guide || {};
+      const dark = this.isDarkMode();
+      const last = layout.lines[layout.lines.length - 1];
+      const captionHeight = title.caption
+        ? layout.captionSize * TITLE_LINE_HEIGHT
+        : 0;
+      const { fillColor } = this._boxColors(data, depth);
+      return {
+        text: title.tokens[title.tokens.length - 1],
+        size: layout.fontSize,
+        y:
+          layout.fontSize * 0.5 +
+          captionHeight +
+          (last ? last.top + (last.size * TITLE_LINE_HEIGHT) / 2 : 0),
+        fill: this._cssColor(
+          dark
+            ? visGuide.dark_text_color || "#e9ecef"
+            : visGuide.text_color || "#333",
+        ),
+        halo: this._cssColor(
+          data.domain_bridge
+            ? BRIDGE_TONES[dark ? "dark" : "light"][0]
+            : fillColor !== "none"
+              ? fillColor
+              : this.styleDefaults[dark ? "dark" : "light"].rootBg,
+        ),
+        bold,
+        opacity: data.entity_type === "system" ? SYSTEM_TITLE_OPACITY : 1,
       };
     }
 
@@ -2092,6 +2375,7 @@
           bold: false,
           anchor: "middle",
           width: this.measureTextWidth(title.caption, captionSize),
+          title: true,
         });
         y += captionSize * TITLE_LINE_HEIGHT;
       }
@@ -2118,6 +2402,7 @@
             bold: token.own && bold,
             anchor: "start",
             width: widths[index],
+            title: true,
           });
           x += widths[index];
         });
@@ -2362,9 +2647,14 @@
     _selectMark(hit) {
       this.clearHighlights();
       if (!hit) return;
+      const index = hit.kind === "glyph" ? hit.mark.box : hit.index;
       if (hit.kind === "port") this._selectPort(hit.mark);
       else if (hit.kind === "link") this._selectLink(hit.mark);
-      else this._selectBox(hit.kind === "glyph" ? hit.mark.box : hit.index);
+      else this._selectBox(index);
+      this.selected =
+        hit.kind === "port" || hit.kind === "link"
+          ? { kind: hit.kind, id: hit.mark.id }
+          : { kind: "box", id: this.scene.boxes[index].id };
     }
 
     // A box is lit with the chains into its inputs in green and out of its
@@ -2801,12 +3091,8 @@
     // stood in for by that box; false when this diagram draws neither.
     focusEntity(id) {
       if (!this.scene) return false;
-      const { boxes } = this.scene.indexOf;
-      let drawnId = String(id);
-      while (drawnId && !boxes.has(drawnId))
-        drawnId = this.parentOf.get(drawnId);
-      if (!drawnId) return false;
-      const index = boxes.get(drawnId);
+      const index = this._drawnBox(id);
+      if (index === undefined) return false;
       const box = this.scene.boxes[index];
       this._selectMark({ kind: "box", index, mark: box });
       const view = this.sceneSize;
@@ -2848,6 +3134,7 @@
       this.activeGlobalTopics = [];
       this.activeObservations = [];
       this.pickedBox = null;
+      this.selected = null;
       this._closeObservationPopup();
       this.globalOverlay?.replaceChildren();
       this.litMarks.forEach((mark) => {

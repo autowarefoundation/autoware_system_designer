@@ -1,7 +1,8 @@
 // Unit tests for the node scene: the marks of a laid-out graph in one
 // coordinate space, the marks a view shows by position and least zoom, the
-// mark under a point, the restyling of a link, the fading by debug level and
-// the SVG document of a scene, on a stub window.
+// mark under a point, the port bundles and labels of the far zooms, the
+// restyling of a link, the fading by debug level and the SVG document of a
+// scene, on a stub window.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -30,10 +31,13 @@ const {
   clipSegment,
   distanceToLine,
   toSvg,
+  fadeIn,
   MIN_PX,
+  LABEL_PX,
 } = global.window.SD.nodeScene;
 
-// A system holding a compute unit with one module of two linked nodes.
+// A system holding a compute unit with one module of two linked nodes, the
+// second with two inputs.
 function graph() {
   const port = (id, x, y) => ({
     id,
@@ -78,7 +82,7 @@ function graph() {
                 y: 140,
                 width: 100,
                 height: 50,
-                ports: [port("b.in", -2, 20)],
+                ports: [port("b.in", -2, 20), port("b.in2", -2, 40)],
               },
             ],
             edges: [
@@ -128,6 +132,14 @@ function source(data = {}) {
       tone: node.id === "b" ? { split: 40, fill: "#999" } : null,
       piers: node.id === "b" ? [10, 90] : null,
     }),
+    labelOf: (node) => ({
+      text: node.id,
+      size: 8,
+      y: 10,
+      fill: "#000",
+      halo: "#fff",
+      bold: false,
+    }),
     glyphMarks: (node) =>
       node.id === "a"
         ? [
@@ -161,6 +173,7 @@ function source(data = {}) {
         fill: "#000",
         anchor: "middle",
         width: 30,
+        title: true,
       },
     ],
     portMark: (port) => ({
@@ -280,18 +293,27 @@ test("a view shows the marks inside it that are large enough on screen", () => {
     "a",
     "b",
   ]);
-  // Ports of 4 need 1.5 px, texts of 8 need 3 px, a link of 0.5 needs 0.02 px.
+  // Ports of 4 need 1.5 px, their labels of 5 need 3 px, a link of 0.5 needs
+  // 0.02 px, and a title of 8 is drawn from the size a label stands in to.
   assert.equal(far.ports.length, 0);
   assert.equal(far.texts.length, 0);
   assert.equal(far.links.length, 0);
 
-  const titles = scene.visible(viewOf(MIN_PX.text / 8));
+  const ports = scene.visible(viewOf(MIN_PX.port / 4));
+  assert.equal(ports.ports.length, 3);
+  assert.equal(ports.texts.length, 0);
+  assert.equal(ports.links.length, 1);
+
+  const labels = scene.visible(viewOf(MIN_PX.text / 5));
+  assert.deepEqual(
+    Array.from(labels.texts, (index) => scene.texts[index].text),
+    ["a.out", "b.in", "b.in2"],
+  );
+  const titles = scene.visible(viewOf(LABEL_PX / 8));
   assert.deepEqual(
     Array.from(titles.texts, (index) => scene.texts[index].text),
-    ["system", "unit", "module", "a", "b"],
+    ["system", "unit", "module", "a", "a.out", "b", "b.in", "b.in2"],
   );
-  assert.equal(titles.ports.length, 2);
-  assert.equal(titles.links.length, 1);
 
   // A view of the scene around node a at zoom 4.
   const near = scene.visible({
@@ -309,6 +331,86 @@ test("a view shows the marks inside it that are large enough on screen", () => {
   ]);
   assert.deepEqual(ids(scene, "ports", near), ["a.out"]);
   assert.deepEqual(ids(scene, "links", near), ["a>b"]);
+});
+
+test("a link whose extent is a dot on screen is left out", () => {
+  const scene = build(graph(), source());
+  scene.styleLink(0, 200, null);
+  // The extent of 176 needs 2 px.
+  assert.equal(scene.visible(viewOf(0.011)).links.length, 0);
+  assert.equal(scene.visible(viewOf(0.012)).links.length, 1);
+});
+
+test("the ports of a side are one bundle under the zoom they are drawn at", () => {
+  const scene = build(graph(), source());
+  assert.deepEqual(
+    scene.bundles.map((b) => [scene.boxes[b.box].id, b.x, b.y, b.h, b.count]),
+    [
+      ["a", 268, 160, 4, 1],
+      ["b", 448, 260, 24, 2],
+    ],
+  );
+  // The bundle of 24 needs 2 px; the ports of 4 are drawn from 1.5 px.
+  const shownAt = (k) =>
+    Array.from(
+      scene.visible(viewOf(k)).bundles,
+      (index) => scene.boxes[scene.bundles[index].box].id,
+    );
+  assert.deepEqual(shownAt(0.05), []);
+  assert.deepEqual(shownAt(0.2), ["b"]);
+  assert.deepEqual(shownAt(MIN_PX.port / 4), []);
+});
+
+test("a box whose title is too small shows its name at a fixed size", () => {
+  const scene = build(graph(), source());
+  const widthOf = (text) => text.length * 0.5;
+  const labelsAt = (view) =>
+    scene.labels(view, scene.visible(view).boxes, widthOf);
+  const half = (LABEL_PX * 1.2) / 2;
+
+  const view = viewOf(0.5);
+  const labels = labelsAt(view);
+  assert.deepEqual(
+    labels.map((label) => [label.text, label.x * 0.5, label.y * 0.5]),
+    [
+      ["system", 250, half + 1],
+      ["unit", 225, 25 + half + 1],
+      ["module", 200, 50 + half + 1],
+      ["a", 110, 82.5],
+      ["b", 250, 132.5],
+    ],
+  );
+  assert.equal(labels[0].size, LABEL_PX / 0.5);
+
+  // A title read at its laid-out size needs no label.
+  assert.deepEqual(labelsAt(viewOf(LABEL_PX / 8)), []);
+  // A box too low for a label has none.
+  assert.deepEqual(
+    labelsAt(viewOf(0.05)).map((label) => label.text),
+    ["system"],
+  );
+  // A name is cut to the part of its box in the view.
+  const narrow = { ...view, width: 26 };
+  assert.deepEqual(
+    labelsAt(narrow).map((label) => [label.text, label.x * 0.5]),
+    [["sys…", 13]],
+  );
+  // A label that would cover the label of an outer box is left out.
+  scene.boxes[1].x = 150;
+  scene.boxes[1].y = 2;
+  assert.deepEqual(
+    labelsAt(view)
+      .slice(0, 2)
+      .map((label) => label.text),
+    ["system", "module"],
+  );
+});
+
+test("a mark comes in over a stretch above its least zoom", () => {
+  assert.equal(fadeIn(2, 2), 0);
+  assert.ok(Math.abs(fadeIn(2, 2.3) - 0.5) < 1e-9);
+  assert.equal(fadeIn(2, 4), 1);
+  assert.equal(fadeIn(0, 1), 1);
 });
 
 test("the mark under a point is a port, else a link, else the innermost box", () => {
@@ -337,9 +439,9 @@ test("a restyled link takes the least zoom of its width and is restored", () => 
   const scene = build(graph(), source());
   const [link] = scene.links;
   const least = link.min;
-  scene.styleLink(0, 5, "#f00");
-  assert.deepEqual([link.width, link.color], [5, "#f00"]);
-  assert.equal(link.min, least / 10);
+  scene.styleLink(0, 1, "#f00");
+  assert.deepEqual([link.width, link.color], [1, "#f00"]);
+  assert.equal(link.min, least / 2);
   scene.styleLink(0, null, null);
   assert.deepEqual([link.width, link.color, link.min], [0.5, "#555", least]);
 });
@@ -424,8 +526,8 @@ test("the SVG document of a scene holds every mark, with a margin", () => {
   assert.match(text, /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
   assert.match(text, /viewBox="-10 -10 1020 620"/);
   const count = (pattern) => (text.match(pattern) || []).length;
-  // The background, five boxes with the tone of one, two glyphs, two ports.
-  assert.equal(count(/<rect /g), 1 + 5 * 2 + 1 + 2 + 2);
+  // The background, five boxes with the tone of one, two glyphs, three ports.
+  assert.equal(count(/<rect /g), 1 + 5 * 2 + 1 + 2 + 3);
   assert.equal(count(/<text /g), scene.texts.length);
   assert.match(text, /d="M272 162L350 162L350 262L448 262"[^>]*stroke="#00f"/);
   assert.match(text, /<g id="over"\/><\/svg>$/);

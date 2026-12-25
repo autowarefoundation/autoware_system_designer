@@ -148,11 +148,17 @@ reading of the rates in its tooltip.
 
 The node diagram is drawn on a canvas from a scene (`SD.nodeScene`): the boxes, ports, links and
 texts of the laid-out graph as flat marks in one coordinate space, each with the least zoom it
-is drawn from. A frame draws the marks in the viewport that are large enough to read, and a dash
-pattern under that size is a faint line. The topic stars and observation lines of a selection
-are an SVG layer over the canvas. A click selects a box, a port or a link and lights what it
-connects to, and a pointer resting on a mark shows its card: name, topic, message type and what
-is measured on it.
+is drawn from. A frame draws the marks in the viewport that are large enough to read; under that
+size the ports of a box side are one bar, a name is a label of fixed size on screen, and a dash
+pattern is a faint line. The topic stars and observation lines of a selection are an SVG layer
+over the canvas. A click selects a box, a port or a link and lights what it connects to, and a
+pointer resting on a mark shows its card: name, topic, message type and what is measured on it.
+
+The layout of the node diagram runs in stages: each component, an entity directly in the system
+or in a compute unit, is laid out alone, several side by side on workers, and the system then
+places the components as boxes of that size. The layouts are cached per component, so a change of
+depth lays out the changed component and the system only, and the drawing is redrawn in place:
+the selection stays, and the changed component stays where it was on the screen.
 
 The node diagram draws the same loads on request (`?loads=1`, "Loads of the system measurement" in
 the Explore side panel, offered while the mode's measurement holds message sizes): each link takes

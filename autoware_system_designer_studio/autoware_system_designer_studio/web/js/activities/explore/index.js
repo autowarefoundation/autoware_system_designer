@@ -358,6 +358,16 @@
         });
       }
 
+      // Draws the store's depths in place; an entity selected within the
+      // same task is focused once drawn.
+      function redraw() {
+        const id = selectedId;
+        host
+          .redraw()
+          .then(() => id && host.focus(id))
+          .catch((error) => console.warn("explore:", error));
+      }
+
       // The canvas lays out only while visible; a change made while hidden reloads on the next show.
       let stale = false;
       const reload = () => {
@@ -374,7 +384,9 @@
       });
       ["depth", "unlinked"].forEach((key) =>
         store.onChange(key, () => {
-          if (layered()) reload();
+          if (!layered()) return;
+          if (main.hidden) stale = true;
+          else redraw();
         }),
       );
       store.onChange("entity", (key) => {

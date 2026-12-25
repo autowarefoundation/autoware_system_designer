@@ -56,8 +56,10 @@
   // is kept. Without a digest or a store the layout runs every time.
   const LAYOUT_CACHE_DB = "asd-layout-cache";
   const LAYOUT_CACHE_STORE = "layouts";
-  const LAYOUT_CACHE_SIZE = 40;
-  const LAYOUT_CACHE_MIN_ELEMENTS = 200;
+  const LAYOUT_CACHE_SIZE = 120;
+  const LAYOUT_CACHE_MIN_ELEMENTS = 50;
+  // Engines that lay out side by side at most, one processor left to the page.
+  const LAYOUT_POOL_SIZE = 4;
   const pageLayouts = new Map();
   let layoutStore = null;
 
@@ -150,8 +152,9 @@
     );
 
   // Layout engine answering a repeated input from the cache, with a copy the
-  // caller owns. `spare` is the engine long layouts run on, or null.
-  function cachedEngine(engine, build, spare) {
+  // caller owns. `spare` is the engine long layouts run on, or null, and
+  // `pool` lays several graphs out side by side.
+  function cachedEngine(engine, build, spare, pool) {
     const keyOf = (graph, options) =>
       graphElements(graph) < LAYOUT_CACHE_MIN_ELEMENTS
         ? null
@@ -180,6 +183,33 @@
 
     return {
       layout,
+
+      // Lays out each [graph, options, fallback] of `jobs` as `layout` does,
+      // the ones not held side by side. A graph the options fail on is laid
+      // out with the `fallback` options, when given.
+      async layoutEach(jobs) {
+        const keys = await Promise.all(
+          jobs.map(([graph, options]) => keyOf(graph, options)),
+        );
+        const found = await Promise.all(keys.map((key) => key && held(key)));
+        const missing = jobs.flatMap((job, index) =>
+          found[index] ? [] : [index],
+        );
+        const laid = await pool.each(
+          missing.map((index) => [
+            structuredClone(jobs[index][0]),
+            jobs[index][1],
+            jobs[index][2],
+          ]),
+        );
+        missing.forEach((index, at) => {
+          found[index] = laid[at];
+          if (keys[index]) storeLayout(keys[index], laid[at]);
+        });
+        return found.map((graph, index) =>
+          keys[index] ? keep(keys[index], graph) : graph,
+        );
+      },
 
       // Lays out as `layout` does, for a layout that may take long. One that
       // is not held runs on the spare engine and ends unfinished when `signal`
@@ -311,17 +341,58 @@
     };
   }
 
+  // Engines laying graphs out side by side: `first`, and with `workers` more
+  // on workers of their own, started when a graph would wait, up to the
+  // processors the page leaves free. A worker that does not start leaves its
+  // graphs to `first`.
+  function enginePool(Elk, first, workers) {
+    const engines = [Promise.resolve(first)];
+    const size = workers
+      ? Math.max(
+          1,
+          Math.min(LAYOUT_POOL_SIZE, (navigator.hardwareConcurrency || 2) - 1),
+        )
+      : 1;
+    return {
+      // Layouts of the [graph, options, fallback] of `jobs`, in their order.
+      async each(jobs) {
+        const results = new Array(jobs.length);
+        let next = 0;
+        const lane = async (ready) => {
+          const engine = (await ready) || first;
+          while (next < jobs.length) {
+            const index = next;
+            next += 1;
+            const [graph, options, fallback] = jobs[index];
+            results[index] = fallback
+              ? await engine
+                  .layout(structuredClone(graph), options)
+                  .catch(() => engine.layout(graph, fallback))
+              : await engine.layout(graph, options);
+          }
+        };
+        const lanes = Math.min(size, jobs.length);
+        while (engines.length < lanes) engines.push(workerEngine(Elk));
+        await Promise.all(engines.slice(0, lanes).map(lane));
+        return results;
+      },
+    };
+  }
+
   // One engine for every diagram of the page. Long layouts get a worker of
-  // their own, and only next to a worker engine.
+  // their own, and graphs laid out side by side workers of theirs, only next
+  // to a worker engine.
   function layoutEngine(Elk) {
     sharedEngine ||= workerEngine(Elk)
-      .then((engine) =>
-        cachedEngine(
-          engine || new Elk(),
+      .then((engine) => {
+        const first = engine || new Elk();
+        return cachedEngine(
+          first,
           DiagramBase.CDN.elk,
           engine && droppableEngine(Elk, engine),
-        ),
-      )
+          enginePool(Elk, first, !!engine),
+        );
+      })
       .catch((error) => {
         sharedEngine = null;
         throw error;
@@ -337,6 +408,11 @@
     // placement takes.
     static fitsCompactPlacement(graph) {
       return busiestLevel(graph) <= LEVEL_PLACEMENT_LIMIT;
+    }
+
+    // Count of the boxes, ports and links of `graph`.
+    static graphElements(graph) {
+      return graphElements(graph);
     }
 
     constructor(container, options = {}) {
